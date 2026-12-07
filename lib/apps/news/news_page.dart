@@ -65,7 +65,7 @@ class _NewsPageState extends State<NewsPage> {
         actions: [
           IconButton(
             tooltip: 'Summarise with Claude',
-            icon: const Icon(Icons.auto_awesome_outlined),
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
             onPressed: _news.items.isEmpty
                 ? null
                 : () => ClaudeBridge.ask(
@@ -184,7 +184,7 @@ class _LeadStory extends StatelessWidget {
                   children: [
                     _Byline(item: item),
                     const SizedBox(height: 6),
-                    Text(item.title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, height: 1.25)),
+                    Text(item.title, style: const TextStyle(fontFamily: serif, fontSize: 19, fontWeight: FontWeight.w500, height: 1.25)),
                     if (item.summary.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Text(

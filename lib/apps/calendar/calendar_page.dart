@@ -610,7 +610,7 @@ class DayAgenda extends StatelessWidget {
           Press(
             child: Material(
               color: p.surface,
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(14),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onNew,
@@ -1367,9 +1367,10 @@ class _AgendaState extends State<_Agenda> {
                             child: Text(
                               '${d.day}',
                               style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.6,
+                                fontFamily: serif,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: -0.3,
                                 color: isToday ? p.onAccent : p.ink,
                               ),
                             ),

@@ -4,15 +4,16 @@ import 'package:flutter/services.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../notes/notes_page.dart';
+import '../shopping/shopping_page.dart';
 import '../todo/todo_page.dart';
 
-/// The two halves of Lists.
-enum ListsView { todo, notes }
+/// The three parts of Lists.
+enum ListsView { todo, notes, shopping }
 
 /// Which half Lists opened on last time.
 const listsViewKey = 'lists.view';
 
-/// To-do and Notes in one app: the title is the switch between them, and each keeps its own tools.
+/// To-do, Notes and Shopping in one app: the title is the switch between them, and each keeps its own tools.
 class ListsPage extends StatefulWidget {
   const ListsPage({super.key, this.initial});
 
@@ -45,12 +46,13 @@ class _ListsPageState extends State<ListsPage> {
       children: [
         TodoPage(title: title),
         _AboveBottomInset(child: NotesPage(title: title)),
+        _AboveBottomInset(child: ShoppingPage(title: title)),
       ],
     );
   }
 }
 
-/// "To-do  Notes" as the page title: the open one in ink, the other quieter, either one a tap away.
+/// "To-do  Notes  Shopping" as the page title: the open one in ink, the other quieter, either one a tap away.
 class ListsTitle extends StatelessWidget {
   const ListsTitle({super.key, required this.value, required this.onChanged});
   final ListsView value;
@@ -69,8 +71,12 @@ class ListsTitle extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
-          for (final (i, (v, label)) in [(ListsView.todo, 'To-do'), (ListsView.notes, 'Notes')].indexed) ...[
-            if (i > 0) const SizedBox(width: 14),
+          for (final (i, (v, label)) in [
+            (ListsView.todo, 'To-do'),
+            (ListsView.notes, 'Notes'),
+            (ListsView.shopping, 'Shopping'),
+          ].indexed) ...[
+            if (i > 0) const SizedBox(width: 12),
             Semantics(
               button: true,
               selected: v == value,
@@ -84,7 +90,7 @@ class ListsTitle extends StatelessWidget {
                     // The other half reads as a quieter tab next to the title.
                     style: v == value
                         ? base.copyWith(color: p.ink)
-                        : base.copyWith(color: p.muted, fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.4),
+                        : base.copyWith(color: p.muted, fontSize: 19, fontWeight: FontWeight.w400, letterSpacing: -0.2),
                     child: Text(label),
                   ),
                 ),

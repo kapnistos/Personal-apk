@@ -133,7 +133,7 @@ class _Tile extends StatelessWidget {
     final p = Palette.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -142,7 +142,7 @@ class _Tile extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(formatTokens(total.tokens), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            child: Text(formatTokens(total.tokens), style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500)),
           ),
           Text('tokens', style: TextStyle(color: p.muted, fontSize: 12)),
           const SizedBox(height: 6),

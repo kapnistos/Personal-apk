@@ -36,7 +36,7 @@ class AskAgentButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IconButton(
     tooltip: label,
-    icon: const Icon(Icons.auto_awesome_outlined),
+    icon: const Icon(Icons.chat_bubble_outline_rounded),
     onPressed: () => openAgentWith(context, prompt),
   );
 }

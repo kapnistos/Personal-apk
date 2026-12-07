@@ -328,8 +328,8 @@ class _Countdown extends StatelessWidget {
             Text(
               days == 0 ? 'Today' : '$days',
               style: TextStyle(
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
                 fontSize: days == 0 ? 13 : 17,
                 color: urgent ? Colors.white : Palette.of(context).ink,
               ),

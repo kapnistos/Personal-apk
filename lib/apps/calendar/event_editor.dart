@@ -584,7 +584,7 @@ Future<void> showEventDetails(BuildContext context, Occurrence o) {
                         children: [
                           Text(
                             e.title,
-                            style: Theme.of(sheet).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                            style: Theme.of(sheet).textTheme.titleLarge,
                           ),
                           StreamBuilder<List<Calendar>>(
                             stream: db.watchCalendars(),

@@ -86,7 +86,10 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
                 ),
               )
             : null,
-        title: const Text('Wallet', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+        title: const Text(
+          'Wallet',
+          style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.3),
+        ),
         actions: [
           PopupMenuButton<String>(
             tooltip: 'More',
@@ -189,7 +192,11 @@ class _RoundButton extends StatelessWidget {
           child: Container(
             width: 48,
             height: 48,
-            decoration: BoxDecoration(color: p.surface, shape: BoxShape.circle),
+            decoration: BoxDecoration(
+              color: p.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: p.line),
+            ),
             child: Icon(icon, size: 22, color: onTap == null ? p.muted.withValues(alpha: 0.5) : p.ink),
           ),
         ),
@@ -207,42 +214,48 @@ class _PillTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Semantics(
-                selected: controller.index == i,
-                button: true,
-                child: _Press(
-                  onTap: () => controller.animateTo(i),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    constraints: const BoxConstraints(minHeight: 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: controller.index == i ? p.ink : p.surface,
-                      borderRadius: BorderRadius.circular(40),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      labels[i],
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: controller.index == i ? p.background : p.ink,
+    // Word tabs with a clay underline, the same as everywhere else in Hub.
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: p.line)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (var i = 0; i < labels.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(right: 22),
+                child: Semantics(
+                  selected: controller.index == i,
+                  button: true,
+                  child: _Press(
+                    onTap: () => controller.animateTo(i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      constraints: const BoxConstraints(minHeight: 44),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: controller.index == i ? p.accent : Colors.transparent, width: 2),
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        labels[i],
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: controller.index == i ? FontWeight.w600 : FontWeight.w500,
+                          color: controller.index == i ? p.ink : p.muted,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -324,7 +337,13 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                       child: Text(
                         DateFormat('MMMM y').format(_month),
                         maxLines: 1,
-                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.8, color: p.ink),
+                        style: TextStyle(
+                          fontFamily: serif,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: -0.8,
+                          color: p.ink,
+                        ),
                       ),
                     ),
                   ),
@@ -417,7 +436,13 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                     padding: const EdgeInsets.fromLTRB(20, 4, 16, 10),
                     child: Text(
                       'Entries',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: p.ink),
+                      style: TextStyle(
+                        fontFamily: serif,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.4,
+                        color: p.ink,
+                      ),
                     ),
                   ),
                 ),
@@ -505,7 +530,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                             ),
                             Material(
                               color: p.surface,
-                              borderRadius: BorderRadius.circular(24),
+                              borderRadius: BorderRadius.circular(14),
                               clipBehavior: Clip.antiAlias,
                               child: Column(
                                 children: [
@@ -555,8 +580,12 @@ class _Actions extends StatelessWidget {
               Container(
                 width: 60,
                 height: 60,
-                decoration: BoxDecoration(color: primary ? p.ink : p.surface, shape: BoxShape.circle),
-                child: Icon(icon, size: 26, color: primary ? p.background : p.ink),
+                decoration: BoxDecoration(
+                  color: primary ? p.accent : p.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: primary ? null : Border.all(color: p.line),
+                ),
+                child: Icon(icon, size: 24, color: primary ? p.onAccent : p.ink),
               ),
               const SizedBox(height: 8),
               Text(
@@ -748,7 +777,11 @@ class _InOut extends StatelessWidget {
     final p = Palette.of(context);
     Widget stat(String label, String value, Color color) => Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(24)),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.line),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

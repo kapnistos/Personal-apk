@@ -777,7 +777,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
           IconButton(
             tooltip: 'Ask Claude about this note',
-            icon: const Icon(Icons.auto_awesome_outlined),
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
             onPressed: () => ClaudeBridge.ask(context, 'Help me with this note.\n\n# ${_title.text}\n\n${_body.text}'),
           ),
           PopupMenuButton<String>(

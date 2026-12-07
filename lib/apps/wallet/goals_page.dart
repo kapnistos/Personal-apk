@@ -138,7 +138,7 @@ class _Summary extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), color: const Color(0xFF2F5FA8)),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: const Color(0xFF2F5FA8)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

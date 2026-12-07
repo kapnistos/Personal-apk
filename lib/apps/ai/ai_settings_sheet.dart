@@ -284,9 +284,9 @@ class _ApiKeyBoxState extends State<ApiKeyBox> {
                 enableSuggestions: false,
                 decoration: InputDecoration(
                   hintText: provider.keyOptional ? 'Paste your API key (Ollama needs none)' : 'Paste your API key',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide(color: p.accent, width: 1.5),
                   ),
                 ),
@@ -365,10 +365,16 @@ class _ProviderPill extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: ShapeDecoration(color: selected ? p.ink : p.raised, shape: const StadiumBorder()),
+            decoration: ShapeDecoration(
+              color: selected ? Color.alphaBlend(p.accent.withValues(alpha: 0.14), p.background) : Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+                side: BorderSide(color: selected ? Colors.transparent : p.line),
+              ),
+            ),
             child: Text(
               label,
-              style: TextStyle(color: selected ? p.background : p.ink, fontSize: 14, fontWeight: FontWeight.w600),
+              style: TextStyle(color: selected ? p.ink : p.muted, fontSize: 14, fontWeight: FontWeight.w500),
             ),
           ),
         ),
@@ -401,7 +407,7 @@ class _OpenRouterModelRow extends StatelessWidget {
           child: Container(
             constraints: const BoxConstraints(minHeight: 56),
             padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-            decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(18)),
+            decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12)),
             child: Row(
               children: [
                 Expanded(
@@ -526,7 +532,7 @@ class _OpenRouterModelSheetState extends State<OpenRouterModelSheet> {
                     decoration: InputDecoration(
                       hintText: 'Search, e.g. claude, gpt, llama',
                       prefixIcon: Icon(Icons.search_rounded, color: p.muted),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                     ),
                     onChanged: (v) => setState(() => _query = v),
                   ),

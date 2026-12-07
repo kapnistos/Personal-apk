@@ -239,7 +239,7 @@ class _NowCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(14),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -258,11 +258,12 @@ class _NowCard extends StatelessWidget {
               Text(
                 formatTemp(f.temperature, unit),
                 style: const TextStyle(
-                  fontSize: 80,
+                  fontFamily: serif,
+                  fontSize: 84,
                   height: 0.95,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w400,
                   color: white,
-                  letterSpacing: -4,
+                  letterSpacing: -3,
                 ),
               ),
               const Spacer(),

@@ -785,14 +785,17 @@ class _QuickAddState extends State<_QuickAdd> {
                     decoration: InputDecoration(
                       hintText: 'Add a task',
                       prefixIcon: const Icon(Icons.add_rounded),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: p.line),
+                      ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(28),
-                        borderSide: BorderSide.none,
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: p.line),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(28),
-                        borderSide: BorderSide(color: p.accent, width: 1.5),
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: p.accent, width: 1.2),
                       ),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                     ),

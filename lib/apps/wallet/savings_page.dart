@@ -147,7 +147,7 @@ class _TotalCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), color: color),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: color),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

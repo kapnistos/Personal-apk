@@ -15,7 +15,6 @@ import '../apps/news/news_page.dart';
 import '../apps/news/news_service.dart';
 import '../apps/notes/notes_page.dart';
 import '../apps/shopping/shopping_model.dart';
-import '../apps/shopping/shopping_page.dart';
 import '../apps/spaces/space_page.dart';
 import '../apps/spaces/work_hours.dart';
 import '../apps/spaces/work_log.dart';
@@ -870,12 +869,12 @@ class _AddButton extends StatelessWidget {
       duration: const Duration(milliseconds: 150),
       decoration: BoxDecoration(
         color: p.accent.withValues(alpha: highlight ? 0.24 : 0.12),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(14),
           onTap: onTap,
           child: SizedBox(
             height: 64,
@@ -978,7 +977,7 @@ class _GalleryTile extends StatelessWidget {
     if (item.size == 's') preview = SizedBox(height: 164, child: preview);
     return Material(
       color: p.raised,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => Navigator.pop(context, kind),
@@ -1612,7 +1611,7 @@ class _Money extends StatelessWidget {
                               fit: BoxFit.scaleDown,
                               child: Text(
                                 money(value, currency, signed: signed),
-                                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: color),
+                                style: TextStyle(fontFamily: serif, fontSize: 19, fontWeight: FontWeight.w500, color: color),
                               ),
                             ),
                           ],
@@ -2041,7 +2040,7 @@ class _Work extends StatelessWidget {
                             alignment: Alignment.centerLeft,
                             child: Text(
                               value,
-                              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color),
+                              style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, color: color),
                             ),
                           ),
                         ],
@@ -2258,12 +2257,12 @@ class _Shopping extends StatelessWidget {
             color: shoppingColor,
             value: open.isEmpty ? 'All set' : '${open.length} to buy',
             caption: shops.map((e) => '${e.key} ${e.value}').join(' · '),
-            onTap: () => _push(context, const ShoppingPage()),
+            onTap: () => _push(context, const ListsPage(initial: ListsView.shopping)),
           );
         }
         return _Panel(
           title: 'Shopping · ${open.length}',
-          onMore: () => _push(context, const ShoppingPage()),
+          onMore: () => _push(context, const ListsPage(initial: ListsView.shopping)),
           children: [
             if (open.isEmpty) const _Muted('Nothing to buy.'),
             for (final e in shops.take(4))

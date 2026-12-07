@@ -66,7 +66,7 @@ final tabSpecs = <TabSpec>[
     'Lists',
     () => const ListsPage(),
   ),
-  TabSpec(ShellTab.ai, 'ai', Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'AI', () => const AiPage()),
+  TabSpec(ShellTab.ai, 'ai', Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'AI', () => const AiPage()),
 ];
 
 TabSpec tabSpec(int tab) => tabSpecs.firstWhere((t) => t.tab == tab);
