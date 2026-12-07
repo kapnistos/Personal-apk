@@ -13,6 +13,7 @@ import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
 import 'calendar_model.dart';
 import 'event_editor.dart';
+import 'feed_sync.dart';
 
 enum CalView { month, week, threeDay, day, agenda }
 
@@ -396,8 +397,11 @@ class _MiniMonthState extends State<MiniMonth> {
     if (old.initial != widget.initial) _month = DateTime(widget.initial.year, widget.initial.month);
   }
 
+  // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+
+  Widget _buildNow(BuildContext context) {
     final p = Palette.of(context);
     final start = monthGridStart(_month);
     final today = dateOnly(DateTime.now());
@@ -498,8 +502,11 @@ class _MonthView extends StatelessWidget {
   final ValueChanged<DateTime> onOpenDay;
   final ValueChanged<DateTime> onNewOn;
 
+  // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+
+  Widget _buildNow(BuildContext context) {
     final p = Palette.of(context);
     final start = monthGridStart(anchor);
     final today = dateOnly(DateTime.now());
@@ -593,52 +600,59 @@ class DayAgenda extends StatelessWidget {
     final title = friendly == DateFormat.EEEE().format(day) || !['Today', 'Tomorrow', 'Yesterday'].contains(friendly)
         ? DateFormat('EEEE d MMMM').format(day)
         : '$friendly, ${DateFormat('d MMMM').format(day)}';
-    return ListView(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, 88 + MediaQuery.paddingOf(context).bottom),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-            ),
-            if (occ.isNotEmpty)
-              Text('${occ.length} ${occ.length == 1 ? 'event' : 'events'}', style: TextStyle(color: p.muted)),
-          ],
-        ),
-        const SizedBox(height: 10),
-        if (occ.isEmpty)
-          Press(
-            child: Material(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(14),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onNew,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text('Nothing planned', style: TextStyle(color: p.muted)),
-                      ),
-                      Icon(Icons.add_rounded, size: 20, color: p.accent),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Add event',
-                        style: TextStyle(color: p.accent, fontWeight: FontWeight.w600),
-                      ),
-                    ],
+    return RefreshIndicator(
+      onRefresh: () => _refreshFeeds(context),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 88 + MediaQuery.paddingOf(context).bottom),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (occ.isNotEmpty)
+                Text('${occ.length} ${occ.length == 1 ? 'event' : 'events'}', style: TextStyle(color: p.muted)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (occ.isEmpty)
+            Press(
+              child: Material(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: onNew,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text('Nothing planned', style: TextStyle(color: p.muted)),
+                        ),
+                        Icon(Icons.add_rounded, size: 20, color: p.accent),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Add event',
+                          style: TextStyle(color: p.accent, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
+            )
+          else
+            GroupCard(
+              indent: 16,
+              children: [for (final o in occ) _TimedRow(o: o, day: day)],
             ),
-          )
-        else
-          GroupCard(
-            indent: 16,
-            children: [for (final o in occ) _TimedRow(o: o, day: day)],
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -961,8 +975,11 @@ class _TimeGridState extends State<_TimeGrid> {
     super.dispose();
   }
 
+  // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+
+  Widget _buildNow(BuildContext context) {
     final p = Palette.of(context);
     final today = dateOnly(DateTime.now());
     final allDay = widget.occ.where((o) => o.allDay || o.end.difference(o.start).inHours >= 24).toList();
@@ -1275,8 +1292,11 @@ class _AgendaState extends State<_Agenda> {
     super.dispose();
   }
 
+  // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+
+  Widget _buildNow(BuildContext context) {
     final p = Palette.of(context);
     final to = addDays(_from, _days);
     return StreamBuilder<List<Event>>(
@@ -1302,94 +1322,98 @@ class _AgendaState extends State<_Agenda> {
           rows.add((false, d));
         }
         return ContentWidth(
-          child: ListView.builder(
-            controller: _scroll,
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 88 + MediaQuery.paddingOf(context).bottom),
-            itemCount: rows.length + 2,
-            itemBuilder: (context, i) {
-              if (i == 0) {
-                return Align(
-                  child: TextButton.icon(
-                    onPressed: () => setState(() {
-                      _from = addDays(_from, -30);
-                      _days += 30;
-                    }),
-                    icon: const Icon(Icons.expand_less_rounded),
-                    label: const Text('Show earlier'),
-                  ),
-                );
-              }
-              if (i == rows.length + 1) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  child: Center(
-                    child: Text(
-                      _days >= 3650 ? 'That is ten years ahead.' : 'Loading further ahead as you scroll…',
-                      style: TextStyle(color: p.muted, fontSize: 13.5),
+          child: RefreshIndicator(
+            onRefresh: () => _refreshFeeds(context),
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              controller: _scroll,
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 88 + MediaQuery.paddingOf(context).bottom),
+              itemCount: rows.length + 2,
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  return Align(
+                    child: TextButton.icon(
+                      onPressed: () => setState(() {
+                        _from = addDays(_from, -30);
+                        _days += 30;
+                      }),
+                      icon: const Icon(Icons.expand_less_rounded),
+                      label: const Text('Show earlier'),
                     ),
-                  ),
-                );
-              }
-              final (isMonth, d) = rows[i - 1];
-              if (isMonth) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
-                  child: Text(
-                    DateFormat('MMMM y').format(d),
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                );
-              }
-              final list = byDay[d] ?? const <Occurrence>[];
-              final isToday = d == today;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 56,
-                      child: Column(
-                        children: [
-                          Text(
-                            DateFormat.E().format(d),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isToday ? p.accent : p.muted,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Container(
-                            width: 36,
-                            height: 36,
-                            alignment: Alignment.center,
-                            decoration: isToday ? BoxDecoration(color: p.accent, shape: BoxShape.circle) : null,
-                            child: Text(
-                              '${d.day}',
-                              style: TextStyle(
-                                fontFamily: serif,
-                                fontSize: 21,
-                                fontWeight: FontWeight.w500,
-                                letterSpacing: -0.3,
-                                color: isToday ? p.onAccent : p.ink,
-                              ),
-                            ),
-                          ),
-                        ],
+                  );
+                }
+                if (i == rows.length + 1) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Center(
+                      child: Text(
+                        _days >= 3650 ? 'That is ten years ahead.' : 'Loading further ahead as you scroll…',
+                        style: TextStyle(color: p.muted, fontSize: 13.5),
                       ),
                     ),
-                    Expanded(
-                      child: list.isEmpty
-                          ? Padding(
-                              padding: const EdgeInsets.only(top: 18),
-                              child: Text('Nothing planned today', style: TextStyle(color: p.muted)),
-                            )
-                          : GroupCard(indent: 38, children: [for (final o in list) EventRow(o: o)]),
+                  );
+                }
+                final (isMonth, d) = rows[i - 1];
+                if (isMonth) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
+                    child: Text(
+                      DateFormat('MMMM y').format(d),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                  ],
-                ),
-              );
-            },
+                  );
+                }
+                final list = byDay[d] ?? const <Occurrence>[];
+                final isToday = d == today;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 56,
+                        child: Column(
+                          children: [
+                            Text(
+                              DateFormat.E().format(d),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isToday ? p.accent : p.muted,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Container(
+                              width: 36,
+                              height: 36,
+                              alignment: Alignment.center,
+                              decoration: isToday ? BoxDecoration(color: p.accent, shape: BoxShape.circle) : null,
+                              child: Text(
+                                '${d.day}',
+                                style: TextStyle(
+                                  fontFamily: serif,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: -0.3,
+                                  color: isToday ? p.onAccent : p.ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: list.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 18),
+                                child: Text('Nothing planned today', style: TextStyle(color: p.muted)),
+                              )
+                            : GroupCard(indent: 38, children: [for (final o in list) EventRow(o: o)]),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
         );
       },
@@ -1443,4 +1467,11 @@ class EventRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Pull to refresh on the calendar: fetches subscribed calendars again and says so when one fails.
+Future<void> _refreshFeeds(BuildContext context) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final problem = await FeedSync.instance.syncAll(context.db);
+  if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
 }

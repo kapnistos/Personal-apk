@@ -566,6 +566,17 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _repeatDayMeta = const VerificationMeta(
+    'repeatDay',
+  );
+  @override
+  late final GeneratedColumn<int> repeatDay = GeneratedColumn<int>(
+    'repeat_day',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -579,6 +590,7 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
     completedAt,
     repeat,
     spaceId,
+    repeatDay,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -660,6 +672,12 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
         spaceId.isAcceptableOrUnknown(data['space_id']!, _spaceIdMeta),
       );
     }
+    if (data.containsKey('repeat_day')) {
+      context.handle(
+        _repeatDayMeta,
+        repeatDay.isAcceptableOrUnknown(data['repeat_day']!, _repeatDayMeta),
+      );
+    }
     return context;
   }
 
@@ -713,6 +731,10 @@ class $TodosTable extends Todos with TableInfo<$TodosTable, Todo> {
         DriftSqlType.int,
         data['${effectivePrefix}space_id'],
       ),
+      repeatDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}repeat_day'],
+      ),
     );
   }
 
@@ -738,6 +760,10 @@ class Todo extends DataClass implements Insertable<Todo> {
 
   /// The space (Job, Lab research, University) this task belongs to, if any.
   final int? spaceId;
+
+  /// For monthly and yearly repeats: the day of the month the series aims for, so a task on the 31st comes
+  /// back on the 31st after a short month instead of staying on the 28th. Null means "the due day".
+  final int? repeatDay;
   const Todo({
     required this.id,
     required this.title,
@@ -750,6 +776,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     this.completedAt,
     required this.repeat,
     this.spaceId,
+    this.repeatDay,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -773,6 +800,9 @@ class Todo extends DataClass implements Insertable<Todo> {
     if (!nullToAbsent || spaceId != null) {
       map['space_id'] = Variable<int>(spaceId);
     }
+    if (!nullToAbsent || repeatDay != null) {
+      map['repeat_day'] = Variable<int>(repeatDay);
+    }
     return map;
   }
 
@@ -795,6 +825,9 @@ class Todo extends DataClass implements Insertable<Todo> {
       spaceId: spaceId == null && nullToAbsent
           ? const Value.absent()
           : Value(spaceId),
+      repeatDay: repeatDay == null && nullToAbsent
+          ? const Value.absent()
+          : Value(repeatDay),
     );
   }
 
@@ -815,6 +848,7 @@ class Todo extends DataClass implements Insertable<Todo> {
       completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
       repeat: serializer.fromJson<String>(json['repeat']),
       spaceId: serializer.fromJson<int?>(json['spaceId']),
+      repeatDay: serializer.fromJson<int?>(json['repeatDay']),
     );
   }
   @override
@@ -832,6 +866,7 @@ class Todo extends DataClass implements Insertable<Todo> {
       'completedAt': serializer.toJson<DateTime?>(completedAt),
       'repeat': serializer.toJson<String>(repeat),
       'spaceId': serializer.toJson<int?>(spaceId),
+      'repeatDay': serializer.toJson<int?>(repeatDay),
     };
   }
 
@@ -847,6 +882,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     Value<DateTime?> completedAt = const Value.absent(),
     String? repeat,
     Value<int?> spaceId = const Value.absent(),
+    Value<int?> repeatDay = const Value.absent(),
   }) => Todo(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -859,6 +895,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     completedAt: completedAt.present ? completedAt.value : this.completedAt,
     repeat: repeat ?? this.repeat,
     spaceId: spaceId.present ? spaceId.value : this.spaceId,
+    repeatDay: repeatDay.present ? repeatDay.value : this.repeatDay,
   );
   Todo copyWithCompanion(TodosCompanion data) {
     return Todo(
@@ -875,6 +912,7 @@ class Todo extends DataClass implements Insertable<Todo> {
           : this.completedAt,
       repeat: data.repeat.present ? data.repeat.value : this.repeat,
       spaceId: data.spaceId.present ? data.spaceId.value : this.spaceId,
+      repeatDay: data.repeatDay.present ? data.repeatDay.value : this.repeatDay,
     );
   }
 
@@ -891,7 +929,8 @@ class Todo extends DataClass implements Insertable<Todo> {
           ..write('createdAt: $createdAt, ')
           ..write('completedAt: $completedAt, ')
           ..write('repeat: $repeat, ')
-          ..write('spaceId: $spaceId')
+          ..write('spaceId: $spaceId, ')
+          ..write('repeatDay: $repeatDay')
           ..write(')'))
         .toString();
   }
@@ -909,6 +948,7 @@ class Todo extends DataClass implements Insertable<Todo> {
     completedAt,
     repeat,
     spaceId,
+    repeatDay,
   );
   @override
   bool operator ==(Object other) =>
@@ -924,7 +964,8 @@ class Todo extends DataClass implements Insertable<Todo> {
           other.createdAt == this.createdAt &&
           other.completedAt == this.completedAt &&
           other.repeat == this.repeat &&
-          other.spaceId == this.spaceId);
+          other.spaceId == this.spaceId &&
+          other.repeatDay == this.repeatDay);
 }
 
 class TodosCompanion extends UpdateCompanion<Todo> {
@@ -939,6 +980,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
   final Value<DateTime?> completedAt;
   final Value<String> repeat;
   final Value<int?> spaceId;
+  final Value<int?> repeatDay;
   const TodosCompanion({
     this.id = const Value.absent(),
     this.title = const Value.absent(),
@@ -951,6 +993,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     this.completedAt = const Value.absent(),
     this.repeat = const Value.absent(),
     this.spaceId = const Value.absent(),
+    this.repeatDay = const Value.absent(),
   });
   TodosCompanion.insert({
     this.id = const Value.absent(),
@@ -964,6 +1007,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     this.completedAt = const Value.absent(),
     this.repeat = const Value.absent(),
     this.spaceId = const Value.absent(),
+    this.repeatDay = const Value.absent(),
   }) : title = Value(title);
   static Insertable<Todo> custom({
     Expression<int>? id,
@@ -977,6 +1021,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     Expression<DateTime>? completedAt,
     Expression<String>? repeat,
     Expression<int>? spaceId,
+    Expression<int>? repeatDay,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -990,6 +1035,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
       if (completedAt != null) 'completed_at': completedAt,
       if (repeat != null) 'repeat': repeat,
       if (spaceId != null) 'space_id': spaceId,
+      if (repeatDay != null) 'repeat_day': repeatDay,
     });
   }
 
@@ -1005,6 +1051,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     Value<DateTime?>? completedAt,
     Value<String>? repeat,
     Value<int?>? spaceId,
+    Value<int?>? repeatDay,
   }) {
     return TodosCompanion(
       id: id ?? this.id,
@@ -1018,6 +1065,7 @@ class TodosCompanion extends UpdateCompanion<Todo> {
       completedAt: completedAt ?? this.completedAt,
       repeat: repeat ?? this.repeat,
       spaceId: spaceId ?? this.spaceId,
+      repeatDay: repeatDay ?? this.repeatDay,
     );
   }
 
@@ -1057,6 +1105,9 @@ class TodosCompanion extends UpdateCompanion<Todo> {
     if (spaceId.present) {
       map['space_id'] = Variable<int>(spaceId.value);
     }
+    if (repeatDay.present) {
+      map['repeat_day'] = Variable<int>(repeatDay.value);
+    }
     return map;
   }
 
@@ -1073,7 +1124,8 @@ class TodosCompanion extends UpdateCompanion<Todo> {
           ..write('createdAt: $createdAt, ')
           ..write('completedAt: $completedAt, ')
           ..write('repeat: $repeat, ')
-          ..write('spaceId: $spaceId')
+          ..write('spaceId: $spaceId, ')
+          ..write('repeatDay: $repeatDay')
           ..write(')'))
         .toString();
   }
@@ -10272,6 +10324,7 @@ typedef $$TodosTableCreateCompanionBuilder = TodosCompanion Function({
   Value<DateTime?> completedAt,
   Value<String> repeat,
   Value<int?> spaceId,
+  Value<int?> repeatDay,
 });
 typedef $$TodosTableUpdateCompanionBuilder = TodosCompanion Function({
   Value<int> id,
@@ -10285,6 +10338,7 @@ typedef $$TodosTableUpdateCompanionBuilder = TodosCompanion Function({
   Value<DateTime?> completedAt,
   Value<String> repeat,
   Value<int?> spaceId,
+  Value<int?> repeatDay,
 });
 
 class $$TodosTableFilterComposer extends Composer<_$AppDatabase, $TodosTable> {
@@ -10347,6 +10401,11 @@ class $$TodosTableFilterComposer extends Composer<_$AppDatabase, $TodosTable> {
 
   ColumnFilters<int> get spaceId => $composableBuilder(
     column: $table.spaceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get repeatDay => $composableBuilder(
+    column: $table.repeatDay,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -10414,6 +10473,11 @@ class $$TodosTableOrderingComposer
     column: $table.spaceId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get repeatDay => $composableBuilder(
+    column: $table.repeatDay,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TodosTableAnnotationComposer
@@ -10459,6 +10523,9 @@ class $$TodosTableAnnotationComposer
 
   GeneratedColumn<int> get spaceId =>
       $composableBuilder(column: $table.spaceId, builder: (column) => column);
+
+  GeneratedColumn<int> get repeatDay =>
+      $composableBuilder(column: $table.repeatDay, builder: (column) => column);
 }
 
 class $$TodosTableTableManager
@@ -10500,6 +10567,7 @@ class $$TodosTableTableManager
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<String> repeat = const Value.absent(),
                 Value<int?> spaceId = const Value.absent(),
+                Value<int?> repeatDay = const Value.absent(),
               }) => TodosCompanion(
                 id: id,
                 title: title,
@@ -10512,6 +10580,7 @@ class $$TodosTableTableManager
                 completedAt: completedAt,
                 repeat: repeat,
                 spaceId: spaceId,
+                repeatDay: repeatDay,
               ),
           createCompanionCallback:
               ({
@@ -10526,6 +10595,7 @@ class $$TodosTableTableManager
                 Value<DateTime?> completedAt = const Value.absent(),
                 Value<String> repeat = const Value.absent(),
                 Value<int?> spaceId = const Value.absent(),
+                Value<int?> repeatDay = const Value.absent(),
               }) => TodosCompanion.insert(
                 id: id,
                 title: title,
@@ -10538,6 +10608,7 @@ class $$TodosTableTableManager
                 completedAt: completedAt,
                 repeat: repeat,
                 spaceId: spaceId,
+                repeatDay: repeatDay,
               ),
           withReferenceMapper: (p0) => p0
               .map(

@@ -87,8 +87,11 @@ int habitBestStreak(Habit h, Set<String> done, {DateTime? now}) {
 class HabitsPage extends StatelessWidget {
   const HabitsPage({super.key});
 
+  // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+
+  Widget _buildNow(BuildContext context) {
     final db = context.db;
     final p = Palette.of(context);
     final today = dateOnly(DateTime.now());
@@ -557,7 +560,10 @@ class _HabitHistoryState extends State<HabitHistory> {
         Widget stat(String value, String label) => Expanded(
           child: Column(
             children: [
-              Text(value, style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500)),
+              Text(
+                value,
+                style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500),
+              ),
               Text(label, style: TextStyle(color: p.muted, fontSize: 12.5)),
             ],
           ),

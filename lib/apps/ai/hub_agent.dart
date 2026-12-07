@@ -728,7 +728,7 @@ class AgentAction {
             start: Value(allDay ? dateOnly(start) : start),
             end: Value(end),
             allDay: Value(allDay),
-            repeat: Value(const {'daily', 'weekly', 'monthly', 'yearly'}.contains(repeat) ? repeat : 'none'),
+            repeat: Value(const {'daily', 'weekly', 'biweekly', 'monthly', 'yearly'}.contains(repeat) ? repeat : 'none'),
             remindMinutes: Value(_int('remind_minutes')),
           ),
         );

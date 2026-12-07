@@ -255,7 +255,7 @@ class HubTools {
           },
           'repeat': {
             'type': 'string',
-            'enum': ['none', 'daily', 'weekly', 'monthly', 'yearly'],
+            'enum': ['none', 'daily', 'weekly', 'biweekly', 'monthly', 'yearly'],
           },
           'remind_minutes': {'type': 'integer', 'description': 'Reminder this many minutes before.'},
           'notes': {'type': 'string'},

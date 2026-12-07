@@ -38,6 +38,10 @@ class Todos extends Table {
 
   /// The space (Job, Lab research, University) this task belongs to, if any.
   IntColumn get spaceId => integer().nullable()();
+
+  /// For monthly and yearly repeats: the day of the month the series aims for, so a task on the 31st comes
+  /// back on the 31st after a short month instead of staying on the 28th. Null means "the due day".
+  IntColumn get repeatDay => integer().nullable()();
 }
 
 /// A part of life with its own schedule and saved things: Job, Lab research, University.
@@ -349,7 +353,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? driftDatabase(name: 'hub'));
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -427,6 +431,7 @@ class AppDatabase extends _$AppDatabase {
           savingsGoals.doneAt,
         ]);
       }
+      if (from < 8) await _addMissingColumns(m, todos, [todos.repeatDay]);
     },
     beforeOpen: (details) async {
       // Sync triggers assume this stays off (it is SQLite's default).
@@ -684,11 +689,13 @@ class AppDatabase extends _$AppDatabase {
       return;
     }
     if (later.isNotEmpty) return;
-    var next = nextRepeat(base, t.repeat);
+    // The day of the month the series aims for: kept from the first copy, so short months don't pull it back.
+    final anchor = t.repeatDay ?? base.day;
+    var next = nextRepeat(base, t.repeat, anchorDay: anchor);
     // Catch up if the task was finished late, so the next one is not already overdue.
     final today = dateOnly(DateTime.now());
     while (dateOnly(next).isBefore(today)) {
-      next = nextRepeat(next, t.repeat);
+      next = nextRepeat(next, t.repeat, anchorDay: anchor);
     }
     // Whole days, so a reminder keeps its clock time across a summer time change.
     final shift = daysBetween(base, next);
@@ -699,6 +706,7 @@ class AppDatabase extends _$AppDatabase {
         important: Value(t.important),
         repeat: Value(t.repeat),
         spaceId: Value(t.spaceId),
+        repeatDay: Value(t.repeat == 'monthly' || t.repeat == 'yearly' ? anchor : null),
         due: Value(t.due == null && t.remindAt != null ? null : dateOnly(next)),
         remindAt: Value(t.remindAt == null ? null : addDays(t.remindAt!, shift)),
       ),
@@ -726,6 +734,9 @@ class AppDatabase extends _$AppDatabase {
   Future<void> updateCity(City c) => update(cities).replace(c);
 
   Future<void> deleteCity(int id) => (delete(cities)..where((c) => c.id.equals(id))).go();
+
+  /// Puts a removed city back where it was, for Undo.
+  Future<void> restoreCity(City c) => into(cities).insert(c, mode: InsertMode.insertOrReplace);
 
   Future<void> reorderCities(List<City> ordered) => batch((b) {
     for (var i = 0; i < ordered.length; i++) {

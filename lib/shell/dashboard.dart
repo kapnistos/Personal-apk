@@ -1611,7 +1611,12 @@ class _Money extends StatelessWidget {
                               fit: BoxFit.scaleDown,
                               child: Text(
                                 money(value, currency, signed: signed),
-                                style: TextStyle(fontFamily: serif, fontSize: 19, fontWeight: FontWeight.w500, color: color),
+                                style: TextStyle(
+                                  fontFamily: serif,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w500,
+                                  color: color,
+                                ),
                               ),
                             ),
                           ],
@@ -2040,7 +2045,12 @@ class _Work extends StatelessWidget {
                             alignment: Alignment.centerLeft,
                             child: Text(
                               value,
-                              style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, color: color),
+                              style: TextStyle(
+                                fontFamily: serif,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w500,
+                                color: color,
+                              ),
                             ),
                           ),
                         ],
@@ -2288,8 +2298,11 @@ class _HabitsWidget extends StatelessWidget {
   const _HabitsWidget({required this.size});
   final String size;
 
+  // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+
+  Widget _buildNow(BuildContext context) {
     final db = context.db;
     final today = dateOnly(DateTime.now());
     return StreamBuilder<List<Habit>>(
@@ -2419,8 +2432,11 @@ class _Countdown extends StatelessWidget {
   final DashItem item;
   final bool small;
 
+  // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+
+  Widget _buildNow(BuildContext context) {
     final p = Palette.of(context);
     final date = item.date;
     final days = date == null ? null : daysBetween(dateOnly(DateTime.now()), date);

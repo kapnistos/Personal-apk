@@ -93,8 +93,16 @@ String greeting(DateTime now) {
   return 'Good evening';
 }
 
-/// The next date of something that repeats: daily, weekdays, weekly, monthly or yearly.
-DateTime nextRepeat(DateTime d, String repeat) {
+/// The next date of something that repeats: daily, weekdays, weekly, every two weeks, monthly or yearly.
+/// [anchorDay] is the day of the month a monthly or yearly series aims for: after the 28th of February comes the
+/// 31st of March again, not the 28th.
+DateTime nextRepeat(DateTime d, String repeat, {int? anchorDay}) {
+  DateTime anchored(DateTime x) {
+    if (anchorDay == null || anchorDay == x.day) return x;
+    final last = DateTime(x.year, x.month + 1, 0).day;
+    return DateTime(x.year, x.month, anchorDay > last ? last : anchorDay, x.hour, x.minute);
+  }
+
   DateTime plusDays(int n) => DateTime(d.year, d.month, d.day + n, d.hour, d.minute);
   return switch (repeat) {
     'daily' => plusDays(1),
@@ -106,8 +114,9 @@ DateTime nextRepeat(DateTime d, String repeat) {
           : 1,
     ),
     'weekly' => plusDays(7),
-    'monthly' => addMonths(d, 1),
-    'yearly' => addMonths(d, 12),
+    'biweekly' => plusDays(14),
+    'monthly' => anchored(addMonths(d, 1)),
+    'yearly' => anchored(addMonths(d, 12)),
     _ => d,
   };
 }
@@ -117,6 +126,7 @@ const todoRepeatLabels = {
   'daily': 'Every day',
   'weekdays': 'Every weekday',
   'weekly': 'Every week',
+  'biweekly': 'Every two weeks',
   'monthly': 'Every month',
   'yearly': 'Every year',
 };

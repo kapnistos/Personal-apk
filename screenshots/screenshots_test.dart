@@ -631,8 +631,9 @@ void main() {
               'history',
               'agent',
               'savings',
-            ].contains(e.key))
+            ].contains(e.key)) {
           continue;
+        }
         testWidgets('$device ${dark ? 'dark' : 'light'} ${e.key}', (tester) async {
           // The whole home screen, top to bottom.
           tester.view.physicalSize = e.key == 'dashboard' ? Size(size.width, 7200) : size;
