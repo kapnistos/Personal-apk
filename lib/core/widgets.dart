@@ -66,7 +66,7 @@ class SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Palette.of(context).muted),
+    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.2, color: Palette.of(context).muted),
   );
 }
 
@@ -92,11 +92,15 @@ class EmptyState extends StatelessWidget {
               Container(
                 width: 64,
                 height: 64,
-                decoration: BoxDecoration(color: p.raised, shape: BoxShape.circle),
-                child: Icon(icon, size: 30, color: p.muted),
+                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(18)),
+                child: Icon(icon, size: 28, color: p.muted),
               ),
               const SizedBox(height: 16),
-              Text(title, style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
+              Text(
+                title,
+                style: const TextStyle(fontFamily: serif, fontSize: 21, fontWeight: FontWeight.w500),
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 6),
               Text(
                 message,
@@ -122,7 +126,8 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// A flat circle with an icon, in a mini-app's colour.
+/// A mini-app's mark: a softly tinted rounded square with the icon drawn in the app's colour, rather than a
+/// saturated disc with a white glyph.
 class AppGlyph extends StatelessWidget {
   const AppGlyph({super.key, required this.icon, required this.color, this.size = 48});
   final IconData icon;
@@ -131,11 +136,18 @@ class AppGlyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final p = Palette.of(context);
+    // In the dark the colour is lifted a little so the icon still reads on charcoal.
+    final ink = dark ? Color.lerp(color, Colors.white, 0.35)! : color;
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      child: Icon(icon, color: Colors.white, size: size * 0.48),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(color.withValues(alpha: dark ? 0.22 : 0.12), p.surface),
+        borderRadius: BorderRadius.circular(size * 0.3),
+      ),
+      child: Icon(icon, color: ink, size: size * 0.46),
     );
   }
 }
@@ -152,9 +164,10 @@ class BigAmount extends StatelessWidget {
     final c = color ?? Palette.of(context).ink;
     final m = RegExp(r'^(.*?)([.,]\d{2})(\D*)$').firstMatch(text);
     final style = TextStyle(
+      fontFamily: serif,
       fontSize: size,
-      fontWeight: FontWeight.w700,
-      letterSpacing: -size * 0.03,
+      fontWeight: FontWeight.w500,
+      letterSpacing: -size * 0.02,
       color: c,
       height: 1.1,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -396,7 +409,7 @@ class PillToggle<T> extends StatelessWidget {
     return IntrinsicWidth(
       child: Container(
         padding: const EdgeInsets.all(3),
-        decoration: ShapeDecoration(color: p.raised, shape: const StadiumBorder()),
+        decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10)),
         child: Stack(
           children: [
             if (index >= 0)
@@ -409,7 +422,11 @@ class PillToggle<T> extends StatelessWidget {
                     widthFactor: 1 / n,
                     heightFactor: 1,
                     child: DecoratedBox(
-                      decoration: ShapeDecoration(color: p.ink, shape: const StadiumBorder()),
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.line),
+                      ),
                     ),
                   ),
                 ),
@@ -438,8 +455,8 @@ class PillToggle<T> extends StatelessWidget {
                                 style: TextStyle(
                                   fontFamily: 'Inter',
                                   fontSize: dense ? 14 : 14.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: i == index ? p.background : p.ink,
+                                  fontWeight: i == index ? FontWeight.w600 : FontWeight.w500,
+                                  color: i == index ? p.ink : p.muted,
                                 ),
                                 child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
                               ),

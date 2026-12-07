@@ -53,7 +53,7 @@ class RoundButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final String? tooltip;
 
-  /// Ink-filled, for the one prominent action.
+  /// Clay-filled, for the one prominent action.
   final bool filled;
 
   @override
@@ -66,12 +66,15 @@ class RoundButton extends StatelessWidget {
         onPressed: onPressed,
         icon: Icon(icon, size: 22),
         style: IconButton.styleFrom(
-          backgroundColor: filled ? p.ink : p.raised,
-          foregroundColor: filled ? p.background : p.ink,
+          backgroundColor: filled ? p.accent : Colors.transparent,
+          foregroundColor: filled ? p.onAccent : p.ink,
           fixedSize: const Size.square(44),
           minimumSize: const Size.square(44),
           padding: EdgeInsets.zero,
-          shape: const CircleBorder(),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: filled ? BorderSide.none : BorderSide(color: p.line),
+          ),
         ),
       ),
     );
@@ -116,8 +119,9 @@ class HubBar extends StatelessWidget implements PreferredSizeWidget {
         leading ??
         (canPop ? (route is PageRoute && route.fullscreenDialog ? const CloseButton() : const BackButton()) : null);
     final pushed = lead != null;
+    // Plain icons, no filled discs behind them: quieter, and closer to a page than to a widget kit.
     final buttonStyle = IconButton.styleFrom(
-      backgroundColor: p.raised,
+      backgroundColor: Colors.transparent,
       foregroundColor: p.ink,
       fixedSize: const Size.square(44),
       minimumSize: const Size.square(44),
@@ -146,8 +150,13 @@ class HubBar extends StatelessWidget implements PreferredSizeWidget {
             ? null
             : DefaultTextStyle.merge(
                 style: pushed
-                    ? const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.4)
-                    : const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.9),
+                    ? const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.2)
+                    : const TextStyle(
+                        fontFamily: serif,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.5,
+                      ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 child: title!,
@@ -168,7 +177,7 @@ class HubBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Pill tabs: the chosen one filled with the ink colour and inverse text, the others on the raised surface.
+/// Word tabs over a hairline: the chosen one in ink with a short clay underline, as on the study site.
 class PillTabs<T> extends StatelessWidget {
   const PillTabs({
     super.key,
@@ -185,46 +194,57 @@ class PillTabs<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: padding,
-        child: Row(
-          children: [
-            for (final (i, (v, label)) in options.indexed) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Semantics(
-                button: true,
-                selected: v == value,
-                child: Press(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      if (v == value) return;
-                      HapticFeedback.selectionClick();
-                      onChanged(v);
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      constraints: const BoxConstraints(minHeight: 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      alignment: Alignment.center,
-                      decoration: ShapeDecoration(color: v == value ? p.ink : p.raised, shape: const StadiumBorder()),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: v == value ? p.background : p.ink,
+    return Padding(
+      padding: EdgeInsets.only(left: padding.left, right: padding.right, bottom: padding.bottom),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: p.line)),
+        ),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.only(top: padding.top),
+            child: Row(
+              children: [
+                for (final (i, (v, label)) in options.indexed) ...[
+                  if (i > 0) const SizedBox(width: 22),
+                  Semantics(
+                    button: true,
+                    selected: v == value,
+                    child: Press(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (v == value) return;
+                          HapticFeedback.selectionClick();
+                          onChanged(v);
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          constraints: const BoxConstraints(minHeight: 44),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(color: v == value ? p.accent : Colors.transparent, width: 2),
+                            ),
+                          ),
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: v == value ? FontWeight.w600 : FontWeight.w500,
+                              color: v == value ? p.ink : p.muted,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-            ],
-          ],
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -245,7 +265,10 @@ class GroupCard extends StatelessWidget {
     final p = Palette.of(context);
     return Material(
       color: color ?? p.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: p.line),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -286,9 +309,10 @@ class GroupLabel extends StatelessWidget {
 
 /// Heavy, tight numerals for key numbers.
 TextStyle numeralStyle(double size, {Color? color}) => TextStyle(
+  fontFamily: serif,
   fontSize: size,
-  fontWeight: FontWeight.w800,
-  letterSpacing: -size * 0.04,
+  fontWeight: FontWeight.w500,
+  letterSpacing: -size * 0.02,
   height: 1.05,
   color: color,
   fontFeatures: const [FontFeature.tabularFigures()],
@@ -331,7 +355,7 @@ class GroupSection extends StatelessWidget {
         else
           Material(
             color: p.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             clipBehavior: Clip.antiAlias,
             child: child,
           ),

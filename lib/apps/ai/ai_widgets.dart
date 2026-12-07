@@ -30,7 +30,7 @@ class AiPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final fg = filled ? (color != null ? Colors.white : p.background) : p.ink;
+    final fg = filled ? (color != null ? Colors.white : p.onAccent) : p.ink;
     final enabled = onTap != null && !busy;
     return Semantics(
       button: true,
@@ -45,7 +45,10 @@ class AiPill extends StatelessWidget {
             child: Container(
               constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: ShapeDecoration(color: filled ? (color ?? p.ink) : p.raised, shape: const StadiumBorder()),
+              decoration: ShapeDecoration(
+                color: filled ? (color ?? p.accent) : p.raised,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

@@ -19,7 +19,10 @@ import 'shopping_model.dart';
 
 /// One list for everything, grouped by the shop where each item is cheapest.
 class ShoppingPage extends StatefulWidget {
-  const ShoppingPage({super.key});
+  const ShoppingPage({super.key, this.title});
+
+  /// Replaces the plain "Shopping" title, as Lists does with its To-do, Notes and Shopping switch.
+  final Widget? title;
 
   @override
   State<ShoppingPage> createState() => _ShoppingPageState();
@@ -354,7 +357,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
           });
         return Scaffold(
           appBar: HubBar(
-            title: const Text('Shopping'),
+            title: widget.title ?? const Text('Shopping'),
             actions: [
               IconButton(
                 tooltip: 'Which shop for what',
@@ -440,7 +443,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                           onPressed: _checking ? null : () => _bestPrices(items),
                           icon: _checking
                               ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Icon(Icons.auto_awesome_outlined, size: 18),
+                              : const Icon(Icons.chat_bubble_outline_rounded, size: 18),
                           label: const Text('Best prices'),
                         ),
                     ],

@@ -130,7 +130,7 @@ class _InvestingTabState extends State<InvestingTab> {
               ContentWidth(
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(20, 18, 12, 18),
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), color: const Color(0xFF2B4A73)),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: const Color(0xFF2B4A73)),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

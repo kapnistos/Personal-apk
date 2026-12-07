@@ -157,7 +157,7 @@ class _WorkLogCardState extends State<WorkLogCard> {
                 const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
+                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12)),
                   child: Text(
                     'In ${_month.year}: ${year.worked} ${year.worked == 1 ? 'day' : 'days'} worked'
                     '${yearHours.worked > 0 ? ' (${formatHours(yearHours.worked)} hours)' : ''}, '
@@ -335,7 +335,7 @@ class _HoursPanel extends StatelessWidget {
     final logged = m.expectedToDate > 0 || m.worked > 0;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -485,7 +485,7 @@ class _WeekRow extends StatelessWidget {
     }
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -619,7 +619,7 @@ class _Count extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minHeight: 76),
       padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
-      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1136,7 +1136,7 @@ class _JobSettingsSheetState extends State<_JobSettingsSheet> {
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

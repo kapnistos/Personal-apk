@@ -156,7 +156,7 @@ class AccountCard extends StatelessWidget {
     final next = state.recurring.where((s) => s.kind.sign < 0).firstOrNull;
     return Material(
       color: Color.lerp(color, Colors.black, 0.12),
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountPage(accountId: a.id))),

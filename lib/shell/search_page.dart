@@ -9,7 +9,7 @@ import '../apps/calendar/calendar_model.dart';
 import '../apps/calendar/event_editor.dart';
 import '../apps/habits/habits_page.dart';
 import '../apps/notes/notes_page.dart';
-import '../apps/shopping/shopping_page.dart';
+import '../apps/lists/lists_page.dart';
 import '../apps/spaces/space_page.dart';
 import '../apps/todo/todo_page.dart';
 import '../apps/wallet/subscriptions_page.dart';
@@ -248,9 +248,9 @@ class _SearchPageState extends State<SearchPage> {
             hintText: 'Search everything',
             prefixIcon: const Icon(Icons.search_rounded),
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
-            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
           ),
         ),
       ),
@@ -356,7 +356,7 @@ class _SearchPageState extends State<SearchPage> {
                             style: i.done ? TextStyle(color: p.muted, decoration: TextDecoration.lineThrough) : null,
                           ),
                           subtitle: i.store.isEmpty ? null : Text(i.store, style: TextStyle(color: p.muted)),
-                          onTap: () => _push(const ShoppingPage()),
+                          onTap: () => _push(const ListsPage(initial: ListsView.shopping)),
                         ),
                       ),
                   ]),

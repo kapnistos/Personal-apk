@@ -2,6 +2,27 @@
 
 Builds are numbered by the CI run. Notable changes, newest first.
 
+## December 2026
+
+### A calmer, hand-set look, and Shopping in Lists
+- **New look**: Hub now borrows the typography and colours of the owner's study site. Page titles, greetings and big
+  numbers are set in Source Serif 4 at a medium weight, the interface stays in Inter, and the ground is warm paper
+  (light) or charcoal (dark) with a clay accent. Cards are flat with a thin hairline instead of floating blocks,
+  tabs are words with a short clay underline instead of filled pills, app marks are softly tinted squares instead of
+  bright discs, the Home weather card is a plain paper card, icon buttons lost their grey circles, and the sparkle
+  icons are gone. Accent choices are now Clay, Sage, Plum, Ochre, Harbour and Ink; dark mode offers Charcoal or True
+  black. Everyone starts on Clay and Charcoal once; pick again under Me, Appearance.
+- **Lists**: Shopping now sits in Lists next to To-do and Notes: tap "Shopping" in the title. The Shopping tile on
+  Home and the Shopping widget open it there.
+- **Repeats keep their day**: a monthly task on the 31st comes back on the 28th in February and on the 31st again
+  in March (it used to stay on the 28th). Yearly tasks on 29 February work the same way. New: "Every two weeks".
+- **Quick add understands more**: "next friday", "next week", "next month", "in 3 days", "in 2 weeks",
+  "on the 15th" and "every other week".
+- **Midnight**: Habits, the Calendar's today marker, and the Habits and Countdown widgets move on to the new day by
+  themselves when they stay open over midnight.
+- **Weather**: removing a city can be undone for a few seconds, right in the city list.
+- **Calendar**: pull down on the day list or the agenda to fetch subscribed calendars again.
+
 ## November 2026
 
 ### Weather: a readable rain chart and correct numbers

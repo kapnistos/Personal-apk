@@ -71,11 +71,11 @@ class _ClaudePageState extends State<ClaudePage> {
           ContentWidth(
             child: Container(
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(22)),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.line)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const AppGlyph(icon: Icons.auto_awesome_rounded, color: TileColors.claude, size: 44),
+                  const AppGlyph(icon: Icons.chat_bubble_rounded, color: TileColors.claude, size: 44),
                   const SizedBox(height: 14),
                   Text('Ask Claude', style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 4),

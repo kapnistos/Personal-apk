@@ -478,7 +478,7 @@ class _BillStrip extends StatelessWidget {
                   width: 84,
                   margin: const EdgeInsets.symmetric(horizontal: 4),
                   padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
-                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(18)),
+                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -486,7 +486,7 @@ class _BillStrip extends StatelessWidget {
                         DateFormat.E().format(d),
                         style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w500),
                       ),
-                      Text('${d.day}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, height: 1.15)),
+                      Text('${d.day}', style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, height: 1.15)),
                       const Spacer(),
                       Text(
                         byDay[d]!.length == 1 ? byDay[d]!.first.sub.name : '${byDay[d]!.length} payments',

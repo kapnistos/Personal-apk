@@ -131,7 +131,7 @@ class _MailPageState extends State<MailPage> {
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                             child: Container(
                               padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(16)),
+                              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
                               child: Row(
                                 children: [
                                   Icon(Icons.error_outline_rounded, color: p.danger, size: 20),
@@ -297,7 +297,7 @@ class _MessagePageState extends State<_MessagePage> {
           if (text != null)
             IconButton(
               tooltip: 'Ask Claude about this email',
-              icon: const Icon(Icons.auto_awesome_outlined),
+              icon: const Icon(Icons.chat_bubble_outline_rounded),
               onPressed: () => ClaudeBridge.ask(
                 context,
                 'Summarise this email and suggest a short reply.\n\nFrom: ${item.sender}\nSubject: ${item.subject}\n\n'

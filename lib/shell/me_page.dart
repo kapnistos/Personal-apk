@@ -88,7 +88,7 @@ class MePage extends StatelessWidget {
                           for (final e in darkBackgrounds.entries)
                             ChoiceChip(
                               label: Text(e.value),
-                              selected: (s.raw(darkBackgroundKey) ?? 'black') == e.key,
+                              selected: (s.raw(darkBackgroundKey) ?? defaultDarkBackground) == e.key,
                               onSelected: (_) => s.setRaw(darkBackgroundKey, e.key),
                             ),
                         ],

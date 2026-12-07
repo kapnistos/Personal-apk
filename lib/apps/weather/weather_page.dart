@@ -239,7 +239,7 @@ class _NowCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(14),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -258,11 +258,12 @@ class _NowCard extends StatelessWidget {
               Text(
                 formatTemp(f.temperature, unit),
                 style: const TextStyle(
-                  fontSize: 80,
+                  fontFamily: serif,
+                  fontSize: 84,
                   height: 0.95,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w400,
                   color: white,
-                  letterSpacing: -4,
+                  letterSpacing: -3,
                 ),
               ),
               const Spacer(),
@@ -535,11 +536,34 @@ class _CityManagerState extends State<_CityManager> {
   bool _searching = false;
   String? _error;
 
+  /// The city just removed, offered back for a few seconds. Shown inside the sheet, because a snackbar would sit
+  /// behind it.
+  City? _removed;
+  Timer? _removedTimer;
+
   @override
   void dispose() {
     _debounce?.cancel();
+    _removedTimer?.cancel();
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _remove(City c) async {
+    await context.db.deleteCity(c.id);
+    _removedTimer?.cancel();
+    _removedTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => _removed = null);
+    });
+    if (mounted) setState(() => _removed = c);
+  }
+
+  Future<void> _undoRemove() async {
+    final c = _removed;
+    if (c == null) return;
+    _removedTimer?.cancel();
+    setState(() => _removed = null);
+    await context.db.restoreCity(c);
   }
 
   void _onChanged(String text) {
@@ -612,6 +636,22 @@ class _CityManagerState extends State<_CityManager> {
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
                 child: Text(_error!, style: TextStyle(color: p.danger)),
               ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              child: _removed == null
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 10, 12, 0),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text('${_removed!.name} removed', style: TextStyle(color: p.muted)),
+                          ),
+                          TextButton(onPressed: _undoRemove, child: const Text('Undo')),
+                        ],
+                      ),
+                    ),
+            ),
             Flexible(
               child: _controller.text.trim().length >= 2
                   ? ListView(
@@ -670,7 +710,7 @@ class _CityManagerState extends State<_CityManager> {
                               trailing: IconButton(
                                 tooltip: 'Remove',
                                 icon: const Icon(Icons.close_rounded),
-                                onPressed: () => db.deleteCity(c.id),
+                                onPressed: () => _remove(c),
                               ),
                             );
                           },

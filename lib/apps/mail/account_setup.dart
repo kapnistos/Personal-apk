@@ -842,7 +842,7 @@ class _MailAccountFormState extends State<MailAccountForm> {
     }.contains(kind);
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -975,14 +975,14 @@ class _DeviceCodeCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
       child: Column(
         children: [
           Text('Enter this code at ${code.url}', textAlign: TextAlign.center),
           const SizedBox(height: 8),
           SelectableText(
             code.userCode,
-            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: 4),
+            style: const TextStyle(fontFamily: serif, fontSize: 28, fontWeight: FontWeight.w500, letterSpacing: 4),
           ),
           const SizedBox(height: 4),
           Text('Copied. Waiting for you to approve…', style: TextStyle(color: p.muted, fontSize: 13.5)),

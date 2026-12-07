@@ -134,7 +134,7 @@ class _InternshipsPageState extends State<InternshipsPage> {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: Palette.of(context).surface,
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
                       children: [

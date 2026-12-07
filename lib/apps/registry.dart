@@ -11,7 +11,6 @@ import 'lists/lists_page.dart';
 import 'mail/mail_page.dart';
 import 'news/news_page.dart';
 import 'shopping/shopping_model.dart';
-import 'shopping/shopping_page.dart';
 import 'spaces/my_spaces.dart';
 import 'spaces/space_page.dart';
 import 'wallet/wallet_page.dart';
@@ -42,7 +41,7 @@ final _allApps = <MiniApp>[
   MiniApp(
     id: 'todo',
     title: 'Lists',
-    subtitle: 'To-do and notes',
+    subtitle: 'To-do, notes and shopping',
     icon: Icons.check_circle_rounded,
     color: TileColors.todo,
     builder: (_) => const ListsPage(),
@@ -61,7 +60,7 @@ final _allApps = <MiniApp>[
     subtitle: 'One list, sorted by the cheapest shop',
     icon: Icons.shopping_basket_rounded,
     color: shoppingColor,
-    builder: (_) => const ShoppingPage(),
+    builder: (_) => const ListsPage(initial: ListsView.shopping),
   ),
   MiniApp(
     id: 'habits',
@@ -131,7 +130,7 @@ final _allApps = <MiniApp>[
     id: 'claude',
     title: 'Claude',
     subtitle: 'Ask on your plan',
-    icon: Icons.auto_awesome_rounded,
+    icon: Icons.chat_bubble_rounded,
     color: TileColors.claude,
     builder: (_) => const ClaudePage(),
   ),

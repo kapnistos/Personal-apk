@@ -275,7 +275,7 @@ class _HeroShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: Palette.of(context).surface, borderRadius: BorderRadius.circular(28)),
+    decoration: BoxDecoration(color: Palette.of(context).surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: Palette.of(context).line)),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
@@ -327,9 +327,10 @@ class _Amount extends StatelessWidget {
     final p = Palette.of(context);
     final m = RegExp(r'^(.*?)([.,]\d{2})(\D*)$').firstMatch(text);
     final style = TextStyle(
+      fontFamily: serif,
       fontSize: 56,
-      fontWeight: FontWeight.w800,
-      letterSpacing: -2,
+      fontWeight: FontWeight.w400,
+      letterSpacing: -1.5,
       height: 1.1,
       color: color ?? p.ink,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -728,14 +729,14 @@ class WalletSection extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: p.ink),
+                  style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4, color: p.ink),
                 ),
               ),
               ?trailing,
             ],
           ),
         ),
-        Material(color: p.surface, borderRadius: BorderRadius.circular(24), clipBehavior: Clip.antiAlias, child: child),
+        Material(color: p.surface, borderRadius: BorderRadius.circular(14), clipBehavior: Clip.antiAlias, child: child),
       ],
     );
   }

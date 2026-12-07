@@ -94,12 +94,12 @@ void main() {
             await tap(find.descendant(of: find.byType(HomePage), matching: find.byType(CircleAvatar)).first);
             await settle(800);
             expect(find.text('Appearance'), findsOneWidget);
-            await tap(find.byTooltip('Pink'));
+            await tap(find.byTooltip('Plum'));
             await settle();
-            final pink = accentById('pink').forBrightness(mode == ThemeMode.dark ? Brightness.dark : Brightness.light);
+            final pink = accentById('plum').forBrightness(mode == ThemeMode.dark ? Brightness.dark : Brightness.light);
             expect(Palette.of(tester.element(find.text('Appearance'))).accent, pink);
-            await show(find.text('Dark grey'), MePage);
-            await tap(find.text('Dark grey'));
+            await show(find.text('True black'), MePage);
+            await tap(find.text('True black'));
             await settle();
             await show(find.text('Compact'), MePage);
             await tap(find.text('Compact'));

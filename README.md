@@ -43,7 +43,7 @@ your phone and PC to share data, one of your own computers acts as the server (s
 | **Lists: To-do** | Quick add in plain words ("gym friday 7pm every week !"), reminders with Done and Snooze from the notification, repeating tasks, smart groups. |
 | **Lists: Notes** | Coloured notes in a masonry grid, checklists you can tick from the preview, pinning, search. |
 | **Wallet** | Its own tab. What is left to spend this month and whether you are on track, a day-by-day strip with safe to spend today and where the month will end, recurring payments and income, bank cards with live balances, savings goals with on-track checks, an investment portfolio with live prices, year overview and CSV import/export. |
-| **Shopping** | Type everything in one line. Each item goes under the shop where it is usually cheapest, with an integrated AI price check against current offers. |
+| **Lists: Shopping** | Type everything in one line. Each item goes under the shop where it is usually cheapest, with an integrated AI price check against current offers. |
 | **Job / University / your own** | A space each: important dates with countdowns, meetings, a plan with progress, saved notes, links and files. Job adds a work log with hours worked or planned, contract hours, overtime or hours owed, and holidays left. Create your own spaces too. |
 | **News** | Headlines from public RSS feeds across General, Netherlands, Greece, Politics, AI, Tech, Investing, Economy, Sports and Science. Add any feed. |
 | **Mail** | Gmail, Outlook and Proton Mail (through Proton Mail Bridge) over IMAP/SMTP. |

@@ -117,8 +117,8 @@ class HubApp extends StatefulWidget {
 
 class _HubAppState extends State<HubApp> {
   late ThemeMode _mode = widget.settings.themeMode;
-  late String _accent = widget.settings.raw(accentKey) ?? 'blue';
-  late String _background = widget.settings.raw(darkBackgroundKey) ?? 'black';
+  late String _accent = widget.settings.raw(accentKey) ?? defaultAccent;
+  late String _background = widget.settings.raw(darkBackgroundKey) ?? defaultDarkBackground;
   late double _textSize = textSizeFactor(widget.settings.raw(textSizeKey));
 
   // buildTheme caches by its arguments, so these stay the same object until a colour changes.
@@ -140,8 +140,8 @@ class _HubAppState extends State<HubApp> {
   // Screens that read a setting redraw through Hub; the app itself only cares about the theme.
   void _settingsChanged() {
     final s = widget.settings;
-    final accent = s.raw(accentKey) ?? 'blue';
-    final background = s.raw(darkBackgroundKey) ?? 'black';
+    final accent = s.raw(accentKey) ?? defaultAccent;
+    final background = s.raw(darkBackgroundKey) ?? defaultDarkBackground;
     final textSize = textSizeFactor(s.raw(textSizeKey));
     if (s.themeMode == _mode && accent == _accent && background == _background && textSize == _textSize) return;
     setState(() {

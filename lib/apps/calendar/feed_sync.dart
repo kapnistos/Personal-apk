@@ -52,6 +52,20 @@ class FeedSync {
     return events.length;
   }
 
+  /// Syncs every subscribed calendar now, for pull to refresh. Returns the first problem, or null when all
+  /// went well (or there is nothing to sync).
+  Future<String?> syncAll(AppDatabase db) async {
+    String? problem;
+    for (final c in await db.feedCalendars()) {
+      try {
+        await sync(db, c);
+      } catch (e) {
+        problem ??= '$e';
+      }
+    }
+    return problem;
+  }
+
   /// Syncs feeds older than [maxAge]; errors are ignored here and shown on manual sync.
   Future<void> syncStale(AppDatabase db, {Duration maxAge = const Duration(hours: 1)}) async {
     for (final c in await db.feedCalendars()) {

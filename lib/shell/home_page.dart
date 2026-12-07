@@ -107,7 +107,11 @@ class _HomePageState extends State<HomePage> {
                 child: Container(
                   height: 48,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(24)),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: p.line),
+                  ),
                   child: Row(
                     children: [
                       Icon(Icons.search_rounded, color: p.muted, size: 22),
@@ -137,10 +141,10 @@ class _HomePageState extends State<HomePage> {
             child: Pressable(
               child: CircleAvatar(
                 radius: 24,
-                backgroundColor: p.accent,
+                backgroundColor: Color.alphaBlend(p.accent.withValues(alpha: 0.16), p.background),
                 child: Text(
                   name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                  style: TextStyle(color: p.onAccent, fontWeight: FontWeight.w700, fontSize: 19),
+                  style: TextStyle(fontFamily: serif, color: p.accent, fontWeight: FontWeight.w500, fontSize: 22),
                 ),
               ),
             ),
@@ -200,7 +204,7 @@ class _HomePageState extends State<HomePage> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.headlineMedium
-                        ?.copyWith(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.9, height: 1.15),
+                        ?.copyWith(fontSize: 32, letterSpacing: -0.6, height: 1.15),
                   ),
                 ],
               ),
@@ -386,7 +390,11 @@ class _RoundButton extends StatelessWidget {
             child: Container(
               width: 48,
               height: 48,
-              decoration: BoxDecoration(color: p.surface, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                color: p.surface,
+                shape: BoxShape.circle,
+                border: Border.all(color: p.line),
+              ),
               child: Icon(icon, color: p.ink, size: 23),
             ),
           ),
@@ -488,7 +496,7 @@ class _QuickAsk extends StatelessWidget {
       padding: const EdgeInsets.only(left: 16, right: 7),
       child: Row(
         children: [
-          Icon(Icons.auto_awesome_outlined, color: p.muted, size: 19),
+          Icon(Icons.add_rounded, color: p.muted, size: 21),
           const SizedBox(width: 10),
           Expanded(
             child: TextField(
@@ -574,11 +582,15 @@ class _TodayStrip extends StatelessWidget {
     final monthEnd = DateTime(now.year, now.month + 1);
     final currency = context.settings.currency;
     final target = int.tryParse(context.settings.raw(spendTargetKey) ?? '');
-    Widget gap() => Container(width: 1.5, color: p.background);
+    Widget gap() => Container(width: 1, color: p.line);
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: p.line),
+        ),
         child: ColoredBox(
           color: p.surface,
           child: IntrinsicHeight(
@@ -917,10 +929,11 @@ class _WeatherHeroCardState extends State<_WeatherHeroCard> with WidgetsBindingO
     final f = _f;
     final unit = context.settings.tempUnit;
     final today = f?.days.firstOrNull;
-    final night = f != null && !f.isDay;
     final rain = _rainLine(f);
-    const white = Colors.white;
-    final soft = white.withValues(alpha: 0.82);
+    // A paper card like the rest of Home: ink on white, the sky kept to the icons.
+    final p = Palette.of(context);
+    final white = p.ink;
+    final soft = p.muted;
 
     // The place's own clock, so a city in another time zone shows its next hours, not ours.
     final now = f?.localNow ?? DateTime.now();
@@ -944,14 +957,9 @@ class _WeatherHeroCardState extends State<_WeatherHeroCard> with WidgetsBindingO
           scale: 0.98,
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(28),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: night ? SkyColors.night : SkyColors.day,
-              ),
-              // A faint rim of light along the top edge, like glass catching the sky.
-              border: Border.all(color: white.withValues(alpha: 0.10), width: 1),
+              borderRadius: BorderRadius.circular(14),
+              color: p.surface,
+              border: Border.all(color: p.line),
             ),
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
             child: Column(
@@ -964,7 +972,7 @@ class _WeatherHeroCardState extends State<_WeatherHeroCard> with WidgetsBindingO
                         widget.city.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: white, fontSize: 17, fontWeight: FontWeight.w600),
+                        style: TextStyle(color: white, fontSize: 16, fontWeight: FontWeight.w500),
                       ),
                     ),
                     if (today != null)
@@ -986,11 +994,12 @@ class _WeatherHeroCardState extends State<_WeatherHeroCard> with WidgetsBindingO
                             alignment: Alignment.centerLeft,
                             child: Text(
                               f == null ? '--' : formatTemp(f.temperature, unit),
-                              style: const TextStyle(
+                              style: TextStyle(
+                                fontFamily: serif,
                                 color: white,
                                 fontSize: 72,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -3,
+                                fontWeight: FontWeight.w400,
+                                letterSpacing: -2,
                                 height: 1.1,
                               ),
                             ),
@@ -999,27 +1008,24 @@ class _WeatherHeroCardState extends State<_WeatherHeroCard> with WidgetsBindingO
                             f == null ? 'Loading' : WeatherCode.label(f.code),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: white, fontSize: 18, fontWeight: FontWeight.w600),
+                            style: TextStyle(color: white, fontSize: 17, fontWeight: FontWeight.w500),
                           ),
                           if (rain != null) ...[
                             const SizedBox(height: 12),
                             Container(
                               padding: const EdgeInsets.fromLTRB(11, 7, 14, 7),
-                              decoration: BoxDecoration(
-                                color: white.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
+                              decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(14)),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.water_drop_rounded, color: white, size: 15),
+                                  Icon(Icons.water_drop_rounded, color: white, size: 15),
                                   const SizedBox(width: 6),
                                   Flexible(
                                     child: Text(
                                       rain,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(color: white, fontSize: 14.5, fontWeight: FontWeight.w600),
+                                      style: TextStyle(color: white, fontSize: 14.5, fontWeight: FontWeight.w600),
                                     ),
                                   ),
                                 ],
@@ -1032,14 +1038,20 @@ class _WeatherHeroCardState extends State<_WeatherHeroCard> with WidgetsBindingO
                     if (f != null)
                       Padding(
                         padding: const EdgeInsets.only(left: 8),
-                        child: Icon(WeatherCode.icon(f.code, isDay: f.isDay), color: white, size: 76),
+                        child: Icon(
+                          WeatherCode.icon(f.code, isDay: f.isDay),
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFF8FA9CC)
+                              : TileColors.weather,
+                          size: 72,
+                        ),
                       ),
                   ],
                 ),
                 if (slots.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Container(height: 1, color: white.withValues(alpha: 0.2)),
+                    child: Container(height: 1, color: p.line),
                   ),
                   Row(
                     children: [
@@ -1049,8 +1061,8 @@ class _WeatherHeroCardState extends State<_WeatherHeroCard> with WidgetsBindingO
                             margin: const EdgeInsets.symmetric(horizontal: 2),
                             padding: const EdgeInsets.symmetric(vertical: 9),
                             decoration: BoxDecoration(
-                              color: i == wetAt ? white.withValues(alpha: 0.14) : null,
-                              borderRadius: BorderRadius.circular(16),
+                              color: i == wetAt ? p.raised : null,
+                              borderRadius: BorderRadius.circular(12),
                             ),
                             child: Column(
                               children: [
@@ -1072,7 +1084,7 @@ class _WeatherHeroCardState extends State<_WeatherHeroCard> with WidgetsBindingO
                                 Text(
                                   formatTemp(temp, unit),
                                   maxLines: 1,
-                                  style: const TextStyle(color: white, fontSize: 15, fontWeight: FontWeight.w600),
+                                  style: TextStyle(color: white, fontSize: 15, fontWeight: FontWeight.w600),
                                 ),
                               ],
                             ),
@@ -1117,7 +1129,7 @@ class _NoCityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final dim = Colors.white.withValues(alpha: 0.8);
     return Material(
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: Ink(
         decoration: const BoxDecoration(
@@ -1190,7 +1202,7 @@ class _WeatherGlanceCardState extends State<WeatherGlanceCard> with WidgetsBindi
     final dim = Colors.white.withValues(alpha: 0.8);
     final today = f?.days.firstOrNull;
     return Material(
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: Ink(
         decoration: BoxDecoration(
@@ -1625,7 +1637,7 @@ Future<void> pickVisibleApps(BuildContext context) async {
                 children: [
                   const Text(
                     'Apps on Home',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.4),
+                    style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
                   ),
                   const SizedBox(height: 4),
                   Text(

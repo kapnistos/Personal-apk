@@ -27,7 +27,6 @@ import 'package:hub/apps/habits/habits_page.dart';
 import 'package:hub/apps/mail/mail_page.dart';
 import 'package:hub/apps/lists/lists_page.dart';
 import 'package:hub/apps/shopping/shopping_model.dart';
-import 'package:hub/apps/shopping/shopping_page.dart';
 import 'package:hub/apps/wallet/subscriptions_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/apps/weather/weather_page.dart';
@@ -46,10 +45,20 @@ Future<void> loadFonts() async {
     inter.addFont(Future.value(ByteData.sublistView(File('assets/fonts/Inter-$w.otf').readAsBytesSync())));
   }
   await inter.load();
+  final serif = FontLoader('Source Serif');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+    serif.addFont(Future.value(ByteData.sublistView(File('assets/fonts/SourceSerif4-$w.ttf').readAsBytesSync())));
+  }
+  await serif.load();
   final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? '/opt/flutter';
   final icons = FontLoader('MaterialIcons')
-    ..addFont(Future.value(ByteData.sublistView(
-        File('$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf').readAsBytesSync())));
+    ..addFont(
+      Future.value(
+        ByteData.sublistView(
+          File('$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf').readAsBytesSync(),
+        ),
+      ),
+    );
   await icons.load();
 }
 
@@ -67,7 +76,13 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
   await settings.setRaw(
     AiSettings.openrouterModels,
     OpenRouterModel.encodeCache(const [
-      OpenRouterModel('anthropic/claude-haiku-4.5', 'Anthropic: Claude Haiku 4.5', context: 200000, inPrice: 1, outPrice: 5),
+      OpenRouterModel(
+        'anthropic/claude-haiku-4.5',
+        'Anthropic: Claude Haiku 4.5',
+        context: 200000,
+        inPrice: 1,
+        outPrice: 5,
+      ),
     ], DateTime.now()),
   );
   // Saved chats: the open one in Chat, and older ones in History for both modes.
@@ -80,11 +95,23 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
 
   await chat(false, 'shot-old-1', 24 * 9, const [
     SavedTurn('user', 'Explain entropy like I am revising for an exam'),
-    SavedTurn('assistant', 'Entropy measures how many ways energy can be spread out.', inputTokens: 420, outputTokens: 260, cost: 0.0017),
+    SavedTurn(
+      'assistant',
+      'Entropy measures how many ways energy can be spread out.',
+      inputTokens: 420,
+      outputTokens: 260,
+      cost: 0.0017,
+    ),
   ]);
   await chat(false, 'shot-old-2', 30, const [
     SavedTurn('user', 'Write a short reply to the landlord about the boiler'),
-    SavedTurn('assistant', 'Hi Mark, the boiler stopped again this morning. Could someone come by this week?', inputTokens: 380, outputTokens: 90, cost: 0.0008),
+    SavedTurn(
+      'assistant',
+      'Hi Mark, the boiler stopped again this morning. Could someone come by this week?',
+      inputTokens: 380,
+      outputTokens: 90,
+      cost: 0.0008,
+    ),
   ]);
   await chat(true, 'shot-agent-1', 3, const [
     SavedTurn('user', 'What subscriptions do I pay for?'),
@@ -129,18 +156,27 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
   final week = today.subtract(Duration(days: today.weekday - 1));
   final cals = await db.watchCalendars().first;
   final personal = cals[0].id, work = cals[1].id, study = cals[2].id;
-  Future<void> ev(int cal, String title, DateTime start, int minutes,
-      {String loc = '', String repeat = 'none', bool allDay = false}) async {
-    await db.saveEvent(EventsCompanion.insert(
-      calendarId: cal,
-      title: title,
-      start: start,
-      end: allDay ? start.add(const Duration(days: 1)) : start.add(Duration(minutes: minutes)),
-      location: Value(loc),
-      repeat: Value(repeat),
-      allDay: Value(allDay),
-      remindMinutes: const Value(15),
-    ));
+  Future<void> ev(
+    int cal,
+    String title,
+    DateTime start,
+    int minutes, {
+    String loc = '',
+    String repeat = 'none',
+    bool allDay = false,
+  }) async {
+    await db.saveEvent(
+      EventsCompanion.insert(
+        calendarId: cal,
+        title: title,
+        start: start,
+        end: allDay ? start.add(const Duration(days: 1)) : start.add(Duration(minutes: minutes)),
+        location: Value(loc),
+        repeat: Value(repeat),
+        allDay: Value(allDay),
+        remindMinutes: const Value(15),
+      ),
+    );
   }
 
   DateTime at(int day, int h, [int m = 0]) => week.add(Duration(days: day, hours: h, minutes: m));
@@ -164,24 +200,29 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
   final done = await db.addTodo('Reply to landlord');
   await db.setTodoDone(done, true);
 
-  await db.saveNote(title: 'App ideas', body: 'Widgets for the home screen. Share sheet into Notes. Dark mode schedule.');
+  await db.saveNote(
+    title: 'App ideas',
+    body: 'Widgets for the home screen. Share sheet into Notes. Dark mode schedule.',
+  );
   final pinned = await db.saveNote(
-      title: 'Wi-Fi and door codes', body: 'Home: see password manager\nBike shed: 4471\nGym locker: 18');
+    title: 'Wi-Fi and door codes',
+    body: 'Home: see password manager\nBike shed: 4471\nGym locker: 18',
+  );
   await db.setNotePinned(pinned, true);
   await db.saveNote(title: 'Thermodynamics', body: 'First law: dU = δQ − δW. Revise entropy examples before Friday.');
   await db.saveNote(title: 'Groceries', body: 'Oats, feta, tomatoes, olive oil, coffee beans');
 
   final month = DateTime(now.year, now.month);
   Future<void> e(EntryKind k, int cents, String cat, String note, int day, String account) => db.addEntry(
-        EntriesCompanion.insert(
-          amountCents: cents,
-          kind: k,
-          category: cat,
-          note: Value(note),
-          account: Value(account),
-          date: month.add(Duration(days: (day - 1).clamp(0, now.day - 1), hours: 12)),
-        ),
-      );
+    EntriesCompanion.insert(
+      amountCents: cents,
+      kind: k,
+      category: cat,
+      note: Value(note),
+      account: Value(account),
+      date: month.add(Duration(days: (day - 1).clamp(0, now.day - 1), hours: 12)),
+    ),
+  );
   await e(EntryKind.income, 245000, 'Salary', 'Monthly salary', 1, 'ABN AMRO');
   await e(EntryKind.expense, 6240, 'Groceries', 'Albert Heijn', 2, 'Revolut');
   await e(EntryKind.expense, 3480, 'Eating out', 'Thuisbezorgd', 4, 'Revolut');
@@ -204,23 +245,27 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
     ('Proton Unlimited', 11988, 'Software', 22, 12),
     ('Odido', 2500, 'Phone & internet', 18, 1),
   ]) {
-    await db.saveSubscription(SubscriptionsCompanion.insert(
-      name: name,
-      amountCents: cents,
-      kind: EntryKind.subscription,
-      category: cat,
-      account: Value(cat == 'Rent' ? 'ABN AMRO' : 'Revolut'),
-      periodMonths: Value(period),
-      nextDate: DateTime(now.year, now.month, day),
-    ));
+    await db.saveSubscription(
+      SubscriptionsCompanion.insert(
+        name: name,
+        amountCents: cents,
+        kind: EntryKind.subscription,
+        category: cat,
+        account: Value(cat == 'Rent' ? 'ABN AMRO' : 'Revolut'),
+        periodMonths: Value(period),
+        nextDate: DateTime(now.year, now.month, day),
+      ),
+    );
   }
-  await db.saveSubscription(SubscriptionsCompanion.insert(
-    name: 'Health insurance',
-    amountCents: 15100,
-    kind: EntryKind.tax,
-    category: 'Health insurance',
-    nextDate: DateTime(now.year, now.month, 25),
-  ));
+  await db.saveSubscription(
+    SubscriptionsCompanion.insert(
+      name: 'Health insurance',
+      amountCents: 15100,
+      kind: EntryKind.tax,
+      category: 'Health insurance',
+      nextDate: DateTime(now.year, now.month, 25),
+    ),
+  );
   await db.bookDueSubscriptions();
   final accounts = await db.watchAccounts().first;
   for (final (i, cents) in [(0, 184250), (1, 94271), (2, 61980)]) {
@@ -231,30 +276,60 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
   final spaces = await db.watchSpaces().first;
   final allCals = await db.watchCalendars().first;
   int space(String n) => spaces.firstWhere((x) => x.name == n).id;
-  Future<void> spaceEvent(String cal, String title, DateTime start, Duration len,
-          {bool allDay = false, String where = ''}) =>
-      db.saveEvent(EventsCompanion.insert(
-        calendarId: cal0(cal, allCals),
-        title: title,
-        start: start,
-        end: start.add(len),
-        allDay: Value(allDay),
-        location: Value(where),
-        remindMinutes: Value(allDay ? 900 : 15),
-      ));
-  await spaceEvent('Study', 'Thermodynamics exam', addDays(today, 6), const Duration(days: 1), allDay: true, where: 'Aula');
+  Future<void> spaceEvent(
+    String cal,
+    String title,
+    DateTime start,
+    Duration len, {
+    bool allDay = false,
+    String where = '',
+  }) => db.saveEvent(
+    EventsCompanion.insert(
+      calendarId: cal0(cal, allCals),
+      title: title,
+      start: start,
+      end: start.add(len),
+      allDay: Value(allDay),
+      location: Value(where),
+      remindMinutes: Value(allDay ? 900 : 15),
+    ),
+  );
+  await spaceEvent(
+    'Study',
+    'Thermodynamics exam',
+    addDays(today, 6),
+    const Duration(days: 1),
+    allDay: true,
+    where: 'Aula',
+  );
   await spaceEvent('Study', 'Lab report deadline', addDays(today, 12), const Duration(days: 1), allDay: true);
   await spaceEvent('Study', 'Resit window opens', addDays(today, 40), const Duration(days: 1), allDay: true);
-  await spaceEvent('Study', 'Fluid mechanics lecture', addDays(today, 1).add(const Duration(hours: 10, minutes: 45)),
-      const Duration(hours: 2), where: 'Atlas 0.710');
+  await spaceEvent(
+    'Study',
+    'Fluid mechanics lecture',
+    addDays(today, 1).add(const Duration(hours: 10, minutes: 45)),
+    const Duration(hours: 2),
+    where: 'Atlas 0.710',
+  );
   await spaceEvent('Study', 'Study group', addDays(today, 3).add(const Duration(hours: 14)), const Duration(hours: 2));
-  await spaceEvent('Study', 'Supervisor meeting', addDays(today, 2).add(const Duration(hours: 9, minutes: 30)),
-      const Duration(minutes: 45));
+  await spaceEvent(
+    'Study',
+    'Supervisor meeting',
+    addDays(today, 2).add(const Duration(hours: 9, minutes: 30)),
+    const Duration(minutes: 45),
+  );
   await spaceEvent('Work', 'Shift', addDays(today, 1).add(const Duration(hours: 17)), const Duration(hours: 5));
   // One space of the user's own, to show that spaces are not fixed.
   final gymCal = await db.saveCalendar(CalendarsCompanion.insert(name: 'Gym', color: 0xFF1F9D6B));
-  await db.saveSpace(SpacesCompanion.insert(
-      name: 'Gym', icon: const Value('sport'), color: 0xFF1F9D6B, calendarId: Value(gymCal), position: Value(spaces.length)));
+  await db.saveSpace(
+    SpacesCompanion.insert(
+      name: 'Gym',
+      icon: const Value('sport'),
+      color: 0xFF1F9D6B,
+      calendarId: Value(gymCal),
+      position: Value(spaces.length),
+    ),
+  );
   final uni = space('University');
   for (final (t, d, done) in [
     ('Revise chapter 4: entropy', 1, false),
@@ -265,15 +340,30 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
     final id = await db.addTodo(t, due: addDays(today, d), spaceId: uni);
     if (done) await db.setTodoDone(id, true);
   }
-  await db.saveSpaceItem(SpaceItemsCompanion.insert(
-      spaceId: uni, kind: 'link', title: const Value('Canvas course page'), url: const Value('https://canvas.tue.nl')));
-  await db.saveSpaceItem(SpaceItemsCompanion.insert(
-      spaceId: uni, kind: 'note', title: const Value('Exam rules'), body: const Value('Bring student card. Calculator allowed, no notes.')));
+  await db.saveSpaceItem(
+    SpaceItemsCompanion.insert(
+      spaceId: uni,
+      kind: 'link',
+      title: const Value('Canvas course page'),
+      url: const Value('https://canvas.tue.nl'),
+    ),
+  );
+  await db.saveSpaceItem(
+    SpaceItemsCompanion.insert(
+      spaceId: uni,
+      kind: 'note',
+      title: const Value('Exam rules'),
+      body: const Value('Bring student card. Calculator allowed, no notes.'),
+    ),
+  );
   for (var d = 1; d < now.day; d++) {
     final day = DateTime(now.year, now.month, d);
     if (day.weekday == DateTime.saturday) continue;
-    await db.setWorkDay(day, day.weekday == DateTime.sunday ? 'off' : (d == 9 ? 'sick' : (d == 16 ? 'holiday' : 'work')),
-        hours: day.weekday >= 6 ? null : const [8.0, 9.0, 8.5, 7.5, 8.0, 9.5][d % 6]);
+    await db.setWorkDay(
+      day,
+      day.weekday == DateTime.sunday ? 'off' : (d == 9 ? 'sick' : (d == 16 ? 'holiday' : 'work')),
+      hours: day.weekday >= 6 ? null : const [8.0, 9.0, 8.5, 7.5, 8.0, 9.5][d % 6],
+    );
   }
   // A few planned days ahead.
   for (var d = 1; d <= 4; d++) {
@@ -288,20 +378,30 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
     ('TNO', 'Energy systems intern', 'applied', null),
     ('Shell', 'Graduate internship', 'interview', null),
   ]) {
-    await db.saveApplication(ApplicationsCompanion.insert(
-      company: company,
-      role: Value(role),
-      location: const Value('Eindhoven'),
-      status: Value(status),
-      deadline: Value(deadline == null ? null : addDays(today, deadline)),
-      appliedAt: Value(status == 'applied' || status == 'interview' ? addDays(today, -9) : null),
-    ));
+    await db.saveApplication(
+      ApplicationsCompanion.insert(
+        company: company,
+        role: Value(role),
+        location: const Value('Eindhoven'),
+        status: Value(status),
+        deadline: Value(deadline == null ? null : addDays(today, deadline)),
+        appliedAt: Value(status == 'applied' || status == 'interview' ? addDays(today, -9) : null),
+      ),
+    );
   }
 
   // Savings and investing.
-  final fund = await db.saveGoal(SavingsGoalsCompanion.insert(name: 'Emergency fund', targetCents: 500000, color: 0xFF1F7A5A));
-  final trip = await db.saveGoal(SavingsGoalsCompanion.insert(
-      name: 'Summer in Greece', targetCents: 150000, color: 0xFF3A78C9, deadline: Value(DateTime(now.year + 1, 6, 15))));
+  final fund = await db.saveGoal(
+    SavingsGoalsCompanion.insert(name: 'Emergency fund', targetCents: 500000, color: 0xFF1F7A5A),
+  );
+  final trip = await db.saveGoal(
+    SavingsGoalsCompanion.insert(
+      name: 'Summer in Greece',
+      targetCents: 150000,
+      color: 0xFF3A78C9,
+      deadline: Value(DateTime(now.year + 1, 6, 15)),
+    ),
+  );
   await db.addMove(fund, 250000, note: 'Start', date: DateTime(now.year, now.month - 2, 3));
   await db.addMove(fund, 30000, date: DateTime(now.year, now.month, 2));
   await db.addMove(trip, 42000, date: DateTime(now.year, now.month, 2));
@@ -310,7 +410,8 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
     ('iShares Core MSCI EM', 'EMIM.AS', 'etf', 60.0, 180000, 31.95),
     ('Bitcoin', 'BTC-EUR', 'crypto', 0.021, 120000, 61250.0),
   ]) {
-    await db.saveHolding(HoldingsCompanion.insert(
+    await db.saveHolding(
+      HoldingsCompanion.insert(
         name: name,
         symbol: Value(sym),
         kind: Value(kind),
@@ -318,15 +419,29 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
         investedCents: invested,
         price: price,
         priceAt: Value(now.subtract(const Duration(minutes: 20))),
-        account: Value(kind == 'crypto' ? 'Revolut' : 'DEGIRO')));
+        account: Value(kind == 'crypto' ? 'Revolut' : 'DEGIRO'),
+      ),
+    );
   }
 
   // Shopping.
   for (final (name, qty) in [
-    ('Pasta', '2x'), ('Deodorant', ''), ('Toilet paper', '24'), ('Feta', ''), ('Tomatoes', '1kg'),
-    ('Oat milk', '2l'), ('Chicken thighs', ''), ('Batteries AA', ''), ('Coffee beans', ''),
+    ('Pasta', '2x'),
+    ('Deodorant', ''),
+    ('Toilet paper', '24'),
+    ('Feta', ''),
+    ('Tomatoes', '1kg'),
+    ('Oat milk', '2l'),
+    ('Chicken thighs', ''),
+    ('Batteries AA', ''),
+    ('Coffee beans', ''),
   ]) {
-    await db.addShoppingItem(name, quantity: qty, category: categorize(name), store: suggestStore(name, defaultCheapest, {}));
+    await db.addShoppingItem(
+      name,
+      quantity: qty,
+      category: categorize(name),
+      store: suggestStore(name, defaultCheapest, {}),
+    );
   }
 
   // News.
@@ -393,10 +508,19 @@ Future<void> seed(AppDatabase db, AppSettings settings) async {
     fetchedAt: DateTime.now(),
   )..source = 'Open-Meteo';
   final n0 = DateTime(now.year, now.month, now.day, now.hour, now.minute - now.minute % 5);
-  final n = Nowcast(source: 'Buienradar + Open-Meteo', radarUntil: n0.add(const Duration(minutes: 120)), points: [
-    for (var i = 0; i < 24; i++) RainPoint(n0.add(Duration(minutes: 5 * i)), i < 7 ? 0 : (i < 15 ? 0.4 + (i - 7) * 0.35 : 3.2 - (i - 15) * 0.4).clamp(0.0, 9.0).toDouble()),
-    for (var i = 1; i <= 8; i++) RainPoint(n0.add(Duration(minutes: 105 + 15 * i)), [0.0, 0.0, 0.6, 1.4, 0.9, 0.3, 0.0, 0.0][i - 1]),
-  ]);
+  final n = Nowcast(
+    source: 'Buienradar + Open-Meteo',
+    radarUntil: n0.add(const Duration(minutes: 120)),
+    points: [
+      for (var i = 0; i < 24; i++)
+        RainPoint(
+          n0.add(Duration(minutes: 5 * i)),
+          i < 7 ? 0 : (i < 15 ? 0.4 + (i - 7) * 0.35 : 3.2 - (i - 15) * 0.4).clamp(0.0, 9.0).toDouble(),
+        ),
+      for (var i = 1; i <= 8; i++)
+        RainPoint(n0.add(Duration(minutes: 105 + 15 * i)), [0.0, 0.0, 0.6, 1.4, 0.9, 0.3, 0.0, 0.0][i - 1]),
+    ],
+  );
   WeatherService.instance.seed(52.37403, 4.88969, f, n);
 }
 
@@ -478,16 +602,38 @@ void main() {
     'news': () => const NewsPage(),
     'savings': () => const WalletPage(initialTab: 1),
     'investing': () => const WalletPage(initialTab: 2),
-    'shopping': () => const ShoppingPage(),
+    'shopping': () => const ListsPage(initial: ListsView.shopping),
     'dashboard': null,
   };
 
-  for (final (device, size, dpr) in [('phone', const Size(1080, 2340), 2.625), ('desktop', const Size(1440, 900), 1.0)]) {
+  for (final (device, size, dpr) in [
+    ('phone', const Size(1080, 2340), 2.625),
+    ('desktop', const Size(1440, 900), 1.0),
+  ]) {
     for (final dark in [false, true]) {
       for (final e in shots.entries) {
         if (device == 'desktop' && !['home', 'calendar', 'wallet', 'weather'].contains(e.key)) continue;
         if (e.key == 'dashboard' && device == 'desktop') continue;
-        if (dark && !['home', 'weather', 'calendar', 'calendar-event', 'calendar-new', 'wallet', 'todo', 'subscriptions', 'dashboard', 'me', 'ai', 'chat', 'history', 'agent', 'savings'].contains(e.key)) continue;
+        if (dark &&
+            ![
+              'home',
+              'weather',
+              'calendar',
+              'calendar-event',
+              'calendar-new',
+              'wallet',
+              'todo',
+              'subscriptions',
+              'dashboard',
+              'me',
+              'ai',
+              'chat',
+              'history',
+              'agent',
+              'savings',
+            ].contains(e.key)) {
+          continue;
+        }
         testWidgets('$device ${dark ? 'dark' : 'light'} ${e.key}', (tester) async {
           // The whole home screen, top to bottom.
           tester.view.physicalSize = e.key == 'dashboard' ? Size(size.width, 7200) : size;

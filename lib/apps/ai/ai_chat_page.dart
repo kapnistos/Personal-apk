@@ -855,7 +855,7 @@ class _Composer extends StatelessWidget {
     final p = Palette.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(26)),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.line)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -924,11 +924,11 @@ class _Empty extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppGlyph(icon: agent ? Icons.support_agent_rounded : Icons.auto_awesome_rounded, color: aiColor, size: 52),
+          AppGlyph(icon: agent ? Icons.support_agent_rounded : Icons.chat_bubble_rounded, color: aiColor, size: 52),
           const SizedBox(height: 16),
           Text(
             agent ? 'Ask your Hub' : 'Ask anything',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+            style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: 6),
           Text(
@@ -1032,7 +1032,7 @@ class _Bubble extends StatelessWidget {
             Container(
               constraints: const BoxConstraints(maxWidth: 560),
               padding: mine ? const EdgeInsets.symmetric(horizontal: 16, vertical: 11) : EdgeInsets.zero,
-              decoration: mine ? BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(22)) : null,
+              decoration: mine ? BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(14)) : null,
               child: answer
                   ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.raised))
                   : SelectableText(turn.text, style: style),
@@ -1218,7 +1218,7 @@ class _ActionCard extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: danger && state == null ? Color.alphaBlend(p.danger.withValues(alpha: 0.07), p.surface) : p.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(14),
         border: danger && state == null ? Border.all(color: p.danger.withValues(alpha: 0.35)) : null,
       ),
       child: LayoutBuilder(

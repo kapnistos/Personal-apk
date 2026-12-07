@@ -607,7 +607,8 @@ int? _weekday(String w) {
   return null;
 }
 
-/// Understands trailing words like "tomorrow", "fri 18:00", "at 9am", "every week" and "!".
+/// Understands trailing words like "tomorrow", "fri 18:00", "at 9am", "every week" and "!", and also
+/// "next friday", "next week", "in 3 days", "in 2 weeks", "on the 15th" and "every other week".
 QuickTask parseQuickTask(String input, {DateTime? now}) {
   final clock = now ?? DateTime.now();
   final today = dateOnly(clock);
@@ -620,6 +621,8 @@ QuickTask parseQuickTask(String input, {DateTime? now}) {
   while (words.length > 1) {
     final w = words.last.toLowerCase();
     final prev = words.length > 2 ? words[words.length - 2].toLowerCase() : null;
+    final prev2 = words.length > 3 ? words[words.length - 3].toLowerCase() : null;
+    final ordinal = RegExp(r'^(\d{1,2})(st|nd|rd|th)$').firstMatch(w);
     if (w == '!' && !important) {
       important = true;
     } else if (time == null && _time(w) != null) {
@@ -628,6 +631,53 @@ QuickTask parseQuickTask(String input, {DateTime? now}) {
     } else if (time == null && prev == 'at' && RegExp(r'^\d{1,2}$').hasMatch(w) && int.parse(w) < 24) {
       time = (int.parse(w), 0);
       words.removeLast();
+    } else if (repeat == 'none' &&
+        prev2 == 'every' &&
+        (prev == 'other' || prev == '2') &&
+        (w == 'week' || w == 'weeks')) {
+      // "every other week", "every 2 weeks"
+      repeat = 'biweekly';
+      words.removeLast();
+      words.removeLast();
+    } else if (day == null && prev2 == 'in' && prev != null && RegExp(r'^\d{1,3}$').hasMatch(prev)) {
+      // "in 3 days", "in 2 weeks", "in 1 month"
+      final n = int.parse(prev);
+      final d = switch (w) {
+        'day' || 'days' => addDays(today, n),
+        'week' || 'weeks' => addDays(today, 7 * n),
+        'month' || 'months' => addMonths(today, n),
+        _ => null,
+      };
+      if (d == null) break;
+      day = d;
+      words.removeLast();
+      words.removeLast();
+    } else if (day == null && prev == 'next' && (_weekday(w) != null || w == 'week' || w == 'month')) {
+      // "next friday" is that day in next week; "next week" its Monday; "next month" its first day.
+      final monday = addDays(today, 8 - today.weekday);
+      day = switch (w) {
+        'week' => monday,
+        'month' => DateTime(today.year, today.month + 1),
+        _ => addDays(monday, _weekday(w)! - 1),
+      };
+      words.removeLast();
+    } else if (day == null && ordinal != null && int.parse(ordinal[1]!) >= 1 && int.parse(ordinal[1]!) <= 31) {
+      // "the 15th": this month's, or next month's once it has passed. A short month uses its last day.
+      final n = int.parse(ordinal[1]!);
+      DateTime inMonth(DateTime m) {
+        final last = DateTime(m.year, m.month + 1, 0).day;
+        return DateTime(m.year, m.month, n > last ? last : n);
+      }
+
+      var d = inMonth(today);
+      if (d.isBefore(today)) d = inMonth(DateTime(today.year, today.month + 1));
+      day = d;
+      if (prev == 'the' && words.length > 2) {
+        words.removeLast();
+        if (prev2 == 'on' && words.length > 2) words.removeLast();
+      } else if (prev == 'on' && words.length > 2) {
+        words.removeLast();
+      }
     } else if (repeat == 'none' && prev == 'every' && (day == null || _weekday(w) == null)) {
       final wd = _weekday(w);
       final r = switch (w) {
@@ -785,14 +835,17 @@ class _QuickAddState extends State<_QuickAdd> {
                     decoration: InputDecoration(
                       hintText: 'Add a task',
                       prefixIcon: const Icon(Icons.add_rounded),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: p.line),
+                      ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(28),
-                        borderSide: BorderSide.none,
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: p.line),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(28),
-                        borderSide: BorderSide(color: p.accent, width: 1.5),
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: p.accent, width: 1.2),
                       ),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                     ),

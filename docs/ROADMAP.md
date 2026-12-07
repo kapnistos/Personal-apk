@@ -3,6 +3,16 @@
 What to work on next, most valuable first. Reliability comes before new features: an app you open twenty times
 a day has to be right every time. Each item says why it matters and roughly how big it is (S, M or L).
 
+## Done in December 2026
+
+- Monthly and yearly repeats keep their day of the month (a new `repeat_day` column, schema 8), plus "every two
+  weeks".
+- Habits, the Calendar's today marker and the Habits and Countdown widgets follow the clock over midnight.
+- Undo for removing a city, shown inside the city sheet.
+- Quick add understands "next friday", "next week", "next month", "in 3 days", "on the 15th" and "every other week".
+- Pull to refresh for subscribed calendars.
+- Shopping moved into Lists; a calmer look with Source Serif 4 titles, warm paper colours and hairline cards.
+
 ## Done in the last quality pass
 
 - Home's date, greeting and Today strip ("Next up", "Due today") keep up with the clock. Before, they stayed on
@@ -23,12 +33,6 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Next: reliability (do these first)
 
-1. **Monthly and yearly repeats drift (M).** A task due on the 31st that repeats monthly moves to the 28th in
-   February and stays on the 28th after that. The fix is to keep the original day of the month and use it for
-   each new date. Old tasks need a migration, so plan it with the next schema change.
-2. **Pages that stay open over midnight (S).** Habits, the Calendar's "today" marker and the dashboard's habit
-   and countdown widgets work out "today" once, when they are built. Wrap them in `ClockBuilder` the way Home
-   now is.
 3. **Saving drafts in other editors (S).** The task, event and space-item sheets keep what you typed when you
    close them, but not when the phone closes the app in the background. Use the same save-on-pause as the note
    editor.
@@ -41,13 +45,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Then: everyday comfort
 
-6. **Pull to refresh everywhere it makes sense (S).** Calendar (subscribed calendars), Shopping (prices) and
-   Spaces should refresh on pull, as News and Weather do.
-7. **Undo for removing a city (S).** Tasks, notes, habits, shopping and space items can be undone. A city in
-   Weather goes with one tap on its cross and can't be brought back. The city list is a sheet, so the Undo bar
-   has to show above it.
-8. **Quick add that understands more (M).** "next friday", "in 3 days", "every other week" and "the 15th" in
-   To-do quick add, and the same parser for calendar quick create.
+6. **Pull to refresh everywhere it makes sense (S).** Calendar is done; Shopping (prices) and Spaces should
+   refresh on pull too.
 9. **Notes: checklist reordering and archive (M).** Drag checklist lines, and archive a note instead of
    deleting it.
 10. **Search: jump to a result's place (S).** Open the calendar on the event's day, or the space tab the item
