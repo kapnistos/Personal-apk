@@ -1,0 +1,776 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+
+import '../db/database.dart';
+import '../format.dart';
+import 'forecast.dart';
+import 'fx.dart' show dayKey;
+import 'transfers.dart';
+
+/// Read-only JSON-RPC 2.0 Model Context Protocol (MCP) server exposing Ember's
+/// local finance database (`entries`, `accounts`, `subscriptions`, `budgets`,
+/// `broker_positions`, `invest_activity`, `portfolio_snapshots`, `fin_connections`,
+/// `sync_runs`, and `settings`).
+///
+/// Strictly read-only: makes no bank/broker network calls, performs no writes, and
+/// never accesses or returns API keys, PEM files, or session tokens.
+class EmberFinanceMcpServer {
+  EmberFinanceMcpServer(this.db, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+
+  final AppDatabase db;
+  final DateTime Function() _now;
+
+  static const serverName = 'ember-finance';
+  static const serverVersion = '1.0.0';
+  static const defaultProtocolVersion = '2024-11-05';
+
+  static final List<Map<String, dynamic>> _toolDefinitions = [
+    {
+      'name': 'get_overview',
+      'description':
+          'Get monthly income, transfer-adjusted spending, net cash flow, account balances, '
+          'savings, investments, and spending target progress.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'month': {'type': 'string', 'description': 'Optional month in YYYY-MM format (defaults to current month).'},
+        },
+        'additionalProperties': false,
+      },
+    },
+    {
+      'name': 'list_accounts',
+      'description': 'List all bank, savings, card, and broker accounts with current balances and currencies.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'additionalProperties': false,
+      },
+    },
+    {
+      'name': 'list_transactions',
+      'description': 'Search and filter wallet transactions across all accounts.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'from': {'type': 'string', 'description': 'Inclusive start date (YYYY-MM-DD).'},
+          'to': {'type': 'string', 'description': 'Inclusive end date (YYYY-MM-DD).'},
+          'account': {'type': 'string', 'description': 'Filter by account name.'},
+          'category': {'type': 'string', 'description': 'Filter by category.'},
+          'kind': {'type': 'string', 'description': 'expense, income, subscription, tax, or transfer.'},
+          'query': {'type': 'string', 'description': 'Search text for note, counterparty, category, or account.'},
+          'exclude_transfers': {
+            'type': 'boolean',
+            'description': 'Exclude own-account transfers detected across accounts.',
+          },
+          'limit': {'type': 'integer', 'description': 'Maximum transactions to return (1-500, default 50).'},
+        },
+        'additionalProperties': false,
+      },
+    },
+    {
+      'name': 'spending_by_category',
+      'description': 'Get transfer-adjusted spending totals grouped by category for a month or date range.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'month': {'type': 'string', 'description': 'Optional month in YYYY-MM format.'},
+          'from': {'type': 'string', 'description': 'Optional inclusive start date (YYYY-MM-DD).'},
+          'to': {'type': 'string', 'description': 'Optional inclusive end date (YYYY-MM-DD).'},
+        },
+        'additionalProperties': false,
+      },
+    },
+    {
+      'name': 'list_budgets',
+      'description': 'List monthly spending target and per-category budgets with 80%/100% alert status.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'month': {'type': 'string', 'description': 'Optional month in YYYY-MM format (defaults to current month).'},
+        },
+        'additionalProperties': false,
+      },
+    },
+    {
+      'name': 'list_recurring',
+      'description': 'List configured recurring payments and recurring patterns detected from transaction history.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'additionalProperties': false,
+      },
+    },
+    {
+      'name': 'get_portfolio',
+      'description':
+          'Get broker positions, manual holdings, latest portfolio snapshot, recent investment activity, '
+          'and Time-Weighted Return (TWR) when snapshot history is available.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'additionalProperties': false,
+      },
+    },
+    {
+      'name': 'get_cashflow_forecast',
+      'description': 'Project monthly income, recurring bills, average discretionary spend, and ending balance.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'months': {'type': 'integer', 'description': 'Number of months to project (1-3, default 3).'},
+        },
+        'additionalProperties': false,
+      },
+    },
+    {
+      'name': 'get_sync_status',
+      'description': 'Get non-secret status of bank/broker connections and recent finance sync runs.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'additionalProperties': false,
+      },
+    },
+  ];
+
+  /// Handles a single decoded JSON-RPC 2.0 message. Returns `null` for notifications.
+  Future<Map<String, dynamic>?> handleRequest(Map<String, dynamic> req) async {
+    final hasId = req.containsKey('id') && req['id'] != null;
+    final id = req['id'];
+    final method = req['method'] as String?;
+    final params = (req['params'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+
+    if (method == null || method.isEmpty) {
+      return hasId ? _error(id, -32600, 'Invalid Request: missing method') : null;
+    }
+
+    switch (method) {
+      case 'initialize':
+        final requestedProtocol = params['protocolVersion'] as String?;
+        return _result(id, {
+          'protocolVersion': (requestedProtocol != null && requestedProtocol.isNotEmpty)
+              ? requestedProtocol
+              : defaultProtocolVersion,
+          'capabilities': {
+            'tools': {'listChanged': false},
+          },
+          'serverInfo': {'name': serverName, 'version': serverVersion},
+        });
+      case 'notifications/initialized':
+      case 'initialized':
+        return hasId ? _result(id, <String, dynamic>{}) : null;
+      case 'ping':
+        return hasId ? _result(id, <String, dynamic>{}) : null;
+      case 'tools/list':
+        return _result(id, {'tools': _toolDefinitions});
+      case 'tools/call':
+        final name = params['name'] as String?;
+        final args = (params['arguments'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+        if (name == null || name.isEmpty) {
+          return _error(id, -32602, 'Missing tool name');
+        }
+        try {
+          final payload = await _callTool(name, args);
+          return _result(id, {
+            'content': [
+              {'type': 'text', 'text': const JsonEncoder.withIndent('  ').convert(payload)},
+            ],
+            'isError': false,
+          });
+        } on _UnknownToolException catch (e) {
+          return _result(id, {
+            'content': [
+              {'type': 'text', 'text': e.message},
+            ],
+            'isError': true,
+          });
+        } on ArgumentError catch (e) {
+          return _result(id, {
+            'content': [
+              {'type': 'text', 'text': 'Invalid arguments: ${e.message}'},
+            ],
+            'isError': true,
+          });
+        }
+      default:
+        if (!hasId) return null;
+        return _error(id, -32601, 'Method not found: $method');
+    }
+  }
+
+  /// Runs the newline-delimited JSON-RPC 2.0 loop over stdio.
+  Future<void> serveStdio({Stream<List<int>>? input, IOSink? output}) async {
+    final inStream = input ?? stdin;
+    final outSink = output ?? stdout;
+    final lines = inStream.transform(utf8.decoder).transform(const LineSplitter());
+
+    await for (final raw in lines) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      Map<String, dynamic>? response;
+      try {
+        final decoded = jsonDecode(line);
+        if (decoded is! Map) {
+          response = _error(null, -32600, 'Invalid Request: expected JSON object');
+        } else {
+          response = await handleRequest(decoded.cast<String, dynamic>());
+        }
+      } on FormatException catch (e) {
+        response = _error(null, -32700, 'Parse error: ${e.message}');
+      } catch (e) {
+        response = _error(null, -32603, 'Internal error: $e');
+      }
+      if (response != null) {
+        outSink.writeln(jsonEncode(response));
+      }
+    }
+  }
+
+  Map<String, dynamic> _result(dynamic id, Map<String, dynamic> result) => {
+    'jsonrpc': '2.0',
+    'id': id,
+    'result': result,
+  };
+
+  Map<String, dynamic> _error(dynamic id, int code, String message) => {
+    'jsonrpc': '2.0',
+    'id': id,
+    'error': {'code': code, 'message': message},
+  };
+
+  Future<Map<String, dynamic>> _callTool(String name, Map<String, dynamic> args) async {
+    return switch (name) {
+      'get_overview' => _getOverview(args),
+      'list_accounts' => _listAccounts(),
+      'list_transactions' => _listTransactions(args),
+      'spending_by_category' => _spendingByCategory(args),
+      'list_budgets' => _listBudgets(args),
+      'list_recurring' => _listRecurring(),
+      'get_portfolio' => _getPortfolio(),
+      'get_cashflow_forecast' => _getCashflowForecast(args),
+      'get_sync_status' => _getSyncStatus(),
+      _ => throw _UnknownToolException('Unknown tool: $name'),
+    };
+  }
+
+  DateTime _parseMonth(String? raw) {
+    final now = _now();
+    if (raw == null || raw.trim().isEmpty) return DateTime(now.year, now.month);
+    final m = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(raw.trim());
+    if (m == null) throw ArgumentError('month must be YYYY-MM');
+    final year = int.parse(m[1]!);
+    final month = int.parse(m[2]!);
+    if (month < 1 || month > 12) throw ArgumentError('month out of range (1-12)');
+    return DateTime(year, month);
+  }
+
+  DateTime _parseDay(String raw, String field) {
+    final d = DateTime.tryParse(raw.trim());
+    if (d == null) throw ArgumentError('$field must be YYYY-MM-DD');
+    return dateOnly(d);
+  }
+
+  int _signedCents(Entry e) => switch (e.kind) {
+    EntryKind.income => e.amountCents,
+    EntryKind.transfer => 0,
+    _ => -e.amountCents,
+  };
+
+  int _computedAccountBalance(Account a, List<Entry> accountEntries, DateTime now) {
+    var bal = a.balanceCents;
+    if (a.balanceAt == null) return bal;
+    for (final e in accountEntries) {
+      if (e.date.isAfter(a.balanceAt!) && !e.date.isAfter(now)) {
+        bal += _signedCents(e);
+      }
+    }
+    return bal;
+  }
+
+  Future<Map<String, dynamic>> _getOverview(Map<String, dynamic> args) async {
+    final now = _now();
+    final month = _parseMonth(args['month'] as String?);
+    final nextMonth = DateTime(month.year, month.month + 1);
+    final settings = await db.readSettings();
+    final currency = settings['currency'] ?? 'EUR';
+    final targetCents = int.tryParse(settings['wallet.target'] ?? '');
+
+    final accounts = await db.select(db.accounts).get();
+    final allEntries = await db.select(db.entries).get();
+    final goals = await db.select(db.savingsGoals).get();
+    final moves = await db.select(db.savingsMoves).get();
+    final holdings = await db.select(db.holdings).get();
+
+    final paddedStart = addDays(month, -3);
+    final paddedEnd = addDays(nextMonth, 3);
+    final windowEntries = allEntries
+        .where((e) => !e.date.isBefore(paddedStart) && e.date.isBefore(paddedEnd))
+        .toList();
+    final transfers = detectTransfers(windowEntries);
+    final monthEntries = windowEntries.where((e) => !e.date.isBefore(month) && e.date.isBefore(nextMonth)).toList();
+
+    var incomeCents = 0;
+    var expenseCents = 0;
+    var excludedTransfers = 0;
+    for (final e in monthEntries) {
+      if (e.kind == EntryKind.transfer || transfers.matchedIds.contains(e.id)) {
+        excludedTransfers++;
+        continue;
+      }
+      if (e.kind == EntryKind.income) {
+        incomeCents += e.amountCents;
+      } else {
+        expenseCents += e.amountCents;
+      }
+    }
+
+    final byAccount = <String, List<Entry>>{};
+    for (final e in allEntries) {
+      (byAccount[e.account.trim().toLowerCase()] ??= []).add(e);
+    }
+
+    var cashAccountsCents = 0;
+    var brokerAccountsCents = 0;
+    for (final a in accounts) {
+      if (a.balanceAt == null) continue;
+      final bal = _computedAccountBalance(a, byAccount[a.name.trim().toLowerCase()] ?? const [], now);
+      if (a.kind == 'broker') {
+        brokerAccountsCents += bal;
+      } else {
+        cashAccountsCents += bal;
+      }
+    }
+
+    final boughtGoalIds = {
+      for (final g in goals)
+        if (g.purpose == 'purchase' && g.doneAt != null) g.id,
+    };
+    final savingsCents = moves.where((m) => !boughtGoalIds.contains(m.goalId)).fold<int>(0, (s, m) => s + m.amountCents);
+    final manualHoldingsCents = holdings.fold<int>(0, (s, h) => s + (h.units * h.price * 100).round());
+    final investmentsCents = manualHoldingsCents + brokerAccountsCents;
+
+    return {
+      'currency': currency,
+      'month': '${month.year.toString().padLeft(4, '0')}-${month.month.toString().padLeft(2, '0')}',
+      'monthlyIncomeCents': incomeCents,
+      'monthlySpendingCents': expenseCents,
+      'monthlyNetCents': incomeCents - expenseCents,
+      'excludedTransferEntries': excludedTransfers,
+      'spendingTargetCents': targetCents,
+      'netWorth': {
+        'cashAccountsCents': cashAccountsCents,
+        'savingsGoalsCents': savingsCents,
+        'investmentsCents': investmentsCents,
+        'totalCents': cashAccountsCents + savingsCents + investmentsCents,
+      },
+    };
+  }
+
+  Future<Map<String, dynamic>> _listAccounts() async {
+    final now = _now();
+    final settings = await db.readSettings();
+    final defaultCurrency = settings['currency'] ?? 'EUR';
+    final accounts = await (db.select(
+      db.accounts,
+    )..orderBy([(a) => OrderingTerm.asc(a.position), (a) => OrderingTerm.asc(a.id)])).get();
+    final entries = await db.select(db.entries).get();
+    final byAccount = <String, List<Entry>>{};
+    for (final e in entries) {
+      (byAccount[e.account.trim().toLowerCase()] ??= []).add(e);
+    }
+
+    return {
+      'defaultCurrency': defaultCurrency,
+      'accounts': [
+        for (final a in accounts)
+          {
+            'id': a.id,
+            'name': a.name,
+            'kind': a.kind,
+            'currency': a.currency,
+            'provider': a.provider.isEmpty ? 'manual' : a.provider,
+            'hasBalance': a.balanceAt != null,
+            'balanceCents': a.balanceAt == null
+                ? null
+                : _computedAccountBalance(a, byAccount[a.name.trim().toLowerCase()] ?? const [], now),
+            'reportedBalanceCents': a.balanceCents,
+            'balanceAt': a.balanceAt?.toIso8601String(),
+            'syncedAt': a.syncedAt?.toIso8601String(),
+          },
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _listTransactions(Map<String, dynamic> args) async {
+    final fromRaw = args['from'] as String?;
+    final toRaw = args['to'] as String?;
+    final from = fromRaw == null || fromRaw.trim().isEmpty ? null : _parseDay(fromRaw, 'from');
+    final toExclusive = toRaw == null || toRaw.trim().isEmpty ? null : addDays(_parseDay(toRaw, 'to'), 1);
+    final accountFilter = (args['account'] as String?)?.trim().toLowerCase();
+    final categoryFilter = (args['category'] as String?)?.trim().toLowerCase();
+    final kindFilter = (args['kind'] as String?)?.trim().toLowerCase();
+    final query = (args['query'] as String?)?.trim().toLowerCase();
+    final excludeTransfers = args['exclude_transfers'] == true;
+    final limit = ((args['limit'] as num?)?.toInt() ?? 50).clamp(1, 500);
+
+    final all = await (db.select(
+      db.entries,
+    )..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)])).get();
+    final transferIds = excludeTransfers ? detectTransfers(all).matchedIds : const <int>{};
+
+    final filtered = <Entry>[];
+    for (final e in all) {
+      if (from != null && e.date.isBefore(from)) continue;
+      if (toExclusive != null && !e.date.isBefore(toExclusive)) continue;
+      if (accountFilter != null && accountFilter.isNotEmpty && e.account.trim().toLowerCase() != accountFilter) {
+        continue;
+      }
+      if (categoryFilter != null && categoryFilter.isNotEmpty && e.category.trim().toLowerCase() != categoryFilter) {
+        continue;
+      }
+      if (kindFilter != null && kindFilter.isNotEmpty && e.kind.name != kindFilter) continue;
+      if (excludeTransfers && (e.kind == EntryKind.transfer || transferIds.contains(e.id))) continue;
+      if (query != null && query.isNotEmpty) {
+        final haystack = '${e.note} ${e.counterparty} ${e.category} ${e.account} ${e.kind.name}'.toLowerCase();
+        if (!haystack.contains(query)) continue;
+      }
+      filtered.add(e);
+    }
+
+    return {
+      'totalMatches': filtered.length,
+      'returned': filtered.take(limit).length,
+      'transactions': [
+        for (final e in filtered.take(limit))
+          {
+            'id': e.id,
+            'date': dayKey(e.date),
+            'kind': e.kind.name,
+            'category': e.category,
+            'amountCents': e.amountCents,
+            'signedCents': _signedCents(e),
+            'currency': e.currency,
+            'originalCents': e.originalCents,
+            'account': e.account,
+            'counterparty': e.counterparty,
+            'note': e.note,
+            'source': e.source,
+            'categoryLocked': e.categoryLocked,
+          },
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _spendingByCategory(Map<String, dynamic> args) async {
+    final fromRaw = args['from'] as String?;
+    final toRaw = args['to'] as String?;
+    late final DateTime from;
+    late final DateTime toExclusive;
+    if ((fromRaw != null && fromRaw.trim().isNotEmpty) || (toRaw != null && toRaw.trim().isNotEmpty)) {
+      from = fromRaw == null || fromRaw.trim().isEmpty ? DateTime(2000) : _parseDay(fromRaw, 'from');
+      toExclusive = toRaw == null || toRaw.trim().isEmpty
+          ? DateTime(2100)
+          : addDays(_parseDay(toRaw, 'to'), 1);
+    } else {
+      from = _parseMonth(args['month'] as String?);
+      toExclusive = DateTime(from.year, from.month + 1);
+    }
+
+    final paddedFrom = addDays(from, -3);
+    final paddedTo = addDays(toExclusive, 3);
+    final window = await (db.select(
+      db.entries,
+    )..where((e) => e.date.isBiggerOrEqualValue(paddedFrom) & e.date.isSmallerThanValue(paddedTo))).get();
+    final transferIds = detectTransfers(window).matchedIds;
+
+    final totals = <String, int>{};
+    final counts = <String, int>{};
+    var totalOut = 0;
+
+    for (final e in window) {
+      if (e.date.isBefore(from) || !e.date.isBefore(toExclusive)) continue;
+      if (e.kind == EntryKind.income || e.kind == EntryKind.transfer || transferIds.contains(e.id)) continue;
+      totals[e.category] = (totals[e.category] ?? 0) + e.amountCents;
+      counts[e.category] = (counts[e.category] ?? 0) + 1;
+      totalOut += e.amountCents;
+    }
+
+    final sorted = totals.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    return {
+      'from': dayKey(from),
+      'to': dayKey(addDays(toExclusive, -1)),
+      'totalSpendingCents': totalOut,
+      'categories': [
+        for (final item in sorted)
+          {
+            'category': item.key,
+            'amountCents': item.value,
+            'count': counts[item.key] ?? 0,
+            'sharePercent': totalOut == 0 ? 0.0 : double.parse((item.value * 100 / totalOut).toStringAsFixed(1)),
+          },
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _listBudgets(Map<String, dynamic> args) async {
+    final month = _parseMonth(args['month'] as String?);
+    final nextMonth = DateTime(month.year, month.month + 1);
+    final settings = await db.readSettings();
+    final targetCents = int.tryParse(settings['wallet.target'] ?? '');
+    final settingsBudgets = parseCategoryBudgets(settings[categoryBudgetsKey]);
+    final tableBudgets = await db.select(db.budgets).get();
+    final budgets = mergeCategoryBudgets(settingsBudgets, tableBudgets);
+
+    final paddedFrom = addDays(month, -3);
+    final paddedTo = addDays(nextMonth, 3);
+    final window = await (db.select(
+      db.entries,
+    )..where((e) => e.date.isBiggerOrEqualValue(paddedFrom) & e.date.isSmallerThanValue(paddedTo))).get();
+    final transferIds = detectTransfers(window).matchedIds;
+
+    final spentByCat = <String, int>{};
+    var totalSpent = 0;
+    for (final e in window) {
+      if (e.date.isBefore(month) || !e.date.isBefore(nextMonth)) continue;
+      if (e.kind == EntryKind.income || e.kind == EntryKind.transfer || transferIds.contains(e.id)) continue;
+      spentByCat[e.category] = (spentByCat[e.category] ?? 0) + e.amountCents;
+      totalSpent += e.amountCents;
+    }
+
+    final cats = budgets.keys.toList()..sort();
+    return {
+      'month': '${month.year.toString().padLeft(4, '0')}-${month.month.toString().padLeft(2, '0')}',
+      'currency': settings['currency'] ?? 'EUR',
+      'monthlyTargetCents': targetCents,
+      'monthlySpentCents': totalSpent,
+      'monthlyAlert': targetCents == null ? BudgetAlert.none.name : budgetAlertLevel(totalSpent, targetCents).name,
+      'categoryBudgets': [
+        for (final cat in cats)
+          () {
+            final limit = budgets[cat]!;
+            final spent = spentByCat[cat] ?? 0;
+            return {
+              'category': cat,
+              'limitCents': limit,
+              'spentCents': spent,
+              'remainingCents': limit - spent,
+              'percentUsed': limit <= 0 ? 0.0 : double.parse((spent * 100 / limit).toStringAsFixed(1)),
+              'alert': budgetAlertLevel(spent, limit).name,
+            };
+          }(),
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _listRecurring() async {
+    final now = _now();
+    final subs = await (db.select(
+      db.subscriptions,
+    )..orderBy([(s) => OrderingTerm.desc(s.active), (s) => OrderingTerm.asc(s.nextDate)])).get();
+    final since = addMonths(dateOnly(now), -13);
+    final entries = await (db.select(db.entries)..where((e) => e.date.isBiggerOrEqualValue(since))).get();
+    final detected = detectRecurringPayments(entries);
+
+    return {
+      'configured': [
+        for (final s in subs)
+          {
+            'id': s.id,
+            'name': s.name,
+            'amountCents': s.amountCents,
+            'kind': s.kind.name,
+            'category': s.category,
+            'account': s.account,
+            'periodMonths': s.periodMonths,
+            'nextDate': dayKey(s.nextDate),
+            'active': s.active,
+          },
+      ],
+      'detectedFromHistory': [
+        for (final d in detected)
+          {
+            'merchant': d.merchant,
+            'category': d.category,
+            'kind': d.kind.name,
+            'averageCents': d.averageCents,
+            'cadence': d.cadence.name,
+            'occurrences': d.occurrences,
+            'lastDate': dayKey(d.lastDate),
+            'nextExpectedDate': dayKey(d.nextExpectedDate),
+            'account': d.account,
+          },
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _getPortfolio() async {
+    final settings = await db.readSettings();
+    final currency = settings['currency'] ?? 'EUR';
+    final positions = await (db.select(
+      db.brokerPositions,
+    )..orderBy([(p) => OrderingTerm.desc(p.valueCents)])).get();
+    final holdings = await (db.select(db.holdings)..orderBy([(h) => OrderingTerm.asc(h.name)])).get();
+    final snapshots = await (db.select(
+      db.portfolioSnapshots,
+    )..orderBy([(s) => OrderingTerm.asc(s.day)])).get();
+    final activities = await (db.select(
+      db.investActivity,
+    )..orderBy([(a) => OrderingTerm.desc(a.date)])).get();
+
+    final latest = snapshots.isEmpty ? null : snapshots.last;
+    final twr = computeTimeWeightedReturn(snapshots, activities);
+    final brokerInvestedCents = latest?.investedValueCents ?? positions.fold<int>(0, (s, p) => s + p.valueCents);
+    final manualHoldingsCents = holdings.fold<int>(0, (s, h) => s + (h.units * h.price * 100).round());
+
+    return {
+      'currency': latest?.currency ?? currency,
+      'summary': {
+        'brokerCashCents': latest?.cashCents ?? 0,
+        'brokerInvestedCents': brokerInvestedCents,
+        'brokerCostCents': latest?.costCents ?? positions.fold<int>(0, (s, p) => s + p.costCents),
+        'brokerUnrealisedCents': latest?.unrealisedCents ?? positions.fold<int>(0, (s, p) => s + p.unrealisedCents),
+        'brokerRealisedCents': latest?.realisedCents ?? 0,
+        'manualHoldingsValueCents': manualHoldingsCents,
+        'totalValueCents': brokerInvestedCents + (latest?.cashCents ?? 0) + manualHoldingsCents,
+        'timeWeightedReturn': twr == null ? null : double.parse((twr * 100).toStringAsFixed(2)),
+        'snapshotCount': snapshots.length,
+        'latestSnapshotDay': latest?.day,
+      },
+      'brokerPositions': [
+        for (final p in positions)
+          {
+            'provider': p.provider,
+            'ticker': p.ticker,
+            'isin': p.isin,
+            'name': p.name,
+            'currency': p.currency,
+            'quantity': p.quantity,
+            'averagePrice': p.averagePrice,
+            'currentPrice': p.currentPrice,
+            'valueCents': p.valueCents,
+            'costCents': p.costCents,
+            'unrealisedCents': p.unrealisedCents,
+            'fxImpactCents': p.fxImpactCents,
+          },
+      ],
+      'manualHoldings': [
+        for (final h in holdings)
+          {
+            'id': h.id,
+            'name': h.name,
+            'symbol': h.symbol,
+            'kind': h.kind,
+            'units': h.units,
+            'investedCents': h.investedCents,
+            'price': h.price,
+            'valueCents': (h.units * h.price * 100).round(),
+            'account': h.account,
+          },
+      ],
+      'recentActivity': [
+        for (final a in activities.take(25))
+          {
+            'date': dayKey(a.date),
+            'kind': a.kind,
+            'ticker': a.ticker,
+            'name': a.name,
+            'quantity': a.quantity,
+            'price': a.price,
+            'amountCents': a.amountCents,
+            'currency': a.currency,
+          },
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _getCashflowForecast(Map<String, dynamic> args) async {
+    final now = _now();
+    final months = ((args['months'] as num?)?.toInt() ?? 3).clamp(1, 3);
+    final settings = await db.readSettings();
+    final currency = settings['currency'] ?? 'EUR';
+
+    final accounts = await db.select(db.accounts).get();
+    final entries = await db.select(db.entries).get();
+    final subs = await db.select(db.subscriptions).get();
+
+    final byAccount = <String, List<Entry>>{};
+    for (final e in entries) {
+      (byAccount[e.account.trim().toLowerCase()] ??= []).add(e);
+    }
+
+    var currentBalanceCents = 0;
+    for (final a in accounts) {
+      if (a.balanceAt == null || a.kind == 'broker') continue;
+      currentBalanceCents += _computedAccountBalance(a, byAccount[a.name.trim().toLowerCase()] ?? const [], now);
+    }
+
+    final forecast = buildCashFlowForecast(
+      entries,
+      subs,
+      months: months,
+      currentBalanceCents: currentBalanceCents,
+      now: now,
+    );
+
+    return {
+      'currency': currency,
+      'startingBalanceCents': currentBalanceCents,
+      'months': [
+        for (final m in forecast)
+          {
+            'month': '${m.month.year.toString().padLeft(4, '0')}-${m.month.month.toString().padLeft(2, '0')}',
+            'projectedIncomeCents': m.projectedIncomeCents,
+            'recurringBillsCents': m.recurringBillsCents,
+            'discretionarySpendCents': m.discretionarySpendCents,
+            'netCashFlowCents': m.netCashFlowCents,
+            'projectedEndingBalanceCents': m.projectedEndingBalanceCents,
+          },
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _getSyncStatus() async {
+    final connections = await db.select(db.finConnections).get();
+    final runs =
+        await (db.select(db.syncRuns)
+              ..orderBy([(r) => OrderingTerm.desc(r.startedAt)])
+              ..limit(20))
+            .get();
+
+    return {
+      'connections': [
+        for (final c in connections)
+          {
+            'id': c.id,
+            'provider': c.provider,
+            'institution': c.institution,
+            'country': c.country,
+            'status': c.status,
+            'validUntil': c.validUntil?.toIso8601String(),
+            'lastSyncAt': c.lastSyncAt?.toIso8601String(),
+            'lastError': c.lastError,
+          },
+      ],
+      'recentSyncRuns': [
+        for (final r in runs)
+          {
+            'id': r.id,
+            'source': r.source,
+            'startedAt': r.startedAt.toIso8601String(),
+            'finishedAt': r.finishedAt?.toIso8601String(),
+            'ok': r.ok,
+            'added': r.added,
+            'message': r.message,
+          },
+      ],
+    };
+  }
+}
+
+class _UnknownToolException implements Exception {
+  _UnknownToolException(this.message);
+  final String message;
+}
