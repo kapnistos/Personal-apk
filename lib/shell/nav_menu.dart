@@ -427,8 +427,7 @@ class _NavMenuBody extends StatelessWidget {
       for (final s in customSpaceApps(spaces)) s.id: s,
     };
     return [
-      for (final id in ids)
-        if (byId[id] case final app?) app,
+      for (final id in ids) ?byId[id],
     ];
   }
 }
@@ -535,10 +534,9 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     buildDefaultDragHandles: false,
-                    onReorder: (from, to) {
+                    onReorderItem: (from, to) {
                       HapticFeedback.selectionClick();
                       setState(() {
-                        if (to > from) to -= 1;
                         final moved = pinnedItems.removeAt(from);
                         pinnedItems.insert(to, moved);
                         _pinned = [for (final e in pinnedItems) e.$1];
