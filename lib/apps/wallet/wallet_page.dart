@@ -110,15 +110,15 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'budget') editSpendTarget(context);
               if (v == 'ai') openAgentWith(context, AgentPrompts.explainMonth);
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
-              PopupMenuItem(value: 'ai', child: Text('Explain my month')),
-              PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
-              PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
-              PopupMenuItem(value: 'year', child: Text('Year overview and taxes')),
-              PopupMenuItem(value: 'import', child: Text('Import bank export')),
-              PopupMenuItem(value: 'export', child: Text('Export to CSV')),
-              PopupMenuItem(value: 'banks', child: Text('Linking your banks')),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
+              if (context.settings.aiEnabled) const PopupMenuItem(value: 'ai', child: Text('Explain my month')),
+              const PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
+              const PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
+              const PopupMenuItem(value: 'year', child: Text('Year overview and taxes')),
+              const PopupMenuItem(value: 'import', child: Text('Import bank export')),
+              const PopupMenuItem(value: 'export', child: Text('Export to CSV')),
+              const PopupMenuItem(value: 'banks', child: Text('Linking your banks')),
             ],
           ),
           const SizedBox(width: 12),

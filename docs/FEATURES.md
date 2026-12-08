@@ -216,7 +216,44 @@ a balance for the year next to holidays left.
 - Opens a new chat in the Claude app (or claude.ai) with your prompt filled in and copied.
 - Used by News, Shopping and anywhere a "Claude" button appears. Ember does not use the paid Claude API.
 
+## Search
+
+<img src="../screenshots/out/phone-light-search.png" width="240" align="right" alt="Search with filters and Go to">
+
+Tap the search field on Home, or press **Ctrl+K** anywhere on a PC.
+
+- One box for notes, tasks, events, wallet entries, recurring payments, saved space items, shopping and habits.
+- **Go to**: type part of an app or setting and jump straight there. "wea" opens Weather, "dark mode" opens
+  Appearance, "fingerprint" opens the app lock. The places you open most come first.
+- **Filters**: chips under the box narrow the results to one kind (Tasks 3, Money 5…) and show up to 40 of it.
+- **Do**: turn what you typed into a task ("dentist fri 9am" with its date and time), or ask the assistant.
+- With nothing typed, **Jump back in** lists the places you use most, above your recent searches.
+
+## Privacy and app lock
+
+<img src="../screenshots/out/phone-light-lock.png" width="240" align="right" alt="The lock screen">
+
+Me → Privacy:
+
+- **App lock** (off until you turn it on): a 4 to 8 digit PIN, plus fingerprint, face or Windows Hello where the
+  device has it. Choose when it locks again: right away, or after 1, 5 or 15 minutes in the background. After
+  five wrong PINs the keypad pauses for 30 seconds, then longer. Forgot the PIN? Your phone's own screen lock (or
+  Windows Hello) switches the app lock off so you can set a new one. The PIN is stored salted and hashed in the
+  system's secure storage, on that device only.
+- **AI help** on or off. Off removes the AI tab, the Claude tile and every "Ask" button, and Home's ask bar
+  becomes a plain quick add for tasks ("water plants tomorrow").
+- **Usage and errors**: how fast the app opens, what you open most, and any errors it ran into, with **Copy all**
+  to paste into a chat when something needs fixing. Everything stays on the device; turn the counts off and they
+  are cleared.
+
+## Notifications
+
+To-do, calendar and internship reminders, plus the automations (Me → Notifications → Automations). **Quiet
+hours** (22:00 to 07:00 unless you change them) hold bill, balance, overdue and weekly alerts and calendar
+reminders until the morning, so an all-day event no longer rings at midnight. Reminders you set on a task for a
+time of your choosing, and your briefing and habit times, still come when you asked.
+
 ## Me
 
-Name, theme (light, dark, system), temperature unit, currency, notifications, sync settings, and the places
-for optional keys.
+Name, theme (light, dark, system), temperature unit, currency, notifications, privacy and app lock, sync
+settings, and the places for optional keys.

@@ -317,15 +317,19 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
     }
   }
 
-  // Briefings, bill reminders, low-balance warnings, weekly review, habits.
+  // Briefings, bill reminders, low-balance warnings, weekly review, habits. Inside quiet hours they wait
+  // until the morning, unless you picked that time yourself (a briefing at 06:30 still comes at 06:30).
+  final quiet = AutomationSettings(await db.readSettings()).quiet;
   for (final p in await planAutomations(db, now: now)) {
-    out.add(PlannedReminder(p.id, p.at, p.title, p.body, p.payload, quiet: true));
+    final own = p.payload == 'today' || p.payload == 'habit';
+    out.add(PlannedReminder(p.id, own ? p.at : afterQuietHours(p.at, quiet), p.title, p.body, p.payload, quiet: true));
   }
 
   var n = 0;
   for (final e in await db.eventsWithReminders()) {
     for (final start in occurrences(e, now, horizon)) {
-      final at = start.subtract(Duration(minutes: e.remindMinutes!));
+      // An all-day event's "at the start" reminder would ring at midnight; quiet hours move it to the morning.
+      final at = afterQuietHours(start.subtract(Duration(minutes: e.remindMinutes!)), quiet);
       if (at.isBefore(now)) continue;
       final when = e.allDay ? friendlyDay(start, now: now) : '${friendlyDay(start, now: now)} ${_hm(start)}';
       out.add(

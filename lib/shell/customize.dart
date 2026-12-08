@@ -159,7 +159,10 @@ Widget _sheetTitle(BuildContext context, String title, String subtitle) {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4)),
+        Text(
+          title,
+          style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
+        ),
         const SizedBox(height: 4),
         Text(subtitle, style: TextStyle(color: p.muted, height: 1.35)),
       ],
@@ -168,7 +171,7 @@ Widget _sheetTitle(BuildContext context, String title, String subtitle) {
 }
 
 /// A short line naming the tabs on the bar, for the row in Me.
-String tabsSummary(AppSettings s) => ['Home', for (final t in barTabs(s)) tabSpec(t).label].join(', ');
+String tabsSummary(AppSettings s) => ['Home', for (final t in shownTabs(s)) tabSpec(t).label].join(', ');
 
 /// Choose the bottom tabs, put them in order and pick the one Hub opens on. Home always comes first.
 Future<void> showTabsSheet(BuildContext context) => showModalBottomSheet<void>(
@@ -193,12 +196,12 @@ class _TabsSheetState extends State<_TabsSheet> {
   @override
   void initState() {
     super.initState();
-    final bar = barTabs(_s);
+    final bar = shownTabs(_s);
     _on = bar.toSet();
     _all = [
       ...bar,
       for (final t in tabSpecs.skip(1))
-        if (!bar.contains(t.tab)) t.tab,
+        if (!bar.contains(t.tab) && (_s.aiEnabled || t.tab != ShellTab.ai)) t.tab,
     ];
   }
 
@@ -207,7 +210,8 @@ class _TabsSheetState extends State<_TabsSheet> {
       if (_on.contains(t)) t,
   ];
 
-  void _save() => setBarTabs(_s, _bar);
+  // A hidden AI tab (AI help switched off) keeps its place on the saved bar for when it comes back.
+  void _save() => setBarTabs(_s, [..._bar, if (!_s.aiEnabled && barTabs(_s).contains(ShellTab.ai)) ShellTab.ai]);
 
   @override
   Widget build(BuildContext context) {

@@ -28,7 +28,8 @@ class AutomationSettings {
       weekly = (raw['auto.weekly'] ?? 'on') == 'on',
       overdue = (raw['auto.overdue'] ?? 'on') == 'on',
       habits = (raw['auto.habits'] ?? 'on') == 'on',
-      backup = (raw['auto.backup'] ?? 'on') == 'on';
+      backup = (raw['auto.backup'] ?? 'on') == 'on',
+      quiet = quietHours(raw['auto.quiet'] ?? defaultQuietHours);
 
   /// Morning briefing time (hour, minute), or null when off.
   final (int, int)? briefing;
@@ -42,10 +43,38 @@ class AutomationSettings {
   final bool habits;
   final bool backup;
 
+  /// Quiet hours (start, end), or null when off. Alerts that would land inside wait until the end; reminders
+  /// you set on a task for a time of your choosing still ring.
+  final ((int, int), (int, int))? quiet;
+
   static (int, int)? _time(String v) {
     final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(v);
     return m == null ? null : (int.parse(m[1]!), int.parse(m[2]!));
   }
+}
+
+/// Quiet hours unless the owner changes them: nothing but your own task reminders between 22:00 and 07:00.
+const defaultQuietHours = '22:00-07:00';
+
+/// Reads "22:00-07:00"; "off" or anything else is null.
+((int, int), (int, int))? quietHours(String v) {
+  final m = RegExp(r'^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$').firstMatch(v.trim());
+  if (m == null) return null;
+  final a = (int.parse(m[1]!), int.parse(m[2]!)), b = (int.parse(m[3]!), int.parse(m[4]!));
+  if (a.$1 > 23 || b.$1 > 23 || a.$2 > 59 || b.$2 > 59 || a == b) return null;
+  return (a, b);
+}
+
+/// [at], or the end of the quiet hours when it falls inside them. Windows can cross midnight (22:00-07:00).
+DateTime afterQuietHours(DateTime at, ((int, int), (int, int))? quiet) {
+  if (quiet == null) return at;
+  final (start, end) = quiet;
+  final m = at.hour * 60 + at.minute, s = start.$1 * 60 + start.$2, e = end.$1 * 60 + end.$2;
+  final inside = s < e ? (m >= s && m < e) : (m >= s || m < e);
+  if (!inside) return at;
+  // The end on the same morning, or the next one when it's still evening.
+  final nextDay = s > e && m >= s;
+  return DateTime(at.year, at.month, at.day + (nextDay ? 1 : 0), end.$1, end.$2);
 }
 
 /// The automation settings as one string, to tell when any of them changed.
@@ -57,6 +86,7 @@ String automationSignature(AppSettings s) => const [
   'weekly',
   'overdue',
   'habits',
+  'quiet',
 ].map((k) => s.raw('auto.$k')).join('|');
 
 String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
