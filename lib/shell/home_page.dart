@@ -21,6 +21,7 @@ import '../apps/weather/weather_page.dart';
 import '../apps/weather/weather_service.dart';
 import '../core/db/database.dart';
 import '../core/format.dart';
+import '../core/reminders.dart';
 import '../core/mini_app.dart';
 import '../core/settings.dart';
 import '../core/sync/sync_service.dart';
@@ -83,10 +84,31 @@ class _HomePageState extends State<HomePage> {
   /// Hands whatever was typed to the Hub agent, which can add the task, log the expense or just answer.
   void _sendAsk() {
     final text = _ask.text.trim();
+    // With AI help off the bar is a plain quick add: "call mum fri 18:00" becomes a task, the same as in Lists.
+    if (!context.settings.aiEnabled) {
+      if (text.isEmpty) return;
+      _ask.clear();
+      unawaited(_addTask(text));
+      return;
+    }
     _ask.clear();
     FocusScope.of(context).unfocus();
     Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => AiChatPage(agent: true, initialText: text.isEmpty ? null : text)));
+  }
+
+  Future<void> _addTask(String text) async {
+    final q = parseQuickTask(text);
+    final messenger = ScaffoldMessenger.of(context);
+    final db = context.db;
+    final id = await db.addTodo(q.title, due: q.due, remindAt: q.remindAt, repeat: q.repeat, important: q.important);
+    if (q.remindAt != null) await Reminders.instance.ensurePermission();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Added "${q.title}"${q.due == null ? '' : ', ${friendlyDay(q.due!).toLowerCase()}'}'),
+        action: SnackBarAction(label: 'Undo', onPressed: () => db.deleteTodo(id)),
+      ),
+    );
   }
 
   Widget _topRow(BuildContext context, String name) {
@@ -388,7 +410,12 @@ class _HomePageState extends State<HomePage> {
                           onAdd: () => _dash.currentState?.addWidget(),
                           onDone: () => setState(() => _editing = false),
                         )
-                      : _QuickAsk(controller: _ask, height: homeAskHeight, onSend: _sendAsk),
+                      : _QuickAsk(
+                          controller: _ask,
+                          height: homeAskHeight,
+                          onSend: _sendAsk,
+                          ai: context.settings.aiEnabled,
+                        ),
                 ),
               ),
             ],
@@ -511,10 +538,13 @@ class _EditBar extends StatelessWidget {
 }
 
 class _QuickAsk extends StatelessWidget {
-  const _QuickAsk({required this.controller, required this.height, required this.onSend});
+  const _QuickAsk({required this.controller, required this.height, required this.onSend, this.ai = true});
   final TextEditingController controller;
   final double height;
   final VoidCallback onSend;
+
+  /// False when AI help is off: the line then only adds tasks.
+  final bool ai;
 
   @override
   Widget build(BuildContext context) {
@@ -535,7 +565,7 @@ class _QuickAsk extends StatelessWidget {
               onSubmitted: (_) => onSend(),
               style: label.copyWith(fontSize: 14, color: p.ink),
               decoration: InputDecoration(
-                hintText: 'Add a task, expense or question',
+                hintText: ai ? 'Add a task, expense or question' : 'Add a task: "pay rent fri 9am"',
                 hintMaxLines: 1,
                 hintStyle: label.copyWith(fontSize: 14, color: p.muted, overflow: TextOverflow.ellipsis),
                 filled: false,
@@ -553,7 +583,7 @@ class _QuickAsk extends StatelessWidget {
             builder: (context, v, _) {
               final ready = v.text.trim().isNotEmpty;
               return Tooltip(
-                message: 'Ask Ember',
+                message: ai ? 'Ask Ember' : 'Add task',
                 child: Semantics(
                   button: true,
                   child: GestureDetector(

@@ -4,6 +4,20 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Quicker to use, and more private
+- **Search jumps straight there.** Type part of an app or setting ("wea", "dark mode", "fingerprint") and a
+  **Go to** row opens it. Chips narrow results to tasks, notes, events, money, spaces, shopping or habits. What you
+  typed can become a task in one tap, dates included. With nothing typed, **Jump back in** shows the places you
+  open most.
+- **App lock** (Me → Privacy): a PIN plus fingerprint, face or Windows Hello, locking again after the time you
+  choose. Off unless you turn it on.
+- **AI help can be switched off.** The AI tab, Claude tile and "Ask" buttons go away, and Home's ask bar becomes
+  a quick add for tasks. Switch it on again and the AI tab returns to its place.
+- **Quiet hours** for notifications, 22:00 to 07:00 by default: alerts wait for the morning; your own task
+  reminders and briefing times still ring.
+- **Usage and errors** (Me → Privacy): start-up time, what you open most and a log of any errors, kept only on
+  the device, with Copy all for bug reports.
+
 ### Hub is now Ember
 - **New name and icon.** The icon is a grid of paper tiles on a dark ground with a terracotta ember at its
   centre, in the same colours as the rest of the app, with a monochrome version for Android's themed icons. It

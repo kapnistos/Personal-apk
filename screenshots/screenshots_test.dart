@@ -7,6 +7,10 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/core/diagnostics.dart';
+import 'package:hub/core/lock/lock_screen.dart';
+import 'package:hub/shell/privacy_page.dart';
+import 'package:hub/shell/search_page.dart';
 import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/ai/ai_page.dart';
 import 'package:hub/apps/ai/ai_service.dart';
@@ -604,6 +608,25 @@ void main() {
     'investing': () => const WalletPage(initialTab: 2),
     'shopping': () => const ListsPage(initial: ListsView.shopping),
     'dashboard': null,
+    'search': () => const SearchPage(initialQuery: 'rent'),
+    'lock': () => PinEntry(
+      title: 'Ember is locked',
+      subtitle: 'Enter your PIN',
+      length: 4,
+      onPin: (_) async => false,
+      onBiometrics: () {},
+      onForgot: () {},
+    ),
+    'usage': () => DiagnosticsPage(
+      diagnostics: Diagnostics(file: () async => null)
+        ..opened('tab:wallet')
+        ..opened('tab:wallet')
+        ..opened('tab:wallet')
+        ..opened('app:weather')
+        ..opened('app:weather')
+        ..opened('tab:calendar')
+        ..startedIn(const Duration(milliseconds: 820)),
+    ),
   };
 
   for (final (device, size, dpr) in [
@@ -631,6 +654,8 @@ void main() {
               'history',
               'agent',
               'savings',
+              'lock',
+              'search',
             ].contains(e.key)) {
           continue;
         }
