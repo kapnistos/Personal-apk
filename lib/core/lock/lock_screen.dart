@@ -1,0 +1,469 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../brand.dart';
+import '../theme.dart';
+import 'app_lock.dart';
+
+/// Covers the app with the lock screen while [AppLock] is locked, and tells the lock when the app goes to the
+/// background and comes back.
+class LockGate extends StatefulWidget {
+  const LockGate({super.key, required this.child, this.lock});
+  final Widget child;
+  final AppLock? lock;
+
+  @override
+  State<LockGate> createState() => _LockGateState();
+}
+
+class _LockGateState extends State<LockGate> {
+  late final AppLock _lock = widget.lock ?? AppLock.instance;
+  late final AppLifecycleListener _life;
+
+  @override
+  void initState() {
+    super.initState();
+    _life = AppLifecycleListener(onHide: _lock.paused, onShow: _lock.resumed);
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _lock,
+    builder: (context, child) => Stack(
+      children: [
+        // Kept in the tree so pages keep their place, but hidden and out of reach of taps and screen readers.
+        Offstage(
+          offstage: _lock.locked,
+          child: TickerMode(enabled: !_lock.locked, child: child!),
+        ),
+        // Its own navigator, for the tooltips and the "Forgot PIN?" dialog: the app's sits under the cover.
+        if (_lock.locked)
+          Positioned.fill(
+            child: HeroControllerScope.none(
+              child: Navigator(
+                onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (_, _, _) => LockScreen(lock: _lock)),
+              ),
+            ),
+          ),
+      ],
+    ),
+    child: widget.child,
+  );
+}
+
+/// "Ember is locked": the PIN pad, and the fingerprint, face or Windows Hello button when it's on.
+class LockScreen extends StatefulWidget {
+  const LockScreen({super.key, required this.lock});
+  final AppLock lock;
+
+  @override
+  State<LockScreen> createState() => _LockScreenState();
+}
+
+class _LockScreenState extends State<LockScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Offer the fingerprint straight away, the way banking apps do.
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.lock.tryBiometrics());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lock = widget.lock;
+    return PinEntry(
+      title: '$appName is locked',
+      subtitle: 'Enter your PIN',
+      length: lock.pinLength,
+      lock: lock,
+      onPin: (pin) async => lock.tryPin(pin),
+      onBiometrics: lock.biometrics && lock.biometricsAvailable ? () => lock.tryBiometrics() : null,
+      onForgot: () => _forgot(context),
+    );
+  }
+
+  Future<void> _forgot(BuildContext context) async {
+    final lock = widget.lock;
+    final ok = await lock.resetWithDevice();
+    if (ok || !context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Forgot your PIN?'),
+        content: const Text(
+          'Unlock with your phone\'s own screen lock (or Windows Hello) to switch the app lock off and set a new '
+          'PIN. If this device has no screen lock, the only way back in is to clear the app\'s data, which removes '
+          'what is stored on this device. Anything synced to your computer or saved in a backup can be brought '
+          'back afterwards.',
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+      ),
+    );
+  }
+}
+
+/// A full-screen PIN pad in the app's paper style. Digits come from the pad or, on a PC, the keyboard.
+class PinEntry extends StatefulWidget {
+  const PinEntry({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.onPin,
+    this.length,
+    this.lock,
+    this.onBiometrics,
+    this.onForgot,
+    this.onCancel,
+  });
+
+  final String title;
+  final String subtitle;
+
+  /// How many digits to wait for. Null lets the owner pick 4 to 8 and press OK (setting a new PIN).
+  final int? length;
+
+  /// For the pause after too many wrong PINs.
+  final AppLock? lock;
+
+  /// Called with a full PIN. Return false to shake and clear.
+  final Future<bool> Function(String pin) onPin;
+  final VoidCallback? onBiometrics;
+  final VoidCallback? onForgot;
+  final VoidCallback? onCancel;
+
+  @override
+  State<PinEntry> createState() => _PinEntryState();
+}
+
+class _PinEntryState extends State<PinEntry> with SingleTickerProviderStateMixin {
+  String _typed = '';
+  bool _busy = false;
+  Timer? _tick;
+  late final AnimationController _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 360));
+  final _focus = FocusNode();
+
+  int get _max => widget.length ?? 8;
+
+  @override
+  void initState() {
+    super.initState();
+    // Counts down the pause after too many wrong PINs, and redraws once more when it ends.
+    var waiting = false;
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      final now = widget.lock?.waitUntil != null;
+      if (mounted && (now || waiting)) setState(() {});
+      waiting = now;
+    });
+  }
+
+  @override
+  void didUpdateWidget(PinEntry old) {
+    super.didUpdateWidget(old);
+    if (old.title != widget.title) _typed = '';
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _shake.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  bool get _paused => widget.lock?.waitUntil != null;
+
+  void _digit(String d) {
+    if (_busy || _paused || _typed.length >= _max) return;
+    HapticFeedback.selectionClick();
+    setState(() => _typed += d);
+    if (widget.length != null && _typed.length == widget.length) _submit();
+  }
+
+  void _back() {
+    if (_typed.isEmpty) return;
+    setState(() => _typed = _typed.substring(0, _typed.length - 1));
+  }
+
+  Future<void> _submit() async {
+    if (_typed.length < 4) return;
+    setState(() => _busy = true);
+    final ok = await widget.onPin(_typed);
+    if (!mounted) return;
+    if (!ok) {
+      HapticFeedback.heavyImpact();
+      await _shake.forward(from: 0);
+    }
+    if (!mounted) return;
+    setState(() {
+      _typed = '';
+      _busy = false;
+    });
+  }
+
+  KeyEventResult _key(FocusNode _, KeyEvent e) {
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+    final ch = e.character;
+    if (ch != null && RegExp(r'^\d$').hasMatch(ch)) {
+      _digit(ch);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.backspace) {
+      _back();
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      if (widget.length == null) _submit();
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.escape && widget.onCancel != null) {
+      widget.onCancel!();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final wait = widget.lock?.waitUntil;
+    final left = wait?.difference(DateTime.now()).inSeconds;
+    final message = wait != null ? 'Too many tries. Try again in ${left! + 1} s' : widget.subtitle;
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: _key,
+      child: Material(
+        color: p.background,
+        child: SafeArea(
+          // Small phones and short windows get the same pad, a little smaller.
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 340, minWidth: 300),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.onCancel != null)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: IconButton(
+                            tooltip: 'Cancel',
+                            onPressed: widget.onCancel,
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.asset('assets/icon/mark.png', width: 52, height: 52),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        widget.title,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontFamily: serif, fontSize: 26, fontWeight: FontWeight.w500, color: p.ink),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        message,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: wait != null ? p.danger : p.muted, fontSize: 14.5),
+                      ),
+                      const SizedBox(height: 26),
+                      AnimatedBuilder(
+                        animation: _shake,
+                        builder: (context, child) {
+                          final t = _shake.value;
+                          final dx = t == 0 ? 0.0 : 10 * (1 - t) * (((t * 8).floor().isEven) ? 1 : -1);
+                          return Transform.translate(offset: Offset(dx, 0), child: child);
+                        },
+                        child: Semantics(
+                          label: '${_typed.length} digits entered',
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (var i = 0; i < (widget.length ?? (_typed.length < 4 ? 4 : _typed.length)); i++)
+                                Container(
+                                  margin: const EdgeInsets.symmetric(horizontal: 7),
+                                  width: 13,
+                                  height: 13,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: i < _typed.length ? p.ink : Colors.transparent,
+                                    border: Border.all(color: i < _typed.length ? p.ink : p.muted, width: 1.4),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 30),
+                      for (final row in const [
+                        ['1', '2', '3'],
+                        ['4', '5', '6'],
+                        ['7', '8', '9'],
+                      ])
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [for (final d in row) _Key(label: d, onTap: () => _digit(d))],
+                        ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          if (widget.length == null)
+                            _Key(icon: Icons.check_rounded, tooltip: 'OK', onTap: _typed.length >= 4 ? _submit : null)
+                          else if (widget.onBiometrics != null)
+                            _Key(
+                              icon: Icons.fingerprint_rounded,
+                              tooltip: 'Use fingerprint or face',
+                              onTap: widget.onBiometrics,
+                            )
+                          else
+                            const _Key(),
+                          _Key(label: '0', onTap: () => _digit('0')),
+                          _Key(icon: Icons.backspace_outlined, tooltip: 'Delete', onTap: _typed.isEmpty ? null : _back),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      if (widget.onForgot != null)
+                        TextButton(onPressed: widget.onForgot, child: const Text('Forgot PIN?'))
+                      else
+                        const SizedBox(height: 48),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Key extends StatelessWidget {
+  const _Key({this.label, this.icon, this.tooltip, this.onTap});
+  final String? label;
+  final IconData? icon;
+  final String? tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    if (label == null && icon == null) return const SizedBox(width: 76, height: 76);
+    final child = SizedBox(
+      width: 76,
+      height: 76,
+      child: Material(
+        color: label != null ? p.surface : Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Center(
+            child: label != null
+                ? Text(
+                    label!,
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w400, color: p.ink),
+                  )
+                : Icon(icon, color: onTap == null ? p.line : p.ink, size: 26),
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: tooltip == null ? child : Tooltip(message: tooltip!, child: child),
+    );
+  }
+}
+
+/// Asks for a new PIN twice. True when a PIN was set.
+Future<bool> setUpPin(BuildContext context, {AppLock? lock}) async {
+  final l = lock ?? AppLock.instance;
+  final ok = await Navigator.of(context)
+      .push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => _NewPinPage(lock: l)));
+  return ok ?? false;
+}
+
+class _NewPinPage extends StatefulWidget {
+  const _NewPinPage({required this.lock});
+  final AppLock lock;
+
+  @override
+  State<_NewPinPage> createState() => _NewPinPageState();
+}
+
+class _NewPinPageState extends State<_NewPinPage> {
+  String? _first;
+  bool _mismatch = false;
+
+  @override
+  Widget build(BuildContext context) => PinEntry(
+    title: _first == null ? 'Choose a PIN' : 'Type it again',
+    subtitle: _mismatch
+        ? 'Those didn\'t match. Choose a PIN'
+        : _first == null
+        ? '4 to 8 digits, then press OK'
+        : 'To make sure it\'s right',
+    length: _first?.length,
+    onCancel: () => Navigator.pop(context, false),
+    onPin: (pin) async {
+      if (_first == null) {
+        setState(() {
+          _first = pin;
+          _mismatch = false;
+        });
+        return true;
+      }
+      if (pin != _first) {
+        setState(() {
+          _first = null;
+          _mismatch = true;
+        });
+        return false;
+      }
+      await widget.lock.setPin(pin);
+      if (context.mounted) Navigator.pop(context, true);
+      return true;
+    },
+  );
+}
+
+/// Before something private: true when the app lock is off, or once the owner confirms with biometrics or the
+/// PIN. For Finance and anything else that wants a second check.
+Future<bool> confirmOwner(BuildContext context, {String reason = 'Confirm it\'s you', AppLock? lock}) {
+  final l = lock ?? AppLock.instance;
+  return l.confirm(() async {
+    if (!context.mounted) return false;
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (context) => PinEntry(
+          title: reason,
+          subtitle: 'Enter your PIN',
+          length: l.pinLength,
+          lock: l,
+          onCancel: () => Navigator.pop(context, false),
+          onPin: (pin) async {
+            final ok = l.matches(pin);
+            if (ok && context.mounted) Navigator.pop(context, true);
+            return ok;
+          },
+        ),
+      ),
+    );
+    return ok ?? false;
+  }, reason: reason);
+}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/edition.dart';
 import '../core/mini_app.dart';
+import '../core/settings.dart' show aiFeaturesOn;
 import '../core/theme.dart';
 import 'calendar/calendar_page.dart';
 import 'claude/claude_page.dart';
@@ -19,6 +20,7 @@ import 'weather/weather_page.dart';
 /// Every mini-app on the home screen, in display order.
 List<MiniApp> get miniApps => _allApps
     .where((a) => personalEdition || !personalOnlyApps.contains(a.id) || (a.id == 'internships' && hasInternshipData))
+    .where((a) => aiFeaturesOn || a.id != 'claude')
     .toList();
 
 final _allApps = <MiniApp>[
