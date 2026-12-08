@@ -4,6 +4,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Finance hub, part 2: link your banks
+- **Link a bank** in Wallet → ⋯ → Connections and sync: pick ABN AMRO, Revolut, Eurobank or any of 2,500 European
+  banks, approve read-only access at the bank, and Ember comes back with the consent. On a phone it opens by itself;
+  on a computer you paste a short code.
+- Linked accounts land on your existing bank cards, savings and other currencies get their own, and a first sync
+  brings in up to a year of transactions. Transactions you imported from a bank file are not doubled.
+- **Reconnect** renews a consent before it ends (the Spending banner warns two weeks ahead); **Disconnect** ends it
+  and keeps your history.
+
 ### Finance hub, part 1: Trading 212 and the groundwork for bank sync
 - **Trading 212** in Investing: add a read-only API key under Wallet → ⋯ → Connections and sync, and Ember
   reads cash, invested value, profit and loss, dividends and every position. It counts in the portfolio total

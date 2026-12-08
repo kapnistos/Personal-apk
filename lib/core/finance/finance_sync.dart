@@ -106,7 +106,7 @@ class FinanceSync {
         db.finConnections,
       )..where((c) => c.provider.equals('enablebanking') & c.status.isIn(['active', 'error']))).get();
       if (conns.isNotEmpty) {
-        final provider = (bankFactory ?? _defaultBank)(eb.$1, eb.$2);
+        final provider = (bankFactory ?? defaultBank)(eb.$1, eb.$2);
         for (final c in conns) {
           await _step('enablebanking:${c.institution}', result, () => syncBank(provider, c));
         }
@@ -118,7 +118,7 @@ class FinanceSync {
 
   static Trading212Client _defaultT212(String k, String s, bool demo) =>
       Trading212Client(apiKey: k, apiSecret: s, demo: demo);
-  static BankProvider _defaultBank(String id, String pem) => EnableBanking(appId: id, privateKeyPem: pem);
+  static BankProvider defaultBank(String id, String pem) => EnableBanking(appId: id, privateKeyPem: pem);
 
   Future<void> _step(
     String source,

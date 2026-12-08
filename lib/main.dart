@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show TableUpdateQuery;
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
@@ -15,6 +16,7 @@ import 'apps/wallet/wallet_page.dart';
 import 'core/automations.dart';
 import 'core/backup.dart';
 import 'core/db/database.dart';
+import 'core/finance/bank_link.dart';
 import 'core/finance/finance_sync.dart';
 import 'core/reminders.dart';
 import 'core/settings.dart';
@@ -49,6 +51,15 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   await db.bookDueSubscriptions();
   // Banks and the broker, on the device that holds their keys.
   FinanceSync.start(db);
+  // A bank consent coming back from the browser (ember://eb-callback?code=...).
+  try {
+    AppLinks().uriLinkStream.listen((uri) => finishBankLink(db, uri));
+    BankLinker.lastResult.addListener(() {
+      final msg = BankLinker.lastResult.value;
+      final ctx = navigatorKey.currentContext;
+      if (msg != null && ctx != null) ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(SnackBar(content: Text(msg)));
+    });
+  } catch (_) {}
   // A copy of everything, once a day, kept for two weeks (Me → Backup).
   if (settings.raw('auto.backup') != 'off') unawaited(autoBackup(db));
   unawaited(FeedSync.instance.syncStale(db));

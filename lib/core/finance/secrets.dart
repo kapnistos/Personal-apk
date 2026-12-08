@@ -50,6 +50,13 @@ class FinanceSecrets {
     await _s.delete(_ebPem);
   }
 
+  static const _pending = 'fin.eb.pending';
+
+  /// The bank link waiting for its code (state, bank, reconnect), as JSON.
+  Future<String?> pendingLink() => _s.read(_pending);
+
+  Future<void> setPendingLink(String? json) => json == null ? _s.delete(_pending) : _s.write(_pending, json);
+
   /// True when this device holds any finance key, so it is the one that syncs.
   Future<bool> isSyncDevice() async => (await trading212()) != null || (await enableBanking()) != null;
 }

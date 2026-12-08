@@ -1,9 +1,12 @@
 import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/db/database.dart';
+import '../../core/finance/bank_link.dart';
+import '../../core/finance/bank_provider.dart';
 import '../../core/finance/enable_banking.dart';
 import '../../core/finance/finance_sync.dart';
 import '../../core/finance/secrets.dart';
@@ -160,22 +163,37 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                       ),
                       for (final b in banks) ...[
                         const Divider(indent: 64),
-                        _LinkTile(
-                          name: b.institution,
-                          initials: b.institution.isEmpty ? '?' : b.institution[0],
-                          color: p.muted,
+                        _BankTile(
+                          bank: b,
                           status: _status(b, keyHere: _hasEb, kind: 'consent'),
-                          warn: needsAttention([b], DateTime.now()).isNotEmpty,
+                          canAct: _hasEb == true,
+                          onReconnect: () => linkBank(context, _secrets, reconnect: b),
+                          onDisconnect: () => _disconnect(b),
                         ),
                       ],
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                        child: Text(
-                          'Linking ABN AMRO, Revolut and Eurobank here comes in the next update. '
-                          'Set up the Enable Banking key now and link the three accounts in its Control Panel.',
-                          style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.35),
+                      if (_hasEb == true) ...[
+                        const Divider(indent: 64),
+                        ListTile(
+                          leading: CircleAvatar(
+                            radius: 18,
+                            backgroundColor: p.surface,
+                            child: Icon(Icons.add_rounded, color: p.accent),
+                          ),
+                          title: Text(banks.isEmpty ? 'Link a bank' : 'Link another bank'),
+                          subtitle: Text(
+                            'ABN AMRO, Revolut, Eurobank and 2,500 more. Read-only.',
+                            style: TextStyle(color: p.muted),
+                          ),
+                          onTap: () => linkBank(context, _secrets),
                         ),
-                      ),
+                      ] else
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                          child: Text(
+                            'Set up the Enable Banking key first, then link ABN AMRO, Revolut and Eurobank here.',
+                            style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.35),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -195,6 +213,23 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
         },
       ),
     );
+  }
+
+  Future<void> _disconnect(FinConnection b) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Disconnect ${b.institution}?'),
+        content: const Text(
+          'The consent ends at the bank. Its transactions stay, and its cards go back to being kept by hand.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Disconnect')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) await BankLinker(context.db, secrets: _secrets).disconnect(b);
   }
 
   String _status(FinConnection? c, {required bool? keyHere, required String kind}) {
@@ -264,6 +299,303 @@ class _LinkTile extends StatelessWidget {
           : action == null
           ? null
           : TextButton(onPressed: onAction, child: Text(action!)),
+    );
+  }
+}
+
+class _BankTile extends StatelessWidget {
+  const _BankTile({
+    required this.bank,
+    required this.status,
+    required this.canAct,
+    required this.onReconnect,
+    required this.onDisconnect,
+  });
+
+  final FinConnection bank;
+  final String status;
+  final bool canAct;
+  final VoidCallback onReconnect;
+  final VoidCallback onDisconnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final warn = needsAttention([bank], DateTime.now()).isNotEmpty;
+    return ListTile(
+      leading: CircleAvatar(
+        radius: 18,
+        backgroundColor: Color(BankLinker.colorFor(bank.institution)),
+        child: Text(
+          bank.institution.isEmpty ? '?' : bank.institution[0],
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+        ),
+      ),
+      title: Text(bank.institution, style: const TextStyle(fontWeight: FontWeight.w500)),
+      subtitle: Text(status, style: TextStyle(color: warn ? p.danger : p.muted)),
+      trailing: !canAct
+          ? null
+          : warn
+          ? TextButton(onPressed: onReconnect, child: const Text('Reconnect'))
+          : PopupMenuButton<String>(
+              tooltip: 'Bank options',
+              icon: const Icon(Icons.more_horiz_rounded),
+              onSelected: (v) => v == 'reconnect' ? onReconnect() : onDisconnect(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'reconnect', child: Text('Reconnect now')),
+                PopupMenuItem(value: 'disconnect', child: Text('Disconnect')),
+              ],
+            ),
+    );
+  }
+}
+
+/// Picks a bank, opens its consent page, and waits for the approval to come back: by itself on a
+/// phone (the return page opens Ember), or as a code pasted here on a computer.
+Future<void> linkBank(BuildContext context, FinanceSecrets secrets, {FinConnection? reconnect}) async {
+  final db = context.db;
+  final linker = BankLinker(db, secrets: secrets);
+  final messenger = ScaffoldMessenger.of(context);
+  BankInstitution? bank;
+  if (reconnect != null) {
+    bank = BankInstitution(name: reconnect.institution, country: reconnect.country);
+  } else {
+    bank = await showModalBottomSheet<BankInstitution>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _BankPicker(linker: linker),
+    );
+  }
+  if (bank == null || !context.mounted) return;
+  Uri url;
+  try {
+    url = await linker.start(bank, reconnect: reconnect?.id);
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e is BankException ? e.message : 'Could not start: $e')));
+    return;
+  }
+  BankLinker.lastResult.value = null;
+  await launchUrl(url, mode: LaunchMode.externalApplication);
+  if (!context.mounted) return;
+  final result = await showDialog<String>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _WaitForBank(linker: linker, bank: bank!.name),
+  );
+  if (result != null) messenger.showSnackBar(SnackBar(content: Text(result)));
+}
+
+class _BankPicker extends StatefulWidget {
+  const _BankPicker({required this.linker});
+  final BankLinker linker;
+
+  @override
+  State<_BankPicker> createState() => _BankPickerState();
+}
+
+class _BankPickerState extends State<_BankPicker> {
+  String _country = 'NL';
+  Future<List<BankInstitution>>? _banks;
+  final _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _load() => setState(() => _banks = widget.linker.institutions(_country));
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.8,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              'Link a bank',
+              style: TextStyle(fontFamily: serif, fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                for (final MapEntry(key: code, value: name) in BankLinker.countries.entries)
+                  ChoiceChip(
+                    label: Text(name),
+                    selected: _country == code,
+                    onSelected: (_) {
+                      _country = code;
+                      _load();
+                    },
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(hintText: 'Search banks', prefixIcon: Icon(Icons.search_rounded)),
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<List<BankInstitution>>(
+              future: _banks,
+              builder: (context, snap) {
+                if (snap.hasError) {
+                  final e = snap.error;
+                  return Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      e is BankException ? e.message : 'Could not load the banks: $e',
+                      style: TextStyle(color: p.danger),
+                    ),
+                  );
+                }
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                final q = _search.text.trim().toLowerCase();
+                final list = snap.data!.where((b) => q.isEmpty || b.name.toLowerCase().contains(q)).toList();
+                if (list.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      'No bank by that name here. Revolut is under Lithuania.',
+                      style: TextStyle(color: p.muted),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (context, i) => ListTile(
+                    title: Text(list[i].name),
+                    subtitle: list[i].maxConsentDays == null
+                        ? null
+                        : Text(
+                            'Access for up to ${list[i].maxConsentDays! > 180 ? 180 : list[i].maxConsentDays} days',
+                            style: TextStyle(color: p.muted),
+                          ),
+                    onTap: () => Navigator.pop(context, list[i]),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WaitForBank extends StatefulWidget {
+  const _WaitForBank({required this.linker, required this.bank});
+  final BankLinker linker;
+  final String bank;
+
+  @override
+  State<_WaitForBank> createState() => _WaitForBankState();
+}
+
+class _WaitForBankState extends State<_WaitForBank> {
+  final _code = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // On a phone the return page opens Ember and the link finishes by itself.
+    BankLinker.lastResult.addListener(_onResult);
+  }
+
+  void _onResult() {
+    // The app shows the result itself (see main.dart); just close.
+    if (BankLinker.lastResult.value != null && mounted) Navigator.pop(context);
+  }
+
+  @override
+  void dispose() {
+    BankLinker.lastResult.removeListener(_onResult);
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _finish() async {
+    final parsed = BankLinker.parseReturn(_code.text);
+    if (parsed == null) {
+      setState(() => _error = 'Paste the code from the page the bank sent you to.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final msg = await widget.linker.complete(parsed.$1, state: parsed.$2);
+      if (mounted) Navigator.pop(context, msg);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e is BankException ? e.message : 'That did not work: $e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Approve at ${widget.bank}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Your browser opened your bank. Approve read-only access there. On a phone, Ember opens again by '
+            'itself. On a computer, copy the code the last page shows and paste it here.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _code,
+            decoration: InputDecoration(
+              labelText: 'Code',
+              suffixIcon: IconButton(
+                tooltip: 'Paste',
+                icon: const Icon(Icons.content_paste_rounded),
+                onPressed: () async {
+                  final data = await Clipboard.getData('text/plain');
+                  if (data?.text != null) setState(() => _code.text = data!.text!.trim());
+                },
+              ),
+            ),
+            autocorrect: false,
+            onSubmitted: (_) => _finish(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: TextStyle(color: Palette.of(context).danger)),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _busy ? null : _finish, child: Text(_busy ? 'Linking…' : 'Link')),
+      ],
     );
   }
 }
