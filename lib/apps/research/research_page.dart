@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/db/database.dart';
@@ -11,13 +12,83 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import 'research_papers_tools.dart';
 import 'research_schema.dart';
 import 'research_store.dart';
+import 'research_tests_page.dart';
+import 'research_windows.dart';
+import 'ro_export.dart';
 import 'ro_import.dart';
 
-/// Research: the sections ported from Research Organizer, in its order.
+/// Research: tests with raw curves, PDF library, and the eight organizer sections
+/// ported from Research Organizer.
 class ResearchPage extends StatelessWidget {
   const ResearchPage({super.key});
+
+  Future<void> _exportRo(BuildContext context) async {
+    final db = context.db;
+    final messenger = ScaffoldMessenger.of(context);
+    final pwCtrl = TextEditingController();
+    final pw = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Export RO v2 backup'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Exports your organizer sections, tests, PDFs, specimen types, machines and profile '
+              'in Research Organizer v2 format.',
+              style: TextStyle(fontSize: 13.5, color: Palette.of(dialog).muted, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pwCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Password (optional)',
+                hintText: 'Leave blank for plain JSON',
+              ),
+              onSubmitted: (v) => Navigator.pop(dialog, v),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, pwCtrl.text), child: const Text('Export')),
+        ],
+      ),
+    );
+    pwCtrl.dispose();
+    if (pw == null) return;
+
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final jsonText = await exportRoBackup(db, password: pw, filesBaseDir: docs);
+      final day = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final where = await FilePicker.saveFile(
+        dialogTitle: 'Export Research Organizer backup',
+        fileName: 'research-backup-$day.json',
+        bytes: utf8.encode(jsonText),
+      );
+      messenger.showSnackBar(SnackBar(content: Text(where == null ? 'Not saved' : 'Exported RO v2 backup')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Export failed: $e')));
+    }
+  }
+
+  Future<void> _runDailyWindowsBackup(BuildContext context) async {
+    final db = context.db;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final file = await writeRollingResearchBackup(db, filesBaseDir: docs);
+      messenger.showSnackBar(SnackBar(content: Text('Saved daily backup: ${file.uri.pathSegments.last}')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Daily backup failed: $e')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +98,11 @@ class ResearchPage extends StatelessWidget {
       appBar: HubBar(
         title: const Text('Research'),
         actions: [
+          IconButton(
+            tooltip: 'Export RO v2 backup',
+            icon: const Icon(Icons.upload_outlined),
+            onPressed: () => _exportRo(context),
+          ),
           IconButton(
             tooltip: 'Import from Research Organizer',
             icon: const Icon(Icons.download_outlined),
@@ -54,13 +130,49 @@ class ResearchPage extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),
                   child: Text(
                     rows.isEmpty
-                        ? 'Plan, testing plan, results, annealing, papers, notes, discussions and next steps. '
-                              'Bring your Research Organizer data in with the import button above.'
+                        ? 'Tests with raw curves, PDF library, plan, testing plan, results, annealing, '
+                              'papers, notes, discussions and next steps.'
                         : '$open open ${open == 1 ? 'step' : 'steps'} · ${rows.length} items in all',
                     style: TextStyle(color: p.muted, height: 1.4),
                   ),
                 ),
               ),
+              ContentWidth(
+                child: GroupSection(
+                  title: 'Tests & library',
+                  children: [
+                    Press(
+                      child: ListTile(
+                        title: const Text('Tests', style: TextStyle(fontFamily: serif, fontSize: 17)),
+                        subtitle: const Text(
+                          'Experiments, raw CSV curves, effective temp & attachments',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Text('${counts['tests'] ?? 0}', style: TextStyle(color: p.muted)),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const ResearchTestsPage()),
+                        ),
+                      ),
+                    ),
+                    Press(
+                      child: ListTile(
+                        title: const Text('PDF library', style: TextStyle(fontFamily: serif, fontSize: 17)),
+                        subtitle: const Text(
+                          'Articles, standards, datasheets & attached files',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Text('${counts['pdfs'] ?? 0}', style: TextStyle(color: p.muted)),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const PdfLibraryPage()),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
               ContentWidth(
                 child: GroupSection(
                   title: 'Sections',
@@ -71,9 +183,9 @@ class ResearchPage extends StatelessWidget {
                           title: Text(s.title, style: const TextStyle(fontFamily: serif, fontSize: 17)),
                           subtitle: Text(s.sub, maxLines: 1, overflow: TextOverflow.ellipsis),
                           trailing: Text('${counts[s.id] ?? 0}', style: TextStyle(color: p.muted)),
-                          onTap: () =>
-                              Navigator.of(context)
-                                  .push(MaterialPageRoute(builder: (_) => ResearchSectionPage(section: s))),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => ResearchSectionPage(section: s)),
+                          ),
                         ),
                       ),
                   ],
@@ -81,10 +193,37 @@ class ResearchPage extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               ContentWidth(
-                child: Text(
-                  'Tests with raw curves and files, and the PDF library, come in the next update. '
-                  'Keep Research Organizer installed until then.',
-                  style: TextStyle(color: p.muted, fontSize: 13, height: 1.4),
+                child: GroupSection(
+                  title: 'Backups',
+                  children: [
+                    Press(
+                      child: ListTile(
+                        title: const Text('Export Research Organizer backup'),
+                        subtitle: const Text('v2 JSON file with optional password encryption'),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => _exportRo(context),
+                      ),
+                    ),
+                    Press(
+                      child: ListTile(
+                        title: const Text('Import from Research Organizer'),
+                        subtitle: const Text('Merge a v2 backup including tests & PDFs'),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const RoImportPage()),
+                        ),
+                      ),
+                    ),
+                    if (isWindowsResearchHost)
+                      Press(
+                        child: ListTile(
+                          title: const Text('Daily rolling backup (Windows)'),
+                          subtitle: const Text('Saves up to 7 daily copies under Documents/Research Tests/_backups'),
+                          trailing: const Icon(Icons.save_alt_rounded),
+                          onTap: () => _runDailyWindowsBackup(context),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -96,41 +235,85 @@ class ResearchPage extends StatelessWidget {
 }
 
 /// The rows of one section, in Research Organizer's order.
-class ResearchSectionPage extends StatelessWidget {
+/// For Papers, includes a segmented toggle to the PDF library and an Ask AI action.
+class ResearchSectionPage extends StatefulWidget {
   const ResearchSectionPage({super.key, required this.section});
   final ResearchSection section;
 
   @override
+  State<ResearchSectionPage> createState() => _ResearchSectionPageState();
+}
+
+class _ResearchSectionPageState extends State<ResearchSectionPage> {
+  bool _showPdfLibrary = false;
+
+  @override
   Widget build(BuildContext context) {
+    final section = widget.section;
     final db = context.db;
     final p = Palette.of(context);
+    final isPapers = section.id == 'papers';
+
     return Scaffold(
-      appBar: HubBar(title: Text(section.title)),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'New ${section.one}',
-        onPressed: () => openResearchEditor(context, section),
-        child: const Icon(Icons.add_rounded),
+      appBar: HubBar(
+        title: Text(section.title),
+        actions: [if (isPapers) const AskAiPapersButton()],
       ),
-      body: StreamBuilder<List<ResearchItem>>(
-        stream: db.watchResearch(section.id),
-        builder: (context, snap) {
-          if (!snap.hasData) return const SizedBox.shrink();
-          final rows = [for (final r in snap.data!) (r, researchFields(r))]..sort((a, b) => section.sort(a.$2, b.$2));
-          if (rows.isEmpty) {
-            return EmptyState(icon: Icons.inbox_outlined, title: 'No ${section.one}s yet', message: section.sub);
-          }
-          return ListView.separated(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 120 + MediaQuery.paddingOf(context).bottom),
-            itemCount: rows.length,
-            separatorBuilder: (_, _) => ContentWidth(child: Divider(height: 1, color: p.line)),
-            itemBuilder: (context, i) {
-              final (row, m) = rows[i];
-              return ContentWidth(
-                child: _Row(section: section, row: row, fields: m),
-              );
-            },
-          );
-        },
+      floatingActionButton: isPapers && _showPdfLibrary
+          ? null
+          : FloatingActionButton(
+              tooltip: 'New ${section.one}',
+              onPressed: () => openResearchEditor(context, section),
+              child: const Icon(Icons.add_rounded),
+            ),
+      body: Column(
+        children: [
+          if (isPapers)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: ContentWidth(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: PillToggle<bool>(
+                    dense: true,
+                    options: const [(false, 'Reading list'), (true, 'PDF library')],
+                    value: _showPdfLibrary,
+                    onChanged: (v) => setState(() => _showPdfLibrary = v),
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            child: isPapers && _showPdfLibrary
+                ? const PdfLibraryView()
+                : StreamBuilder<List<ResearchItem>>(
+                    stream: db.watchResearch(section.id),
+                    builder: (context, snap) {
+                      if (!snap.hasData) return const SizedBox.shrink();
+                      final rows = [for (final r in snap.data!) (r, researchFields(r))]
+                        ..sort((a, b) => section.sort(a.$2, b.$2));
+                      if (rows.isEmpty) {
+                        return EmptyState(
+                          icon: Icons.inbox_outlined,
+                          title: 'No ${section.one}s yet',
+                          message: section.sub,
+                        );
+                      }
+                      return ListView.separated(
+                        padding: EdgeInsets.fromLTRB(16, 4, 16, 120 + MediaQuery.paddingOf(context).bottom),
+                        itemCount: rows.length,
+                        separatorBuilder: (_, _) => ContentWidth(child: Divider(height: 1, color: p.line)),
+                        itemBuilder: (context, i) {
+                          final (row, m) = rows[i];
+                          return ContentWidth(
+                            child: _Row(section: section, row: row, fields: m),
+                          );
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -328,6 +511,13 @@ class _ResearchEditorState extends State<ResearchEditor> {
               ContentWidth(
                 child: Padding(padding: const EdgeInsets.only(bottom: 14), child: _field(f, p)),
               ),
+            if (s.id == 'papers' && widget.row != null)
+              ContentWidth(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: PaperAttachmentsSection(paper: widget.row!),
+                ),
+              ),
           ],
         ),
       ),
@@ -499,9 +689,11 @@ class _RoImportPageState extends State<RoImportPage> {
   }
 
   Future<void> _import() async {
+    final db = context.db;
     setState(() => _busy = true);
     try {
-      final r = await importRoBackup(context.db, _backup!);
+      final docs = await getApplicationDocumentsDirectory();
+      final r = await importRoBackup(db, _backup!, filesDir: docs);
       setState(() {
         _result = r;
         _backup = null;
@@ -557,6 +749,8 @@ class _RoImportPageState extends State<RoImportPage> {
                     ? 'In this file'
                     : 'In this file, saved ${DateFormat('d MMM y, HH:mm').format(pv.exported!.toLocal())}',
                 children: [
+                  ListTile(dense: true, title: const Text('Tests'), trailing: Text('${pv.tests}')),
+                  ListTile(dense: true, title: const Text('PDFs'), trailing: Text('${pv.pdfs}')),
                   for (final s in researchSections)
                     ListTile(dense: true, title: Text(s.title), trailing: Text('${pv.sections[s.id]}')),
                   ListTile(dense: true, title: const Text('Specimen types'), trailing: Text('${pv.types}')),
@@ -564,22 +758,14 @@ class _RoImportPageState extends State<RoImportPage> {
                 ],
               ),
             ),
-            if (pv.tests > 0 || pv.pdfs > 0)
-              ContentWidth(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    '${pv.tests} tests and ${pv.pdfs} PDFs are in the file too. They stay in Research Organizer for '
-                    'now and come across with the next update, from this same file.',
-                    style: TextStyle(color: p.muted, fontSize: 13, height: 1.4),
-                  ),
-                ),
-              ),
             const SizedBox(height: 16),
             ContentWidth(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: FilledButton(onPressed: _busy ? null : _import, child: Text('Import ${pv.items} items')),
+                child: FilledButton(
+                  onPressed: _busy ? null : _import,
+                  child: Text('Import ${pv.totalItems} items'),
+                ),
               ),
             ),
           ],

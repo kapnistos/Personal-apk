@@ -4,6 +4,18 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Research (from Research Organizer), part 2
+- **Tests, raw CSV curves & attachments**: log test records (`section: 'tests'`) with specimen type, machine options,
+  parameters, results, lab-day checklist and auto/manual effective temperature. Import or paste comma-, semicolon- or
+  tab-delimited CSV/TXT data, inspect interactive curves with yield and softening markers, auto-fill yield/softening
+  metrics, attach files on disk under `research_files/`, and compare results and overlaid curves across tests.
+- **PDF library & Ask AI**: keep PDFs on disk under `research_files/pdfs/`, link them to papers, open them with the
+  system viewer, and ask AI about your Papers list (titles, authors, year, status, notes and abstracts only; hidden
+  when AI help is switched off).
+- **Windows tools & RO v2 export**: open or create each test's folder under `Documents/Research Tests/`, save up to
+  7 daily rolling backups under `Documents/Research Tests/_backups`, export full Research Organizer v2 JSON backups
+  (with optional PBKDF2-SHA256 + AES-GCM 256 password encryption), and import `tests` and `docs` from RO v2 backups.
+
 ### Research (from Research Organizer), part 1
 - **Research** is a new app with eight sections, the same as Research Organizer's: Research plan, Testing plan,
   Results, Annealing, Papers, Notes, Discussions and Next steps. Every field, option and sort order is the same.
