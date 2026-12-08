@@ -10,6 +10,7 @@ import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
 import 'accounts_page.dart';
@@ -386,8 +387,9 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
     final currency = context.settings.currency;
     final next = DateTime(_month.year, _month.month + 1);
     final isCurrent = _month == DateTime(DateTime.now().year, DateTime.now().month);
-    return StreamBuilder<List<Entry>>(
-      stream: db.watchEntries(_month, next),
+    return WatchBuilder<List<Entry>>(
+      watch: () => db.watchEntries(_month, next),
+      args: (_month, next),
       builder: (context, snap) {
         // While the new month loads, the old month's rows must not show under the new title.
         final all = (snap.data ?? const <Entry>[])
@@ -639,12 +641,12 @@ class _AccountsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final db = context.db;
     final p = Palette.of(context);
-    return StreamBuilder<List<Account>>(
-      stream: db.watchAccounts(),
+    return WatchBuilder<List<Account>>(
+      watch: () => db.watchAccounts(),
       builder: (context, snap) {
         final accounts = snap.data ?? const <Account>[];
-        return StreamBuilder<List<Subscription>>(
-          stream: db.watchSubscriptions(),
+        return WatchBuilder<List<Subscription>>(
+          watch: () => db.watchSubscriptions(),
           builder: (context, subSnap) {
             final subs = subSnap.data ?? const <Subscription>[];
             return WalletSection(
@@ -667,8 +669,9 @@ class _AccountsList extends StatelessWidget {
                       children: [
                         for (var i = 0; i < accounts.length; i++) ...[
                           if (i > 0) const Divider(indent: 76),
-                          StreamBuilder<List<Entry>>(
-                            stream: db.watchAccountEntries(accounts[i].name),
+                          WatchBuilder<List<Entry>>(
+                            watch: () => db.watchAccountEntries(accounts[i].name),
+                            args: accounts[i].name,
                             builder: (context, e) => _AccountRow(
                               state: AccountState(accounts[i], e.data ?? const <Entry>[], subs),
                               first: i == 0,
@@ -832,8 +835,9 @@ class _Trend extends StatelessWidget {
     final p = Palette.of(context);
     final first = DateTime(month.year, month.month - 5);
     final end = DateTime(month.year, month.month + 1);
-    return StreamBuilder<List<Entry>>(
-      stream: context.db.watchEntries(first, end),
+    return WatchBuilder<List<Entry>>(
+      watch: () => context.db.watchEntries(first, end),
+      args: (first, end),
       builder: (context, snap) {
         final months = [for (var i = 0; i < 6; i++) DateTime(first.year, first.month + i)];
         final out = {for (final m in months) m: 0};
@@ -935,8 +939,8 @@ class _Upcoming extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return StreamBuilder<List<Subscription>>(
-      stream: context.db.watchSubscriptions(),
+    return WatchBuilder<List<Subscription>>(
+      watch: () => context.db.watchSubscriptions(),
       builder: (context, snap) {
         final due = billCalendar(snap.data ?? const <Subscription>[], DateTime.now());
         if (due.isEmpty) return const SizedBox.shrink();
@@ -1003,8 +1007,8 @@ class _Breakdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return StreamBuilder<List<Budget>>(
-      stream: context.db.watchBudgets(),
+    return WatchBuilder<List<Budget>>(
+      watch: () => context.db.watchBudgets(),
       builder: (context, snap) {
         final budgets = {for (final b in snap.data ?? const <Budget>[]) b.category: b.monthlyCents};
         if (summary.out == 0 && budgets.isEmpty) return const SizedBox.shrink();

@@ -93,7 +93,9 @@ class NotesPage extends StatefulWidget {
 
 class _NotesPageState extends State<NotesPage> {
   String _query = '';
-  late Stream<List<Note>> _stream;
+  // Made once, and again only when the search changes. Not in didChangeDependencies: that runs on every settings
+  // write (this page reads its sort and view from settings), which would query the notes again each time.
+  late Stream<List<Note>> _stream = context.db.watchNotes(query: _query);
   final _search = TextEditingController();
   NoteSort? _sort;
   bool? _list;
@@ -105,12 +107,6 @@ class _NotesPageState extends State<NotesPage> {
   void dispose() {
     _search.dispose();
     super.dispose();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _stream = context.db.watchNotes(query: _query);
   }
 
   void _setQuery(String q) => setState(() {
@@ -218,26 +214,42 @@ class _NotesPageState extends State<NotesPage> {
                 return LayoutBuilder(
                   builder: (context, c) {
                     final cols = listView ? 1 : (c.maxWidth.clamp(0, 960) / 290).floor().clamp(2, 3);
-                    return ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
-                      children: [
-                        if (_query.isNotEmpty)
-                          ContentWidth(
-                            maxWidth: 960,
-                            child: _GroupLabel('${notes.length} ${notes.length == 1 ? 'note' : 'notes'} found'),
+                    // As a list, every note is its own row, built only when it scrolls into view. The grid keeps
+                    // its columns in one piece so they stay balanced.
+                    Widget notesOf(List<Note> list) => cols == 1
+                        ? SliverList.builder(
+                            itemCount: list.length,
+                            itemBuilder: (context, i) => ContentWidth(
+                              maxWidth: 960,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: NoteCard(note: list[i]),
+                              ),
+                            ),
+                          )
+                        : SliverToBoxAdapter(
+                            child: ContentWidth(
+                              maxWidth: 960,
+                              child: _Masonry(columns: cols, notes: list),
+                            ),
+                          );
+                    Widget label(Widget child) => SliverToBoxAdapter(child: ContentWidth(maxWidth: 960, child: child));
+                    return CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
+                          sliver: SliverMainAxisGroup(
+                            slivers: [
+                              if (_query.isNotEmpty)
+                                label(_GroupLabel('${notes.length} ${notes.length == 1 ? 'note' : 'notes'} found')),
+                              if (pinned.isNotEmpty) ...[
+                                label(_GroupLabel('Pinned', count: pinned.length)),
+                                notesOf(pinned),
+                                if (others.isNotEmpty) label(_GroupLabel('Others', count: others.length)),
+                              ],
+                              notesOf(others),
+                            ],
                           ),
-                        if (pinned.isNotEmpty) ...[
-                          ContentWidth(maxWidth: 960, child: _GroupLabel('Pinned', count: pinned.length)),
-                          ContentWidth(
-                            maxWidth: 960,
-                            child: _Masonry(columns: cols, notes: pinned),
-                          ),
-                          if (others.isNotEmpty)
-                            ContentWidth(maxWidth: 960, child: _GroupLabel('Others', count: others.length)),
-                        ],
-                        ContentWidth(
-                          maxWidth: 960,
-                          child: _Masonry(columns: cols, notes: others),
                         ),
                       ],
                     );

@@ -9,6 +9,7 @@ import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
 import '../spaces/space_model.dart';
@@ -93,12 +94,13 @@ class _TodoPageState extends State<TodoPage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: StreamBuilder<List<Space>>(
-        stream: db.watchSpaces(),
+      body: WatchBuilder<List<Space>>(
+        watch: () => db.watchSpaces(),
         builder: (context, spaceSnap) {
           final spaces = {for (final s in spaceSnap.data ?? const <Space>[]) s.id: s};
-          return StreamBuilder<List<Todo>>(
-            stream: widget.spaceId == null ? db.watchTodos() : db.watchSpaceTodos(widget.spaceId!),
+          return WatchBuilder<List<Todo>>(
+            watch: () => widget.spaceId == null ? db.watchTodos() : db.watchSpaceTodos(widget.spaceId!),
+            args: widget.spaceId,
             builder: (context, snap) {
               if (!snap.hasData) return const SizedBox.shrink();
               final all = snap.data!;
@@ -154,36 +156,43 @@ class _TodoPageState extends State<TodoPage> {
                                 },
                               )
                             : ContentWidth(
-                                child: ListView(
+                                // One item per group, built as it scrolls into view, so a long Done list does not
+                                // lay out every group at once.
+                                child: ListView.builder(
                                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                                  children: [
-                                    for (final (label, items) in groups) ...[
-                                      Padding(
-                                        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                        child: Row(
+                                  itemCount: groups.length,
+                                  itemBuilder: (context, g) {
+                                    final (label, items) = groups[g];
+                                    return Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                                          child: Row(
+                                            children: [
+                                              SectionLabel(label),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                '${items.length}',
+                                                style: TextStyle(fontSize: 13, color: Palette.of(context).muted),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        GroupCard(
+                                          indent: 56,
                                           children: [
-                                            SectionLabel(label),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              '${items.length}',
-                                              style: TextStyle(fontSize: 13, color: Palette.of(context).muted),
-                                            ),
+                                            for (final t in items)
+                                              TodoTile(
+                                                todo: t,
+                                                space: spaces[t.spaceId],
+                                                dayInHeader: label == 'Today' || label == 'Tomorrow',
+                                              ),
                                           ],
                                         ),
-                                      ),
-                                      GroupCard(
-                                        indent: 56,
-                                        children: [
-                                          for (final t in items)
-                                            TodoTile(
-                                              todo: t,
-                                              space: spaces[t.spaceId],
-                                              dayInHeader: label == 'Today' || label == 'Tomorrow',
-                                            ),
-                                        ],
-                                      ),
-                                    ],
-                                  ],
+                                      ],
+                                    );
+                                  },
                                 ),
                               ),
                       ),
@@ -1083,8 +1092,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: StreamBuilder<List<Space>>(
-                    stream: context.db.watchSpaces(),
+                  child: WatchBuilder<List<Space>>(
+                    watch: () => context.db.watchSpaces(),
                     builder: (context, snap) {
                       final spaces = snap.data ?? const <Space>[];
                       return DropdownButtonFormField<int?>(
