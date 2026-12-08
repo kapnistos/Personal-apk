@@ -156,7 +156,7 @@ Future<List<int>> addPdfsToLibrary(
   String? paperRef,
   Directory? baseDir,
 }) async {
-  final files = await FilePicker.pickFiles(allowMultiple: true, type: FileType.any);
+  final files = await FilePicker.pickFiles(type: FileType.any);
   if (files.isEmpty) return const [];
   final inserted = <int>[];
   final now = DateTime.now().millisecondsSinceEpoch;

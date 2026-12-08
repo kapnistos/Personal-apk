@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/db/database.dart';
@@ -1177,7 +1177,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
 
   Future<void> _addAttachments() async {
     final messenger = ScaffoldMessenger.of(context);
-    final files = await FilePicker.pickFiles(allowMultiple: true, type: FileType.any);
+    final files = await FilePicker.pickFiles(type: FileType.any);
     if (files.isEmpty) return;
     setState(() => _busy = true);
     try {
