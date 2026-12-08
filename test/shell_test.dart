@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/main.dart';
 import 'package:hub/shell/home_page.dart';
+import 'package:hub/shell/nav_menu.dart';
 
 import 'widget_test.dart' show pumpWithDb;
 
@@ -76,7 +77,7 @@ void main() {
     addTearDown(tester.view.reset);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
-      final rail = find.byType(NavigationRail);
+      final rail = find.byType(AstryxSideNav);
       expect(rail, findsOneWidget);
       expect(find.descendant(of: rail, matching: find.text('Wallet')), findsOneWidget);
       const keys = [
@@ -91,7 +92,7 @@ void main() {
         await tester.sendKeyEvent(keys[i]);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await settle(tester);
-        expect(tester.widget<NavigationRail>(rail).selectedIndex, i);
+        expect(tester.widget<AstryxSideNav>(rail).selectedIndex, i);
       }
       expect(tester.takeException(), isNull);
     });

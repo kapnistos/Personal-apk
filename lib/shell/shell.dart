@@ -14,6 +14,7 @@ import '../core/settings.dart';
 import '../core/theme.dart';
 import 'customize.dart';
 import 'home_page.dart';
+import 'nav_menu.dart';
 import 'search_page.dart';
 
 /// The bottom tabs, by a fixed id that does not change when the owner reorders them (Me → Bottom tabs).
@@ -133,15 +134,32 @@ int startTab(AppSettings s) {
   return ShellTab.home;
 }
 
-/// Top-level navigation: bottom bar on phones, side rail on wide windows.
+/// Top-level navigation: bottom bar + slide-out drawer on phones, collapsible Astryx sidebar on wide windows.
 class Shell extends StatefulWidget {
   const Shell({super.key});
+
+  /// Whether a mobile drawer menu is attached in this ancestor scope.
+  static bool hasMenu(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_ShellScope>() != null;
+
+  /// Opens the mobile navigation drawer when present.
+  static void openMenu(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_ShellScope>()?.openMenu();
 
   @override
   State<Shell> createState() => _ShellState();
 }
 
+class _ShellScope extends InheritedWidget {
+  const _ShellScope({required this.openMenu, required super.child});
+  final VoidCallback openMenu;
+
+  @override
+  bool updateShouldNotify(_ShellScope old) => false;
+}
+
 class _ShellState extends State<Shell> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   /// The open tab, by [ShellTab] id.
   int _tab = ShellTab.home;
   List<int> _order = [ShellTab.home, ...defaultTabs];
@@ -247,29 +265,18 @@ class _ShellState extends State<Shell> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped && _tab != ShellTab.home) _show(ShellTab.home);
       },
-      child: wide ? _rail(context, body) : _bar(body),
+      child: wide ? _rail(context, body) : _bar(context, body),
     );
   }
 
   Widget _rail(BuildContext context, Widget body) => Scaffold(
     body: Row(
       children: [
-        GestureDetector(
-          onLongPress: _customize,
-          child: NavigationRail(
-            selectedIndex: _order.indexOf(_tab),
-            onDestinationSelected: select,
-            labelType: NavigationRailLabelType.all,
-            minWidth: 76,
-            leading: Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 20),
-              child: Image.asset('assets/icon/mark.png', width: 40, height: 40),
-            ),
-            destinations: [
-              for (final t in _order.map(tabSpec))
-                NavigationRailDestination(icon: Icon(t.icon), selectedIcon: Icon(t.selectedIcon), label: Text(t.label)),
-            ],
-          ),
+        AstryxSideNav(
+          order: _order,
+          activeTab: _tab,
+          onSelect: select,
+          onCustomize: _customize,
         ),
         VerticalDivider(width: 1, color: Palette.of(context).line),
         Expanded(child: body),
@@ -277,29 +284,40 @@ class _ShellState extends State<Shell> {
     ),
   );
 
-  Widget _bar(Widget body) => Scaffold(
-    // Pages run on under the bar; it blurs what passes beneath and fades it out above its top edge.
-    extendBody: true,
-    body: body,
-    // Holding the bar opens the tab picker.
-    bottomNavigationBar: GestureDetector(
-      onLongPress: _customize,
-      child: _FrostedBar(
-        child: NavigationBar(
-          selectedIndex: _order.indexOf(_tab),
-          onDestinationSelected: select,
-          backgroundColor: Colors.transparent,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: [
-            for (final t in _order.map(tabSpec))
-              NavigationDestination(
-                // No tooltip: labels always show, and holding the bar opens the tab picker instead.
-                tooltip: '',
-                icon: Icon(t.icon),
-                selectedIcon: Icon(t.selectedIcon),
-                label: t.label,
-              ),
-          ],
+  Widget _bar(BuildContext context, Widget body) => _ShellScope(
+    openMenu: () => _scaffoldKey.currentState?.openDrawer(),
+    child: Scaffold(
+      key: _scaffoldKey,
+      drawer: AstryxMobileDrawer(
+        order: _order,
+        activeTab: _tab,
+        onSelect: select,
+        onCustomize: _customize,
+        hostContext: context,
+      ),
+      // Pages run on under the bar; it blurs what passes beneath and fades it out above its top edge.
+      extendBody: true,
+      body: body,
+      // Holding the bar opens the tab picker.
+      bottomNavigationBar: GestureDetector(
+        onLongPress: _customize,
+        child: _FrostedBar(
+          child: NavigationBar(
+            selectedIndex: _order.indexOf(_tab),
+            onDestinationSelected: select,
+            backgroundColor: Colors.transparent,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            destinations: [
+              for (final t in _order.map(tabSpec))
+                NavigationDestination(
+                  // No tooltip: labels always show, and holding the bar opens the tab picker instead.
+                  tooltip: '',
+                  icon: Icon(t.icon),
+                  selectedIcon: Icon(t.selectedIcon),
+                  label: t.label,
+                ),
+            ],
+          ),
         ),
       ),
     ),

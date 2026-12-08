@@ -31,7 +31,7 @@ import 'customize.dart';
 import 'dashboard.dart';
 import 'me_page.dart';
 import 'search_page.dart';
-import 'shell.dart' show ShellTab, frostedBlur, frostedEdge, frostedGlass, navFogHeight;
+import 'shell.dart' show Shell, ShellTab, frostedBlur, frostedEdge, frostedGlass, navFogHeight;
 
 /// How tall the ask bar (and, while arranging, the Add and Done bar) at the bottom of Home is.
 const homeAskHeight = 52.0;
@@ -113,8 +113,13 @@ class _HomePageState extends State<HomePage> {
 
   Widget _topRow(BuildContext context, String name) {
     final p = Palette.of(context);
+    final wide = MediaQuery.sizeOf(context).width >= 720;
     return Row(
       children: [
+        if (!wide && Shell.hasMenu(context)) ...[
+          _RoundButton(icon: Icons.menu_rounded, tooltip: 'Menu', onTap: () => Shell.openMenu(context)),
+          const SizedBox(width: 8),
+        ],
         _RoundButton(icon: Icons.tune_rounded, tooltip: 'Edit home', onTap: _startEditing),
         const SizedBox(width: 10),
         Expanded(
@@ -140,9 +145,14 @@ class _HomePageState extends State<HomePage> {
                       Icon(Icons.search_rounded, color: p.muted, size: 22),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text('Search', maxLines: 1, style: TextStyle(color: p.muted, fontSize: 16.5)),
+                        child: Text(
+                          'Search',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: p.muted, fontSize: 16.5),
+                        ),
                       ),
-                      if (MediaQuery.sizeOf(context).width >= 720)
+                      if (wide)
                         Text(
                           'Ctrl K',
                           style: TextStyle(color: p.muted, fontSize: 13, fontWeight: FontWeight.w600),
