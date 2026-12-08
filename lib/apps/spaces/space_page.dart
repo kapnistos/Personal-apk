@@ -15,6 +15,7 @@ import '../calendar/calendar_model.dart';
 import '../calendar/calendar_page.dart' show EventRow;
 import '../calendar/event_editor.dart';
 import '../todo/todo_page.dart';
+import '../research/research_page.dart';
 import 'space_model.dart';
 import 'work_log.dart';
 
@@ -94,6 +95,23 @@ class SpacePage extends StatelessWidget {
             children: [
               // The work log is what a job page is mostly for, so it comes first there.
               if (space.icon == 'work') ...[ContentWidth(child: WorkLogCard(color: color)), const SizedBox(height: 12)],
+              if (space.icon == 'science') ...[
+                ContentWidth(
+                  child: Card(
+                    child: Press(
+                      child: ListTile(
+                        leading: Icon(Icons.biotech_rounded, color: color),
+                        title: const Text('Research', style: TextStyle(fontFamily: serif, fontSize: 17)),
+                        subtitle: const Text('Plan, testing plan, results, annealing, papers, notes, next steps'),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () =>
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResearchPage())),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               ContentWidth(
                 child: _UpcomingDates(space: space, title: words.dates),
               ),

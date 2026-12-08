@@ -29,10 +29,12 @@ const syncedTables = [
   'shopping_items',
   'habits',
   'habit_checks',
+  'research_items',
+  'research_meta',
 ];
 
 /// Tables keyed by a natural key instead of an id; the key doubles as the gid.
-const syncNaturalKeys = {'budgets': 'category', 'work_days': 'day'};
+const syncNaturalKeys = {'budgets': 'category', 'work_days': 'day', 'research_meta': 'key'};
 
 /// Foreign keys that must travel as gids: table -> {column: parent table}.
 const syncForeignKeys = {

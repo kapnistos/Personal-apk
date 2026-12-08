@@ -4,6 +4,20 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Research (from Research Organizer), part 1
+- **Research** is a new app with eight sections, the same as Research Organizer's: Research plan, Testing plan,
+  Results, Annealing, Papers, Notes, Discussions and Next steps. Every field, option and sort order is the same.
+  Open it from Home, from a Lab space, or put it on the bottom bar (Me → Bottom tabs).
+- **Import from Research Organizer**: pick a full backup made in Research Organizer (password-locked ones too). Ember
+  shows what the file holds before writing anything and saves a safety copy first. Rows keep their ids and edit
+  times, so importing again, or a newer file later, updates instead of doubling, the newer edit wins on either side,
+  and deletions made in Research Organizer are honoured. Fields Ember doesn't show yet are kept as they are.
+- **Synced and backed up** like the rest of Ember: research rows, specimen types, machines and the research profile
+  travel to the other devices through the laptop and are in every backup and merge.
+- **Next steps in To-do**: open research next steps also appear under Lists → To-do (Open, Today, Important, Done)
+  in a Research group. Tick them off there or tap to open them.
+- Tests with raw curves and files, the PDF library and Ask AI about papers come in part 2.
+
 ### Merge your phone and PC without losing anything
 - **Import → Merge** (was "Add to what's here") now combines two devices properly. Items are matched by their sync
   id instead of their number on the device, so a note from the phone can no longer overwrite a different note on
