@@ -265,11 +265,11 @@ void main() {
       final db = tester.element(find.byType(HomePage)).db;
       await tester.runAsync(() => db.delete(db.cities).go());
       await settle(tester);
-      await tester.scrollUntilVisible(
-        find.text('Choose a city').first,
-        300,
-        scrollable: home(find.byType(Scrollable)).first,
-      );
+      // Scroll until both are built; they may start below the built part of the page.
+      for (var i = 0; i < 20 && find.text('Choose a city').evaluate().length < 2; i++) {
+        await tester.drag(home(find.byType(Scrollable)).first, const Offset(0, -300));
+        await settle(tester);
+      }
       expect(find.text('Choose a city'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });

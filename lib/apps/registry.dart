@@ -11,6 +11,7 @@ import 'internships/internships_page.dart';
 import 'lists/lists_page.dart';
 import 'mail/mail_page.dart';
 import 'news/news_page.dart';
+import 'research/research_page.dart';
 import 'shopping/shopping_model.dart';
 import 'spaces/my_spaces.dart';
 import 'spaces/space_page.dart';
@@ -87,6 +88,14 @@ final _allApps = <MiniApp>[
     icon: Icons.science_rounded,
     color: const Color(0xFF7A5BC0),
     builder: (_) => const SpaceLauncher(gid: 'seed-lab', fallbackName: 'Lab research'),
+  ),
+  MiniApp(
+    id: 'research',
+    title: 'Research',
+    subtitle: 'Plan, tests, papers, discussions',
+    icon: Icons.biotech_rounded,
+    color: const Color(0xFF8B6A2E),
+    builder: (_) => const ResearchPage(),
   ),
   MiniApp(
     id: 'uni',

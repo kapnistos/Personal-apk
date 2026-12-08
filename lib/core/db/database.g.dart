@@ -10589,6 +10589,651 @@ class HabitChecksCompanion extends UpdateCompanion<HabitCheck> {
   }
 }
 
+class $ResearchItemsTable extends ResearchItems
+    with TableInfo<$ResearchItemsTable, ResearchItem> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ResearchItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _sectionMeta = const VerificationMeta(
+    'section',
+  );
+  @override
+  late final GeneratedColumn<String> section = GeneratedColumn<String>(
+    'section',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _dataMeta = const VerificationMeta('data');
+  @override
+  late final GeneratedColumn<String> data = GeneratedColumn<String>(
+    'data',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _doneAtMeta = const VerificationMeta('doneAt');
+  @override
+  late final GeneratedColumn<DateTime> doneAt = GeneratedColumn<DateTime>(
+    'done_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    section,
+    title,
+    data,
+    createdAt,
+    updatedAt,
+    doneAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'research_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ResearchItem> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('section')) {
+      context.handle(
+        _sectionMeta,
+        section.isAcceptableOrUnknown(data['section']!, _sectionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sectionMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    }
+    if (data.containsKey('data')) {
+      context.handle(
+        _dataMeta,
+        this.data.isAcceptableOrUnknown(data['data']!, _dataMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('done_at')) {
+      context.handle(
+        _doneAtMeta,
+        doneAt.isAcceptableOrUnknown(data['done_at']!, _doneAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ResearchItem map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ResearchItem(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      section: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}section'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      data: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}data'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      doneAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}done_at'],
+      ),
+    );
+  }
+
+  @override
+  $ResearchItemsTable createAlias(String alias) {
+    return $ResearchItemsTable(attachedDatabase, alias);
+  }
+}
+
+class ResearchItem extends DataClass implements Insertable<ResearchItem> {
+  final int id;
+
+  /// plan, testplan, results, anneal, papers, notes, talks or next
+  final String section;
+  final String title;
+
+  /// Every other field, as a JSON object of strings and numbers.
+  final String data;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? doneAt;
+  const ResearchItem({
+    required this.id,
+    required this.section,
+    required this.title,
+    required this.data,
+    required this.createdAt,
+    required this.updatedAt,
+    this.doneAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['section'] = Variable<String>(section);
+    map['title'] = Variable<String>(title);
+    map['data'] = Variable<String>(data);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || doneAt != null) {
+      map['done_at'] = Variable<DateTime>(doneAt);
+    }
+    return map;
+  }
+
+  ResearchItemsCompanion toCompanion(bool nullToAbsent) {
+    return ResearchItemsCompanion(
+      id: Value(id),
+      section: Value(section),
+      title: Value(title),
+      data: Value(data),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      doneAt: doneAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(doneAt),
+    );
+  }
+
+  factory ResearchItem.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ResearchItem(
+      id: serializer.fromJson<int>(json['id']),
+      section: serializer.fromJson<String>(json['section']),
+      title: serializer.fromJson<String>(json['title']),
+      data: serializer.fromJson<String>(json['data']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      doneAt: serializer.fromJson<DateTime?>(json['doneAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'section': serializer.toJson<String>(section),
+      'title': serializer.toJson<String>(title),
+      'data': serializer.toJson<String>(data),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'doneAt': serializer.toJson<DateTime?>(doneAt),
+    };
+  }
+
+  ResearchItem copyWith({
+    int? id,
+    String? section,
+    String? title,
+    String? data,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> doneAt = const Value.absent(),
+  }) => ResearchItem(
+    id: id ?? this.id,
+    section: section ?? this.section,
+    title: title ?? this.title,
+    data: data ?? this.data,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    doneAt: doneAt.present ? doneAt.value : this.doneAt,
+  );
+  ResearchItem copyWithCompanion(ResearchItemsCompanion data) {
+    return ResearchItem(
+      id: data.id.present ? data.id.value : this.id,
+      section: data.section.present ? data.section.value : this.section,
+      title: data.title.present ? data.title.value : this.title,
+      data: data.data.present ? data.data.value : this.data,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      doneAt: data.doneAt.present ? data.doneAt.value : this.doneAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ResearchItem(')
+          ..write('id: $id, ')
+          ..write('section: $section, ')
+          ..write('title: $title, ')
+          ..write('data: $data, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('doneAt: $doneAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, section, title, data, createdAt, updatedAt, doneAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ResearchItem &&
+          other.id == this.id &&
+          other.section == this.section &&
+          other.title == this.title &&
+          other.data == this.data &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.doneAt == this.doneAt);
+}
+
+class ResearchItemsCompanion extends UpdateCompanion<ResearchItem> {
+  final Value<int> id;
+  final Value<String> section;
+  final Value<String> title;
+  final Value<String> data;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> doneAt;
+  const ResearchItemsCompanion({
+    this.id = const Value.absent(),
+    this.section = const Value.absent(),
+    this.title = const Value.absent(),
+    this.data = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.doneAt = const Value.absent(),
+  });
+  ResearchItemsCompanion.insert({
+    this.id = const Value.absent(),
+    required String section,
+    this.title = const Value.absent(),
+    this.data = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.doneAt = const Value.absent(),
+  }) : section = Value(section);
+  static Insertable<ResearchItem> custom({
+    Expression<int>? id,
+    Expression<String>? section,
+    Expression<String>? title,
+    Expression<String>? data,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? doneAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (section != null) 'section': section,
+      if (title != null) 'title': title,
+      if (data != null) 'data': data,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (doneAt != null) 'done_at': doneAt,
+    });
+  }
+
+  ResearchItemsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? section,
+    Value<String>? title,
+    Value<String>? data,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? doneAt,
+  }) {
+    return ResearchItemsCompanion(
+      id: id ?? this.id,
+      section: section ?? this.section,
+      title: title ?? this.title,
+      data: data ?? this.data,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      doneAt: doneAt ?? this.doneAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (section.present) {
+      map['section'] = Variable<String>(section.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (data.present) {
+      map['data'] = Variable<String>(data.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (doneAt.present) {
+      map['done_at'] = Variable<DateTime>(doneAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ResearchItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('section: $section, ')
+          ..write('title: $title, ')
+          ..write('data: $data, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('doneAt: $doneAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ResearchMetaTable extends ResearchMeta
+    with TableInfo<$ResearchMetaTable, ResearchMetaData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ResearchMetaTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, value];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'research_meta';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ResearchMetaData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  ResearchMetaData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ResearchMetaData(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      )!,
+    );
+  }
+
+  @override
+  $ResearchMetaTable createAlias(String alias) {
+    return $ResearchMetaTable(attachedDatabase, alias);
+  }
+}
+
+class ResearchMetaData extends DataClass
+    implements Insertable<ResearchMetaData> {
+  final String key;
+  final String value;
+  const ResearchMetaData({required this.key, required this.value});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['value'] = Variable<String>(value);
+    return map;
+  }
+
+  ResearchMetaCompanion toCompanion(bool nullToAbsent) {
+    return ResearchMetaCompanion(key: Value(key), value: Value(value));
+  }
+
+  factory ResearchMetaData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ResearchMetaData(
+      key: serializer.fromJson<String>(json['key']),
+      value: serializer.fromJson<String>(json['value']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'value': serializer.toJson<String>(value),
+    };
+  }
+
+  ResearchMetaData copyWith({String? key, String? value}) =>
+      ResearchMetaData(key: key ?? this.key, value: value ?? this.value);
+  ResearchMetaData copyWithCompanion(ResearchMetaCompanion data) {
+    return ResearchMetaData(
+      key: data.key.present ? data.key.value : this.key,
+      value: data.value.present ? data.value.value : this.value,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ResearchMetaData(')
+          ..write('key: $key, ')
+          ..write('value: $value')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, value);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ResearchMetaData &&
+          other.key == this.key &&
+          other.value == this.value);
+}
+
+class ResearchMetaCompanion extends UpdateCompanion<ResearchMetaData> {
+  final Value<String> key;
+  final Value<String> value;
+  final Value<int> rowid;
+  const ResearchMetaCompanion({
+    this.key = const Value.absent(),
+    this.value = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ResearchMetaCompanion.insert({
+    required String key,
+    this.value = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : key = Value(key);
+  static Insertable<ResearchMetaData> custom({
+    Expression<String>? key,
+    Expression<String>? value,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (value != null) 'value': value,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ResearchMetaCompanion copyWith({
+    Value<String>? key,
+    Value<String>? value,
+    Value<int>? rowid,
+  }) {
+    return ResearchMetaCompanion(
+      key: key ?? this.key,
+      value: value ?? this.value,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ResearchMetaCompanion(')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $FinConnectionsTable extends FinConnections
     with TableInfo<$FinConnectionsTable, FinConnection> {
   @override
@@ -14893,6 +15538,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ShoppingItemsTable shoppingItems = $ShoppingItemsTable(this);
   late final $HabitsTable habits = $HabitsTable(this);
   late final $HabitChecksTable habitChecks = $HabitChecksTable(this);
+  late final $ResearchItemsTable researchItems = $ResearchItemsTable(this);
+  late final $ResearchMetaTable researchMeta = $ResearchMetaTable(this);
   late final $FinConnectionsTable finConnections = $FinConnectionsTable(this);
   late final $BalanceSnapshotsTable balanceSnapshots = $BalanceSnapshotsTable(
     this,
@@ -14932,6 +15579,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     shoppingItems,
     habits,
     habitChecks,
+    researchItems,
+    researchMeta,
     finConnections,
     balanceSnapshots,
     categoryRules,
@@ -20603,6 +21252,394 @@ typedef $$HabitChecksTableProcessedTableManager =
       HabitCheck,
       PrefetchHooks Function()
     >;
+typedef $$ResearchItemsTableCreateCompanionBuilder =
+    ResearchItemsCompanion Function({
+      Value<int> id,
+      required String section,
+      Value<String> title,
+      Value<String> data,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> doneAt,
+    });
+typedef $$ResearchItemsTableUpdateCompanionBuilder =
+    ResearchItemsCompanion Function({
+      Value<int> id,
+      Value<String> section,
+      Value<String> title,
+      Value<String> data,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> doneAt,
+    });
+
+class $$ResearchItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $ResearchItemsTable> {
+  $$ResearchItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get section => $composableBuilder(
+    column: $table.section,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get doneAt => $composableBuilder(
+    column: $table.doneAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ResearchItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ResearchItemsTable> {
+  $$ResearchItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get section => $composableBuilder(
+    column: $table.section,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get doneAt => $composableBuilder(
+    column: $table.doneAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ResearchItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ResearchItemsTable> {
+  $$ResearchItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get section =>
+      $composableBuilder(column: $table.section, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get data =>
+      $composableBuilder(column: $table.data, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get doneAt =>
+      $composableBuilder(column: $table.doneAt, builder: (column) => column);
+}
+
+class $$ResearchItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ResearchItemsTable,
+          ResearchItem,
+          $$ResearchItemsTableFilterComposer,
+          $$ResearchItemsTableOrderingComposer,
+          $$ResearchItemsTableAnnotationComposer,
+          $$ResearchItemsTableCreateCompanionBuilder,
+          $$ResearchItemsTableUpdateCompanionBuilder,
+          (
+            ResearchItem,
+            BaseReferences<_$AppDatabase, $ResearchItemsTable, ResearchItem>,
+          ),
+          ResearchItem,
+          PrefetchHooks Function()
+        > {
+  $$ResearchItemsTableTableManager(_$AppDatabase db, $ResearchItemsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ResearchItemsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ResearchItemsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ResearchItemsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> section = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> data = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> doneAt = const Value.absent(),
+              }) => ResearchItemsCompanion(
+                id: id,
+                section: section,
+                title: title,
+                data: data,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                doneAt: doneAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String section,
+                Value<String> title = const Value.absent(),
+                Value<String> data = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> doneAt = const Value.absent(),
+              }) => ResearchItemsCompanion.insert(
+                id: id,
+                section: section,
+                title: title,
+                data: data,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                doneAt: doneAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ResearchItemsTable, ResearchItem>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ResearchItemsTable,
+                    ResearchItem
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ResearchItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ResearchItemsTable,
+      ResearchItem,
+      $$ResearchItemsTableFilterComposer,
+      $$ResearchItemsTableOrderingComposer,
+      $$ResearchItemsTableAnnotationComposer,
+      $$ResearchItemsTableCreateCompanionBuilder,
+      $$ResearchItemsTableUpdateCompanionBuilder,
+      (
+        ResearchItem,
+        BaseReferences<_$AppDatabase, $ResearchItemsTable, ResearchItem>,
+      ),
+      ResearchItem,
+      PrefetchHooks Function()
+    >;
+typedef $$ResearchMetaTableCreateCompanionBuilder =
+    ResearchMetaCompanion Function({
+      required String key,
+      Value<String> value,
+      Value<int> rowid,
+    });
+typedef $$ResearchMetaTableUpdateCompanionBuilder =
+    ResearchMetaCompanion Function({
+      Value<String> key,
+      Value<String> value,
+      Value<int> rowid,
+    });
+
+class $$ResearchMetaTableFilterComposer
+    extends Composer<_$AppDatabase, $ResearchMetaTable> {
+  $$ResearchMetaTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ResearchMetaTableOrderingComposer
+    extends Composer<_$AppDatabase, $ResearchMetaTable> {
+  $$ResearchMetaTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ResearchMetaTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ResearchMetaTable> {
+  $$ResearchMetaTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+}
+
+class $$ResearchMetaTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ResearchMetaTable,
+          ResearchMetaData,
+          $$ResearchMetaTableFilterComposer,
+          $$ResearchMetaTableOrderingComposer,
+          $$ResearchMetaTableAnnotationComposer,
+          $$ResearchMetaTableCreateCompanionBuilder,
+          $$ResearchMetaTableUpdateCompanionBuilder,
+          (
+            ResearchMetaData,
+            BaseReferences<_$AppDatabase, $ResearchMetaTable, ResearchMetaData>,
+          ),
+          ResearchMetaData,
+          PrefetchHooks Function()
+        > {
+  $$ResearchMetaTableTableManager(_$AppDatabase db, $ResearchMetaTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ResearchMetaTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ResearchMetaTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ResearchMetaTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<String> key = const Value.absent(),
+            Value<String> value = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) => ResearchMetaCompanion(key: key, value: value, rowid: rowid),
+          createCompanionCallback:
+              ({
+                required String key,
+                Value<String> value = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ResearchMetaCompanion.insert(
+                key: key,
+                value: value,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ResearchMetaTable, ResearchMetaData>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $ResearchMetaTable,
+                    ResearchMetaData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ResearchMetaTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ResearchMetaTable,
+      ResearchMetaData,
+      $$ResearchMetaTableFilterComposer,
+      $$ResearchMetaTableOrderingComposer,
+      $$ResearchMetaTableAnnotationComposer,
+      $$ResearchMetaTableCreateCompanionBuilder,
+      $$ResearchMetaTableUpdateCompanionBuilder,
+      (
+        ResearchMetaData,
+        BaseReferences<_$AppDatabase, $ResearchMetaTable, ResearchMetaData>,
+      ),
+      ResearchMetaData,
+      PrefetchHooks Function()
+    >;
 typedef $$FinConnectionsTableCreateCompanionBuilder =
     FinConnectionsCompanion Function({
       Value<int> id,
@@ -22883,6 +23920,10 @@ class $AppDatabaseManager {
       $$HabitsTableTableManager(_db, _db.habits);
   $$HabitChecksTableTableManager get habitChecks =>
       $$HabitChecksTableTableManager(_db, _db.habitChecks);
+  $$ResearchItemsTableTableManager get researchItems =>
+      $$ResearchItemsTableTableManager(_db, _db.researchItems);
+  $$ResearchMetaTableTableManager get researchMeta =>
+      $$ResearchMetaTableTableManager(_db, _db.researchMeta);
   $$FinConnectionsTableTableManager get finConnections =>
       $$FinConnectionsTableTableManager(_db, _db.finConnections);
   $$BalanceSnapshotsTableTableManager get balanceSnapshots =>

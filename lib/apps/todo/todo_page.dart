@@ -11,6 +11,8 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
+import '../research/research_steps.dart';
+import '../research/research_store.dart';
 import '../spaces/space_model.dart';
 
 enum TodoFilter { open, today, important, done }
@@ -99,100 +101,131 @@ class _TodoPageState extends State<TodoPage> {
           final spaces = {for (final s in spaceSnap.data ?? const <Space>[]) s.id: s};
           return StreamBuilder<List<Todo>>(
             stream: widget.spaceId == null ? db.watchTodos() : db.watchSpaceTodos(widget.spaceId!),
-            builder: (context, snap) {
-              if (!snap.hasData) return const SizedBox.shrink();
-              final all = snap.data!;
-              final counts = {for (final f in TodoFilter.values) f: applyTodoFilter(all, f).length};
-              final groups = groupTodos(applyTodoFilter(all, _filter), byDate: _filter != TodoFilter.done, sort: sort);
-              return Column(
-                children: [
-                  PillTabs<TodoFilter>(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                    options: [
-                      for (final f in TodoFilter.values)
-                        (
-                          f,
-                          '${switch (f) {
-                            TodoFilter.open => 'Open',
-                            TodoFilter.today => 'Today',
-                            TodoFilter.important => 'Important',
-                            TodoFilter.done => 'Done',
-                          }}${counts[f]! > 0 && f != TodoFilter.done ? '  ${counts[f]}' : ''}',
-                        ),
-                    ],
-                    value: _filter,
-                    onChanged: (f) => setState(() => _filter = f),
-                  ),
-                  Expanded(
-                    // A quick cross-fade when switching filters, so the list does not jump.
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      switchInCurve: Curves.easeOut,
-                      switchOutCurve: Curves.easeIn,
-                      child: KeyedSubtree(
-                        key: ValueKey((_filter, groups.isEmpty)),
-                        child: groups.isEmpty
-                            ? EmptyState(
-                                icon: switch (_filter) {
-                                  TodoFilter.done => Icons.history_rounded,
-                                  TodoFilter.important => Icons.star_outline_rounded,
-                                  TodoFilter.today => Icons.wb_sunny_outlined,
-                                  TodoFilter.open => Icons.check_circle_outline_rounded,
-                                },
-                                title: switch (_filter) {
-                                  TodoFilter.done => 'Nothing completed yet',
-                                  TodoFilter.important => 'Nothing starred',
-                                  TodoFilter.today => 'Nothing left for today',
-                                  TodoFilter.open => 'All clear',
-                                },
-                                message: switch (_filter) {
-                                  TodoFilter.done => 'Finished tasks show up here.',
-                                  TodoFilter.important => 'Tap the star on a task, or end it with "!" when you add it.',
-                                  TodoFilter.today => 'Enjoy the rest of the day.',
-                                  TodoFilter.open =>
-                                    'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
-                                },
-                              )
-                            : ContentWidth(
-                                child: ListView(
-                                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                                  children: [
-                                    for (final (label, items) in groups) ...[
-                                      Padding(
-                                        padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                        child: Row(
+            builder: (context, snap) => StreamBuilder<List<ResearchItem>>(
+              // Research's next steps show here too (not on a space's own list).
+              stream: widget.spaceId == null ? db.watchResearch('next') : const Stream.empty(),
+              builder: (context, researchSnap) {
+                if (!snap.hasData) return const SizedBox.shrink();
+                final all = snap.data!;
+                final research = researchStepsFor(researchSnap.data ?? const [], _filter);
+                final counts = {
+                  for (final f in TodoFilter.values)
+                    f: applyTodoFilter(all, f).length + researchStepsFor(researchSnap.data ?? const [], f).length,
+                };
+                final groups = groupTodos(
+                  applyTodoFilter(all, _filter),
+                  byDate: _filter != TodoFilter.done,
+                  sort: sort,
+                );
+                return Column(
+                  children: [
+                    PillTabs<TodoFilter>(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                      options: [
+                        for (final f in TodoFilter.values)
+                          (
+                            f,
+                            '${switch (f) {
+                              TodoFilter.open => 'Open',
+                              TodoFilter.today => 'Today',
+                              TodoFilter.important => 'Important',
+                              TodoFilter.done => 'Done',
+                            }}${counts[f]! > 0 && f != TodoFilter.done ? '  ${counts[f]}' : ''}',
+                          ),
+                      ],
+                      value: _filter,
+                      onChanged: (f) => setState(() => _filter = f),
+                    ),
+                    Expanded(
+                      // A quick cross-fade when switching filters, so the list does not jump.
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        switchInCurve: Curves.easeOut,
+                        switchOutCurve: Curves.easeIn,
+                        child: KeyedSubtree(
+                          key: ValueKey((_filter, groups.isEmpty && research.isEmpty)),
+                          child: groups.isEmpty && research.isEmpty
+                              ? EmptyState(
+                                  icon: switch (_filter) {
+                                    TodoFilter.done => Icons.history_rounded,
+                                    TodoFilter.important => Icons.star_outline_rounded,
+                                    TodoFilter.today => Icons.wb_sunny_outlined,
+                                    TodoFilter.open => Icons.check_circle_outline_rounded,
+                                  },
+                                  title: switch (_filter) {
+                                    TodoFilter.done => 'Nothing completed yet',
+                                    TodoFilter.important => 'Nothing starred',
+                                    TodoFilter.today => 'Nothing left for today',
+                                    TodoFilter.open => 'All clear',
+                                  },
+                                  message: switch (_filter) {
+                                    TodoFilter.done => 'Finished tasks show up here.',
+                                    TodoFilter.important =>
+                                      'Tap the star on a task, or end it with "!" when you add it.',
+                                    TodoFilter.today => 'Enjoy the rest of the day.',
+                                    TodoFilter.open => 'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
+                                  },
+                                )
+                              : ContentWidth(
+                                  child: ListView(
+                                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                                    children: [
+                                      for (final (label, items) in groups) ...[
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                                          child: Row(
+                                            children: [
+                                              SectionLabel(label),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                '${items.length}',
+                                                style: TextStyle(fontSize: 13, color: Palette.of(context).muted),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        GroupCard(
+                                          indent: 56,
                                           children: [
-                                            SectionLabel(label),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              '${items.length}',
-                                              style: TextStyle(fontSize: 13, color: Palette.of(context).muted),
-                                            ),
+                                            for (final t in items)
+                                              TodoTile(
+                                                todo: t,
+                                                space: spaces[t.spaceId],
+                                                dayInHeader: label == 'Today' || label == 'Tomorrow',
+                                              ),
                                           ],
                                         ),
-                                      ),
-                                      GroupCard(
-                                        indent: 56,
-                                        children: [
-                                          for (final t in items)
-                                            TodoTile(
-                                              todo: t,
-                                              space: spaces[t.spaceId],
-                                              dayInHeader: label == 'Today' || label == 'Tomorrow',
-                                            ),
-                                        ],
-                                      ),
+                                      ],
+                                      if (research.isNotEmpty) ...[
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                                          child: Row(
+                                            children: [
+                                              const SectionLabel('Research'),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                '${research.length}',
+                                                style: TextStyle(fontSize: 13, color: Palette.of(context).muted),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        GroupCard(
+                                          indent: 56,
+                                          children: [for (final r in research) ResearchStepTile(row: r)],
+                                        ),
+                                      ],
                                     ],
-                                  ],
+                                  ),
                                 ),
-                              ),
+                        ),
                       ),
                     ),
-                  ),
-                  _QuickAdd(spaceId: widget.spaceId),
-                ],
-              );
-            },
+                    _QuickAdd(spaceId: widget.spaceId),
+                  ],
+                );
+              },
+            ),
           );
         },
       ),

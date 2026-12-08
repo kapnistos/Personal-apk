@@ -165,6 +165,22 @@ a balance for the year next to holidays left.
 
 <br clear="right">
 
+## Research
+
+Ported from Research Organizer, with the same fields, options and sort orders.
+
+- **Sections**: Research plan (phases, status, progress, dates), Testing plan (specimen type, method, test and
+  effective temperature, condition, planned/done counts), Results (findings and confidence), Annealing (furnace
+  batches: temperature, hold, ramp, cooling, atmosphere, dates), Papers (ranked reading list), Notes (category, tags,
+  pin), Discussions (decisions and action items) and Next steps (priority, status, due, area).
+- **Where**: a Home app, a link at the top of any Lab-style space, and a tab you can put on the bottom bar.
+- **Next steps in To-do**: open steps show in a Research group under Lists → To-do and can be ticked off there.
+- **Import from Research Organizer**: reads its full backup (password-locked too) on the device, shows what it holds,
+  saves a safety copy, then merges: same rows update instead of doubling, newest edit wins, deletions are kept.
+- **Sync and backup**: research rows, specimen types, machines and the profile sync through the laptop and are part
+  of every backup.
+- Coming next: tests with raw curves and attachments, the results comparison chart, the PDF library and Ask AI.
+
 ## News
 
 <img src="../screenshots/out/phone-light-news.png" width="220" align="right" alt="News">

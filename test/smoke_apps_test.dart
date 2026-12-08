@@ -9,6 +9,9 @@ import 'package:hub/apps/internships/internships_page.dart';
 import 'package:hub/apps/mail/mail_page.dart';
 import 'package:hub/apps/news/news_page.dart';
 import 'package:hub/apps/notes/notes_page.dart';
+import 'package:hub/apps/research/research_page.dart';
+import 'package:hub/apps/research/research_schema.dart';
+import 'package:hub/apps/research/research_store.dart';
 import 'package:hub/apps/todo/todo_page.dart';
 import 'package:hub/apps/weather/weather_page.dart';
 import 'package:hub/core/db/database.dart';
@@ -71,6 +74,28 @@ Future<void> back(WidgetTester t) async {
 }
 
 void main() {
+  smoke('research', () => const ResearchPage(), (t, db) async {
+    expect(find.text('Research plan'), findsOneWidget);
+  });
+
+  smoke('research next steps', () => ResearchSectionPage(section: researchSection('next')!), (t, db) async {
+    expect(find.text('No tasks yet'), findsOneWidget);
+    await t.tap(find.byTooltip('New task'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).first, 'Sample task');
+    await t.tap(find.text('Save'));
+    await settle(t, 300);
+    await settle(t);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Sample task'), findsOneWidget);
+    await t.tap(find.text('Sample task'));
+    await settle(t);
+    expect(find.text('Priority'), findsOneWidget);
+    await t.pageBack();
+    await settle(t);
+    expect(await t.runAsync(() => db.watchResearch('next').first), hasLength(1));
+  });
+
   smoke('todo', () => const TodoPage(), (t, db) async {
     await t.enterText(find.byType(TextField).first, 'gym friday 7pm every week !');
     await t.pump();

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../apps/ai/ai_page.dart';
 import '../apps/calendar/calendar_page.dart';
 import '../apps/lists/lists_page.dart';
+import '../apps/research/research_page.dart';
 import '../apps/wallet/wallet_page.dart';
 import '../core/diagnostics.dart';
 import '../core/settings.dart';
@@ -25,6 +26,9 @@ abstract final class ShellTab {
   /// Lists: To-do and Notes together.
   static const todo = 3;
   static const ai = 4;
+
+  /// Research, ported from Research Organizer. Off the bar until chosen in Bottom tabs.
+  static const research = 5;
 }
 
 /// One tab the bar can hold.
@@ -68,6 +72,14 @@ final tabSpecs = <TabSpec>[
     () => const ListsPage(),
   ),
   TabSpec(ShellTab.ai, 'ai', Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'AI', () => const AiPage()),
+  TabSpec(
+    ShellTab.research,
+    'research',
+    Icons.biotech_outlined,
+    Icons.biotech_rounded,
+    'Research',
+    () => const ResearchPage(),
+  ),
 ];
 
 TabSpec tabSpec(int tab) => tabSpecs.firstWhere((t) => t.tab == tab);

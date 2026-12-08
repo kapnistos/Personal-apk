@@ -5,6 +5,9 @@ import '../format.dart';
 import '../sync/sync_schema.dart';
 import '../edition.dart';
 import 'my_recurring.dart';
+import 'research_tables.dart';
+
+export 'research_tables.dart';
 import 'finance_tables.dart';
 
 export 'finance_tables.dart';
@@ -377,6 +380,8 @@ class Settings extends Table {
     ShoppingItems,
     Habits,
     HabitChecks,
+    ResearchItems,
+    ResearchMeta,
     FinConnections,
     BalanceSnapshots,
     CategoryRules,
@@ -391,7 +396,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? driftDatabase(name: 'hub'));
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -426,7 +431,13 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(calendars, calendars.syncedAt);
         await m.addColumn(events, events.uid);
       }
-      if (from < 4) await _installSync(only: syncedTables.where((t) => !spaceTables.contains(t)).toList());
+      if (from < 4) {
+        await _installSync(
+          only: syncedTables
+              .where((t) => !spaceTables.contains(t) && !researchTables.contains(t) && !financeTables.contains(t))
+              .toList(),
+        );
+      }
       if (from < 5) {
         await m.addColumn(todos, todos.repeat);
         await m.addColumn(todos, todos.spaceId);
@@ -502,12 +513,32 @@ class AppDatabase extends _$AppDatabase {
           await customStatement(sql);
         }
       }
+      if (from < 10) await _ensureResearch(m);
     },
     beforeOpen: (details) async {
       // Sync triggers assume this stays off (it is SQLite's default).
       await customStatement('PRAGMA recursive_triggers = OFF');
     },
   );
+
+  /// Research tables (schema 10). Safe to run twice, so it works whichever
+  /// order this and other schema steps were merged in.
+  Future<void> _ensureResearch(Migrator m) async {
+    final have = {
+      for (final r in await customSelect("SELECT name FROM sqlite_master WHERE type = 'table'").get())
+        r.read<String>('name'),
+    };
+    final added = <String>[];
+    for (final TableInfo t in [researchItems, researchMeta]) {
+      if (have.contains(t.actualTableName)) continue;
+      await m.createTable(t);
+      added.add(t.actualTableName);
+    }
+    if (added.isEmpty) return;
+    for (final sql in syncInstallStatements(only: added)) {
+      await customStatement(sql);
+    }
+  }
 
   Future<void> _addMissingColumns(Migrator m, TableInfo table, List<GeneratedColumn> columns) async {
     final have = {
