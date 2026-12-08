@@ -297,14 +297,15 @@ class _BackupPageState extends State<BackupPage> {
       builder: (context) => AlertDialog(
         title: const Text('Import this file?'),
         content: const Text(
-          'Add to what\'s here: everything in the file comes back and what you added since stays.\n\n'
-          'Replace everything: Hub ends up exactly like the file. A copy of how things are now is kept '
-          'under Daily copies, in case you change your mind.',
+          'Merge: what\'s in the file and what\'s here are combined. Nothing is deleted on either side; '
+          'when the same item was changed in both places, the newest change is kept.\n\n'
+          'Replace everything: Hub ends up exactly like the file.\n\n'
+          'Either way, a copy of how things are now is saved first under Daily copies.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Replace everything')),
-          FilledButton(onPressed: () => Navigator.pop(context, false), child: const Text('Add to what\'s here')),
+          FilledButton(onPressed: () => Navigator.pop(context, false), child: const Text('Merge')),
         ],
       ),
     );
@@ -313,8 +314,12 @@ class _BackupPageState extends State<BackupPage> {
     try {
       // Keep a copy of how things are now, in case the restore was a mistake.
       await autoBackup(db);
-      final n = await restoreBackup(db, json, replace: replace);
-      messenger.showSnackBar(SnackBar(content: Text('Imported $n items')));
+      await safetyBackup(db, replace ? 'replace' : 'merge');
+      final n = replace ? await restoreBackup(db, json, replace: true) : await mergeBackup(db, json);
+      messenger.showSnackBar(
+        SnackBar(content: Text(replace ? 'Imported $n items' : 'Merged: $n items added or updated')),
+      );
+      await _refresh();
     } catch (e) {
       messenger.showSnackBar(const SnackBar(content: Text('That file is not a Hub export')));
     } finally {

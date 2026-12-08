@@ -7,6 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import 'db/database.dart';
 import 'edition.dart';
 import 'format.dart';
+import 'sync/sync_engine.dart';
+import 'sync/sync_schema.dart';
 
 /// Tables a backup leaves out: sync bookkeeping and caches that rebuild themselves.
 const _skipTables = {'sync_state', 'sync_tombstones', 'sqlite_sequence'};
@@ -86,6 +88,125 @@ Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) a
   return count;
 }
 
+/// Combines a backup with what is already here, without losing anything on either side.
+///
+/// Rows are matched by their sync id, never by their number on the device, so a
+/// note from the phone can't overwrite a different note on the PC that happens to
+/// share its number. A row on both sides keeps the newest edit. Rows only in the
+/// file are added; rows only here stay. Deletions are not copied over, and
+/// settings and mail accounts already here are kept. Returns the rows added or updated.
+Future<int> mergeBackup(AppDatabase db, String json) async {
+  final data = jsonDecode(json) as Map<String, dynamic>;
+  if (data['app'] != 'Hub' || data['tables'] is! Map) throw const FormatException('Not a Hub backup');
+  final tables = (data['tables'] as Map).cast<String, dynamic>();
+  List<Map<String, dynamic>> rowsOf(String t) => [
+    for (final r in (tables[t] as List?) ?? const []) (r as Map).cast<String, dynamic>(),
+  ];
+
+  // The file's own numbers, turned into sync ids, so links between rows survive the move.
+  String gidFor(String t, Map<String, dynamic> r) {
+    final natural = syncNaturalKeys[t];
+    final gid = r['gid'] ?? (natural == null ? null : r[natural]);
+    if (gid != null) return '$gid';
+    // Very old files have no sync ids: name the row after its content, so importing twice adds it once.
+    final content = Map.of(r)
+      ..remove('id')
+      ..remove('srv')
+      ..remove('modified');
+    final key = jsonEncode(Map.fromEntries(content.entries.toList()..sort((a, b) => a.key.compareTo(b.key))));
+    return 'imp-$t-${key.hashCode.toRadixString(16)}-${key.length}';
+  }
+
+  final gidById = <String, Map<Object?, String>>{
+    for (final t in syncedTables) t: {for (final r in rowsOf(t)) r['id']: gidFor(t, r)},
+  };
+  final payload = <String, List<Map<String, Object?>>>{};
+  for (final t in syncedTables) {
+    final fks = syncForeignKeys[t] ?? const {};
+    payload[t] = [
+      for (final r in rowsOf(t))
+        {
+          for (final e in r.entries)
+            if (e.key != 'id' && e.key != 'srv' && !fks.containsKey(e.key)) e.key: e.value,
+          'gid': gidFor(t, r),
+          for (final MapEntry(key: col, value: parent) in fks.entries)
+            if (r.containsKey(col)) '${col}_gid': r[col] == null ? null : gidById[parent]![r[col]],
+        },
+    ];
+  }
+
+  final engine = SyncEngine(db);
+  final role =
+      (await db.customSelect('SELECT role FROM sync_state WHERE id = 1').getSingleOrNull())?.read<String>('role') ??
+      'none';
+  var count = 0;
+  // While importing, rows count as changed on this device, so sync passes them on to the others.
+  await engine.setRole('import');
+  try {
+    count += await engine.apply({'rows': payload, 'tombstones': const []});
+  } finally {
+    await engine.setRole(role);
+  }
+
+  await db.transaction(() async {
+    for (final r in rowsOf('settings')) {
+      if (r['key'] == null || _skipSettings.contains(r['key'])) continue;
+      count += await db.customUpdate(
+        'INSERT OR IGNORE INTO settings ("key", "value") VALUES (?, ?)',
+        variables: [Variable.withString('${r['key']}'), Variable.withString('${r['value']}')],
+      );
+    }
+    final mailColumns = {
+      for (final c in await db.customSelect('PRAGMA table_info("mailbox_accounts")').get()) c.read<String>('name'),
+    }..remove('id');
+    for (final raw in rowsOf('mailbox_accounts')) {
+      final r = Map.of(raw)..removeWhere((k, _) => !mailColumns.contains(k));
+      final known = await db
+          .customSelect(
+            'SELECT 1 FROM mailbox_accounts WHERE email = ? AND provider = ?',
+            variables: [Variable.withString('${r['email']}'), Variable.withString('${r['provider']}')],
+          )
+          .getSingleOrNull();
+      if (known != null || r.isEmpty) continue;
+      final keys = r.keys.toList();
+      await db.customStatement(
+        'INSERT INTO mailbox_accounts (${keys.map((k) => '"$k"').join(', ')}) '
+        'VALUES (${List.filled(keys.length, '?').join(', ')})',
+        [for (final k in keys) r[k]],
+      );
+      count++;
+    }
+  });
+  db.notifyUpdates({for (final t in db.allTables) TableUpdate.onTable(t)});
+  await checkImportedApps(db);
+  return count;
+}
+
+/// A copy of everything right now, kept beside the daily copies, before a merge,
+/// a replace or a device's first sync. Always writes a new file. The last 10 are kept.
+Future<File?> safetyBackup(AppDatabase db, String why) async {
+  try {
+    final dir = await backupFolder();
+    final at = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final file = File(
+      '${dir.path}${Platform.pathSeparator}hub-${AppDatabase.dayKey(at)}-$why-${two(at.hour)}${two(at.minute)}${two(at.second)}.json',
+    );
+    final part = File('${file.path}.part');
+    await part.writeAsString(await backupJson(db), flush: true);
+    await part.rename(file.path);
+    final all = listBackupsSync(dir).where((f) => !_isDaily(f)).toList();
+    for (final old in all.skip(10)) {
+      await old.delete();
+    }
+    return file;
+  } catch (_) {
+    return null;
+  }
+}
+
+bool _isDaily(File f) => RegExp(r'hub-\d{4}-\d{2}-\d{2}\.json$').hasMatch(f.path);
+
 /// Where automatic backups go: inside the app's own folder, one file a day, the last two weeks kept.
 Future<Directory> backupFolder() async {
   final base = await getApplicationSupportDirectory();
@@ -106,7 +227,7 @@ Future<File?> autoBackup(AppDatabase db, {int keep = 14}) async {
       await part.writeAsString(await backupJson(db), flush: true);
       await part.rename(file.path);
     }
-    final all = await dir.list().where((f) => f is File && f.path.endsWith('.json')).cast<File>().toList()
+    final all = (await dir.list().toList()).whereType<File>().where(_isDaily).toList()
       ..sort((a, b) => b.path.compareTo(a.path));
     for (final old in all.skip(keep)) {
       await old.delete();
@@ -128,5 +249,9 @@ String backupFileName([DateTime? at]) => 'hub-backup-${AppDatabase.dayKey(at ?? 
 String backupLabel(File f) {
   final m = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch(f.path);
   if (m == null) return f.uri.pathSegments.last;
-  return friendlyDay(DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!)));
+  final day = friendlyDay(DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!)));
+  final extra = RegExp(r'-(merge|replace|first-sync)-(\d{2})(\d{2})\d{2}\.json$').firstMatch(f.path);
+  if (extra == null) return day;
+  final what = {'merge': 'before merge', 'replace': 'before replace', 'first-sync': 'before first sync'}[extra[1]];
+  return '$day, ${extra[2]}:${extra[3]} ($what)';
 }
