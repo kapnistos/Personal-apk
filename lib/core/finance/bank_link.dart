@@ -30,7 +30,7 @@ class BankLinker {
   final BankProvider Function(String, String)? _factory;
   final DateTime Function() _now;
 
-  static const redirectUrl = 'https://kapnistos.github.io/personal-apk/eb-callback';
+  static const redirectUrl = 'https://kapnistos.github.io/Personal-apk/eb-callback';
 
   /// Longest consent asked for; most banks allow 180 days.
   static const maxConsentDays = 180;

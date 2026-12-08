@@ -50,7 +50,7 @@ Enable Banking's restricted mode is free for linking your own accounts.
 
 Connections and sync → Link a bank → pick the country (Revolut is under Lithuania) and the bank. Your browser opens
 the bank, where you approve read-only access for up to 180 days. The bank then sends you to
-`https://kapnistos.github.io/personal-apk/eb-callback` (`docs/eb-callback.html`), a static page that hands the
+`https://kapnistos.github.io/Personal-apk/eb-callback` (`docs/eb-callback.html`), a static page that hands the
 one-time code back: on a phone it opens Ember by itself (`ember://eb-callback`), on a computer it shows the code to
 paste in the window that is waiting. The code is useless without the private key on your device.
 

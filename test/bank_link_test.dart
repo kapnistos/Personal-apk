@@ -82,7 +82,7 @@ void main() {
 
   test('reads the code from the app link, the return page address, or a pasted code', () {
     expect(BankLinker.parseReturn('ember://eb-callback?code=abc123def&state=s1'), ('abc123def', 's1'));
-    expect(BankLinker.parseReturn('https://kapnistos.github.io/personal-apk/eb-callback?code=9f8e7d6c-5b4a&state=x'), (
+    expect(BankLinker.parseReturn('https://kapnistos.github.io/Personal-apk/eb-callback?code=9f8e7d6c-5b4a&state=x'), (
       '9f8e7d6c-5b4a',
       'x',
     ));
