@@ -1,10 +1,14 @@
-# Hub
+<img src="assets/icon/mark.png" width="88" alt="Ember icon: a grid of tiles with a warm centre">
 
-**One app for the everyday stuff.** Hub is a personal "super app" for Android, Windows and iPhone, in the spirit of
+# Ember
+
+_The app was called Hub until December 2026._
+
+**One app for the everyday stuff.** Ember is a personal "super app" for Android, Windows and iPhone, in the spirit of
 WeChat's mini-apps: weather, calendar, tasks, notes, money, mail, news, shopping, work and study, plus a
 shortcut into Claude, all behind one home screen you arrange yourself.
 
-Everything lives on your own devices. There is no Hub account and no Hub server in the cloud. If you want
+Everything lives on your own devices. There is no Ember account and no Ember server in the cloud. If you want
 your phone and PC to share data, one of your own computers acts as the server (see
 [Self-hosting](docs/SELF_HOSTING.md)).
 
@@ -21,7 +25,7 @@ your phone and PC to share data, one of your own computers acts as the server (s
   <img src="screenshots/out/phone-dark-history.png" width="210" alt="AI chat history with token use">
 </p>
 <p align="center">
-  <img src="screenshots/out/desktop-light-home.png" width="860" alt="Hub on Windows">
+  <img src="screenshots/out/desktop-light-home.png" width="860" alt="Ember on Windows">
 </p>
 
 **Highlights**
@@ -48,7 +52,7 @@ your phone and PC to share data, one of your own computers acts as the server (s
 | **News** | Headlines from public RSS feeds across General, Netherlands, Greece, Politics, AI, Tech, Investing, Economy, Sports and Science. Add any feed. |
 | **Mail** | Gmail, Outlook and Proton Mail (through Proton Mail Bridge) over IMAP/SMTP. |
 | **Claude** | Opens the Claude app with a prompt ready. Uses your own Claude plan. |
-| **AI** | Its own tab. Use your own Claude plan (through Claude Code or the Claude app) or paste one API key: OpenRouter for any model, or Anthropic, OpenAI, DeepSeek or Llama. A chat and a Hub agent that reads all your data (calendar, wallet, tasks, notes, spaces) and proposes changes you confirm with Add. Every conversation is kept in History, with token use and cost per chat and per month. Keys stay in the device's secure storage. |
+| **AI** | Its own tab. Use your own Claude plan (through Claude Code or the Claude app) or paste one API key: OpenRouter for any model, or Anthropic, OpenAI, DeepSeek or Llama. A chat and an Ember agent that reads all your data (calendar, wallet, tasks, notes, spaces) and proposes changes you confirm with Add. Every conversation is kept in History, with token use and cost per chat and per month. Keys stay in the device's secure storage. |
 
 The full tour, screen by screen, is in **[docs/FEATURES.md](docs/FEATURES.md)**.
 
@@ -57,10 +61,10 @@ The full tour, screen by screen, is in **[docs/FEATURES.md](docs/FEATURES.md)**.
 Every push to `main` builds the app on GitHub Actions. The newest builds are on the
 [Latest build](../../releases/tag/latest) release.
 
-- **Android:** download `Hub.apk` on the phone and open it. Allow "install unknown apps" for your browser the
+- **Android:** download `Ember.apk` on the phone and open it. Allow "install unknown apps" for your browser the
   first time. New versions install over the old one and keep your data.
-- **Windows:** download `Hub-windows.zip`, unzip it anywhere and run `hub.exe`.
-- **iPhone:** no App Store or paid developer account needed. Download `Hub.ipa` on a computer and install it
+- **Windows:** download `Ember-windows.zip`, unzip it anywhere and run `Ember.exe`.
+- **iPhone:** no App Store or paid developer account needed. Download `Ember.ipa` on a computer and install it
   with [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io), signing in with a free Apple ID.
   On the iPhone, trust your Apple ID under Settings > General > VPN & Device Management, and turn on
   Developer Mode when iOS asks. Apps signed with a free Apple ID run for 7 days; re-install (or let AltStore
@@ -99,5 +103,5 @@ Details in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**. What leaves your de
 | [Architecture](docs/ARCHITECTURE.md) | Code layout, data model, sync, notifications |
 | [Building](docs/BUILDING.md) | Toolchain, tests, screenshots, CI and signing |
 | [Self-hosting](docs/SELF_HOSTING.md) | Running a Windows laptop as your sync and mail server |
-| [Privacy](docs/PRIVACY.md) | Which services Hub talks to and what it sends |
+| [Privacy](docs/PRIVACY.md) | Which services Ember talks to and what it sends |
 | [Changelog](CHANGELOG.md) | What changed, release by release |

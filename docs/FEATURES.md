@@ -1,6 +1,6 @@
 # Features
 
-A tour of Hub, mini-app by mini-app. Screenshots are rendered from demo data by
+A tour of Ember, mini-app by mini-app. Screenshots are rendered from demo data by
 `flutter test screenshots --update-goldens`, so they always match the code.
 
 ## Home: a dashboard you arrange
@@ -14,7 +14,7 @@ The home screen is a grid of widgets. Two ways to change it:
 
 Under **Me** (or **Top of Home** while editing) you can switch the greeting, weather card, Today strip and apps on
 or off, and show apps grouped or as one grid. **Choose apps** hides apps and drags them into order. Hold the bottom
-bar to choose which tabs it shows, their order and the tab Hub opens on.
+bar to choose which tabs it shows, their order and the tab Ember opens on.
 
 For each widget you can choose:
 
@@ -32,7 +32,7 @@ For each widget you can choose:
 | --- | --- |
 | Search | Search across notes, tasks, events and mail |
 | Weather | Now, today's high and low, rain in the next hours (compact when small) |
-| Apps | Every Hub mini-app |
+| Apps | Every Ember mini-app |
 | Shortcuts | Your chosen apps: X, Instagram, Reddit, TikTok, GitHub, LinkedIn, Outlook, Gmail, Proton Mail, WhatsApp, banks (ING, Rabobank, bunq, Revolut, ABN AMRO, Eurobank…), brokers, DigiD and more, or any link you add. Opens the installed app when there is one, otherwise the website |
 | Quick add | New task, note, expense or event in one tap |
 | Today | Events, tasks, application deadlines and payments due today |
@@ -74,7 +74,7 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - Day, week, month and agenda views. Swipe sideways to move through time; the agenda keeps loading as you scroll.
 - Several calendars with colours, show or hide each. Personal, Work and Study come ready.
 - Repeating events (daily, weekly, monthly, yearly, custom), all-day events, reminders.
-- Subscribe to any `.ics` link (university timetable, sports fixtures, holidays). Hub refreshes it.
+- Subscribe to any `.ics` link (university timetable, sports fixtures, holidays). Ember refreshes it.
 
 <br clear="right">
 
@@ -82,7 +82,7 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 
 <img src="../screenshots/out/phone-light-todo.png" width="220" align="right" alt="To-do">
 
-- **Quick add in plain words:** `Call mum tomorrow 6pm`, `Gym every monday 7:30`, `Pay rent 1 nov !` (the `!` marks it important). A preview shows what Hub understood.
+- **Quick add in plain words:** `Call mum tomorrow 6pm`, `Gym every monday 7:30`, `Pay rent 1 nov !` (the `!` marks it important). A preview shows what Ember understood.
 - Filters: Open, Today, Important, Done. Groups: Overdue, Today, Tomorrow, This week, Later, No date.
 - Reminders as notifications with **Done** and **Snooze 10 min** buttons, exact to the minute where the phone allows.
 - Repeating tasks: tick one off and the next appears.
@@ -114,8 +114,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
   first, so the pace only measures everyday spending.
 - Month view with a month picker, a "Now" button and swipe to change month.
 - In, out and net; a six-month trend; spending by category against budgets.
-- **Bank cards:** one card per account (ABN AMRO, Revolut and Eurobank come ready; add more). Set the balance once and Hub keeps it current from the entries booked to that account. Each card shows money in and out this month and the next payment. Open a card to choose which recurring payments go through it and see its activity.
-- **Recurring:** subscriptions, rent, insurance, salary and allowances. Hub books each one on its date and shows fixed costs and recurring income per month.
+- **Bank cards:** one card per account (ABN AMRO, Revolut and Eurobank come ready; add more). Set the balance once and Ember keeps it current from the entries booked to that account. Each card shows money in and out this month and the next payment. Open a card to choose which recurring payments go through it and see its activity.
+- **Recurring:** subscriptions, rent, insurance, salary and allowances. Ember books each one on its date and shows fixed costs and recurring income per month.
 - **Import** bank exports: Revolut CSV, ABN AMRO TXT, Eurobank CSV. **Export** everything to CSV.
 - **Year overview** with totals per category and taxes.
 
@@ -132,7 +132,7 @@ are on track, ahead or behind plan.
 
 - Type everything in one line: `pasta, deodorant, 2x toilet paper, milk 2l`.
 - Each item is sorted into a kind (pantry, personal care, paper and cleaning…) and placed under the shop where that kind is usually cheapest. The defaults are Dutch shops (Albert Heijn, Lidl, Aldi, Kruidvat, Action…) and you can change them under **Cheapest shops**.
-- Move an item to another shop once and Hub remembers it for next time.
+- Move an item to another shop once and Ember remembers it for next time.
 - **Best prices** looks up this week's real supermarket offers through [PrijsProfeet](https://www.prijsprofeet.nl)
   (Albert Heijn, Jumbo, Lidl, Aldi, Plus, Dirk, Hoogvliet, Vomar and more). Each item on offer moves to the chain
   where it is cheapest, with the price, the old price and until when. Common English words are searched in Dutch.
@@ -157,7 +157,7 @@ Each space has its own calendar and these sections:
 
 **Job** also has a **work log**: tap a day to mark it worked, worked from home, off, holiday or sick; hold it to enter
 hours worked (or planned, on future days), start and end times with a break, or a public holiday. Set your contract
-under the tune button, as hours a week or hours per weekday. Hub shows hours worked and planned against expected
+under the tune button, as hours a week or hours per weekday. Ember shows hours worked and planned against expected
 for the month and the week, your overtime balance or the hours still owed, what you need per remaining workday, and
 a balance for the year next to holidays left.
 
@@ -197,22 +197,22 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 
 ## AI
 
-- The AI tab is the chat: switch between **Chat** (a general assistant) and the **Hub agent** (adds expenses,
+- The AI tab is the chat: switch between **Chat** (a general assistant) and the **Ember agent** (adds expenses,
   notes, to-dos, events and shopping after you tap Add on each change). Starter suggestions, Stop while it thinks,
   copy under each answer, New chat. The model chip at the top opens **AI settings**.
 - **How it answers**: **Claude Code (my plan)**, **Claude app (my plan)** or **API key**.
-- **API key**: paste any key and Hub works out whose it is from how it starts (`sk-or-` OpenRouter, `sk-ant-`
+- **API key**: paste any key and Ember works out whose it is from how it starts (`sk-or-` OpenRouter, `sk-ant-`
   Anthropic, `sk-proj-` OpenAI, `gsk_` Groq; a plain `sk-` is tried on OpenAI, then DeepSeek), checks it and shows
   Connected or a plain error. Keys live only in the device's secure storage, never in settings, backups or sync.
 - **OpenRouter: one key, any model.** Pick from OpenRouter's live model list with context size and price per million
   tokens, searchable, with a few suggestions (Claude Haiku, a small GPT, DeepSeek, Llama, Claude Sonnet) on top.
-  Chat, the Hub agent and the shopping price check all work through it.
+  Chat, the Ember agent and the shopping price check all work through it.
 - Rate limits and server errors are retried once or twice, then shown in plain words (wrong key, no credit, model not
   available, no connection, too slow).
 - **Claude Code (my plan)** answers with your own Claude plan through Claude Code (`claude -p`) on your computer, or on
-  the laptop running Hub in Server mode when you are on your phone, with Haiku, Sonnet or Opus. You sign in by running
-  `claude` once yourself; Hub never handles the login. Setup is in `server/README.md`.
-- **The Hub agent reads all your data** through tools: calendar for any dates, recurring payments and subscriptions,
+  the laptop running Ember in Server mode when you are on your phone, with Haiku, Sonnet or Opus. You sign in by running
+  `claude` once yourself; Ember never handles the login. Setup is in `server/README.md`.
+- **The Ember agent reads all your data** through tools: calendar for any dates, recurring payments and subscriptions,
   transactions, balances, savings, investments, notes, tasks, habits, shopping, spaces, the work log and weather.
   Each answer says what it looked at. Models without tool support get a full snapshot in the prompt instead.
 - **The agent can change things too**, always as a card you confirm: edit, reschedule or delete tasks and events,
@@ -228,7 +228,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 ## Claude
 
 - Opens a new chat in the Claude app (or claude.ai) with your prompt filled in and copied.
-- Used by News, Shopping and anywhere a "Claude" button appears. Hub does not use the paid Claude API.
+- Used by News, Shopping and anywhere a "Claude" button appears. Ember does not use the paid Claude API.
 
 ## Me
 

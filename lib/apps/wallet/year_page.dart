@@ -190,7 +190,7 @@ Future<void> exportEntries(BuildContext context) async {
     final bytes = Uint8List.fromList(utf8.encode(csv));
     final saved = await FilePicker.saveFile(
       dialogTitle: 'Save wallet export',
-      fileName: 'hub-wallet-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.csv',
+      fileName: 'ember-wallet-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.csv',
       bytes: bytes,
       mimeType: 'text/csv',
     );

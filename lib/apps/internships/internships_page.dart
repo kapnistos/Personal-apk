@@ -187,7 +187,7 @@ class _InternshipsPageState extends State<InternshipsPage> {
                   icon: Icons.work_outline_rounded,
                   title: all.isEmpty ? 'Start your list' : 'Nothing here',
                   message: all.isEmpty
-                      ? 'Add internships you want to apply to, with the deadline. Hub reminds you two days before, '
+                      ? 'Add internships you want to apply to, with the deadline. Ember reminds you two days before, '
                             'and whenever you set a reminder.'
                       : 'No applications with this status.',
                 ),
