@@ -18,6 +18,7 @@ import 'core/db/database.dart';
 import 'core/diagnostics.dart';
 import 'core/lock/app_lock.dart';
 import 'core/lock/lock_screen.dart';
+import 'core/finance/finance_sync.dart';
 import 'core/reminders.dart';
 import 'core/settings.dart';
 import 'core/sync/sync_service.dart';
@@ -55,12 +56,15 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   AppLifecycleListener(
     onResume: () {
       SyncService.instance.syncNow();
+      unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
       Reminders.instance.resync(db);
     },
     // Writes the usage counts and error log before the phone may close the app.
     onPause: () => Diagnostics.instance.flush(),
   );
   await db.bookDueSubscriptions();
+  // Banks and the broker, on the device that holds their keys.
+  FinanceSync.start(db);
   // A copy of everything, once a day, kept for two weeks (Me → Backup).
   if (settings.raw('auto.backup') != 'off') unawaited(autoBackup(db));
   unawaited(FeedSync.instance.syncStale(db));

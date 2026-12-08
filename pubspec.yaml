@@ -53,6 +53,7 @@ dependencies:
   geolocator: ^14.0.1
   local_auth: ^3.0.2
   crypto: ^3.0.6
+  pointycastle: ^4.0.0
 
 dev_dependencies:
   flutter_test:

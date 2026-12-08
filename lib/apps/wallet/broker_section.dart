@@ -1,0 +1,139 @@
+import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:flutter/material.dart';
+
+import '../../core/db/database.dart';
+import '../../core/finance/fx.dart' show dayKey;
+import '../../core/format.dart';
+import '../../core/press.dart';
+import '../../core/theme.dart';
+import 'connections_page.dart';
+
+/// The Spread bar's key and colour for everything held at the broker.
+const brokerKind = 'broker:trading212';
+const brokerColor = Color(0xFF5B6B7A);
+
+/// What the broker sync knows, for the Investing tab.
+class BrokerData {
+  const BrokerData({required this.positions, this.snapshot, required this.activity});
+  final List<BrokerPosition> positions;
+  final PortfolioSnapshot? snapshot;
+  final List<InvestActivityData> activity;
+
+  bool get isEmpty => positions.isEmpty && snapshot == null;
+  int get valueCents => snapshot?.investedValueCents ?? positions.fold(0, (a, p) => a + p.valueCents);
+  int get costCents => snapshot?.costCents ?? positions.fold(0, (a, p) => a + p.costCents);
+
+  int dividendsIn(int year) =>
+      activity.where((a) => a.kind == 'dividend' && a.date.year == year).fold(0, (s, a) => s + a.amountCents);
+  int get netDeposits =>
+      activity.where((a) => a.kind == 'deposit' || a.kind == 'withdrawal').fold(0, (s, a) => s + a.amountCents);
+
+  static Stream<BrokerData> watch(AppDatabase db) {
+    final positions = (db.select(db.brokerPositions)..orderBy([(p) => OrderingTerm.desc(p.valueCents)])).watch();
+    return positions.asyncMap((ps) async {
+      final snap =
+          await (db.select(db.portfolioSnapshots)
+                ..orderBy([(s) => OrderingTerm.desc(s.day)])
+                ..limit(1))
+              .getSingleOrNull();
+      final act = await db.select(db.investActivity).get();
+      return BrokerData(positions: ps, snapshot: snap, activity: act);
+    });
+  }
+}
+
+/// Trading 212, as last synced: cash, profit and loss, dividends and every position.
+class BrokerSection extends StatelessWidget {
+  const BrokerSection({super.key, required this.data, required this.currency});
+  final BrokerData data;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final s = data.snapshot;
+    final cur = s?.currency ?? currency;
+    final year = DateTime.now().year;
+    Widget stat(String label, String value, {Color? color}) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: TextStyle(color: p.muted, fontSize: 13)),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: color ?? p.ink),
+          ),
+        ],
+      ),
+    );
+    final unreal = s?.unrealisedCents ?? data.positions.fold<int>(0, (a, x) => a + x.unrealisedCents);
+    return GroupSection(
+      title: 'Trading 212',
+      trailing: IconButton(
+        tooltip: 'Connections',
+        icon: const Icon(Icons.tune_rounded, size: 20),
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConnectionsPage())),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    stat('Invested', money(data.valueCents, cur)),
+                    stat('Cash', money(s?.cashCents ?? 0, cur)),
+                    stat('Unrealised', money(unreal, cur, signed: true), color: unreal < 0 ? p.danger : p.positive),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    stat('Realised', money(s?.realisedCents ?? 0, cur, signed: true)),
+                    stat('Dividends $year', money(data.dividendsIn(year), cur)),
+                    stat('Put in, net', money(data.netDeposits, cur)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          for (final x in data.positions) ...[
+            const Divider(height: 1),
+            ListTile(
+              title: Text(x.name.isEmpty ? x.ticker : x.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                '${_qty(x.quantity)} × ${x.currentPrice.toStringAsFixed(2)} ${x.currency} · ${x.ticker.split('_').first}',
+                style: TextStyle(color: p.muted),
+              ),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(money(x.valueCents, cur), style: const TextStyle(fontWeight: FontWeight.w500)),
+                  Text(
+                    money(x.unrealisedCents, cur, signed: true),
+                    style: TextStyle(fontSize: 13, color: x.unrealisedCents < 0 ? p.danger : p.positive),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (s != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+              child: Text(
+                'Synced ${s.day == dayKey(DateTime.now()) ? 'today' : 'on ${s.day}'}. Read-only: no orders are ever placed.',
+                style: TextStyle(color: p.muted, fontSize: 13),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static String _qty(double q) =>
+      q == q.roundToDouble() ? q.toStringAsFixed(0) : q.toStringAsFixed(4).replaceFirst(RegExp(r'0+$'), '');
+}
