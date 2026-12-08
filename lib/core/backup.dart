@@ -30,6 +30,7 @@ Future<Map<String, dynamic>> exportBackup(AppDatabase db) async {
         if (name != 'settings' || !_skipSettings.contains(r.data['key'])) r.data,
     ];
   }
+  // 'Hub' is the app's old name. It stays the file marker so Hub and Ember can read each other's backups.
   return {'app': 'Hub', 'version': db.schemaVersion, 'createdAt': DateTime.now().toIso8601String(), 'tables': out};
 }
 
@@ -41,7 +42,7 @@ Future<String> backupJson(AppDatabase db) async => jsonEncode(await exportBackup
 /// With [replace], the app is emptied first so it holds exactly what the backup holds.
 Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) async {
   final data = jsonDecode(json) as Map<String, dynamic>;
-  if (data['app'] != 'Hub' || data['tables'] is! Map) throw const FormatException('Not a Hub backup');
+  if (data['app'] != 'Hub' || data['tables'] is! Map) throw const FormatException('Not an Ember backup');
   final tables = (data['tables'] as Map).cast<String, dynamic>();
   final existing = {
     for (final r in await db.customSelect("SELECT name FROM sqlite_master WHERE type = 'table'").get())
@@ -97,7 +98,7 @@ Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) a
 /// settings and mail accounts already here are kept. Returns the rows added or updated.
 Future<int> mergeBackup(AppDatabase db, String json) async {
   final data = jsonDecode(json) as Map<String, dynamic>;
-  if (data['app'] != 'Hub' || data['tables'] is! Map) throw const FormatException('Not a Hub backup');
+  if (data['app'] != 'Hub' || data['tables'] is! Map) throw const FormatException('Not an Ember backup');
   final tables = (data['tables'] as Map).cast<String, dynamic>();
   List<Map<String, dynamic>> rowsOf(String t) => [
     for (final r in (tables[t] as List?) ?? const []) (r as Map).cast<String, dynamic>(),
@@ -243,7 +244,7 @@ List<File> listBackupsSync(Directory dir) =>
     dir.listSync().whereType<File>().where((f) => f.path.endsWith('.json')).toList()
       ..sort((a, b) => b.path.compareTo(a.path));
 
-String backupFileName([DateTime? at]) => 'hub-backup-${AppDatabase.dayKey(at ?? DateTime.now())}.json';
+String backupFileName([DateTime? at]) => 'ember-backup-${AppDatabase.dayKey(at ?? DateTime.now())}.json';
 
 /// "30 Oct" from a backup file name.
 String backupLabel(File f) {

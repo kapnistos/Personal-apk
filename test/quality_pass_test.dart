@@ -7,6 +7,7 @@ import 'package:hub/apps/weather/weather_service.dart';
 import 'package:hub/core/edition.dart';
 import 'package:hub/core/format.dart';
 import 'package:hub/core/settings.dart';
+import 'package:hub/core/sync/sync_service.dart';
 import 'package:hub/core/widgets.dart';
 import 'package:hub/shell/home_page.dart';
 import 'package:hub/shell/search_page.dart';
@@ -210,6 +211,34 @@ void main() {
     _foreground(t);
     await settle(t);
     expect(find.text('19°'), findsWidgets);
+    await done(t, db);
+  });
+
+  testWidgets('a task being edited is saved the moment the app goes to the background', (t) async {
+    final db = await pumpPage(t, _phone, () => const TodoPage(), demo: false);
+    await t.runAsync(() => db.addTodo('Call the bank'));
+    await settle(t);
+    await t.tap(find.text('Call the bank'));
+    await settle(t);
+    await t.enterText(find.widgetWithText(TextField, 'Call the bank'), 'Call the bank about the card');
+    _background(t);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    final saved = (await t.runAsync(() => db.select(db.todos).get()))!;
+    expect(saved.single.title, 'Call the bank about the card');
+    _foreground(t);
+    await settle(t);
+    await done(t, db);
+  });
+
+  testWidgets('Home shows a dot on the profile picture after a few failed syncs', (t) async {
+    final db = await pumpPage(t, _phone, () => HomePage(onOpenTab: (_) {}), demo: false);
+    expect(find.byKey(const ValueKey('sync-failing-dot')), findsNothing);
+    SyncService.instance.failures.value = SyncService.failuresToShow;
+    await t.pump();
+    expect(find.byKey(const ValueKey('sync-failing-dot')), findsOneWidget);
+    SyncService.instance.failures.value = 0;
+    await t.pump();
+    expect(find.byKey(const ValueKey('sync-failing-dot')), findsNothing);
     await done(t, db);
   });
 }

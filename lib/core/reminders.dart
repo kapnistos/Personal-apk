@@ -1,3 +1,5 @@
+import 'brand.dart' as brand;
+
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -91,7 +93,7 @@ class Reminders {
             requestSoundPermission: false,
           ),
           windows: WindowsInitializationSettings(
-            appName: 'Hub',
+            appName: brand.appName,
             appUserModelId: 'Hub.App',
             guid: '6a1f4c9e-8b2d-4f3a-9c7e-2d5b8a1e0f43',
           ),

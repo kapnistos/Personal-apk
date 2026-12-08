@@ -23,6 +23,11 @@ class SyncService {
   static final instance = SyncService._();
 
   final status = ValueNotifier<String>('Off');
+
+  /// Sync attempts in a row that failed, as a client. Home shows a quiet dot on the profile picture once
+  /// this reaches [failuresToShow], so a dead connection doesn't go unnoticed for days.
+  final failures = ValueNotifier<int>(0);
+  static const failuresToShow = 3;
   HttpServer? _server;
   Timer? _timer;
   StreamSubscription? _changes;
@@ -37,6 +42,7 @@ class SyncService {
   /// Applies the saved configuration. Safe to call again after settings change.
   Future<void> configure(AppDatabase db, {required String mode, required String url, required String token}) async {
     await stop();
+    failures.value = 0;
     final engine = SyncEngine(db);
     if (mode == 'server' && token.isNotEmpty) {
       await engine.setRole('server');
@@ -204,15 +210,21 @@ class SyncService {
       await engine.apply((body['changes'] as Map).cast<String, dynamic>());
       await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
       status.value = 'Synced at ${_hm(DateTime.now())}';
+      failures.value = 0;
     } on SocketException {
-      status.value = 'Server not reachable. Is the laptop on and Tailscale connected?';
+      _failed('Server not reachable. Is the laptop on and Tailscale connected?');
     } on TimeoutException {
-      status.value = 'Server not reachable (timed out).';
+      _failed('Server not reachable (timed out).');
     } catch (e) {
-      status.value = 'Sync failed: $e';
+      _failed('Sync failed: $e');
     } finally {
       _running = false;
     }
+  }
+
+  void _failed(String message) {
+    status.value = message;
+    failures.value++;
   }
 
   /// Checks a server address and key before saving them.
@@ -222,7 +234,7 @@ class SyncService {
           .get(endpoint(url, '/ping'), headers: {'authorization': 'Bearer $token'})
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 401) return 'The server refused this sync key.';
-      if (res.statusCode != 200 || !res.body.contains('"hub"')) return 'That address is not a Hub server.';
+      if (res.statusCode != 200 || !res.body.contains('"hub"')) return 'That address is not an Ember server.';
       return null;
     } catch (_) {
       return 'Could not reach the server. Check the address and that Tailscale is connected.';

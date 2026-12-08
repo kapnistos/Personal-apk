@@ -93,7 +93,7 @@ class _MailPageState extends State<MailPage> {
                   icon: Icons.mail_outline_rounded,
                   title: 'No mail accounts',
                   message:
-                      'Connect Gmail, Outlook, Proton, iCloud, Yahoo or any other mailbox. Hub walks you through it.',
+                      'Connect Gmail, Outlook, Proton, iCloud, Yahoo or any other mailbox. Ember walks you through it.',
                   action: FilledButton.icon(
                     onPressed: () => openAccountSetup(context),
                     icon: const Icon(Icons.add_rounded),
@@ -131,7 +131,11 @@ class _MailPageState extends State<MailPage> {
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                             child: Container(
                               padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
+                              decoration: BoxDecoration(
+                                color: p.surface,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: p.line),
+                              ),
                               child: Row(
                                 children: [
                                   Icon(Icons.error_outline_rounded, color: p.danger, size: 20),

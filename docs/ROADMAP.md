@@ -5,6 +5,9 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Done in December 2026
 
+- New name and icon: Hub is now Ember.
+- A quiet dot on the profile picture when syncing with your own computer keeps failing.
+- The task editor saves what you typed when the app goes to the background.
 - Monthly and yearly repeats keep their day of the month (a new `repeat_day` column, schema 8), plus "every two
   weeks".
 - Habits, the Calendar's today marker and the Habits and Countdown widgets follow the clock over midnight.
@@ -33,15 +36,12 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Next: reliability (do these first)
 
-3. **Saving drafts in other editors (S).** The task, event and space-item sheets keep what you typed when you
-   close them, but not when the phone closes the app in the background. Use the same save-on-pause as the note
-   editor.
+3. **Saving drafts in other editors (S).** The task editor now saves when the app goes to the background. The
+   event editor and the space sheets still lose what you typed if you close them or the phone closes the app.
+   Decide whether closing an unsaved new event should keep it, then use the same save-on-pause.
 4. **One error style for network screens (M).** Weather, News, Shopping prices, calendar feeds and the AI each
    word and show errors in their own way. Use one small "couldn't load, try again" banner that keeps the last
    good data on screen and shows how old it is.
-5. **Background sync status (S).** When syncing with your own computer fails, only the status line in Me says
-   so. Show a
-   quiet dot on the profile picture after a few failures in a row.
 
 ## Then: everyday comfort
 
@@ -55,7 +55,7 @@ a day has to be right every time. Each item says why it matters and roughly how 
 ## Later: bigger pieces
 
 11. **Home screen widgets on Android (L).** Today, tasks and money left to spend, outside the app.
-12. **Share sheet (M).** Share a link or text into Hub as a note, a task or a space item.
+12. **Share sheet (M).** Share a link or text into Ember as a note, a task or a space item.
 13. **Accessibility pass (M).** Screen reader labels on every icon button and chart, and checks at the largest
     text size on the smallest phone.
 14. **Faster start on older phones (M).** Measure the time to the first frame and move more of the startup work

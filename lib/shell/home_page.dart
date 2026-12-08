@@ -23,6 +23,7 @@ import '../core/db/database.dart';
 import '../core/format.dart';
 import '../core/mini_app.dart';
 import '../core/settings.dart';
+import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'customize.dart';
@@ -139,13 +140,41 @@ class _HomePageState extends State<HomePage> {
             // Your profile holds every setting.
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MePage())),
             child: Pressable(
-              child: CircleAvatar(
-                radius: 24,
-                backgroundColor: Color.alphaBlend(p.accent.withValues(alpha: 0.16), p.background),
-                child: Text(
-                  name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                  style: TextStyle(fontFamily: serif, color: p.accent, fontWeight: FontWeight.w500, fontSize: 22),
-                ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: Color.alphaBlend(p.accent.withValues(alpha: 0.16), p.background),
+                    child: Text(
+                      name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+                      style: TextStyle(fontFamily: serif, color: p.accent, fontWeight: FontWeight.w500, fontSize: 22),
+                    ),
+                  ),
+                  // Sync with your own computer has failed a few times in a row: Me > Sync says why.
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: SyncService.instance.failures,
+                      builder: (context, failures, _) => failures < SyncService.failuresToShow
+                          ? const SizedBox.shrink()
+                          : Semantics(
+                              label: 'Sync is failing',
+                              child: Container(
+                                key: const ValueKey('sync-failing-dot'),
+                                width: 12,
+                                height: 12,
+                                decoration: BoxDecoration(
+                                  color: p.accent,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: p.background, width: 2),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -524,7 +553,7 @@ class _QuickAsk extends StatelessWidget {
             builder: (context, v, _) {
               final ready = v.text.trim().isNotEmpty;
               return Tooltip(
-                message: 'Ask Hub',
+                message: 'Ask Ember',
                 child: Semantics(
                   button: true,
                   child: GestureDetector(

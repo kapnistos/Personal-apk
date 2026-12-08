@@ -883,7 +883,7 @@ class _TodoEditor extends StatefulWidget {
   State<_TodoEditor> createState() => _TodoEditorState();
 }
 
-class _TodoEditorState extends State<_TodoEditor> {
+class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
   late final _title = TextEditingController(text: widget.todo.title);
   late final _details = TextEditingController(text: widget.todo.details);
   late DateTime? _due = widget.todo.due;
@@ -896,10 +896,33 @@ class _TodoEditorState extends State<_TodoEditor> {
   bool _closed = false;
   late AppDatabase _db;
 
+  /// What is in the database now: the task as opened, or as last saved when the app went to the background.
+  late Todo _stored = widget.todo;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _db = context.db;
+  }
+
+  /// The phone may close the app while it is in the background, so what was typed is saved as it leaves.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused && state != AppLifecycleState.hidden) return;
+    _keep();
+  }
+
+  void _keep() {
+    final edited = _closed ? null : _edited();
+    if (edited == null || edited == _stored) return;
+    _stored = edited;
+    _db.updateTodo(edited);
   }
 
   Todo? _edited() {
@@ -918,9 +941,9 @@ class _TodoEditorState extends State<_TodoEditor> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     // Swiped down or tapped outside: keep what was typed rather than losing it.
-    final edited = _closed ? null : _edited();
-    if (edited != null && edited != widget.todo) _db.updateTodo(edited);
+    _keep();
     _title.dispose();
     _details.dispose();
     super.dispose();
