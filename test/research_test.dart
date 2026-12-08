@@ -84,7 +84,7 @@ void main() {
 
   test('imports every section row with its fields, and keeps unknown fields', () async {
     final r = await importRoBackup(db, sample());
-    expect(r.changed, 5);
+    expect(r.changed, 6); // 5 organizer rows + 1 test row in sample()
     final t = await titles();
     expect(
       t.keys,
@@ -109,7 +109,7 @@ void main() {
     await importRoBackup(db, sample());
     final r = await importRoBackup(db, sample());
     expect(r.changed, 0);
-    expect((await db.watchResearch().first).length, 5);
+    expect((await db.watchResearch().first).length, 6); // 5 organizer rows + 1 test row
     expect((await db.readResearchMeta(metaTypes) as List).length, 2);
   });
 
@@ -175,7 +175,7 @@ void main() {
     await importRoBackup(db, sample());
     await db.saveResearch('notes', {'title': 'Phone-only note', 'category': 'Lab'});
     await SyncEngine(pc).apply(await SyncEngine(db).collect(0));
-    expect((await pc.watchResearch().first).length, 6);
+    expect((await pc.watchResearch().first).length, 7); // 5 organizer + 1 test + 1 note
     expect((await pc.readResearchMeta(metaTypes) as List).length, 2);
 
     // A full Ember backup merged into an empty device brings research along.

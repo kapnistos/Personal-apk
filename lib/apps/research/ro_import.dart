@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 
 import '../../core/backup.dart';
 import '../../core/db/database.dart';
 import '../../core/sync/sync_engine.dart';
+import 'research_csv.dart';
+import 'research_files.dart';
 import 'research_schema.dart';
 import 'research_store.dart';
 
@@ -73,6 +76,7 @@ class RoPreview {
   final DateTime? exported;
 
   int get items => sections.values.fold(0, (a, b) => a + b);
+  int get totalItems => items + tests + pdfs;
 }
 
 int _ms(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
@@ -81,11 +85,94 @@ int? _secs(Object? v) {
   return ms > 0 ? ms ~/ 1000 : null;
 }
 
-/// The research rows of a backup as sync rows, newest edit time in `modified`.
+String _gidForRoId(Object id) {
+  final raw = '$id';
+  return raw.startsWith('ember-') ? raw : 'ro-$raw';
+}
+
+String _tombKeyForGid(String gid) => gid.startsWith('ro-') ? gid.substring(3) : gid;
+
+Map<String, dynamic> _normalizeTestData(Map<String, dynamic> it) {
+  final rest = Map<String, dynamic>.of(it)
+    ..remove('id')
+    ..remove('title')
+    ..remove('created')
+    ..remove('updated')
+    ..remove('doneAt')
+    ..remove('type')
+    ..remove('params')
+    ..remove('mopts')
+    ..remove('checks')
+    ..remove('teff')
+    ..remove('files');
+
+  void setIfPresent(String key, Object? value) {
+    if (value != null && (value is! String || value.isNotEmpty)) {
+      rest[key] = value;
+    }
+  }
+
+  setIfPresent('specimenType', it['specimenType'] ?? it['type']);
+  setIfPresent('parameters', it['parameters'] ?? it['params']);
+  setIfPresent('machineOptions', it['machineOptions'] ?? it['mopts']);
+  setIfPresent('checklist', it['checklist'] ?? it['checks']);
+  setIfPresent('effectiveTemp', it['effectiveTemp'] ?? it['teff']);
+
+  final rawFiles = (it['attachments'] as List?) ?? (it['files'] as List?) ?? const [];
+  final attachments = <Map<String, dynamic>>[];
+  for (final rawF in rawFiles) {
+    if (rawF is! Map) continue;
+    final f = rawF.cast<String, dynamic>();
+    attachments.add({
+      'id': '${f['id'] ?? newResearchUid('f')}',
+      'name': '${f['name'] ?? 'file'}',
+      'mime': '${f['mime'] ?? f['type'] ?? guessResearchMime('${f['name'] ?? ''}')}',
+      'size': f['size'] ?? 0,
+      if (f['relPath'] != null) 'relPath': '${f['relPath']}',
+    });
+  }
+  if (attachments.isNotEmpty) rest['attachments'] = attachments;
+
+  if (rest['curveSummary'] == null && it['curve'] != null) {
+    final curve = ResearchCurve.fromJson(it['curve']);
+    if (curve != null) {
+      final summary = analyzeResearchCurve(curve);
+      if (summary != null) rest['curveSummary'] = summary.toJson();
+    }
+  }
+  return rest;
+}
+
+Map<String, dynamic> _normalizeDocData(Map<String, dynamic> it) {
+  final rest = Map<String, dynamic>.of(it)
+    ..remove('id')
+    ..remove('title')
+    ..remove('created')
+    ..remove('updated')
+    ..remove('doneAt')
+    ..remove('b64')
+    ..remove('type')
+    ..remove('cat')
+    ..remove('paper');
+
+  final name = '${it['name'] ?? it['title'] ?? 'document.pdf'}';
+  rest['name'] = name;
+  rest['mime'] = '${it['mime'] ?? it['type'] ?? guessResearchMime(name)}';
+  rest['size'] = it['size'] ?? 0;
+  rest['category'] = '${it['category'] ?? it['cat'] ?? 'Paper'}';
+  final paper = '${it['paperId'] ?? it['paper'] ?? ''}'.trim();
+  if (paper.isNotEmpty) {
+    rest['paperId'] = (paper.startsWith('ro-') || paper.startsWith('ember-')) ? paper : 'ro-$paper';
+  }
+  return rest;
+}
+
+/// The research rows of a backup (8 organizer sections + `tests` + `docs`) as sync rows,
+/// with newest edit time in `modified`. Binary `b64` blobs are stripped so SQLite stays light.
 List<Map<String, Object?>> roRows(Map<String, dynamic> d) {
   final org = (d['organizer'] as Map?) ?? const {};
   final now = DateTime.now().millisecondsSinceEpoch;
-  return [
+  final out = <Map<String, Object?>>[
     for (final k in researchKeys)
       for (final raw in (org[k] as List?) ?? const [])
         if (raw is Map && raw['id'] != null)
@@ -101,7 +188,7 @@ List<Map<String, Object?>> roRows(Map<String, dynamic> d) {
                 ? _ms(it['updated'])
                 : (_ms(it['created']) > 0 ? _ms(it['created']) : 1);
             return <String, Object?>{
-              'gid': 'ro-${it['id']}',
+              'gid': _gidForRoId(it['id']!),
               'section': k,
               'title': '${it['title'] ?? ''}',
               'data': jsonEncode(rest),
@@ -112,6 +199,122 @@ List<Map<String, Object?>> roRows(Map<String, dynamic> d) {
             };
           }(),
   ];
+
+  for (final raw in (d['tests'] as List?) ?? const []) {
+    if (raw is! Map || raw['id'] == null) continue;
+    final it = raw.cast<String, dynamic>();
+    final updated = _ms(it['updated']) > 0
+        ? _ms(it['updated'])
+        : (_ms(it['created']) > 0 ? _ms(it['created']) : 1);
+    final rawTitle = '${it['title'] ?? ''}'.trim();
+    final code = '${it['code'] ?? ''}'.trim();
+    final title = rawTitle.isNotEmpty ? rawTitle : code;
+    final doneAt = _secs(it['doneAt']) ?? (it['status'] == 'Done' ? _secs(it['updated']) : null);
+    out.add({
+      'gid': _gidForRoId(it['id']!),
+      'section': 'tests',
+      'title': title,
+      'data': jsonEncode(_normalizeTestData(it)),
+      'created_at': _secs(it['created']) ?? _secs(it['updated']) ?? now ~/ 1000,
+      'updated_at': _secs(it['updated']) ?? _secs(it['created']) ?? now ~/ 1000,
+      'done_at': doneAt,
+      'modified': updated,
+    });
+  }
+
+  for (final raw in (d['docs'] as List?) ?? const []) {
+    if (raw is! Map || raw['id'] == null) continue;
+    final it = raw.cast<String, dynamic>();
+    final updated = _ms(it['updated']) > 0
+        ? _ms(it['updated'])
+        : (_ms(it['created']) > 0 ? _ms(it['created']) : 1);
+    final title = '${it['title'] ?? it['name'] ?? ''}'.trim();
+    out.add({
+      'gid': _gidForRoId(it['id']!),
+      'section': 'pdfs',
+      'title': title,
+      'data': jsonEncode(_normalizeDocData(it)),
+      'created_at': _secs(it['created']) ?? _secs(it['updated']) ?? now ~/ 1000,
+      'updated_at': _secs(it['updated']) ?? _secs(it['created']) ?? now ~/ 1000,
+      'done_at': null,
+      'modified': updated,
+    });
+  }
+
+  return out;
+}
+
+Future<void> _materializeRoFiles(
+  List<Map<String, Object?>> rows,
+  Map<String, dynamic> d,
+  Directory filesDir,
+) async {
+  final rawTests = <String, Map<String, dynamic>>{
+    for (final raw in (d['tests'] as List?) ?? const [])
+      if (raw is Map && raw['id'] != null) _gidForRoId(raw['id']!): raw.cast<String, dynamic>(),
+  };
+  final rawDocs = <String, Map<String, dynamic>>{
+    for (final raw in (d['docs'] as List?) ?? const [])
+      if (raw is Map && raw['id'] != null) _gidForRoId(raw['id']!): raw.cast<String, dynamic>(),
+  };
+
+  for (final row in rows) {
+    final section = row['section'];
+    final gid = row['gid'] as String;
+    if (section == 'tests') {
+      final src = rawTests[gid];
+      if (src == null) continue;
+      final srcFiles = (src['attachments'] as List?) ?? (src['files'] as List?) ?? const [];
+      if (srcFiles.isEmpty) continue;
+      final data = (jsonDecode(row['data'] as String) as Map).cast<String, dynamic>();
+      final attachments = ((data['attachments'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .toList();
+      var touched = false;
+      for (var i = 0; i < srcFiles.length && i < attachments.length; i++) {
+        final f = srcFiles[i];
+        if (f is! Map) continue;
+        final b64 = f['b64'];
+        if (b64 is String && b64.isNotEmpty) {
+          try {
+            final bytes = base64Decode(b64);
+            final saved = await saveTestAttachmentBytes(
+              testKey: gid,
+              fileName: '${attachments[i]['name'] ?? 'file'}',
+              bytes: bytes,
+              mime: '${attachments[i]['mime'] ?? ''}',
+              id: '${attachments[i]['id'] ?? newResearchUid('f')}',
+              baseDir: filesDir,
+            );
+            attachments[i] = saved;
+            touched = true;
+          } catch (_) {}
+        }
+      }
+      if (touched) {
+        data['attachments'] = attachments;
+        row['data'] = jsonEncode(data);
+      }
+    } else if (section == 'pdfs') {
+      final src = rawDocs[gid];
+      final b64 = src?['b64'];
+      if (b64 is String && b64.isNotEmpty) {
+        try {
+          final data = (jsonDecode(row['data'] as String) as Map).cast<String, dynamic>();
+          final saved = await savePdfFileBytes(
+            fileName: '${data['name'] ?? row['title'] ?? 'document.pdf'}',
+            bytes: base64Decode(b64),
+            mime: '${data['mime'] ?? 'application/pdf'}',
+            baseDir: filesDir,
+          );
+          data['relPath'] = saved['relPath'];
+          data['size'] = saved['size'];
+          row['data'] = jsonEncode(data);
+        } catch (_) {}
+      }
+    }
+  }
 }
 
 class RoImportResult {
@@ -124,8 +327,13 @@ class RoImportResult {
 
 /// Merges a Research Organizer backup into the app. Nothing already here is lost:
 /// a row on both sides keeps its newest edit, and a safety copy of the whole
-/// app is written first.
-Future<RoImportResult> importRoBackup(AppDatabase db, Map<String, dynamic> d) async {
+/// app is written first. When [filesDir] is provided, base64 test attachments and
+/// PDFs are decoded to disk under `<filesDir>/research_files/`.
+Future<RoImportResult> importRoBackup(
+  AppDatabase db,
+  Map<String, dynamic> d, {
+  Directory? filesDir,
+}) async {
   await safetyBackup(db, 'research-import');
 
   // Deletions Research Organizer remembers, so a row deleted there doesn't come back.
@@ -140,8 +348,11 @@ Future<RoImportResult> importRoBackup(AppDatabase db, Map<String, dynamic> d) as
   }
   final rows = [
     for (final r in roRows(d))
-      if ((tomb[(r['gid'] as String).substring(3)] ?? -1) < (r['modified'] as int)) r,
+      if ((tomb[_tombKeyForGid(r['gid'] as String)] ?? -1) < (r['modified'] as int)) r,
   ];
+  if (filesDir != null) {
+    await _materializeRoFiles(rows, d, filesDir);
+  }
 
   final engine = SyncEngine(db);
   final role =
@@ -154,7 +365,7 @@ Future<RoImportResult> importRoBackup(AppDatabase db, Map<String, dynamic> d) as
     changed = await engine.apply({
       'rows': {'research_items': rows},
       'tombstones': [
-        for (final e in tomb.entries) {'gid': 'ro-${e.key}', 'tbl': 'research_items', 'at': e.value},
+        for (final e in tomb.entries) {'gid': _gidForRoId(e.key), 'tbl': 'research_items', 'at': e.value},
       ],
     });
   } finally {

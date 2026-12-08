@@ -4,6 +4,18 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Research (from Research Organizer), part 2
+- **Tests, raw CSV curves & attachments**: log test records (`section: 'tests'`) with specimen type, machine options,
+  parameters, results, lab-day checklist and auto/manual effective temperature. Import or paste comma-, semicolon- or
+  tab-delimited CSV/TXT data, inspect interactive curves with yield and softening markers, auto-fill yield/softening
+  metrics, attach files on disk under `research_files/`, and compare results and overlaid curves across tests.
+- **PDF library & Ask AI**: keep PDFs on disk under `research_files/pdfs/`, link them to papers, open them with the
+  system viewer, and ask AI about your Papers list (titles, authors, year, status, notes and abstracts only; hidden
+  when AI help is switched off).
+- **Windows tools & RO v2 export**: open or create each test's folder under `Documents/Research Tests/`, save up to
+  7 daily rolling backups under `Documents/Research Tests/_backups`, export full Research Organizer v2 JSON backups
+  (with optional PBKDF2-SHA256 + AES-GCM 256 password encryption), and import `tests` and `docs` from RO v2 backups.
+
 ### Finance hub, part 3: transactions, analysis, budgets, forecast & read-only MCP
 - **All transactions** (Wallet → ⋯ → All transactions, and on the Entries header): unified searchable list across all
   accounts, filterable by account, category, direction (All / Expense / Income / Transfer), and source (All / Bank /
