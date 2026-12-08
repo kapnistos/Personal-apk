@@ -1,5 +1,5 @@
 name: hub
-description: "A new Flutter project."
+description: "Ember, a personal app for your days, money and home."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -79,7 +79,7 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/icon/icon.png
+    - assets/icon/mark.png
 
   # Inter (SIL Open Font License) so Windows and Android look the same.
   fonts:
@@ -144,7 +144,8 @@ flutter_launcher_icons:
   image_path: assets/icon/icon.png
   adaptive_icon_background: assets/icon/background.png
   adaptive_icon_foreground: assets/icon/foreground.png
+  adaptive_icon_monochrome: assets/icon/monochrome.png
   windows:
     generate: true
-    image_path: assets/icon/icon.png
+    image_path: assets/icon/mark.png
     icon_size: 256

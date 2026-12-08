@@ -297,7 +297,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
               ),
               const SizedBox(height: 8),
               Text(
-                'Hub remembers this shop for "${item.name}" next time.',
+                'Ember remembers this shop for "${item.name}" next time.',
                 style: TextStyle(color: Palette.of(context).muted, fontSize: 13),
               ),
               const SizedBox(height: 16),
@@ -456,7 +456,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                   icon: Icons.shopping_basket_outlined,
                   title: 'Nothing to buy',
                   message:
-                      'Type everything in one go, separated by commas. Hub puts each item under the shop '
+                      'Type everything in one go, separated by commas. Ember puts each item under the shop '
                       'where it is usually cheapest, and you can ask Claude to check.',
                 ),
               for (final k in keys)

@@ -278,7 +278,7 @@ class NewsService {
       enabled.map((src) async {
         try {
           final res = await http
-              .get(Uri.parse(src.url), headers: {'User-Agent': 'Mozilla/5.0 (Hub news reader)'})
+              .get(Uri.parse(src.url), headers: {'User-Agent': 'Mozilla/5.0 (Ember news reader)'})
               .timeout(const Duration(seconds: 12));
           if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
           return (src, utf8.decode(res.bodyBytes, allowMalformed: true));

@@ -34,7 +34,7 @@ class PriceService {
           Uri.parse(
             'https://query1.finance.yahoo.com/v8/finance/chart/${Uri.encodeComponent(symbol)}?range=1d&interval=1d',
           ),
-          headers: {'User-Agent': 'Mozilla/5.0 Hub'},
+          headers: {'User-Agent': 'Mozilla/5.0 Ember'},
         )
         .timeout(const Duration(seconds: 12));
     if (res.statusCode != 200) return null;
@@ -254,7 +254,7 @@ class _InvestingTabState extends State<InvestingTab> {
                   title: 'Nothing here yet',
                   message:
                       'Add an ETF, stock, fund or crypto. With a ticker like VWRL.AS or BTC-EUR, '
-                      'Hub can fetch the latest price.',
+                      'Ember can fetch the latest price.',
                 )
               else
                 ContentWidth(
@@ -273,7 +273,7 @@ class _InvestingTabState extends State<InvestingTab> {
               const SizedBox(height: 12),
               ContentWidth(
                 child: Text(
-                  'Hub only follows what you enter. It never connects to your broker or moves money. '
+                  'Ember only follows what you enter. It never connects to your broker or moves money. '
                   'Prices come from Yahoo Finance and can be delayed.',
                   style: TextStyle(color: p.muted, fontSize: 13.5),
                 ),

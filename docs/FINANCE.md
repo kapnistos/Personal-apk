@@ -29,7 +29,7 @@ sync. That device fetches the data; the others receive it through normal sync.
 3. Optionally restrict the key to your home IP address.
 4. Copy the key and the secret (the secret is shown once) into Wallet → ⋯ → Connections and sync → Trading 212.
 
-The API covers Invest and Stocks ISA accounts. Hub stores positions, cash, invested value, unrealised and
+The API covers Invest and Stocks ISA accounts. Ember stores positions, cash, invested value, unrealised and
 realised profit, dividends, deposits, withdrawals, fees and interest, plus one snapshot per day for history.
 
 ## Enable Banking (ABN AMRO, Revolut, Eurobank)

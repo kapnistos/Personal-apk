@@ -5,7 +5,7 @@ Builds are numbered by the CI run. Notable changes, newest first.
 ## December 2026
 
 ### Finance hub, part 1: Trading 212 and the groundwork for bank sync
-- **Trading 212** in Investing: add a read-only API key under Wallet → ⋯ → Connections and sync, and the app
+- **Trading 212** in Investing: add a read-only API key under Wallet → ⋯ → Connections and sync, and Ember
   reads cash, invested value, profit and loss, dividends and every position. It counts in the portfolio total
   and appears as an account, so net worth includes it.
 - **Connections and sync**: keys stay in this device's secure storage and are never synced. The device with the
@@ -14,6 +14,24 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - **Enable Banking** key setup for ABN AMRO, Revolut and Eurobank, a reconnect banner before a bank consent ends,
   category rules, ECB exchange rates and new finance tables (schema 9). Linking banks from the app comes next.
   See [docs/FINANCE.md](docs/FINANCE.md).
+### Hub is now Ember
+- **New name and icon.** The icon is a grid of paper tiles on a dark ground with a terracotta ember at its
+  centre, in the same colours as the rest of the app, with a monochrome version for Android's themed icons. It
+  shows on the launcher on Android, iPhone and Windows, in the Windows title bar, next to the side bar on wide
+  screens and under Me → About.
+- **Updates install over the old app.** The Android app id and signing key are unchanged, so Ember replaces Hub and
+  keeps every note, task and setting. Backups made by Hub import as before, and phones and the laptop keep syncing
+  while they are updated one at a time.
+- The release files are now `Ember.apk`, `Ember-windows.zip` (run `Ember.exe`) and `Ember.ipa`. On the laptop,
+  `server/setup-server.ps1` (was `setup-hub-server.ps1`) swaps the old Hub startup shortcut and firewall rules for
+  Ember ones; unzipping the new build over the old folder also keeps an existing startup shortcut working.
+- Exports are now called `ember-backup-DATE.json` and `ember-wallet-DATE.csv`.
+
+### Small fixes
+- A task you are editing is saved when you switch away from the app, so nothing is lost if the phone closes Ember
+  in the background.
+- When syncing with your own computer fails three times in a row, a small dot appears on your profile picture on
+  Home. Me → Sync says what is wrong; the dot goes away after the next good sync.
 
 ### Merge your phone and PC without losing anything
 - **Import → Merge** (was "Add to what's here") now combines two devices properly. Items are matched by their sync
