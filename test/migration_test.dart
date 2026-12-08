@@ -50,6 +50,25 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
+  test('a version 6 database gains the finance tables, which sync', () async {
+    final dir = Directory.systemTemp.createTempSync('hub');
+    final file = File('${dir.path}/hub.db');
+    File('test/fixtures/v6.db').copySync(file.path);
+    final db = AppDatabase(NativeDatabase(file));
+    expect(db.schemaVersion, 9);
+    final abn = (await db.watchAccounts().first).first;
+    expect(abn.provider, '');
+    expect(abn.kind, 'current');
+    await db.into(db.finConnections).insert(FinConnectionsCompanion.insert(provider: 'trading212', institution: 'T'));
+    await db.into(db.syncRuns).insert(SyncRunsCompanion.insert(source: 'fx', startedAt: DateTime(2026, 12, 8)));
+    for (final t in ['fin_connections', 'sync_runs']) {
+      final gid = await db.customSelect('SELECT gid FROM $t').getSingle();
+      expect(gid.read<String?>('gid'), isNotNull, reason: t);
+    }
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
   test('finishing a repeating task adds the next one', () async {
     final db = AppDatabase(NativeDatabase.memory());
     final today = dateOnly(DateTime.now());

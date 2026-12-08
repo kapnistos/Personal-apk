@@ -100,6 +100,10 @@ void main() {
   test('Home money numbers come from the same plan as the Wallet hero', () {
     final now = DateTime(2026, 10, 10, 12);
     Entry e(int cents, DateTime d, EntryKind k) => Entry(
+      currency: 'EUR',
+      counterparty: '',
+      source: 'manual',
+      categoryLocked: false,
       id: d.day * 100 + cents % 97,
       date: d,
       amountCents: cents,
