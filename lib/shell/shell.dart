@@ -9,6 +9,7 @@ import '../apps/calendar/calendar_page.dart';
 import '../apps/lists/lists_page.dart';
 import '../apps/research/research_page.dart';
 import '../apps/wallet/wallet_page.dart';
+import '../core/diagnostics.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
 import 'customize.dart';
@@ -106,6 +107,18 @@ List<int> barTabs(AppSettings s) {
   return out.isEmpty ? defaultTabs : out;
 }
 
+/// The tabs the bar shows after Home. With AI help switched off (Me → AI assistance) the AI tab leaves the
+/// bar but stays in [barTabs], so it comes back in its place when AI is switched on again.
+List<int> shownTabs(AppSettings s) {
+  final tabs = barTabs(s);
+  return s.aiEnabled
+      ? tabs
+      : [
+          for (final t in tabs)
+            if (t != ShellTab.ai) t,
+        ];
+}
+
 Future<void> setBarTabs(AppSettings s, List<int> tabs) =>
     s.setRaw(tabsKey, [for (final t in tabs) tabSpec(t).id].join(','));
 
@@ -113,7 +126,7 @@ Future<void> setBarTabs(AppSettings s, List<int> tabs) =>
 int startTab(AppSettings s) {
   final raw = s.raw(startTabKey);
   final id = raw == 'notes' ? 'todo' : raw;
-  final tabs = barTabs(s);
+  final tabs = shownTabs(s);
   for (final t in tabs) {
     if (tabSpec(t).id == id) return t;
   }
@@ -157,7 +170,7 @@ class _ShellState extends State<Shell> {
     if (s == null || s == _settings) return;
     _settings?.removeListener(_settingsChanged);
     _settings = s..addListener(_settingsChanged);
-    _order = [ShellTab.home, ...barTabs(s)];
+    _order = [ShellTab.home, ...shownTabs(s)];
     _tab = startTab(s);
     _visited.add(_tab);
   }
@@ -169,7 +182,7 @@ class _ShellState extends State<Shell> {
   }
 
   void _settingsChanged() {
-    final next = [ShellTab.home, ...barTabs(_settings!)];
+    final next = [ShellTab.home, ...shownTabs(_settings!)];
     if (listEquals(next, _order)) return;
     setState(() {
       _order = next;
@@ -184,6 +197,7 @@ class _ShellState extends State<Shell> {
   }
 
   void _show(int tab) {
+    if (tab != _tab) Diagnostics.instance.opened('tab:${tabSpec(tab).id}');
     setState(() {
       _tab = tab;
       _visited.add(tab);

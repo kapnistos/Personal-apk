@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show TableUpdateQuery;
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
@@ -15,6 +16,10 @@ import 'apps/wallet/wallet_page.dart';
 import 'core/automations.dart';
 import 'core/backup.dart';
 import 'core/db/database.dart';
+import 'core/diagnostics.dart';
+import 'core/finance/bank_link.dart';
+import 'core/lock/app_lock.dart';
+import 'core/lock/lock_screen.dart';
 import 'core/finance/finance_sync.dart';
 import 'core/reminders.dart';
 import 'core/settings.dart';
@@ -24,12 +29,23 @@ import 'core/theme.dart';
 import 'shell/shell.dart';
 
 Future<void> main() async {
+  final launch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
+  // The private error log first, so a problem while starting is caught too.
+  final diag = Diagnostics.instance;
+  await diag.load();
+  diag.install();
   final db = AppDatabase();
   final settings = AppSettings(db);
-  await settings.load();
+  // The settings and the lock read at the same time; both are small.
+  await Future.wait([
+    settings.load(),
+    AppLock.instance.load().catchError((Object e, s) => diag.record(e, s, where: 'lock')),
+  ]);
   if (!personalEdition) await checkImportedApps(db).catchError((_) {});
   runApp(HubApp(db: db, settings: settings));
+  // How long until something is on screen, for Me → Usage and errors.
+  unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) => diag.startedIn(launch.elapsed)));
   unawaited(_startBackground(db, settings));
 }
 
@@ -45,10 +61,21 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
       Reminders.instance.resync(db);
     },
+    // Writes the usage counts and error log before the phone may close the app.
+    onPause: () => Diagnostics.instance.flush(),
   );
   await db.bookDueSubscriptions();
   // Banks and the broker, on the device that holds their keys.
   FinanceSync.start(db);
+  // A bank consent coming back from the browser (ember://eb-callback?code=...).
+  try {
+    AppLinks().uriLinkStream.listen((uri) => finishBankLink(db, uri));
+    BankLinker.lastResult.addListener(() {
+      final msg = BankLinker.lastResult.value;
+      final ctx = navigatorKey.currentContext;
+      if (msg != null && ctx != null) ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(SnackBar(content: Text(msg)));
+    });
+  } catch (_) {}
   // A copy of everything, once a day, kept for two weeks (Me → Backup).
   if (settings.raw('auto.backup') != 'off') unawaited(autoBackup(db));
   unawaited(FeedSync.instance.syncStale(db));
@@ -173,12 +200,14 @@ class _HubAppState extends State<HubApp> {
         supportedLocales: const [Locale('en', 'GB'), Locale('en', 'US'), Locale('nl'), Locale('el')],
         locale: const Locale('en', 'GB'),
         // Me → Appearance → Text size draws all text a step larger than the phone's own setting.
+        // Me → Privacy → App lock covers everything with the PIN screen while locked.
         builder: (context, child) {
-          if (_textSize == 1.0) return child!;
+          final gated = LockGate(child: child!);
+          if (_textSize == 1.0) return gated;
           final mq = MediaQuery.of(context);
           return MediaQuery(
             data: mq.copyWith(textScaler: BoostedTextScaler(mq.textScaler, _textSize)),
-            child: child!,
+            child: gated,
           );
         },
         home: const Shell(),

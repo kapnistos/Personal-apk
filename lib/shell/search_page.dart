@@ -15,12 +15,108 @@ import '../apps/todo/todo_page.dart';
 import '../apps/wallet/subscriptions_page.dart';
 import '../apps/wallet/wallet_model.dart';
 import '../apps/wallet/wallet_page.dart';
+import '../apps/ai/ai_chat_page.dart';
+import '../apps/registry.dart';
 import '../core/db/database.dart';
+import '../core/diagnostics.dart';
+import '../core/reminders.dart';
 import '../core/format.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
+import 'automations_page.dart';
+import 'customize.dart';
+import 'me_page.dart';
+import 'privacy_page.dart';
+
+/// A place Search can jump to: a mini-app or a settings page.
+class GoTo {
+  const GoTo(this.id, this.title, this.subtitle, this.icon, this.words, this.open, {this.color});
+
+  /// The usage key ("app:weather", "page:automations").
+  final String id;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color? color;
+
+  /// Extra words that find it ("dark mode" finds Appearance).
+  final String words;
+  final void Function(BuildContext context) open;
+
+  /// Whether every word of [q] starts a word of the title, subtitle or [words]: "wea" finds Weather and
+  /// "dark mode" finds Appearance.
+  bool matches(String q) {
+    final hay = '$title $subtitle $words'.toLowerCase().split(RegExp(r'[^a-z0-9]+'));
+    final wanted = q.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.isNotEmpty);
+    return wanted.isNotEmpty && wanted.every((w) => hay.any((h) => h.startsWith(w)));
+  }
+}
+
+void _pushPage(BuildContext context, Widget page) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+
+/// Every place Search can jump to, the ones you open most first.
+List<GoTo> goToPlaces({Diagnostics? usage}) {
+  final d = usage ?? Diagnostics.instance;
+  final apps = [for (final a in miniApps) GoTo('app:${a.id}', a.title, a.subtitle, a.icon, '', a.open, color: a.color)];
+  Widget pageFor(String key) => switch (key) {
+    'automations' => const AutomationsPage(),
+    'backup' => const BackupPage(),
+    'usage' => const DiagnosticsPage(),
+    _ => const MePage(),
+  };
+  final pages = [
+    for (final e in goToPages.entries)
+      GoTo(
+        'page:${e.key}',
+        e.value.$1,
+        'Settings',
+        switch (e.key) {
+          'appearance' => Icons.palette_outlined,
+          'automations' => Icons.auto_mode_rounded,
+          'privacy' => Icons.lock_outline_rounded,
+          'tabs' => Icons.space_dashboard_outlined,
+          'backup' => Icons.import_export_rounded,
+          'sync' => Icons.sync_rounded,
+          _ => Icons.insights_outlined,
+        },
+        '${e.value.$2} settings preferences',
+        (context) {
+          d.opened('page:${e.key}');
+          if (e.key == 'tabs') {
+            showTabsSheet(context);
+          } else {
+            _pushPage(context, pageFor(e.key));
+          }
+        },
+      ),
+  ];
+  final all = [...apps, ...pages];
+  // Stable: places used equally keep their usual order.
+  final order = {for (var i = 0; i < all.length; i++) all[i].id: i};
+  all.sort((a, b) {
+    final c = d.score(b.id).compareTo(d.score(a.id));
+    return c != 0 ? c : order[a.id]!.compareTo(order[b.id]!);
+  });
+  return all;
+}
+
+/// What the results can be narrowed to.
+enum SearchFilter {
+  all('All'),
+  tasks('Tasks'),
+  notes('Notes'),
+  events('Events'),
+  money('Money'),
+  spaces('Spaces'),
+  shopping('Shopping'),
+  habits('Habits');
+
+  const SearchFilter(this.label);
+  final String label;
+}
 
 /// Recent searches, newest first, kept in a raw setting.
 class RecentSearches {
@@ -49,13 +145,17 @@ class RecentSearches {
 
 /// One search box for notes, tasks, events, wallet, spaces, shopping and habits.
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  const SearchPage({super.key, this.initialQuery});
+
+  /// Starts with this already typed.
+  final String? initialQuery;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
 
 class _SearchResults {
+  List<GoTo> places = [];
   List<Note> notes = [];
   List<Todo> todos = [];
   List<Event> events = [];
@@ -64,7 +164,19 @@ class _SearchResults {
   List<SpaceItem> saved = [];
   List<ShoppingItem> shopping = [];
   List<Habit> habits = [];
+  int count(SearchFilter f) => switch (f) {
+    SearchFilter.all => 0,
+    SearchFilter.tasks => todos.length,
+    SearchFilter.notes => notes.length,
+    SearchFilter.events => events.length,
+    SearchFilter.money => entries.length + recurring.length,
+    SearchFilter.spaces => saved.length,
+    SearchFilter.shopping => shopping.length,
+    SearchFilter.habits => habits.length,
+  };
+
   bool get isEmpty =>
+      places.isEmpty &&
       notes.isEmpty &&
       todos.isEmpty &&
       events.isEmpty &&
@@ -82,6 +194,20 @@ class _SearchPageState extends State<SearchPage> {
   Map<int, Calendar> _cals = {};
   Map<int, Space> _spaces = {};
   StreamSubscription<Set<TableUpdate>>? _updates;
+  SearchFilter _filter = SearchFilter.all;
+
+  /// Hits per kind from the last unfiltered search, so the chips stay put while one is picked.
+  Map<SearchFilter, int> _counts = {};
+
+  @override
+  void initState() {
+    super.initState();
+    final q = widget.initialQuery;
+    if (q != null && q.isNotEmpty) {
+      _controller.text = q;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _run(q));
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -110,65 +236,73 @@ class _SearchPageState extends State<SearchPage> {
     final text = q.trim();
     if (!mounted) return;
     if (text.length < 2) {
-      setState(() => _results = null);
+      setState(() {
+        _results = null;
+        _filter = SearchFilter.all;
+        _counts = {};
+      });
       return;
     }
     final db = context.db;
     // Escape LIKE wildcards so "50%" or "a_b" match literally.
     final like = '%${text.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_')}%';
     Expression<bool> has(Expression<String> column) => column.like(like, escapeChar: r'\');
+    // Narrowed to one kind, that kind shows many more.
+    final f = _filter;
+    int n(SearchFilter kind) => f == SearchFilter.all ? 8 : (f == kind ? 40 : 0);
     // All at once: each is small, and together they answer faster than one after another.
     final notes =
         (db.select(db.notes)
               ..where((n) => has(n.title) | has(n.body))
               ..orderBy([(n) => OrderingTerm.desc(n.updatedAt)])
-              ..limit(8))
+              ..limit(n(SearchFilter.notes)))
             .get();
     final todos =
         (db.select(db.todos)
               ..where((t) => has(t.title) | has(t.details))
               ..orderBy([(t) => OrderingTerm.asc(t.done)])
-              ..limit(8))
+              ..limit(n(SearchFilter.tasks)))
             .get();
     final events =
         (db.select(db.events)
               ..where((e) => has(e.title) | has(e.location) | has(e.notes))
               ..orderBy([(e) => OrderingTerm.desc(e.start)])
-              ..limit(8))
+              ..limit(n(SearchFilter.events)))
             .get();
     final entries =
         (db.select(db.entries)
               ..where((e) => has(e.note) | has(e.category) | has(e.account))
               ..orderBy([(e) => OrderingTerm.desc(e.date)])
-              ..limit(8))
+              ..limit(n(SearchFilter.money)))
             .get();
     final recurring =
         (db.select(db.subscriptions)
               ..where((x) => has(x.name) | has(x.category) | has(x.account))
               ..orderBy([(x) => OrderingTerm.desc(x.active), (x) => OrderingTerm.asc(x.nextDate)])
-              ..limit(8))
+              ..limit(n(SearchFilter.money)))
             .get();
     final saved =
         (db.select(db.spaceItems)
               ..where((i) => has(i.title) | has(i.body) | has(i.url))
               ..orderBy([(i) => OrderingTerm.desc(i.updatedAt)])
-              ..limit(8))
+              ..limit(n(SearchFilter.spaces)))
             .get();
     final shopping =
         (db.select(db.shoppingItems)
               ..where((i) => has(i.name) | has(i.store) | has(i.category))
               ..orderBy([(i) => OrderingTerm.asc(i.done)])
-              ..limit(8))
+              ..limit(n(SearchFilter.shopping)))
             .get();
     final habits =
         (db.select(db.habits)
               ..where((h) => has(h.name))
               ..orderBy([(h) => OrderingTerm.asc(h.archived), (h) => OrderingTerm.asc(h.position)])
-              ..limit(8))
+              ..limit(n(SearchFilter.habits)))
             .get();
     final calsF = db.watchCalendars().first;
     final spacesF = db.watchSpaces().first;
     final r = _SearchResults()
+      ..places = f == SearchFilter.all ? goToPlaces().where((g) => g.matches(text)).take(4).toList() : []
       ..notes = await notes
       ..todos = await todos
       ..events = await events
@@ -182,6 +316,7 @@ class _SearchPageState extends State<SearchPage> {
     if (!mounted || _controller.text.trim() != text) return;
     setState(() {
       _results = r;
+      if (f == SearchFilter.all) _counts = {for (final k in SearchFilter.values.skip(1)) k: r.count(k)};
       _cals = {for (final c in cals) c.id: c};
       _spaces = {for (final x in spaces) x.id: x};
     });
@@ -197,34 +332,61 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _recent(Palette p) {
     final recent = RecentSearches.read(context.settings);
-    if (recent.isEmpty) return const SizedBox.shrink();
+    // The places you open most, so the usual jump is one tap without typing.
+    final usual = goToPlaces().where((g) => Diagnostics.instance.score(g.id) > 0).take(6).toList();
+    if (recent.isEmpty && usual.isEmpty) return const SizedBox.shrink();
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
       children: [
-        ContentWidth(
-          child: GroupSection(
-            title: 'Recent',
-            trailing: TextButton(onPressed: () => RecentSearches.clear(context.settings), child: const Text('Clear')),
-            child: Column(
-              children: [
-                for (final q in recent)
-                  Press(
-                    child: ListTile(
-                      leading: const RowIcon(Icons.history_rounded),
-                      title: Text(q),
-                      trailing: Icon(Icons.north_west_rounded, size: 18, color: p.muted),
-                      onTap: () {
-                        _controller.text = q;
-                        _controller.selection = TextSelection.collapsed(offset: q.length);
-                        _run(q);
-                      },
-                    ),
+        if (usual.isNotEmpty)
+          ContentWidth(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: GroupSection(
+                title: 'Jump back in',
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final g in usual)
+                        ActionChip(
+                          avatar: Icon(g.icon, size: 18, color: g.color ?? p.ink),
+                          label: Text(g.title),
+                          onPressed: () => g.open(context),
+                        ),
+                    ],
                   ),
-                const SizedBox(height: 6),
-              ],
+                ),
+              ),
             ),
           ),
-        ),
+        if (recent.isNotEmpty)
+          ContentWidth(
+            child: GroupSection(
+              title: 'Recent',
+              trailing: TextButton(onPressed: () => RecentSearches.clear(context.settings), child: const Text('Clear')),
+              child: Column(
+                children: [
+                  for (final q in recent)
+                    Press(
+                      child: ListTile(
+                        leading: const RowIcon(Icons.history_rounded),
+                        title: Text(q),
+                        trailing: Icon(Icons.north_west_rounded, size: 18, color: p.muted),
+                        onTap: () {
+                          _controller.text = q;
+                          _controller.selection = TextSelection.collapsed(offset: q.length);
+                          _run(q);
+                        },
+                      ),
+                    ),
+                  const SizedBox(height: 6),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -256,11 +418,35 @@ class _SearchPageState extends State<SearchPage> {
       ),
       body: r == null
           ? _recent(p)
-          : r.isEmpty
-          ? const EmptyState(icon: Icons.search_off_rounded, title: 'No results', message: 'Try another word.')
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
               children: [
+                _chips(p),
+                if (r.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 16),
+                    child: ContentWidth(
+                      child: Text(
+                        _filter == SearchFilter.all
+                            ? 'Nothing matches "${_controller.text.trim()}".'
+                            : 'No ${_filter.label.toLowerCase()} match. Try All.',
+                        style: TextStyle(color: p.muted),
+                      ),
+                    ),
+                  ),
+                if (r.places.isNotEmpty)
+                  _group('Go to', [
+                    for (final g in r.places)
+                      Press(
+                        child: ListTile(
+                          leading: RowIcon(g.icon, color: g.color),
+                          title: Text(g.title),
+                          subtitle: Text(g.subtitle, style: TextStyle(color: p.muted)),
+                          trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
+                          onTap: () => _open(() => g.open(context)),
+                        ),
+                      ),
+                  ]),
                 if (r.notes.isNotEmpty)
                   _group('Notes', [
                     for (final n in r.notes)
@@ -372,9 +558,89 @@ class _SearchPageState extends State<SearchPage> {
                         ),
                       ),
                   ]),
+                if (_filter == SearchFilter.all) _actions(p),
               ],
             ),
     );
+  }
+
+  /// Chips that narrow the results to one kind, with how many each has.
+  Widget _chips(Palette p) {
+    final kinds = [
+      for (final k in SearchFilter.values.skip(1))
+        if ((_counts[k] ?? 0) > 0) k,
+    ];
+    if (kinds.length < 2 && _filter == SearchFilter.all) return const SizedBox(height: 4);
+    return ContentWidth(
+      child: SizedBox(
+        height: 48,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.only(bottom: 10),
+          children: [
+            for (final k in [SearchFilter.all, ...kinds])
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(k == SearchFilter.all ? k.label : '${k.label} ${_counts[k]}'),
+                  selected: _filter == k,
+                  showCheckmark: false,
+                  onSelected: (_) {
+                    setState(() => _filter = k);
+                    _run(_controller.text);
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// What to do with the words themselves: make them a task, or ask the AI.
+  Widget _actions(Palette p) {
+    final text = _controller.text.trim();
+    if (text.length < 2) return const SizedBox.shrink();
+    final q = parseQuickTask(text);
+    final chips = quickTaskChips(q).map((c) => c.$2).join(' · ');
+    return _group('Do', [
+      Press(
+        child: ListTile(
+          leading: const RowIcon(Icons.add_task_rounded),
+          title: Text('Add task "${q.title}"'),
+          subtitle: chips.isEmpty ? null : Text(chips, style: TextStyle(color: p.muted)),
+          onTap: () async {
+            final db = context.db;
+            final messenger = ScaffoldMessenger.of(context);
+            final id = await db.addTodo(
+              q.title,
+              due: q.due,
+              remindAt: q.remindAt,
+              repeat: q.repeat,
+              important: q.important,
+            );
+            if (q.remindAt != null) await Reminders.instance.ensurePermission();
+            _controller.clear();
+            _run('');
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text('Added "${q.title}"'),
+                action: SnackBarAction(label: 'Undo', onPressed: () => db.deleteTodo(id)),
+              ),
+            );
+          },
+        ),
+      ),
+      if (context.settings.aiEnabled)
+        Press(
+          child: ListTile(
+            leading: const RowIcon(Icons.chat_bubble_outline_rounded),
+            title: Text('Ask "$text"'),
+            subtitle: Text('The assistant reads your data to answer', style: TextStyle(color: p.muted)),
+            onTap: () => _push(AiChatPage(agent: true, initialText: text)),
+          ),
+        ),
+    ]);
   }
 
   Widget _group(String title, List<Widget> children) => Padding(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'diagnostics.dart';
+
 /// A mini-app is one tile on the home screen and the page it opens.
 ///
 /// To add a new mini-app, create a folder under lib/apps, describe it with a
@@ -32,6 +34,7 @@ class MiniApp {
         ..showSnackBar(SnackBar(content: Text('$title is coming in a later phase.')));
       return;
     }
+    Diagnostics.instance.opened('app:$id');
     Navigator.of(context).push(MaterialPageRoute(builder: builder));
   }
 }

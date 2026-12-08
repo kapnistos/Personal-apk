@@ -42,6 +42,27 @@ class _AutomationsPageState extends State<AutomationsPage> {
     await _load();
   }
 
+  static String _hm((int, int) t) => '${t.$1.toString().padLeft(2, '0')}:${t.$2.toString().padLeft(2, '0')}';
+  static String _quietLabel(((int, int), (int, int)) q) => '${_hm(q.$1)} to ${_hm(q.$2)}';
+
+  Future<void> _pickQuiet() async {
+    final q = quietHours(context.settings.raw('auto.quiet') ?? defaultQuietHours) ?? ((22, 0), (7, 0));
+    final from = await showTimePicker(
+      context: context,
+      helpText: 'Quiet from',
+      initialTime: TimeOfDay(hour: q.$1.$1, minute: q.$1.$2),
+    );
+    if (from == null || !mounted) return;
+    final to = await showTimePicker(
+      context: context,
+      helpText: 'Quiet until',
+      initialTime: TimeOfDay(hour: q.$2.$1, minute: q.$2.$2),
+    );
+    if (to == null) return;
+    final value = '${_hm((from.hour, from.minute))}-${_hm((to.hour, to.minute))}';
+    if (quietHours(value) != null) await _set('auto.quiet', value);
+  }
+
   Future<void> _pickTime(String key, String current) async {
     final parts = current.split(':');
     final t = await showTimePicker(
@@ -61,6 +82,7 @@ class _AutomationsPageState extends State<AutomationsPage> {
       for (final k in [
         'auto.briefing',
         'auto.evening',
+        'auto.quiet',
         'auto.bills',
         'auto.lowBalance',
         'auto.weekly',
@@ -176,6 +198,22 @@ class _AutomationsPageState extends State<AutomationsPage> {
                       Icons.local_fire_department_outlined,
                       'Habit reminders',
                       'At each habit\'s time, only if not done yet',
+                    ),
+                    SwitchListTile(
+                      secondary: Icon(Icons.bedtime_outlined, color: a.quiet != null ? p.accent : p.muted),
+                      title: const Text('Quiet hours'),
+                      subtitle: GestureDetector(
+                        onTap: a.quiet == null ? null : _pickQuiet,
+                        child: Text(
+                          a.quiet == null
+                              ? 'Alerts can come at any hour'
+                              : '${_quietLabel(a.quiet!)}: alerts wait until morning. Your own task reminders '
+                                    'and briefing times still ring · tap to change',
+                          style: TextStyle(color: a.quiet == null ? p.muted : p.accent),
+                        ),
+                      ),
+                      value: a.quiet != null,
+                      onChanged: (v) => _set('auto.quiet', v ? defaultQuietHours : 'off'),
                     ),
                     toggle(
                       'auto.backup',

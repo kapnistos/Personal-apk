@@ -6,6 +6,13 @@ import 'sync/sync_service.dart';
 
 enum TempUnit { celsius, fahrenheit }
 
+/// The raw key for Me → AI assistance. "off" hides every AI button, the AI tab and Home's ask bar.
+const aiEnabledKey = 'ai.enabled';
+
+/// Whether AI help shows anywhere, for code that has no [BuildContext] (the app list). Widgets read
+/// [AppSettings.aiEnabled] instead, so they redraw when it changes.
+bool aiFeaturesOn = true;
+
 /// User preferences, persisted in the local database.
 class AppSettings extends ChangeNotifier {
   AppSettings(this._db);
@@ -28,10 +35,14 @@ class AppSettings extends ChangeNotifier {
   /// Small values other parts of the app keep (news topics, vacation days, flags).
   String? raw(String key) => _raw[key];
 
+  /// Whether AI help is switched on (Me → AI assistance). On unless the owner turned it off.
+  bool get aiEnabled => _raw[aiEnabledKey] != 'off';
+
   /// Saves a small value. Pass [quiet] for caches nobody needs to redraw for.
   Future<void> setRaw(String key, String value, {bool quiet = false}) async {
     if (_raw[key] == value) return;
     _raw[key] = value;
+    if (key == aiEnabledKey) aiFeaturesOn = value != 'off';
     if (!quiet) notifyListeners();
     await _db.writeSetting(key, value);
   }
@@ -39,6 +50,7 @@ class AppSettings extends ChangeNotifier {
   Future<void> load() async {
     final s = await _db.readSettings();
     _raw = Map.of(s);
+    aiFeaturesOn = s[aiEnabledKey] != 'off';
     themeMode = ThemeMode.values.asNameMap()[s['themeMode']] ?? ThemeMode.system;
     tempUnit = TempUnit.values.asNameMap()[s['tempUnit']] ?? TempUnit.celsius;
     currency = s['currency'] ?? 'EUR';

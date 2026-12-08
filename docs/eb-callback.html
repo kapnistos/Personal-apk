@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Back to Ember</title>
+<style>
+  :root { --paper:#faf9f5; --ink:#29261b; --muted:#6f6a60; --line:#e6e2d8; --accent:#c96442; }
+  @media (prefers-color-scheme: dark) { :root { --paper:#262624; --ink:#f2efe8; --muted:#a8a296; --line:#3a3936; } }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:var(--paper);
+         color:var(--ink); font:16px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; padding:24px; }
+  main { max-width:420px; width:100%; }
+  h1 { font:500 28px/1.2 "Source Serif 4", Georgia, serif; margin:0 0 12px; letter-spacing:-0.3px; }
+  p { color:var(--muted); margin:0 0 20px; }
+  .code { font:14px/1.4 ui-monospace, Menlo, Consolas, monospace; word-break:break-all; padding:14px; border:1px solid var(--line);
+          border-radius:12px; margin:0 0 12px; user-select:all; }
+  button, a.btn { display:block; width:100%; text-align:center; font:500 16px Inter, system-ui, sans-serif; padding:14px; border-radius:12px;
+          border:1px solid var(--line); background:transparent; color:var(--ink); text-decoration:none; margin:0 0 10px; cursor:pointer; }
+  .primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Back to Ember</h1>
+  <p id="text">Opening Ember…</p>
+  <div id="codebox" class="hidden">
+    <div class="code" id="code"></div>
+    <button id="copy" class="primary">Copy code</button>
+  </div>
+  <a id="open" class="btn hidden" href="#">Open Ember</a>
+</main>
+<script>
+  // The bank sends you here after you approve read-only access. Nothing is stored or sent anywhere:
+  // the page only hands the one-time code to the Ember app, which needs your own key to use it.
+  var q = new URLSearchParams(location.search);
+  var code = q.get('code'), state = q.get('state') || '', err = q.get('error');
+  var $ = function (id) { return document.getElementById(id); };
+  if (err || !code) {
+    $('title').textContent = 'The bank did not connect';
+    $('text').textContent = (q.get('error_description') || err || 'No approval came back.') + ' Go back to Ember and try again.';
+  } else {
+    var link = 'ember://eb-callback?code=' + encodeURIComponent(code) + '&state=' + encodeURIComponent(state);
+    var mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    $('open').href = link;
+    $('code').textContent = code;
+    $('codebox').classList.remove('hidden');
+    if (mobile) {
+      $('text').textContent = 'If Ember does not open by itself, tap Open Ember, or copy the code and paste it in Ember.';
+      $('open').classList.remove('hidden');
+      location.href = link;
+    } else {
+      $('text').textContent = 'Copy this code and paste it in Ember, in the window that is waiting for your bank.';
+    }
+    $('copy').onclick = function () {
+      navigator.clipboard.writeText(code).then(function () { $('copy').textContent = 'Copied'; });
+    };
+    history.replaceState(null, '', location.pathname);
+  }
+</script>
+</body>
+</html>

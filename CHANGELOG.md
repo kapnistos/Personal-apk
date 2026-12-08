@@ -18,6 +18,29 @@ Builds are numbered by the CI run. Notable changes, newest first.
   in a Research group. Tick them off there or tap to open them.
 - Tests with raw curves and files, the PDF library and Ask AI about papers come in part 2.
 
+### Finance hub, part 2: link your banks
+- **Link a bank** in Wallet → ⋯ → Connections and sync: pick ABN AMRO, Revolut, Eurobank or any of 2,500 European
+  banks, approve read-only access at the bank, and Ember comes back with the consent. On a phone it opens by itself;
+  on a computer you paste a short code.
+- Linked accounts land on your existing bank cards, savings and other currencies get their own, and a first sync
+  brings in up to a year of transactions. Transactions you imported from a bank file are not doubled.
+- **Reconnect** renews a consent before it ends (the Spending banner warns two weeks ahead); **Disconnect** ends it
+  and keeps your history.
+
+### Quicker to use, and more private
+- **Search jumps straight there.** Type part of an app or setting ("wea", "dark mode", "fingerprint") and a
+  **Go to** row opens it. Chips narrow results to tasks, notes, events, money, spaces, shopping or habits. What you
+  typed can become a task in one tap, dates included. With nothing typed, **Jump back in** shows the places you
+  open most.
+- **App lock** (Me → Privacy): a PIN plus fingerprint, face or Windows Hello, locking again after the time you
+  choose. Off unless you turn it on.
+- **AI help can be switched off.** The AI tab, Claude tile and "Ask" buttons go away, and Home's ask bar becomes
+  a quick add for tasks. Switch it on again and the AI tab returns to its place.
+- **Quiet hours** for notifications, 22:00 to 07:00 by default: alerts wait for the morning; your own task
+  reminders and briefing times still ring.
+- **Usage and errors** (Me → Privacy): start-up time, what you open most and a log of any errors, kept only on
+  the device, with Copy all for bug reports.
+
 ### Finance hub, part 1: Trading 212 and the groundwork for bank sync
 - **Trading 212** in Investing: add a read-only API key under Wallet → ⋯ → Connections and sync, and Ember
   reads cash, invested value, profit and loss, dividends and every position. It counts in the portfolio total
@@ -28,6 +51,7 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - **Enable Banking** key setup for ABN AMRO, Revolut and Eurobank, a reconnect banner before a bank consent ends,
   category rules, ECB exchange rates and new finance tables (schema 9). Linking banks from the app comes next.
   See [docs/FINANCE.md](docs/FINANCE.md).
+
 ### Hub is now Ember
 - **New name and icon.** The icon is a grid of paper tiles on a dark ground with a terracotta ember at its
   centre, in the same colours as the rest of the app, with a monochrome version for Android's themed icons. It

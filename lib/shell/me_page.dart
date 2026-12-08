@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'automations_page.dart';
 import 'customize.dart';
+import 'privacy_page.dart';
 
 class MePage extends StatelessWidget {
   const MePage({super.key});
@@ -219,6 +220,8 @@ class MePage extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+            const ContentWidth(child: PrivacySection()),
             const SizedBox(height: 16),
             ContentWidth(
               child: GroupSection(

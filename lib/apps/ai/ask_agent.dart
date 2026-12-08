@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/settings.dart';
 import 'ai_chat_page.dart';
 
 /// Ready-made requests other apps send to the Hub agent.
@@ -34,9 +35,11 @@ class AskAgentButton extends StatelessWidget {
   final String prompt;
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: label,
-    icon: const Icon(Icons.chat_bubble_outline_rounded),
-    onPressed: () => openAgentWith(context, prompt),
-  );
+  Widget build(BuildContext context) => !context.settings.aiEnabled
+      ? const SizedBox.shrink()
+      : IconButton(
+          tooltip: label,
+          icon: const Icon(Icons.chat_bubble_outline_rounded),
+          onPressed: () => openAgentWith(context, prompt),
+        );
 }
