@@ -14,9 +14,15 @@ const brokerColor = Color(0xFF5B6B7A);
 
 /// What the broker sync knows, for the Investing tab.
 class BrokerData {
-  const BrokerData({required this.positions, this.snapshot, required this.activity});
+  const BrokerData({
+    required this.positions,
+    this.snapshot,
+    this.snapshots = const [],
+    required this.activity,
+  });
   final List<BrokerPosition> positions;
   final PortfolioSnapshot? snapshot;
+  final List<PortfolioSnapshot> snapshots;
   final List<InvestActivityData> activity;
 
   bool get isEmpty => positions.isEmpty && snapshot == null;
@@ -31,13 +37,11 @@ class BrokerData {
   static Stream<BrokerData> watch(AppDatabase db) {
     final positions = (db.select(db.brokerPositions)..orderBy([(p) => OrderingTerm.desc(p.valueCents)])).watch();
     return positions.asyncMap((ps) async {
-      final snap =
-          await (db.select(db.portfolioSnapshots)
-                ..orderBy([(s) => OrderingTerm.desc(s.day)])
-                ..limit(1))
-              .getSingleOrNull();
+      final snaps = await (db.select(
+        db.portfolioSnapshots,
+      )..orderBy([(s) => OrderingTerm.asc(s.day)])).get();
       final act = await db.select(db.investActivity).get();
-      return BrokerData(positions: ps, snapshot: snap, activity: act);
+      return BrokerData(positions: ps, snapshot: snaps.lastOrNull, snapshots: snaps, activity: act);
     });
   }
 }

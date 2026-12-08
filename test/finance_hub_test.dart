@@ -2,19 +2,24 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:csv/csv.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:hub/apps/wallet/transactions_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/finance/bank_provider.dart';
 import 'package:hub/core/finance/categorize.dart';
 import 'package:hub/core/finance/enable_banking.dart';
 import 'package:hub/core/finance/finance_sync.dart';
+import 'package:hub/core/finance/forecast.dart';
 import 'package:hub/core/finance/fx.dart';
+import 'package:hub/core/finance/mcp_server.dart';
 import 'package:hub/core/finance/secrets.dart';
 import 'package:hub/core/finance/trading212.dart';
+import 'package:hub/core/finance/transfers.dart';
 import 'package:hub/core/sync/sync_engine.dart';
 import 'package:pointycastle/export.dart';
 
@@ -555,5 +560,559 @@ void main() {
     expect(await phone.select(phone.fxRates).get(), isEmpty);
     await laptop.close();
     await phone.close();
+  });
+
+  group('Phase 4: transfers, dedup and CSV export', () {
+    Entry mkEntry({
+      required int id,
+      required int cents,
+      required EntryKind kind,
+      required String account,
+      required DateTime date,
+      String category = 'Other',
+      String note = '',
+      String counterparty = '',
+      String source = 'manual',
+      bool locked = false,
+      String currency = 'EUR',
+      int? originalCents,
+      String? importKey,
+    }) => Entry(
+      id: id,
+      amountCents: cents,
+      kind: kind,
+      category: category,
+      note: note,
+      account: account,
+      date: date,
+      importKey: importKey,
+      currency: currency,
+      originalCents: originalCents,
+      counterparty: counterparty,
+      source: source,
+      categoryLocked: locked,
+    );
+
+    test('detectTransfers matches opposite-sign entries across accounts within 3 days and 2% FX tolerance', () {
+      final outSameDay = mkEntry(
+        id: 1,
+        cents: 50000,
+        kind: EntryKind.expense,
+        account: 'Bank A',
+        date: DateTime(2026, 11, 10),
+        note: 'Top up',
+      );
+      final inNextDay = mkEntry(
+        id: 2,
+        cents: 50000,
+        kind: EntryKind.income,
+        account: 'Bank B',
+        date: DateTime(2026, 11, 11),
+        note: 'Deposit',
+      );
+      final fxOut = mkEntry(
+        id: 3,
+        cents: 10000,
+        kind: EntryKind.expense,
+        account: 'Bank A',
+        date: DateTime(2026, 11, 15),
+        note: 'USD transfer',
+      );
+      final fxIn = mkEntry(
+        id: 4,
+        cents: 9900,
+        kind: EntryKind.income,
+        account: 'Bank C',
+        date: DateTime(2026, 11, 17),
+        currency: 'USD',
+        originalCents: 10500,
+        note: 'USD receive',
+      );
+      final tooLate = mkEntry(
+        id: 5,
+        cents: 20000,
+        kind: EntryKind.expense,
+        account: 'Bank A',
+        date: DateTime(2026, 11, 1),
+      );
+      final tooLateIn = mkEntry(
+        id: 6,
+        cents: 20000,
+        kind: EntryKind.income,
+        account: 'Bank B',
+        date: DateTime(2026, 11, 6),
+      );
+      final sameAccountOut = mkEntry(
+        id: 7,
+        cents: 3000,
+        kind: EntryKind.expense,
+        account: 'Bank A',
+        date: DateTime(2026, 11, 20),
+      );
+      final sameAccountIn = mkEntry(
+        id: 8,
+        cents: 3000,
+        kind: EntryKind.income,
+        account: 'Bank A',
+        date: DateTime(2026, 11, 20),
+      );
+
+      final res = detectTransfers(
+        [outSameDay, inNextDay, fxOut, fxIn, tooLate, tooLateIn, sameAccountOut, sameAccountIn],
+        fxToEur: {'USD': 0.945},
+      );
+      expect(res.pairs, hasLength(2));
+      expect(res.matchedIds, {1, 2, 3, 4});
+    });
+
+    test('dedupEntries removes duplicates within 1 day and keeps bank/locked copy', () {
+      final manual = mkEntry(
+        id: 1,
+        cents: 1450,
+        kind: EntryKind.expense,
+        account: 'Bank A',
+        date: DateTime(2026, 12, 1),
+        note: 'Corner Cafe!!',
+        source: 'manual',
+      );
+      final bank = mkEntry(
+        id: 2,
+        cents: 1450,
+        kind: EntryKind.expense,
+        account: 'Bank A',
+        date: DateTime(2026, 12, 2),
+        note: 'corner   cafe',
+        source: 'enablebanking',
+      );
+      final distinctDay = mkEntry(
+        id: 3,
+        cents: 1450,
+        kind: EntryKind.expense,
+        account: 'Bank A',
+        date: DateTime(2026, 12, 5),
+        note: 'Corner Cafe',
+      );
+
+      final res = dedupEntries([manual, bank, distinctDay]);
+      expect(res.unique.map((e) => e.id), [2, 3]);
+      expect(res.duplicates.map((e) => e.id), [1]);
+    });
+
+    test('transactionsToCsv encodes filtered rows with csv package', () {
+      final rows = [
+        mkEntry(
+          id: 1,
+          cents: 1250,
+          kind: EntryKind.expense,
+          account: 'Bank A',
+          date: DateTime(2026, 12, 3),
+          category: 'Groceries',
+          note: 'Market, Central',
+          counterparty: 'Fresh Market',
+          source: 'enablebanking',
+        ),
+      ];
+      final encoded = transactionsToCsv(rows);
+      final decoded = csv.decode(encoded);
+      expect(decoded, hasLength(2));
+      expect(decoded.first.first, 'Date');
+      expect(decoded[1][0], '2026-12-03');
+      expect(decoded[1][3], '-12.50');
+      expect(decoded[1][8], 'Market, Central');
+    });
+  });
+
+  group('Phase 5: learnCategoryRule', () {
+    test('learns override rule and updates unlocked entries without touching locked ones', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final unlockedId = await db.addEntry(
+        EntriesCompanion.insert(
+          amountCents: 650,
+          kind: EntryKind.expense,
+          category: 'Other',
+          note: const Value('Bean Roasters Amsterdam'),
+          counterparty: const Value('Bean Roasters'),
+          date: DateTime(2026, 12, 1),
+          categoryLocked: const Value(false),
+        ),
+      );
+      final lockedId = await db.addEntry(
+        EntriesCompanion.insert(
+          amountCents: 1800,
+          kind: EntryKind.expense,
+          category: 'Shopping',
+          note: const Value('Bean Roasters Gift'),
+          counterparty: const Value('Bean Roasters'),
+          date: DateTime(2026, 12, 2),
+          categoryLocked: const Value(true),
+        ),
+      );
+
+      final result = await learnCategoryRule(
+        db,
+        merchant: 'Bean Roasters',
+        category: 'Eating out',
+        kind: 'expense',
+      );
+      expect(result.ruleId, isNotNull);
+      expect(result.updatedCount, 1);
+
+      final all = await db.select(db.entries).get();
+      expect(all.firstWhere((e) => e.id == unlockedId).category, 'Eating out');
+      expect(all.firstWhere((e) => e.id == unlockedId).categoryLocked, isFalse);
+      expect(all.firstWhere((e) => e.id == lockedId).category, 'Shopping');
+
+      final cat = await Categorizer.load(db);
+      expect(cat.classify(description: 'Bean Roasters #4', counterparty: '', signedCents: -400).$2, 'Eating out');
+      await db.close();
+    });
+  });
+
+  group('Phase 6: budgets, recurring detection, forecast and TWR', () {
+    Entry mkEntry(int id, int cents, DateTime date, {String note = '', EntryKind kind = EntryKind.expense}) => Entry(
+      id: id,
+      amountCents: cents,
+      kind: kind,
+      category: kind == EntryKind.income ? 'Salary' : 'Groceries',
+      note: note,
+      account: 'Main Bank',
+      date: date,
+      currency: 'EUR',
+      counterparty: note,
+      source: 'enablebanking',
+      categoryLocked: false,
+    );
+
+    test('budgetAlertLevel returns none below 80%, warn80 at 80-99%, over100 at 100%+', () {
+      expect(budgetAlertLevel(0, 0), BudgetAlert.none);
+      expect(budgetAlertLevel(7999, 10000), BudgetAlert.none);
+      expect(budgetAlertLevel(8000, 10000), BudgetAlert.warn80);
+      expect(budgetAlertLevel(9999, 10000), BudgetAlert.warn80);
+      expect(budgetAlertLevel(10000, 10000), BudgetAlert.over100);
+      expect(budgetAlertLevel(12500, 10000), BudgetAlert.over100);
+    });
+
+    test('parseCategoryBudgets and encodeCategoryBudgets round-trip cleanly', () {
+      final raw = encodeCategoryBudgets({'Groceries': 35000, 'Eating out': 15000, 'Ignored': 0});
+      final parsed = parseCategoryBudgets(raw);
+      expect(parsed, {'Eating out': 15000, 'Groceries': 35000});
+      expect(parseCategoryBudgets('not-json'), isEmpty);
+    });
+
+    test('detectRecurringPayments spots weekly, monthly, and yearly bills and rejects irregular amounts', () {
+      final entries = [
+        // Monthly streaming (3x, ~12.99)
+        mkEntry(1, 1299, DateTime(2026, 9, 5), note: 'StreamCo'),
+        mkEntry(2, 1299, DateTime(2026, 10, 5), note: 'StreamCo'),
+        mkEntry(3, 1299, DateTime(2026, 11, 5), note: 'StreamCo'),
+        // Weekly gym class (3x, 15.00)
+        mkEntry(4, 1500, DateTime(2026, 11, 1), note: 'Swim Club'),
+        mkEntry(5, 1500, DateTime(2026, 11, 8), note: 'Swim Club'),
+        mkEntry(6, 1500, DateTime(2026, 11, 15), note: 'Swim Club'),
+        // Yearly domain renewal (2x, 24.00)
+        mkEntry(7, 2400, DateTime(2025, 11, 10), note: 'DomainHost'),
+        mkEntry(8, 2400, DateTime(2026, 11, 10), note: 'DomainHost'),
+        // Irregular grocery runs (>10% variance)
+        mkEntry(9, 2000, DateTime(2026, 10, 1), note: 'Supermarket'),
+        mkEntry(10, 8500, DateTime(2026, 11, 1), note: 'Supermarket'),
+      ];
+
+      final detected = detectRecurringPayments(entries);
+      expect(detected.map((d) => (d.merchant, d.cadence)), [
+        ('DomainHost', RecurringCadence.yearly),
+        ('Swim Club', RecurringCadence.weekly),
+        ('StreamCo', RecurringCadence.monthly),
+      ]);
+    });
+
+    test('buildCashFlowForecast projects 1-3 months of income, bills, discretionary spend and ending balance', () {
+      final now = DateTime(2026, 12, 8);
+      final entries = [
+        mkEntry(1, 30000, DateTime(2026, 10, 12), note: 'Shop'),
+        mkEntry(2, 40000, DateTime(2026, 11, 14), note: 'Shop'),
+        mkEntry(3, 20000, DateTime(2026, 12, 4), note: 'Shop'),
+      ];
+      final subs = [
+        Subscription(
+          id: 1,
+          name: 'Salary',
+          amountCents: 250000,
+          kind: EntryKind.income,
+          category: 'Salary',
+          account: 'Main Bank',
+          periodMonths: 1,
+          nextDate: DateTime(2026, 12, 25),
+          active: true,
+        ),
+        Subscription(
+          id: 2,
+          name: 'Rent',
+          amountCents: 100000,
+          kind: EntryKind.subscription,
+          category: 'Rent',
+          account: 'Main Bank',
+          periodMonths: 1,
+          nextDate: DateTime(2026, 12, 1),
+          active: true,
+        ),
+      ];
+
+      final forecast = buildCashFlowForecast(
+        entries,
+        subs,
+        months: 3,
+        currentBalanceCents: 500000,
+        now: now,
+      );
+      expect(forecast, hasLength(3));
+      // Average discretionary spend across Oct (300), Nov (400), Dec (200) = 300.00 (30000 cents).
+      // Net each month: 2500 - 1000 - 300 = +1200.00 (120000 cents).
+      expect(forecast[0].month, DateTime(2027, 1));
+      expect(forecast[0].projectedIncomeCents, 250000);
+      expect(forecast[0].recurringBillsCents, 100000);
+      expect(forecast[0].discretionarySpendCents, 30000);
+      expect(forecast[0].netCashFlowCents, 120000);
+      expect(forecast[0].projectedEndingBalanceCents, 620000);
+      expect(forecast[2].projectedEndingBalanceCents, 860000);
+    });
+
+    test('computeTimeWeightedReturn accounts for deposits and withdrawals across sub-periods', () {
+      expect(computeTimeWeightedReturn(const [], const []), isNull);
+
+      // Day 1: 1000 EUR. Day 2: +10% to 1100, then deposit +500 -> 1600.
+      // Day 3: +10% to 1760, then withdraw -260 -> 1500.
+      // Sub-period 1: (1600 - 500) / 1000 = 1.10. Sub-period 2: (1500 - (-260)) / 1600 = 1760 / 1600 = 1.10.
+      // TWR = 1.10 * 1.10 - 1 = 0.21 (21%).
+      final snaps = [
+        const PortfolioSnapshot(
+          id: 1,
+          provider: 'trading212',
+          day: '2026-11-01',
+          currency: 'EUR',
+          cashCents: 20000,
+          investedValueCents: 80000,
+          costCents: 80000,
+          unrealisedCents: 0,
+          realisedCents: 0,
+        ),
+        const PortfolioSnapshot(
+          id: 2,
+          provider: 'trading212',
+          day: '2026-11-02',
+          currency: 'EUR',
+          cashCents: 70000,
+          investedValueCents: 90000,
+          costCents: 80000,
+          unrealisedCents: 10000,
+          realisedCents: 0,
+        ),
+        const PortfolioSnapshot(
+          id: 3,
+          provider: 'trading212',
+          day: '2026-11-03',
+          currency: 'EUR',
+          cashCents: 24000,
+          investedValueCents: 126000,
+          costCents: 110000,
+          unrealisedCents: 16000,
+          realisedCents: 0,
+        ),
+      ];
+      final activities = [
+        InvestActivityData(
+          id: 1,
+          provider: 'trading212',
+          externalId: 'dep-1',
+          kind: 'deposit',
+          date: DateTime(2026, 11, 2, 12),
+          ticker: '',
+          name: '',
+          quantity: 0,
+          price: 0,
+          amountCents: 50000,
+          currency: 'EUR',
+          feeCents: 0,
+        ),
+        InvestActivityData(
+          id: 2,
+          provider: 'trading212',
+          externalId: 'wd-1',
+          kind: 'withdrawal',
+          date: DateTime(2026, 11, 3, 12),
+          ticker: '',
+          name: '',
+          quantity: 0,
+          price: 0,
+          amountCents: -26000,
+          currency: 'EUR',
+          feeCents: 0,
+        ),
+      ];
+
+      final twr = computeTimeWeightedReturn(snaps, activities);
+      expect(twr, isNotNull);
+      expect(twr!, closeTo(0.21, 0.0001));
+    });
+  });
+
+  group('Phase 7: EmberFinanceMcpServer', () {
+    late AppDatabase db;
+    late EmberFinanceMcpServer mcp;
+    final now = DateTime(2026, 12, 8, 12);
+
+    setUp(() async {
+      db = AppDatabase(NativeDatabase.memory());
+      mcp = EmberFinanceMcpServer(db, now: () => now);
+      await db.writeSetting('currency', 'EUR');
+      await db.writeSetting('wallet.target', '150000');
+      await db.writeSetting(categoryBudgetsKey, encodeCategoryBudgets({'Groceries': 30000}));
+
+      final abn = (await db.select(db.accounts).get()).firstWhere((a) => a.name == 'ABN AMRO');
+      await (db.update(db.accounts)..where((a) => a.id.equals(abn.id))).write(
+        AccountsCompanion(balanceCents: const Value(200000), balanceAt: Value(DateTime(2026, 12, 1))),
+      );
+
+      await db.addEntry(
+        EntriesCompanion.insert(
+          amountCents: 25000,
+          kind: EntryKind.expense,
+          category: 'Groceries',
+          note: const Value('Fresh Market'),
+          account: const Value('ABN AMRO'),
+          date: DateTime(2026, 12, 4),
+        ),
+      );
+      await db.addEntry(
+        EntriesCompanion.insert(
+          amountCents: 220000,
+          kind: EntryKind.income,
+          category: 'Salary',
+          note: const Value('Monthly Salary'),
+          account: const Value('ABN AMRO'),
+          date: DateTime(2026, 12, 2),
+        ),
+      );
+      await db.into(db.portfolioSnapshots).insert(
+            PortfolioSnapshotsCompanion.insert(
+              provider: 'trading212',
+              day: '2026-12-01',
+              cashCents: 10000,
+              investedValueCents: 90000,
+              costCents: 85000,
+              unrealisedCents: 5000,
+              realisedCents: 0,
+            ),
+          );
+      await db.into(db.portfolioSnapshots).insert(
+            PortfolioSnapshotsCompanion.insert(
+              provider: 'trading212',
+              day: '2026-12-08',
+              cashCents: 10000,
+              investedValueCents: 99000,
+              costCents: 85000,
+              unrealisedCents: 14000,
+              realisedCents: 0,
+            ),
+          );
+      await db.into(db.finConnections).insert(
+            FinConnectionsCompanion.insert(
+              provider: 'enablebanking',
+              institution: 'ABN AMRO',
+              country: const Value('NL'),
+              externalId: const Value('session-ref-1'),
+            ),
+          );
+      await db.into(db.syncRuns).insert(
+            SyncRunsCompanion.insert(
+              source: 'enablebanking:ABN AMRO',
+              startedAt: DateTime(2026, 12, 8, 10),
+              finishedAt: Value(DateTime(2026, 12, 8, 10, 1)),
+              ok: const Value(true),
+              added: const Value(2),
+            ),
+          );
+    });
+
+    tearDown(() => db.close());
+
+    test('handles initialize, notifications/initialized, and lists all 9 tools', () async {
+      final init = await mcp.handleRequest({
+        'jsonrpc': '2.0',
+        'id': 1,
+        'method': 'initialize',
+        'params': {'protocolVersion': '2024-11-05'},
+      });
+      expect(init?['id'], 1);
+      expect(init?['result']['serverInfo']['name'], 'ember-finance');
+
+      final notif = await mcp.handleRequest({'jsonrpc': '2.0', 'method': 'notifications/initialized'});
+      expect(notif, isNull);
+
+      final list = await mcp.handleRequest({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'});
+      final tools = (list?['result']['tools'] as List).cast<Map<String, dynamic>>();
+      expect(tools.map((t) => t['name']), [
+        'get_overview',
+        'list_accounts',
+        'list_transactions',
+        'spending_by_category',
+        'list_budgets',
+        'list_recurring',
+        'get_portfolio',
+        'get_cashflow_forecast',
+        'get_sync_status',
+      ]);
+    });
+
+    test('executes all 9 read-only tools and returns valid JSON without secrets', () async {
+      Future<Map<String, dynamic>> call(String name, [Map<String, dynamic> args = const {}]) async {
+        final res = await mcp.handleRequest({
+          'jsonrpc': '2.0',
+          'id': 10,
+          'method': 'tools/call',
+          'params': {'name': name, 'arguments': args},
+        });
+        expect(res?['error'], isNull);
+        final result = res!['result'] as Map<String, dynamic>;
+        expect(result['isError'], isFalse);
+        final text = ((result['content'] as List).first as Map)['text'] as String;
+        return jsonDecode(text) as Map<String, dynamic>;
+      }
+
+      final overview = await call('get_overview', {'month': '2026-12'});
+      expect(overview['monthlyIncomeCents'], 220000);
+      expect(overview['monthlySpendingCents'], 25000);
+
+      final accounts = await call('list_accounts');
+      expect((accounts['accounts'] as List).any((a) => a['name'] == 'ABN AMRO'), isTrue);
+
+      final txs = await call('list_transactions', {'query': 'Market'});
+      expect(txs['totalMatches'], 1);
+
+      final cats = await call('spending_by_category', {'month': '2026-12'});
+      expect((cats['categories'] as List).first['category'], 'Groceries');
+      expect((cats['categories'] as List).first['amountCents'], 25000);
+
+      final budgets = await call('list_budgets', {'month': '2026-12'});
+      final grocBudget = (budgets['categoryBudgets'] as List).firstWhere((b) => b['category'] == 'Groceries');
+      expect(grocBudget['alert'], 'warn80');
+
+      final recurring = await call('list_recurring');
+      expect(recurring.containsKey('configured'), isTrue);
+
+      final portfolio = await call('get_portfolio');
+      expect(portfolio['summary']['timeWeightedReturn'], closeTo(9.0, 0.01));
+
+      final forecast = await call('get_cashflow_forecast', {'months': 2});
+      expect(forecast['months'], hasLength(2));
+
+      final syncStatus = await call('get_sync_status');
+      final syncJson = jsonEncode(syncStatus);
+      expect(syncStatus['connections'], hasLength(1));
+      expect(syncStatus['recentSyncRuns'], hasLength(1));
+      expect(syncJson.contains('session-ref-1'), isFalse);
+
+      final unknown = await mcp.handleRequest({'jsonrpc': '2.0', 'id': 99, 'method': 'unknown/method'});
+      expect(unknown?['error']['code'], -32601);
+    });
   });
 }

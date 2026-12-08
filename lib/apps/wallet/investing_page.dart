@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/db/database.dart';
+import '../../core/finance/forecast.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -114,6 +115,7 @@ class _InvestingTabState extends State<InvestingTab> {
     final p = Palette.of(context);
     final currency = context.settings.currency;
     final hasBroker = broker != null && !broker.isEmpty;
+    final twr = broker == null ? null : computeTimeWeightedReturn(broker.snapshots, broker.activity);
     return StreamBuilder<List<Holding>>(
       stream: context.db.watchHoldings(),
       builder: (context, snap) {
@@ -160,6 +162,13 @@ class _InvestingTabState extends State<InvestingTab> {
                                   : '${money(gain, currency, signed: true)} (${(gain / invested * 100).toStringAsFixed(1)}%) on ${money(invested, currency)} put in',
                               style: TextStyle(color: Colors.white.withValues(alpha: 0.88)),
                             ),
+                            if (twr != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Time-weighted return: ${twr >= 0 ? '+' : ''}${(twr * 100).toStringAsFixed(1)}%',
+                                style: TextStyle(color: Colors.white.withValues(alpha: 0.82), fontSize: 13),
+                              ),
+                            ],
                             if (updated != null)
                               Text(
                                 'Prices from ${relativeTime(updated)}',
