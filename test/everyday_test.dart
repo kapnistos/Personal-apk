@@ -205,6 +205,23 @@ void main() {
       await dir.delete(recursive: true);
     });
 
+    test('an error caught while the log is still loading is kept', () async {
+      final dir = await Directory.systemTemp.createTemp('diag');
+      final file = File('${dir.path}/diagnostics.json');
+      final first = Diagnostics(file: () async => file);
+      first.record(StateError('old'), null);
+      await first.load();
+      await first.flush();
+
+      // The app reads the log at the same time as the settings, so an error can arrive first.
+      final d = Diagnostics(file: () async => file);
+      final loading = d.load();
+      d.record(StateError('early'), null);
+      await loading;
+      expect([for (final e in d.errors) e.message], ['Bad state: early', 'Bad state: old']);
+      await dir.delete(recursive: true);
+    });
+
     test('switching the counts off clears them', () async {
       final d = Diagnostics(file: () async => null);
       d.opened('app:news');

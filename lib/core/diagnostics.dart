@@ -78,9 +78,13 @@ class Diagnostics extends ChangeNotifier {
       if (f == null || !await f.exists()) return;
       final j = jsonDecode(await f.readAsString());
       if (j is! Map) return;
+      // The log is read while the app starts, so errors caught before it finished stay, newest first.
+      final early = [...errors];
       errors
         ..clear()
+        ..addAll(early)
         ..addAll([for (final e in (j['errors'] as List? ?? const [])) ?LoggedError.fromJson(e)]);
+      if (errors.length > maxErrors) errors.removeRange(maxErrors, errors.length);
       opens
         ..clear()
         ..addAll({for (final e in (j['opens'] as Map? ?? const {}).entries) '${e.key}': (e.value as num).toInt()});
