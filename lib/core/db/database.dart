@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
+import 'open_db_cli.dart' if (dart.library.ui) 'open_db_flutter.dart';
 
 import '../format.dart';
 import '../sync/sync_schema.dart';
@@ -393,7 +393,7 @@ class Settings extends Table {
   ],
 )
 class AppDatabase extends _$AppDatabase {
-  AppDatabase([QueryExecutor? executor]) : super(executor ?? driftDatabase(name: 'hub'));
+  AppDatabase([QueryExecutor? executor]) : super(executor ?? openDefaultDb('hub'));
 
   @override
   int get schemaVersion => 10;

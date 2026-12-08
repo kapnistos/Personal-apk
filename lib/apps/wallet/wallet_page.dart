@@ -7,12 +7,14 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
+import '../../core/finance/forecast.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
 import 'accounts_page.dart';
+import 'analysis_page.dart';
 import 'bank_import.dart';
 import 'connections_page.dart';
 import 'goals_page.dart';
@@ -21,6 +23,7 @@ import 'investing_page.dart';
 import 'month_bar.dart' show pickMonth;
 import 'pace_card.dart';
 import 'savings_page.dart';
+import 'transactions_page.dart';
 import 'year_page.dart';
 import 'subscriptions_page.dart';
 import 'wallet_logic.dart';
@@ -97,6 +100,12 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
             style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(48, 48)),
             icon: Icon(Icons.more_horiz_rounded, color: p.ink),
             onSelected: (v) {
+              if (v == 'transactions') {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage()));
+              }
+              if (v == 'analysis') {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnalysisPage()));
+              }
               if (v == 'recurring') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SubscriptionsPage()));
               }
@@ -111,6 +120,8 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'ai') openAgentWith(context, AgentPrompts.explainMonth);
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
+              const PopupMenuItem(value: 'analysis', child: Text('Analysis & budgets')),
               const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
               if (context.settings.aiEnabled) const PopupMenuItem(value: 'ai', child: Text('Explain my month')),
               const PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
@@ -435,20 +446,32 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
               block(_Breakdown(summary: summary, month: _month, currency: currency)),
               block(InsightsCard(month: _month, thisMonth: summary.byCategory, currency: currency)),
               block(PatternsCard(entries: all, currency: currency)),
+              if (isCurrent) block(_ForecastCard(currency: currency)),
               SliverToBoxAdapter(
                 child: ContentWidth(
                   child: Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(20, 4, 16, 10),
-                    child: Text(
-                      'Entries',
-                      style: TextStyle(
-                        fontFamily: serif,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: -0.4,
-                        color: p.ink,
-                      ),
+                    padding: const EdgeInsets.fromLTRB(20, 4, 12, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Entries',
+                            style: TextStyle(
+                              fontFamily: serif,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: -0.4,
+                              color: p.ink,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
+                          child: const Text('All transactions'),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1003,10 +1026,12 @@ class _Breakdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final settings = context.settings;
+    final settingsBudgets = parseCategoryBudgets(settings.raw(categoryBudgetsKey));
     return StreamBuilder<List<Budget>>(
       stream: context.db.watchBudgets(),
       builder: (context, snap) {
-        final budgets = {for (final b in snap.data ?? const <Budget>[]) b.category: b.monthlyCents};
+        final budgets = mergeCategoryBudgets(settingsBudgets, snap.data ?? const <Budget>[]);
         if (summary.out == 0 && budgets.isEmpty) return const SizedBox.shrink();
         final spent = {...summary.byCategory, for (final k in budgets.keys) k: summary.byCategory[k] ?? 0};
         final cats = spent.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
@@ -1014,6 +1039,11 @@ class _Breakdown extends StatelessWidget {
         final status = {
           for (final k in budgets.keys) k: budgetStatus(spent: spent[k]!, budget: budgets[k]!, month: month, now: now),
         };
+        final alerts = {
+          for (final k in budgets.keys) k: budgetAlertLevel(spent[k]!, budgets[k]!),
+        };
+        final over100Count = alerts.values.where((a) => a == BudgetAlert.over100).length;
+        final warn80Count = alerts.values.where((a) => a == BudgetAlert.warn80).length;
         final overCount = status.values.where((s) => s.state == BudgetState.over).length;
         final watchCount = status.values.where((s) => s.state == BudgetState.watch).length;
         // Budgeted categories first so their progress is easy to find, then the rest by size.
@@ -1024,18 +1054,23 @@ class _Breakdown extends StatelessWidget {
         return WalletSection(
           title: 'Where it went',
           trailing: budgets.isEmpty
-              ? null
+              ? TextButton(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnalysisPage())),
+                  child: const Text('Analysis'),
+                )
               : Padding(
                   padding: const EdgeInsets.only(right: 4),
                   child: _StatusPill(
-                    text: overCount > 0
-                        ? '$overCount over'
+                    text: over100Count > 0 || overCount > 0
+                        ? '${math.max(over100Count, overCount)} over'
+                        : warn80Count > 0
+                        ? '$warn80Count at 80%+'
                         : watchCount > 0
                         ? '$watchCount ahead of pace'
                         : 'Budgets on track',
-                    color: overCount > 0
+                    color: over100Count > 0 || overCount > 0
                         ? p.danger
-                        : watchCount > 0
+                        : warn80Count > 0 || watchCount > 0
                         ? _amber
                         : p.positive,
                   ),
@@ -1069,7 +1104,7 @@ class _Breakdown extends StatelessWidget {
                 for (final c in ordered)
                   InkWell(
                     borderRadius: BorderRadius.circular(8),
-                    onTap: () => _editBudget(context, c.key, budgets[c.key]),
+                    onTap: () => _editBudget(context, c.key, budgets[c.key], budgets),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: status[c.key] == null
@@ -1081,7 +1116,12 @@ class _Breakdown extends StatelessWidget {
                                 Text(money(c.value, currency), style: const TextStyle(fontWeight: FontWeight.w600)),
                               ],
                             )
-                          : _BudgetRow(category: c.key, status: status[c.key]!, currency: currency),
+                          : _BudgetRow(
+                              category: c.key,
+                              status: status[c.key]!,
+                              alert: alerts[c.key] ?? BudgetAlert.none,
+                              currency: currency,
+                            ),
                     ),
                   ),
                 Padding(
@@ -1099,9 +1139,10 @@ class _Breakdown extends StatelessWidget {
     );
   }
 
-  Future<void> _editBudget(BuildContext context, String category, int? current) async {
+  Future<void> _editBudget(BuildContext context, String category, int? current, Map<String, int> all) async {
     final c = TextEditingController(text: current == null ? '' : moneyInput(current));
     final db = context.db;
+    final settings = context.settings;
     final v = await showDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
@@ -1124,6 +1165,13 @@ class _Breakdown extends StatelessWidget {
     // Typos like "abc" or "-50" must not wipe a budget; only an empty field removes it.
     if (v.trim().isNotEmpty && (cents == null || cents <= 0)) return;
     await db.setBudget(category, cents);
+    final updated = Map<String, int>.from(all);
+    if (cents == null || cents <= 0) {
+      updated.remove(category);
+    } else {
+      updated[category] = cents;
+    }
+    await settings.setRaw(categoryBudgetsKey, encodeCategoryBudgets(updated));
   }
 }
 
@@ -1162,19 +1210,34 @@ class _StatusPill extends StatelessWidget {
 
 /// A budgeted category: spent against budget, where an even pace would be today, and a plain verdict.
 class _BudgetRow extends StatelessWidget {
-  const _BudgetRow({required this.category, required this.status, required this.currency});
+  const _BudgetRow({
+    required this.category,
+    required this.status,
+    required this.alert,
+    required this.currency,
+  });
   final String category;
   final BudgetStatus status;
+  final BudgetAlert alert;
   final String currency;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final info = categoryInfo(category);
-    final color = switch (status.state) {
-      BudgetState.over => p.danger,
-      BudgetState.watch => _amber,
-      BudgetState.onTrack => p.positive,
+    final color = switch (alert) {
+      BudgetAlert.over100 => p.danger,
+      BudgetAlert.warn80 => _amber,
+      BudgetAlert.none => switch (status.state) {
+        BudgetState.over => p.danger,
+        BudgetState.watch => _amber,
+        BudgetState.onTrack => p.positive,
+      },
+    };
+    final label = switch (alert) {
+      BudgetAlert.over100 => 'Over 100%',
+      BudgetAlert.warn80 => '80%+ used',
+      BudgetAlert.none => status.label,
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1185,7 +1248,7 @@ class _BudgetRow extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(child: Text(category, maxLines: 1, overflow: TextOverflow.ellipsis)),
             const SizedBox(width: 8),
-            _StatusPill(text: status.label, color: color),
+            _StatusPill(text: label, color: color),
           ],
         ),
         Padding(
@@ -1200,7 +1263,9 @@ class _BudgetRow extends StatelessWidget {
                     minHeight: 7,
                     value: status.fraction,
                     backgroundColor: p.raised,
-                    color: status.state == BudgetState.over ? p.danger : info.color,
+                    color: alert == BudgetAlert.over100 || status.state == BudgetState.over
+                        ? p.danger
+                        : (alert == BudgetAlert.warn80 ? _amber : info.color),
                   ),
                 ),
                 // Where spending would be today at an even pace.
@@ -1226,6 +1291,84 @@ class _BudgetRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Compact 3-month cash-flow forecast card on Spending; taps through to full Analysis.
+class _ForecastCard extends StatelessWidget {
+  const _ForecastCard({required this.currency});
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final db = context.db;
+    final now = DateTime.now();
+    final since = addMonths(dateOnly(now), -4);
+    final until = addDays(dateOnly(now), 2);
+    return StreamBuilder<List<Entry>>(
+      stream: db.watchEntries(since, until),
+      builder: (context, entrySnap) => StreamBuilder<List<Subscription>>(
+        stream: db.watchSubscriptions(),
+        builder: (context, subSnap) => StreamBuilder<List<Account>>(
+          stream: db.watchAccounts(),
+          builder: (context, accSnap) {
+            final entries = entrySnap.data ?? const <Entry>[];
+            final subs = subSnap.data ?? const <Subscription>[];
+            final accounts = accSnap.data ?? const <Account>[];
+            if (entries.isEmpty && subs.isEmpty) return const SizedBox.shrink();
+
+            final byAccount = <String, List<Entry>>{};
+            for (final e in entries) {
+              (byAccount[e.account.trim().toLowerCase()] ??= []).add(e);
+            }
+            var balance = 0;
+            for (final a in accounts) {
+              if (a.balanceAt == null || a.kind == 'broker') continue;
+              balance += AccountState(a, byAccount[a.name.trim().toLowerCase()] ?? const [], subs, now: now).balance;
+            }
+            final forecast = buildCashFlowForecast(
+              entries,
+              subs,
+              months: 3,
+              currentBalanceCents: balance,
+              now: now,
+            );
+            return WalletSection(
+              title: 'Cash-flow forecast',
+              trailing: TextButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnalysisPage())),
+                child: const Text('Analysis'),
+              ),
+              child: Column(
+                children: [
+                  for (var i = 0; i < forecast.length; i++) ...[
+                    if (i > 0) const Divider(indent: 16),
+                    ListTile(
+                      dense: true,
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnalysisPage())),
+                      title: Text(DateFormat('MMMM').format(forecast[i].month)),
+                      subtitle: Text(
+                        'In ${money(forecast[i].projectedIncomeCents, currency)} · '
+                        'Out ${money(forecast[i].recurringBillsCents + forecast[i].discretionarySpendCents, currency)}',
+                        style: TextStyle(color: p.muted, fontSize: 12.5),
+                      ),
+                      trailing: Text(
+                        money(forecast[i].netCashFlowCents, currency, signed: true),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: forecast[i].netCashFlowCents >= 0 ? p.positive : p.danger,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

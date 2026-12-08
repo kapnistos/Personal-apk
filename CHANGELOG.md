@@ -4,6 +4,22 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Finance hub, part 3: transactions, analysis, budgets, forecast & read-only MCP
+- **All transactions** (Wallet → ⋯ → All transactions, and on the Entries header): unified searchable list across all
+  accounts, filterable by account, category, direction (All / Expense / Income / Transfer), and source (All / Bank /
+  Manual), with near-duplicate filtering, inline category overrides that can learn a rule for future syncs, and one-tap
+  CSV export of the filtered rows.
+- **Analysis & budgets** (Wallet → ⋯ → Analysis & budgets): transfer-adjusted net cash flow (matching own-account
+  transfers across accounts within ±3 days and 2% FX tolerance), month-over-month comparison, paper-look category
+  spending bars, per-category monthly budgets with 80% warning and 100%+ alerts, recurring payment detection, 1–3 month
+  cash-flow forecast, and a categorization rules editor.
+- **Time-Weighted Return (TWR)** on Investing when Trading 212 snapshot history is available, accounting for deposits
+  and withdrawals.
+- **Read-only MCP server** (`bin/ember_mcp.dart`): local JSON-RPC 2.0 stdio server exposing 9 strictly read-only tools
+  (`get_overview`, `list_accounts`, `list_transactions`, `spending_by_category`, `list_budgets`, `list_recurring`,
+  `get_portfolio`, `get_cashflow_forecast`, `get_sync_status`) for Claude Desktop and Claude Code. See
+  [docs/FINANCE.md](docs/FINANCE.md).
+
 ### Research (from Research Organizer), part 1
 - **Research** is a new app with eight sections, the same as Research Organizer's: Research plan, Testing plan,
   Results, Annealing, Papers, Notes, Discussions and Next steps. Every field, option and sort order is the same.

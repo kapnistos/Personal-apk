@@ -12,9 +12,12 @@ place a trade.
 | Bank aggregator | `lib/core/finance/bank_provider.dart` (interface) and `enable_banking.dart`. Another aggregator (GoCardless Bank Account Data, Salt Edge) is one more implementation of `BankProvider`. |
 | Broker | `lib/core/finance/trading212.dart`: GET-only client, per-endpoint spacing, 30 s cache, back-off on HTTP 429. |
 | Exchange rates | `lib/core/finance/fx.dart`: ECB daily reference rates, amounts stored in EUR with the original currency kept. |
-| Categories | `lib/core/finance/categorize.dart`: your rules first, then the built-in guesses. A category you set by hand is never changed. |
+| Categories & rules | `lib/core/finance/categorize.dart`: your rules first (plus `learnCategoryRule` from overrides), then the built-in guesses. A category you set by hand (`categoryLocked`) is never overwritten. |
+| Transfers & dedup | `lib/core/finance/transfers.dart`: `dedupEntries` (±1 day, same account/amount/description) and `detectTransfers` (±3 days, cross-account opposite-sign within 2% FX tolerance). |
+| Budgets, forecast & TWR | `lib/core/finance/forecast.dart`: `wallet.categoryBudgets` + 80%/100% alerts, recurring payment detection, 1–3 month cash-flow forecast, and sub-period Time-Weighted Return (TWR). |
 | Sync | `lib/core/finance/finance_sync.dart`: runs when the app opens (at most hourly), every 6 hours while it stays open, and on Sync now. Every run is logged. |
-| Screens | Wallet → ⋯ → Connections and sync; the Trading 212 section on Investing; a reconnect banner on Spending. |
+| Screens | `wallet_page.dart`, `transactions_page.dart` (search, filters, inline rule learning, CSV export), `analysis_page.dart` (transfer-adjusted cash flow, MoM comparison, category bars, budgets, rules), `investing_page.dart` (TWR), `connections_page.dart`. |
+| Read-only MCP | `lib/core/finance/mcp_server.dart` + `bin/ember_mcp.dart`: local JSON-RPC 2.0 stdio server with 9 read-only tools for Claude Desktop / Claude Code. |
 
 ## Keys and where they live
 
@@ -61,6 +64,62 @@ The return page needs GitHub Pages on the repository: Settings → Pages → Dep
 
 PSD2 only covers payment accounts: savings accounts and credit cards may not be visible and stay as accounts you
 update by hand.
+
+### Provider notes
+
+- **ABN AMRO** (`NL`): Enable Banking consents typically last 90–180 days. Manual `.TXT` (tab-separated) exports imported earlier are matched against synced entries by account, date, and amount so nothing is doubled.
+- **Revolut** (`LT` in Enable Banking): multi-currency sub-accounts get their own cards (`Revolut USD`, etc.) and amounts are converted to EUR using ECB reference rates while keeping the original currency and amount. Top-ups / internal moves between ABN AMRO and Revolut are matched by `detectTransfers` (±3 days, 2% FX tolerance) and excluded from Analysis totals.
+- **Eurobank** (`GR`): supports Enable Banking PSD2 sync as well as Greek-header CSV exports (UTF-8 or Windows-1252). Greek uppercase merchant names are accent-normalized when matching categorization rules.
+- **Trading 212**: read-only API key (account data, portfolio, history; leave order placing off). Daily `portfolio_snapshots` plus deposit/withdrawal `invest_activity` power the sub-period Time-Weighted Return (TWR) shown on Investing.
+
+## Transactions, Analysis, Budgets & Forecast
+
+- **All transactions** (`Wallet → ⋯ → All transactions`): search across all accounts, filter by account, category, direction (All / Expense / Income / Transfer), or source (All / Bank / Manual), hide near-duplicate entries, tap any row to override its category (optionally learning a `category_rules` rule for unlocked rows), and export the filtered rows to CSV.
+- **Analysis & budgets** (`Wallet → ⋯ → Analysis & budgets`): transfer-adjusted net cash flow, month-over-month comparison, paper-look category bars, per-category monthly budgets (`wallet.categoryBudgets`) with 80% warning and 100% over-limit alerts, detected recurring payments, a 1–3 month cash-flow forecast, detected own-account transfers, and a rule editor.
+
+## Read-only MCP server (Claude Desktop & Claude Code)
+
+Ember includes a local, strictly read-only [Model Context Protocol](https://modelcontextprotocol.io/) server (`bin/ember_mcp.dart`) speaking JSON-RPC 2.0 over stdio. It reads only your local SQLite database—it never makes bank/broker API calls, writes to the database, or exposes API keys, PEM files, or session tokens.
+
+### Exposed tools (9, read-only)
+
+1. `get_overview` — monthly income, transfer-adjusted spending, net cash flow, and net worth
+2. `list_accounts` — accounts, kinds, currencies, and current balances
+3. `list_transactions` — search/filter entries with optional transfer exclusion
+4. `spending_by_category` — transfer-adjusted category totals for a month or date range
+5. `list_budgets` — monthly target and category budgets with `none` / `warn80` / `over100` alerts
+6. `list_recurring` — configured subscriptions plus recurring patterns detected from history
+7. `get_portfolio` — broker positions, manual holdings, snapshot summary, recent activity, and TWR
+8. `get_cashflow_forecast` — 1–3 month projected income, recurring bills, discretionary spend, and ending balance
+9. `get_sync_status` — non-secret connection status and recent `sync_runs`
+
+### Claude Desktop setup
+
+Add an entry to your `claude_desktop_config.json` (on Windows `%APPDATA%\Claude\claude_desktop_config.json`, on macOS `~/Library/Application Support/Claude/claude_desktop_config.json`), pointing `--db` to your local Ember SQLite file:
+
+```json
+{
+  "mcpServers": {
+    "ember-finance": {
+      "command": "dart",
+      "args": [
+        "run",
+        "/path/to/Personal-apk/bin/ember_mcp.dart",
+        "--db",
+        "/path/to/hub.sqlite"
+      ]
+    }
+  }
+}
+```
+
+### Claude Code setup
+
+Register the server with Claude Code in the repository directory (or pass `EMBER_DB_PATH`):
+
+```bash
+claude mcp add ember-finance -- dart run /path/to/Personal-apk/bin/ember_mcp.dart --db /path/to/hub.sqlite
+```
 
 ## Credits
 
