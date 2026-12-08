@@ -77,7 +77,7 @@ class EnableBanking implements BankProvider {
       (_, 'EXPIRED_SESSION' || 'CLOSED_SESSION' || 'REVOKED_SESSION' || 'SESSION_DOES_NOT_EXIST') =>
         'The bank consent has ended. Reconnect the bank.',
       (429, _) || (_, 'ASPSP_RATE_LIMIT_EXCEEDED') =>
-        'The bank allows only a few refreshes a day without you. Hub will try again later.',
+        'The bank allows only a few refreshes a day without you. It will be tried again later.',
       (401, _) => 'Enable Banking did not accept the application id or key.',
       (403, _) when res.body.toLowerCase().contains('not active') =>
         'The Enable Banking application is not active yet. Link your accounts in its Control Panel.',

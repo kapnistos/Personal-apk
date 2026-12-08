@@ -10,6 +10,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import 'broker_section.dart';
 import 'savings_page.dart' show confirmDelete;
 
 const holdingKinds = {
@@ -88,6 +89,7 @@ class InvestingTab extends StatefulWidget {
 
 class _InvestingTabState extends State<InvestingTab> {
   bool _refreshing = false;
+  Stream<BrokerData>? _broker;
 
   Future<void> _refresh() async {
     setState(() => _refreshing = true);
@@ -103,20 +105,27 @@ class _InvestingTabState extends State<InvestingTab> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => StreamBuilder<BrokerData>(
+    stream: _broker ??= BrokerData.watch(context.db),
+    builder: (context, snap) => _build(context, snap.data),
+  );
+
+  Widget _build(BuildContext context, BrokerData? broker) {
     final p = Palette.of(context);
     final currency = context.settings.currency;
+    final hasBroker = broker != null && !broker.isEmpty;
     return StreamBuilder<List<Holding>>(
       stream: context.db.watchHoldings(),
       builder: (context, snap) {
         final holdings = snap.data ?? const <Holding>[];
-        final value = holdings.fold<int>(0, (a, h) => a + holdingValueCents(h));
-        final invested = holdings.fold<int>(0, (a, h) => a + h.investedCents);
+        final value = holdings.fold<int>(0, (a, h) => a + holdingValueCents(h)) + (hasBroker ? broker.valueCents : 0);
+        final invested = holdings.fold<int>(0, (a, h) => a + h.investedCents) + (hasBroker ? broker.costCents : 0);
         final gain = value - invested;
         final byKind = <String, int>{};
         for (final h in holdings) {
           byKind[h.kind] = (byKind[h.kind] ?? 0) + holdingValueCents(h);
         }
+        if (hasBroker) byKind[brokerKind] = broker.valueCents;
         final updated = holdings
             .map((h) => h.priceAt)
             .whereType<DateTime>()
@@ -194,7 +203,9 @@ class _InvestingTabState extends State<InvestingTab> {
                                     if (v > 0)
                                       Expanded(
                                         flex: v,
-                                        child: Container(color: holdingKinds[k]?.$2 ?? p.muted),
+                                        child: Container(
+                                          color: (k == brokerKind ? brokerColor : holdingKinds[k]?.$2) ?? p.muted,
+                                        ),
                                       ),
                                 ],
                               ),
@@ -209,10 +220,13 @@ class _InvestingTabState extends State<InvestingTab> {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    CircleAvatar(radius: 5, backgroundColor: holdingKinds[k]?.$2 ?? p.muted),
+                                    CircleAvatar(
+                                      radius: 5,
+                                      backgroundColor: (k == brokerKind ? brokerColor : holdingKinds[k]?.$2) ?? p.muted,
+                                    ),
                                     const SizedBox(width: 6),
                                     Text(
-                                      '${holdingKinds[k]?.$1 ?? k} ${(v / value * 100).round()}%',
+                                      '${k == brokerKind ? 'Trading 212' : holdingKinds[k]?.$1 ?? k} ${(v / value * 100).round()}%',
                                       style: const TextStyle(fontSize: 14),
                                     ),
                                   ],
@@ -225,8 +239,16 @@ class _InvestingTabState extends State<InvestingTab> {
                   ),
                 ),
               ],
+              if (hasBroker) ...[
+                const SizedBox(height: 12),
+                ContentWidth(
+                  child: BrokerSection(data: broker, currency: currency),
+                ),
+              ],
               const SizedBox(height: 12),
-              if (holdings.isEmpty)
+              if (holdings.isEmpty && hasBroker)
+                const SizedBox.shrink()
+              else if (holdings.isEmpty)
                 const EmptyState(
                   icon: Icons.show_chart_rounded,
                   title: 'Nothing here yet',

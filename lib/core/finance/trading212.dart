@@ -150,9 +150,9 @@ class Trading212Exception implements Exception {
   factory Trading212Exception.fromResponse(http.Response res) {
     final msg = switch (res.statusCode) {
       401 => 'Trading 212 did not accept the API key and secret.',
-      403 => 'This API key lacks a permission Hub needs (account data, portfolio and history, all read-only).',
-      408 || 502 || 503 || 504 => 'Trading 212 did not answer in time. Hub will try again later.',
-      429 => 'Trading 212 asked Hub to slow down. Hub will try again later.',
+      403 => 'This API key lacks a permission this app needs (account data, portfolio and history, all read-only).',
+      408 || 502 || 503 || 504 => 'Trading 212 did not answer in time. It will be tried again later.',
+      429 => 'Trading 212 asked to slow down. It will be tried again later.',
       _ => 'Trading 212 answered with an error (HTTP ${res.statusCode}).',
     };
     return Trading212Exception(res.statusCode, msg);

@@ -4,6 +4,17 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Finance hub, part 1: Trading 212 and the groundwork for bank sync
+- **Trading 212** in Investing: add a read-only API key under Wallet → ⋯ → Connections and sync, and the app
+  reads cash, invested value, profit and loss, dividends and every position. It counts in the portfolio total
+  and appears as an account, so net worth includes it.
+- **Connections and sync**: keys stay in this device's secure storage and are never synced. The device with the
+  keys fetches when the app opens (at most hourly), every 6 hours while it stays open, and on Sync now. A log
+  shows every run and its errors.
+- **Enable Banking** key setup for ABN AMRO, Revolut and Eurobank, a reconnect banner before a bank consent ends,
+  category rules, ECB exchange rates and new finance tables (schema 9). Linking banks from the app comes next.
+  See [docs/FINANCE.md](docs/FINANCE.md).
+
 ### Merge your phone and PC without losing anything
 - **Import → Merge** (was "Add to what's here") now combines two devices properly. Items are matched by their sync
   id instead of their number on the device, so a note from the phone can no longer overwrite a different note on
