@@ -36,11 +36,12 @@ class ParsedCsv {
   int get columnCount => names.length;
   int get rowCount => cols.isEmpty ? 0 : cols.first.length;
 
-  /// Best-guess X axis column (strain, displacement, deflection, or time).
-  int guessXColumn() => _guessCol(
-    RegExp(r'strain|ε|eps|extens|displ|deflect|time', caseSensitive: false),
-    0,
-  );
+  /// Best-guess X axis column (strain/displacement/deflection first, falling back to time).
+  int guessXColumn() {
+    final primary = names.indexWhere(RegExp(r'strain|ε|eps|extens|displ|deflect', caseSensitive: false).hasMatch);
+    if (primary >= 0) return primary;
+    return _guessCol(RegExp(r'time', caseSensitive: false), 0);
+  }
 
   /// Best-guess Y axis column (stress, load, force, modulus, or temperature).
   int guessYColumn() => _guessCol(
@@ -284,7 +285,7 @@ CurveAnalysis? analyzeResearchCurve(ResearchCurve curve) {
   if (n < 5) return null;
   final y = curve.y;
   final x = curve.x;
-  final w = math.max(1, (n / 150).round());
+  final w = (n / 150).floor();
   final sm = List<double>.filled(n, 0);
   for (var i = 0; i < n; i++) {
     var sum = 0.0;
@@ -383,7 +384,7 @@ double? computeEffectiveTemp({
     const rGas = 8.314462618;
     final tKelvin = testTempC + 273.15;
     if (tKelvin <= 0) return testTempC;
-    final invTeff = (1.0 / tKelvin) - (rGas / activationEnergyJ) * math.log(strainRate / refStrainRate);
+    final invTeff = (1.0 / tKelvin) + (rGas / activationEnergyJ) * math.log(strainRate / refStrainRate);
     if (invTeff <= 0) return testTempC;
     return (1.0 / invTeff) - 273.15;
   }

@@ -345,10 +345,11 @@ void main() {
     });
 
     testWidgets('ResearchTestsPage and ResearchCurveChart render cleanly', (tester) async {
-      final settings = AppSettings(db);
+      final wDb = AppDatabase(NativeDatabase.memory());
+      final settings = AppSettings(wDb);
       await tester.runAsync(settings.load);
       await tester.runAsync(
-        () => db.saveResearch('tests', {
+        () => wDb.saveResearch('tests', {
           'code': 'T-001',
           'title': 'Chart smoke test',
           'status': 'Done',
@@ -363,7 +364,7 @@ void main() {
 
       await tester.pumpWidget(
         Hub(
-          db: db,
+          db: wDb,
           settings: settings,
           child: MaterialApp(
             theme: buildTheme(Brightness.light),
@@ -378,6 +379,10 @@ void main() {
       await tester.tap(find.text('Compare & curves'));
       await tester.pump();
       expect(find.byType(ResearchCurveChart), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 15));
+      await tester.runAsync(wDb.close);
     });
   });
 }
