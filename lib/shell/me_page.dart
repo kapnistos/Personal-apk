@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_info.dart';
+import '../core/brand.dart';
 import '../core/press.dart';
 import '../core/reminders.dart';
 import '../core/settings.dart';
@@ -243,13 +244,16 @@ class MePage extends StatelessWidget {
                 title: 'About',
                 children: [
                   ListTile(
-                    leading: const RowIcon(Icons.info_outline_rounded),
-                    title: const Text('Hub'),
-                    subtitle: Text(appVersionLabel),
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.asset('assets/icon/mark.png', width: 36, height: 36),
+                    ),
+                    title: const Text(appName),
+                    subtitle: Text('Greek for home and household · $appVersionLabel'),
                     trailing: IconButton(
                       tooltip: 'Copy version',
                       icon: const Icon(Icons.copy_rounded, size: 18),
-                      onPressed: () => Clipboard.setData(ClipboardData(text: 'Hub $appVersionLabel')),
+                      onPressed: () => Clipboard.setData(ClipboardData(text: '$appName $appVersionLabel')),
                     ),
                   ),
                   Press(
@@ -259,15 +263,19 @@ class MePage extends StatelessWidget {
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => showLicensePage(
                         context: context,
-                        applicationName: 'Hub',
+                        applicationName: appName,
                         applicationVersion: appVersionLabel,
+                        applicationIcon: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Image.asset('assets/icon/mark.png', width: 56, height: 56),
+                        ),
                       ),
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
                     child: Text(
-                      'Hub keeps your data on this device. The AI tab only sends what you ask, to the model you '
+                      'Oikos keeps your data on this device. The AI tab only sends what you ask, to the model you '
                       'pick: through the Claude app on your plan, or on your own API key.',
                       style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.45),
                     ),
@@ -424,7 +432,7 @@ class _SyncSectionState extends State<_SyncSection> {
               ),
             if (mode == 'server') ...[
               Text(
-                'Keep Hub open on this laptop. On your phone, choose "Connect" and enter:',
+                'Keep Oikos open on this laptop. On your phone, choose "Connect" and enter:',
                 style: TextStyle(color: p.muted, height: 1.45),
               ),
               const SizedBox(height: 10),

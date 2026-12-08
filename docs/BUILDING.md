@@ -36,7 +36,7 @@ The demo data is made up; no real account or payment appears in the screenshots.
 `.github/workflows/build.yml` runs on every push to `main`:
 
 1. `flutter analyze` and `flutter test`.
-2. Android APK (arm64), a Windows zip and an unsigned iPhone `Hub.ipa` (built on macOS).
+2. Android APK (arm64), a Windows zip and an unsigned iPhone `Oikos.ipa` (built on macOS).
 3. All three are attached to a single release tagged `latest`. If only the iPhone build fails, the release
    still goes out with the other two.
 

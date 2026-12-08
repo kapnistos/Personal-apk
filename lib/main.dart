@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
 import 'apps/calendar/calendar_page.dart';
+import 'core/brand.dart';
 import 'apps/calendar/feed_sync.dart';
 import 'apps/internships/internships_page.dart';
 import 'apps/habits/habits_page.dart';
@@ -158,7 +159,7 @@ class _HubAppState extends State<HubApp> {
       db: widget.db,
       settings: widget.settings,
       child: MaterialApp(
-        title: 'Hub',
+        title: appName,
         navigatorKey: navigatorKey,
         debugShowCheckedModeBanner: false,
         theme: _light,

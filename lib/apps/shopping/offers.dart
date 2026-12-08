@@ -46,7 +46,7 @@ class PrijsProfeet {
         .replace(queryParameters: {'q': query, 'page_size': '25', 'promotion_status': 'active'});
     // Naming ourselves is their one request for callers without a key; "bot" in it would get a 403.
     final res = await _client
-        .get(uri, headers: {'User-Agent': 'Hub/1.0 (+https://github.com/kapnistos/personal-apk)'})
+        .get(uri, headers: {'User-Agent': 'Oikos/1.0 (+https://github.com/kapnistos/personal-apk)'})
         .timeout(const Duration(seconds: 12));
     if (res.statusCode != 200) throw OfferError(res.statusCode);
     final body = jsonDecode(utf8.decode(res.bodyBytes));

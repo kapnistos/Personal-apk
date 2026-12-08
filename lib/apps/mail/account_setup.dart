@@ -122,7 +122,7 @@ class _AddMailAccountPageState extends State<AddMailAccountPage> {
           smtpSecurity: 'ssl',
         ),
         note:
-            'Hub couldn\'t look up the settings for $domain, so it filled in the usual ones. '
+            'Oikos couldn\'t look up the settings for $domain, so it filled in the usual ones. '
             'If the test fails, check the server names in your provider\'s help pages.',
         advanced: true,
       );
@@ -131,8 +131,8 @@ class _AddMailAccountPageState extends State<AddMailAccountPage> {
       found.preset,
       settings: found.settings,
       note: found.preset.isOther
-          ? 'Hub found the settings for $domain.'
-          : '$domain uses ${found.preset.label}, so Hub picked its settings.',
+          ? 'Oikos found the settings for $domain.'
+          : '$domain uses ${found.preset.label}, so Oikos picked its settings.',
     );
   }
 
@@ -148,7 +148,7 @@ class _AddMailAccountPageState extends State<AddMailAccountPage> {
           children: [
             Text('What\'s your email address?', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 6),
-            Text('Hub looks up the right settings for you.', style: TextStyle(color: p.muted)),
+            Text('Oikos looks up the right settings for you.', style: TextStyle(color: p.muted)),
             const SizedBox(height: 16),
             TextField(
               controller: _email,
@@ -485,7 +485,7 @@ class _MailAccountFormState extends State<MailAccountForm> {
       context: context,
       builder: (d) => AlertDialog(
         title: const Text('Remove account?'),
-        content: Text('${a.email} is removed from Hub. Nothing is deleted from your mailbox.'),
+        content: Text('${a.email} is removed from Oikos. Nothing is deleted from your mailbox.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove')),
@@ -522,14 +522,14 @@ class _MailAccountFormState extends State<MailAccountForm> {
     if (_savedClientId != null && !_changeClientId) {
       return const [
         'Tap "Sign in with Microsoft". Your browser opens.',
-        'Paste the code Hub shows (it\'s already copied) and approve with your Microsoft account.',
-        'Come back to Hub. It tests the connection by itself.',
+        'Paste the code Oikos shows (it\'s already copied) and approve with your Microsoft account.',
+        'Come back to Oikos. It tests the connection by itself.',
       ];
     }
     return const [
-      'Once only: Hub needs its own free app registration with Microsoft. Open App registrations and choose '
+      'Once only: Oikos needs its own free app registration with Microsoft. Open App registrations and choose '
           '"New registration".',
-      'Name it "Hub", choose "Accounts in any organizational directory and personal Microsoft accounts", then '
+      'Name it "Oikos", choose "Accounts in any organizational directory and personal Microsoft accounts", then '
           'Register.',
       'Open Authentication, set "Allow public client flows" to Yes, and Save.',
       'Copy the "Application (client) ID" from Overview and paste it below.',
@@ -638,7 +638,7 @@ class _MailAccountFormState extends State<MailAccountForm> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _oauthSecret != null ? 'Signed in with Microsoft' : 'Hub app registration saved',
+                        _oauthSecret != null ? 'Signed in with Microsoft' : 'Oikos app registration saved',
                         style: TextStyle(color: p.muted),
                       ),
                     ),
@@ -715,7 +715,7 @@ class _MailAccountFormState extends State<MailAccountForm> {
             const SizedBox(height: 12),
             Text(
               'Passwords and sign-ins stay in this device\'s secure storage (Windows Credential Manager, Android '
-              'Keystore or iOS Keychain), never in Hub\'s database or backups.',
+              'Keystore or iOS Keychain), never in Oikos\'s database or backups.',
               style: TextStyle(color: p.muted, fontSize: 13),
             ),
           ],
@@ -820,7 +820,7 @@ class _MailAccountFormState extends State<MailAccountForm> {
         Icons.check_circle_rounded,
         p.positive,
         'Connected',
-        'Hub can read and send mail with this account.',
+        'Oikos can read and send mail with this account.',
       ),
       _ => (
         Icons.error_outline_rounded,
@@ -842,7 +842,11 @@ class _MailAccountFormState extends State<MailAccountForm> {
     }.contains(kind);
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.line),
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -975,7 +979,11 @@ class _DeviceCodeCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.line),
+      ),
       child: Column(
         children: [
           Text('Enter this code at ${code.url}', textAlign: TextAlign.center),

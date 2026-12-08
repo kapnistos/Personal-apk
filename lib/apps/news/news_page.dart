@@ -184,7 +184,15 @@ class _LeadStory extends StatelessWidget {
                   children: [
                     _Byline(item: item),
                     const SizedBox(height: 6),
-                    Text(item.title, style: const TextStyle(fontFamily: serif, fontSize: 19, fontWeight: FontWeight.w500, height: 1.25)),
+                    Text(
+                      item.title,
+                      style: const TextStyle(
+                        fontFamily: serif,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w500,
+                        height: 1.25,
+                      ),
+                    ),
                     if (item.summary.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Text(
@@ -404,7 +412,7 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
                 ),
               ),
           Text(
-            'Any site with an RSS or Atom feed works. Hub reads them directly; nothing goes through a server.',
+            'Any site with an RSS or Atom feed works. Oikos reads them directly; nothing goes through a server.',
             style: TextStyle(color: p.muted, fontSize: 13.5),
           ),
         ],

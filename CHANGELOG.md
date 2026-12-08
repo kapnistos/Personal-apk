@@ -4,6 +4,25 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Hub is now Oikos
+- **New name and icon.** Oikos (οἶκος) is Greek for home and household, the root of "economy". The icon is a
+  paper-white arched door on terracotta, in the same colours as the rest of the app, with a monochrome version for
+  Android's themed icons. It shows on the launcher on Android, iPhone and Windows, in the Windows title bar, next
+  to the side bar on wide screens and under Me → About.
+- **Updates install over the old app.** The Android app id and signing key are unchanged, so Oikos replaces Hub and
+  keeps every note, task and setting. Backups made by Hub import as before, and phones and the laptop keep syncing
+  while they are updated one at a time.
+- The release files are now `Oikos.apk`, `Oikos-windows.zip` (run `Oikos.exe`) and `Oikos.ipa`. On the laptop,
+  `server/setup-server.ps1` (was `setup-hub-server.ps1`) swaps the old Hub startup shortcut and firewall rules for
+  Oikos ones; unzipping the new build over the old folder also keeps an existing startup shortcut working.
+- Exports are now called `oikos-backup-DATE.json` and `oikos-wallet-DATE.csv`.
+
+### Small fixes
+- A task you are editing is saved when you switch away from the app, so nothing is lost if the phone closes Oikos
+  in the background.
+- When syncing with your own computer fails three times in a row, a small dot appears on your profile picture on
+  Home. Me → Sync says what is wrong; the dot goes away after the next good sync.
+
 ### Merge your phone and PC without losing anything
 - **Import → Merge** (was "Add to what's here") now combines two devices properly. Items are matched by their sync
   id instead of their number on the device, so a note from the phone can no longer overwrite a different note on

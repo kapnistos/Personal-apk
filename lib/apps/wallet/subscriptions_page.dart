@@ -54,7 +54,7 @@ class SubscriptionsPage extends StatelessWidget {
               return const EmptyState(
                 icon: Icons.autorenew_rounded,
                 title: 'No recurring items',
-                message: 'Add rent, Netflix, insurance or your salary. Hub books each payment on its date.',
+                message: 'Add rent, Netflix, insurance or your salary. Oikos books each payment on its date.',
               );
             }
             final active = subs.where((s) => s.active);
@@ -296,7 +296,7 @@ class _SubscriptionEditorState extends State<_SubscriptionEditor> {
           await context.db.addTodo('Cancel ${s.name}', due: due, remindAt: remind, important: true);
           await settings.setRaw(key, due.toIso8601String());
           messenger.showSnackBar(
-            SnackBar(content: Text('Added to your to-dos. Hub will remind you on ${friendlyDay(remind)}.')),
+            SnackBar(content: Text('Added to your to-dos. Oikos will remind you on ${friendlyDay(remind)}.')),
           );
           if (mounted) setState(() {});
         },
@@ -486,7 +486,15 @@ class _BillStrip extends StatelessWidget {
                         DateFormat.E().format(d),
                         style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w500),
                       ),
-                      Text('${d.day}', style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, height: 1.15)),
+                      Text(
+                        '${d.day}',
+                        style: const TextStyle(
+                          fontFamily: serif,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w500,
+                          height: 1.15,
+                        ),
+                      ),
                       const Spacer(),
                       Text(
                         byDay[d]!.length == 1 ? byDay[d]!.first.sub.name : '${byDay[d]!.length} payments',

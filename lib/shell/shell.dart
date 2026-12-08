@@ -237,7 +237,7 @@ class _ShellState extends State<Shell> {
             minWidth: 76,
             leading: Padding(
               padding: const EdgeInsets.only(top: 8, bottom: 20),
-              child: Image.asset('assets/icon/icon.png', width: 40, height: 40),
+              child: Image.asset('assets/icon/mark.png', width: 40, height: 40),
             ),
             destinations: [
               for (final t in _order.map(tabSpec))

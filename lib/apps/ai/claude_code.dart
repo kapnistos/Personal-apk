@@ -62,7 +62,7 @@ class ClaudeCodeRunner {
   static const notSignedInMessage =
       'Claude Code is not signed in. Run `claude` once on this computer and sign in with your Claude plan.';
   static const limitMessage = "Your plan's usage limit is reached; it resets later.";
-  static const defaultSystem = 'You are a helpful assistant inside Hub, a personal app. Answer plainly and briefly.';
+  static const defaultSystem = 'You are a helpful assistant inside Oikos, a personal app. Answer plainly and briefly.';
 
   /// Only desktops can run Claude Code.
   static bool get supported => !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
@@ -313,7 +313,7 @@ class ClaudePlan {
 
   static const setupHelp =
       'To use your Claude plan, install Claude Code on this computer and run `claude` once to sign in. '
-      'On a phone, connect to the laptop in Me → Sync and keep Hub running there in Server mode.';
+      'On a phone, connect to the laptop in Me → Sync and keep Oikos running there in Server mode.';
 
   static Future<AiReply> ask(
     AppSettings settings,
@@ -355,7 +355,7 @@ class ClaudePlan {
     Duration timeout = const Duration(seconds: 100),
   }) async {
     const unreachable = ClaudePlanUnavailable(
-      'Could not reach the laptop. Is it on, with Hub in Server mode and Tailscale connected?',
+      'Could not reach the laptop. Is it on, with Oikos in Server mode and Tailscale connected?',
       note: 'Laptop not reachable, opened the Claude app',
     );
     http.Response res;
@@ -389,8 +389,8 @@ class ClaudePlan {
     }
     if (res.statusCode == 404) {
       throw const ClaudePlanUnavailable(
-        "The laptop's Hub does not offer your Claude plan yet. Update Hub there and keep it in Server mode.",
-        note: "The laptop's Hub cannot use your plan yet, opened the Claude app",
+        "The laptop's Oikos does not offer your Claude plan yet. Update Oikos there and keep it in Server mode.",
+        note: "The laptop's Oikos cannot use your plan yet, opened the Claude app",
       );
     }
     Map<String, dynamic> j;

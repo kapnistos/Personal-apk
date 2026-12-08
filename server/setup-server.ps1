@@ -1,15 +1,15 @@
 <#
-  Hub server setup for an always-on Windows laptop.
+  Oikos server setup for an always-on Windows laptop.
 
   What it does (each step asks first):
     1. Keeps the laptop awake on power and when the lid is closed.
     2. Installs Tailscale, so your phone reaches the laptop privately from anywhere.
     3. Installs Proton Mail Bridge and makes it reachable from your phone over Tailscale only.
-    4. Opens Hub's sync port to your Tailscale devices and starts Hub with Windows.
+    4. Opens Oikos's sync port to your Tailscale devices and starts Oikos with Windows.
 
   Run it from PowerShell as Administrator:
     Set-ExecutionPolicy -Scope Process Bypass
-    .\setup-hub-server.ps1
+    .\setup-server.ps1
 #>
 
 #Requires -RunAsAdministrator
@@ -22,7 +22,7 @@ function Ask($question) {
 
 function Has-Winget { return [bool](Get-Command winget -ErrorAction SilentlyContinue) }
 
-Write-Host "`nHub server setup`n" -ForegroundColor Green
+Write-Host "`nOikos server setup`n" -ForegroundColor Green
 
 # 1. Power settings
 if (Ask 'Keep the laptop awake when plugged in and when the lid is closed?') {
@@ -65,34 +65,36 @@ if (Ask 'Install Proton Mail Bridge and share it with your phone over Tailscale?
     netsh interface portproxy add v4tov4 listenaddress=$tsIp listenport=$port connectaddress=127.0.0.1 connectport=$port | Out-Null
   }
   # Allow only Tailscale devices (100.64.0.0/10) to reach those ports.
-  Get-NetFirewallRule -DisplayName 'Hub - Proton Bridge' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-  New-NetFirewallRule -DisplayName 'Hub - Proton Bridge' -Direction Inbound -Protocol TCP -LocalPort 1143,1025 `
+  Get-NetFirewallRule -DisplayName 'Hub - Proton Bridge', 'Oikos - Proton Bridge' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  New-NetFirewallRule -DisplayName 'Oikos - Proton Bridge' -Direction Inbound -Protocol TCP -LocalPort 1143,1025 `
     -RemoteAddress 100.64.0.0/10 -Action Allow | Out-Null
   # portproxy needs the IP Helper service.
   Set-Service iphlpsvc -StartupType Automatic
   Start-Service iphlpsvc
 
-  Write-Host "`n  In Hub on your phone: Mail -> Add account -> Proton Mail -> Server settings" -ForegroundColor Cyan
+  Write-Host "`n  In Oikos on your phone: Mail -> Add account -> Proton Mail -> Server settings" -ForegroundColor Cyan
   Write-Host "  IMAP server $tsIp port 1143, SMTP server $tsIp port 1025," -ForegroundColor Cyan
   Write-Host "  with the username and password Bridge shows for your account." -ForegroundColor Cyan
 }
 
-# 4. Hub sync server
-if (Ask 'Let your phone sync with Hub on this laptop (port 8787, Tailscale only)?') {
-  Get-NetFirewallRule -DisplayName 'Hub - Sync' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-  New-NetFirewallRule -DisplayName 'Hub - Sync' -Direction Inbound -Protocol TCP -LocalPort 8787 `
+# 4. Oikos sync server
+if (Ask 'Let your phone sync with Oikos on this laptop (port 8787, Tailscale only)?') {
+  Get-NetFirewallRule -DisplayName 'Hub - Sync', 'Oikos - Sync' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  New-NetFirewallRule -DisplayName 'Oikos - Sync' -Direction Inbound -Protocol TCP -LocalPort 8787 `
     -RemoteAddress 100.64.0.0/10 -Action Allow | Out-Null
-  $hubExe = Read-Host '  Full path to hub.exe (from the unzipped Hub-windows.zip), or leave empty to skip autostart'
+  $hubExe = Read-Host '  Full path to Oikos.exe (from the unzipped Oikos-windows.zip), or leave empty to skip autostart'
   if ($hubExe -and (Test-Path $hubExe)) {
     $startup = [Environment]::GetFolderPath('Startup')
     $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut((Join-Path $startup 'Hub.lnk'))
+    # The app was called Hub before; drop its old startup shortcut so only one copy starts.
+    Remove-Item (Join-Path $startup 'Hub.lnk') -ErrorAction SilentlyContinue
+    $link = $shell.CreateShortcut((Join-Path $startup 'Oikos.lnk'))
     $link.TargetPath = $hubExe
     $link.WorkingDirectory = Split-Path $hubExe
     $link.Save()
-    Write-Host '  Hub now starts when you sign in to Windows.'
+    Write-Host '  Oikos now starts when you sign in to Windows.'
   }
-  Write-Host '  In Hub on this laptop: Me -> Sync -> "Server". It shows the address and key for your phone.' -ForegroundColor Cyan
+  Write-Host '  In Oikos on this laptop: Me -> Sync -> "Server". It shows the address and key for your phone.' -ForegroundColor Cyan
 }
 
 Write-Host "`nAll set.`n" -ForegroundColor Green

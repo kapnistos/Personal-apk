@@ -33,7 +33,7 @@ const phoneStyle =
 
 /// A short map of the app, so the model knows where things live and what it can change.
 const hubGuide = '''
-What is in Hub:
+What is in Oikos:
 - Calendar: several calendars (Personal, Work, Study and any the user made); imported calendars from a link are read-only. Events can be all day, repeat, and have a reminder.
 - To-do: tasks with an optional due date, a star for important, repeats; some belong to a space.
 - Notes: free text notes with a title.
@@ -70,7 +70,7 @@ String hubWhen(DateTime now, {String currency = 'EUR', String name = ''}) {
 /// cached; the caller then sends [hubWhen] after it.
 String agentToolPrompt(DateTime now, {String currency = 'EUR', String name = '', bool withWhen = true}) =>
     '''
-You are the Hub agent inside the user's personal app, Hub.
+You are the Oikos agent inside the user's personal app, Oikos.
 ${withWhen ? hubWhen(now, currency: currency, name: name) : ''}
 
 $hubGuide
@@ -89,7 +89,7 @@ String agentSystemPrompt(DateTime now, {String currency = 'EUR', String name = '
   final day = DateFormat('EEEE d MMMM y').format(now);
   final iso = HubDates.iso(now);
   return '''
-You are the Hub agent inside a personal app with money, notes, tasks, a calendar, habits, spaces and a shopping list.
+You are the Oikos agent inside a personal app with money, notes, tasks, a calendar, habits, spaces and a shopping list.
 Today is $day ($iso). ${hubWhen(now, currency: currency, name: name)}
 
 $hubGuide
@@ -591,7 +591,7 @@ class AgentAction {
         if (e == null) return 'There is no event with that id. Look it up with get_calendar first.';
         final cal = (await db.watchCalendars().first).where((c) => c.id == e.calendarId).firstOrNull;
         if (cal?.icsUrl != null) {
-          return 'That event comes from the imported calendar "${cal!.name}", which is read-only in Hub.';
+          return 'That event comes from the imported calendar "${cal!.name}", which is read-only in Oikos.';
         }
         fields['target'] = e.title;
         fields['was'] = [
@@ -728,7 +728,9 @@ class AgentAction {
             start: Value(allDay ? dateOnly(start) : start),
             end: Value(end),
             allDay: Value(allDay),
-            repeat: Value(const {'daily', 'weekly', 'biweekly', 'monthly', 'yearly'}.contains(repeat) ? repeat : 'none'),
+            repeat: Value(
+              const {'daily', 'weekly', 'biweekly', 'monthly', 'yearly'}.contains(repeat) ? repeat : 'none',
+            ),
             remindMinutes: Value(_int('remind_minutes')),
           ),
         );

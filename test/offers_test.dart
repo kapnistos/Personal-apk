@@ -100,7 +100,7 @@ void main() {
     expect(o!.store, 'Jumbo');
     expect(seen.url.queryParameters['q'], 'melk');
     expect(seen.url.queryParameters['promotion_status'], 'active');
-    expect(seen.headers['User-Agent'], startsWith('Hub/'));
+    expect(seen.headers['User-Agent'], startsWith('Oikos/'));
     expect(seen.headers['User-Agent']!.toLowerCase(), isNot(contains('bot')));
   });
 
@@ -108,7 +108,12 @@ void main() {
     final api = PrijsProfeet(
       client: MockClient((req) async {
         if (req.url.queryParameters['q'] == 'kaas') return http.Response('busy', 500);
-        return http.Response(jsonEncode({'results': [result('aldi', 'Melk', 0.89)]}), 200);
+        return http.Response(
+          jsonEncode({
+            'results': [result('aldi', 'Melk', 0.89)],
+          }),
+          200,
+        );
       }),
     );
     final found = await fetchOffers(api, ['milk', 'cheese'], now: now);

@@ -50,7 +50,7 @@ class AiSettingsSheet extends StatelessWidget {
                   const AiLabel('How it answers', top: 16),
                   AiCheckRow(
                     title: 'Claude Code (my plan)',
-                    subtitle: 'Answers in Hub on your Claude plan. No cost per question.',
+                    subtitle: 'Answers in Oikos on your Claude plan. No cost per question.',
                     selected: billing == AiSettings.claudeCode,
                     onTap: () => setBilling(AiSettings.claudeCode),
                   ),
@@ -96,10 +96,10 @@ class AiSettingsSheet extends StatelessWidget {
                   ],
                   const AiLabel('Chat'),
                   AiCheckRow(
-                    title: 'Let Chat see my Hub',
+                    title: 'Let Chat see my data',
                     subtitle:
                         'Chat can look at your calendar, wallet, tasks and notes when a question needs them. '
-                        'The Hub agent always can.',
+                        'The Oikos agent always can.',
                     selected: ChatMemory(settings).shareContext,
                     onTap: () => ChatMemory(settings).setShareContext(!ChatMemory(settings).shareContext),
                   ),
@@ -107,7 +107,7 @@ class AiSettingsSheet extends StatelessWidget {
                   _UsageRow(settings: settings),
                   const SizedBox(height: 20),
                   Text(
-                    'Coming soon: your own agents, such as Instinct, working on your Hub.',
+                    'Coming soon: your own agents, such as Instinct, working on your data.',
                     style: TextStyle(color: p.muted, fontSize: 13),
                   ),
                 ],
