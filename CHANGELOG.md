@@ -4,6 +4,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Astryx & Muse-inspired navigation shell
+- **Collapsible sidebar & mobile menu**: wide windows now show a collapsible Astryx-styled sidebar (`AstryxSideNav`)
+  with section headings, selected tab accents, keyboard shortcut hints and a sync status pill; phones keep the frosted
+  bottom bar and gain a slide-out **Menu** drawer (`AstryxMobileDrawer`).
+- **Pin Spaces and mini-apps**: pin, unpin and reorder your favorite Spaces and mini-apps in the sidebar and drawer,
+  or jump straight to Bottom tabs customization from the same menu, while keeping Ember's warm paper look.
+
 ### Research (from Research Organizer), part 1
 - **Research** is a new app with eight sections, the same as Research Organizer's: Research plan, Testing plan,
   Results, Annealing, Papers, Notes, Discussions and Next steps. Every field, option and sort order is the same.
