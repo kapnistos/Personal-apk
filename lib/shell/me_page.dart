@@ -249,7 +249,7 @@ class MePage extends StatelessWidget {
                       child: Image.asset('assets/icon/mark.png', width: 36, height: 36),
                     ),
                     title: const Text(appName),
-                    subtitle: Text('Greek for home and household · $appVersionLabel'),
+                    subtitle: Text(appVersionLabel),
                     trailing: IconButton(
                       tooltip: 'Copy version',
                       icon: const Icon(Icons.copy_rounded, size: 18),
@@ -275,7 +275,7 @@ class MePage extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
                     child: Text(
-                      'Oikos keeps your data on this device. The AI tab only sends what you ask, to the model you '
+                      'Ember keeps your data on this device. The AI tab only sends what you ask, to the model you '
                       'pick: through the Claude app on your plan, or on your own API key.',
                       style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.45),
                     ),
@@ -432,7 +432,7 @@ class _SyncSectionState extends State<_SyncSection> {
               ),
             if (mode == 'server') ...[
               Text(
-                'Keep Oikos open on this laptop. On your phone, choose "Connect" and enter:',
+                'Keep Ember open on this laptop. On your phone, choose "Connect" and enter:',
                 style: TextStyle(color: p.muted, height: 1.45),
               ),
               const SizedBox(height: 10),

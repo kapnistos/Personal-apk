@@ -63,11 +63,11 @@ jobs:
           HUB_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           HUB_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       # arm64 covers every phone from the last several years and is a third of the size.
-      - run: cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Oikos.apk
+      - run: cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Ember.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Oikos-android
-          path: Oikos.apk
+          name: Ember-android
+          path: Ember.apk
 
   windows:
     needs: test
@@ -80,12 +80,12 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --release --build-number=${{ github.run_number }}
-      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Oikos-windows.zip
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Ember-windows.zip
         shell: pwsh
       - uses: actions/upload-artifact@v4
         with:
-          name: Oikos-windows
-          path: Oikos-windows.zip
+          name: Ember-windows
+          path: Ember-windows.zip
 
   ios:
     # Unsigned on purpose: no Apple developer account needed. Sideloadly or AltStore signs it
@@ -103,11 +103,11 @@ jobs:
       - run: |
           mkdir Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qry Oikos.ipa Payload
+          zip -qry Ember.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Oikos-ios
-          path: Oikos.ipa
+          name: Ember-ios
+          path: Ember.ipa
 
   release:
     # Keeps one "latest" release with the newest builds, easy to grab on a phone.
@@ -125,7 +125,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      # The app was called Hub until December 2026. Remove the old files so the release only offers Oikos.
+      # The app was called Hub until December 2026. Remove the old files so the release only offers Ember.
       - run: |
           for f in Hub.apk Hub-windows.zip Hub.ipa; do gh release delete-asset latest "$f" -y || true; done
         env:
@@ -138,11 +138,11 @@ jobs:
           make_latest: true
           body: |
             Build ${{ github.run_number }} from ${{ github.sha }}.
-            Android: download Oikos.apk on your phone and open it.
-            Windows: unzip Oikos-windows.zip and run Oikos.exe.
-            iPhone: install Oikos.ipa with Sideloadly or AltStore and a free Apple ID; refresh it every 7 days.
+            Android: download Ember.apk on your phone and open it.
+            Windows: unzip Ember-windows.zip and run Ember.exe.
+            iPhone: install Ember.ipa with Sideloadly or AltStore and a free Apple ID; refresh it every 7 days.
           fail_on_unmatched_files: false
           files: |
-            Oikos.apk
-            Oikos-windows.zip
-            Oikos.ipa
+            Ember.apk
+            Ember-windows.zip
+            Ember.ipa

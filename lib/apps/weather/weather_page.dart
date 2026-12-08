@@ -874,7 +874,7 @@ Future<void> useMyLocation(BuildContext context) async {
     var perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
     if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-      messenger.showSnackBar(const SnackBar(content: Text('Oikos needs location permission for this.')));
+      messenger.showSnackBar(const SnackBar(content: Text('Ember needs location permission for this.')));
       return;
     }
     final pos = await Geolocator.getCurrentPosition(
@@ -1012,7 +1012,7 @@ class WeatherSourcesCard extends StatelessWidget {
               Icons.calendar_view_week_rounded,
               hasGoogle ? 'Hours and days ahead: Google Weather' : 'Hours and days ahead: Open-Meteo',
               hasGoogle
-                  ? 'Google Weather API with your own key. If Google fails, Oikos falls back to Open-Meteo.'
+                  ? 'Google Weather API with your own key. If Google fails, Ember falls back to Open-Meteo.'
                   : 'Free and good. Add a Google Weather API key to use Google\'s forecast instead.',
             ),
             Align(

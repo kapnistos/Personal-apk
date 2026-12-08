@@ -93,7 +93,7 @@ class _MailPageState extends State<MailPage> {
                   icon: Icons.mail_outline_rounded,
                   title: 'No mail accounts',
                   message:
-                      'Connect Gmail, Outlook, Proton, iCloud, Yahoo or any other mailbox. Oikos walks you through it.',
+                      'Connect Gmail, Outlook, Proton, iCloud, Yahoo or any other mailbox. Ember walks you through it.',
                   action: FilledButton.icon(
                     onPressed: () => openAccountSetup(context),
                     icon: const Icon(Icons.add_rounded),

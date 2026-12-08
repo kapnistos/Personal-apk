@@ -63,9 +63,9 @@ void main() {
             // AI: the tab is the chat; settings sit behind the model chip.
             await tap(nav('AI'));
             await settle();
-            await tap(find.text('Oikos agent'));
+            await tap(find.text('Ember agent'));
             await settle();
-            expect(find.text('Ask Oikos'), findsOneWidget);
+            expect(find.text('Ask Ember'), findsOneWidget);
             await tap(find.text('Chat'));
             await settle();
             await tap(find.byTooltip('AI settings'));

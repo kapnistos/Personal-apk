@@ -66,9 +66,9 @@ MailProblem describeMailError(
       MailProblemKind.certificate,
       'Security certificate not trusted',
       provider == 'proton'
-          ? 'Oikos accepts Bridge\'s own certificate only when Bridge runs on this computer or your home network. '
+          ? 'Ember accepts Bridge\'s own certificate only when Bridge runs on this computer or your home network. '
                 'Check the server address under Advanced.'
-          : '$host showed a certificate Oikos can\'t verify, so it didn\'t send your password. '
+          : '$host showed a certificate Ember can\'t verify, so it didn\'t send your password. '
                 'Check the server name under Advanced.',
     );
   }
@@ -210,7 +210,7 @@ MailProblem describeMailError(
     return p(
       MailProblemKind.serverNotFound,
       'Server not found',
-      'Oikos couldn\'t find "$host". Check the spelling under Advanced, and that you\'re online.',
+      'Ember couldn\'t find "$host". Check the spelling under Advanced, and that you\'re online.',
     );
   }
   if (unreachable) {

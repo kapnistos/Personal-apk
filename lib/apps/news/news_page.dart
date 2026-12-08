@@ -412,7 +412,7 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
                 ),
               ),
           Text(
-            'Any site with an RSS or Atom feed works. Oikos reads them directly; nothing goes through a server.',
+            'Any site with an RSS or Atom feed works. Ember reads them directly; nothing goes through a server.',
             style: TextStyle(color: p.muted, fontSize: 13.5),
           ),
         ],

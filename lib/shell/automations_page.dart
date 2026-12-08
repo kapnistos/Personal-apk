@@ -95,7 +95,7 @@ class _AutomationsPageState extends State<AutomationsPage> {
           children: [
             ContentWidth(
               child: Text(
-                'Oikos works these out from your own data and shows them as notifications. Nothing leaves your phone.',
+                'Ember works these out from your own data and shows them as notifications. Nothing leaves your phone.',
                 style: TextStyle(color: p.muted),
               ),
             ),
@@ -279,7 +279,7 @@ class _BackupPageState extends State<BackupPage> {
     try {
       final bytes = utf8.encode(await backupJson(db));
       final where = await FilePicker.saveFile(
-        dialogTitle: 'Export Oikos data',
+        dialogTitle: 'Export Ember data',
         fileName: backupFileName(),
         bytes: bytes,
       );
@@ -303,7 +303,7 @@ class _BackupPageState extends State<BackupPage> {
         content: const Text(
           'Merge: what\'s in the file and what\'s here are combined. Nothing is deleted on either side; '
           'when the same item was changed in both places, the newest change is kept.\n\n'
-          'Replace everything: Oikos ends up exactly like the file.\n\n'
+          'Replace everything: Ember ends up exactly like the file.\n\n'
           'Either way, a copy of how things are now is saved first under Daily copies.',
         ),
         actions: [
@@ -325,7 +325,7 @@ class _BackupPageState extends State<BackupPage> {
       );
       await _refresh();
     } catch (e) {
-      messenger.showSnackBar(const SnackBar(content: Text('That file is not an Oikos export')));
+      messenger.showSnackBar(const SnackBar(content: Text('That file is not an Ember export')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

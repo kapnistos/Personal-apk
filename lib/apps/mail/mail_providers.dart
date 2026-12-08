@@ -109,7 +109,7 @@ const mailPresets = <MailPreset>[
     steps: [
       'Google needs an app password here, not your normal password.',
       'Turn on 2-Step Verification for your Google account if it is off.',
-      'Create an app password, name it "Oikos", and copy the 16 letters Google shows.',
+      'Create an app password, name it "Ember", and copy the 16 letters Google shows.',
       'Paste them below. Spaces don\'t matter.',
     ],
     links: [
@@ -163,7 +163,7 @@ const mailPresets = <MailPreset>[
       'Open Proton Mail Bridge on your computer and sign in. Leave it running.',
       'In Bridge, click your account, then "Configure email client" (or "Mailbox details").',
       'Copy the password Bridge shows there. It is not your Proton password.',
-      'Paste it below. Oikos already knows Bridge\'s address and ports.',
+      'Paste it below. Ember already knows Bridge\'s address and ports.',
     ],
     links: [MailHelpLink('Get Proton Mail Bridge', 'https://proton.me/mail/bridge')],
     color: 0xFF6D4AFF,
@@ -185,7 +185,7 @@ const mailPresets = <MailPreset>[
     passwordLabel: 'App-specific password',
     steps: [
       'Sign in to your Apple Account and open Sign-In and Security.',
-      'Choose App-Specific Passwords, add one named "Oikos", and copy it.',
+      'Choose App-Specific Passwords, add one named "Ember", and copy it.',
       'Paste it below, dashes included.',
     ],
     links: [MailHelpLink('Open Apple Account', 'https://account.apple.com/account/manage')],
@@ -207,7 +207,7 @@ const mailPresets = <MailPreset>[
     passwordLabel: 'App password',
     steps: [
       'Open Yahoo Account Security.',
-      'Choose "Generate app password", name it "Oikos", and copy it.',
+      'Choose "Generate app password", name it "Ember", and copy it.',
       'Paste it below. Spaces don\'t matter.',
     ],
     links: [MailHelpLink('Open Yahoo Account Security', 'https://login.yahoo.com/account/security')],

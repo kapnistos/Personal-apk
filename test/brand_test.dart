@@ -1,4 +1,4 @@
-// The app was renamed from Hub to Oikos. People see the new name; files and other devices still understand each other.
+// The app was renamed from Hub to Ember. People see the new name; files and other devices still understand each other.
 import 'dart:convert';
 
 import 'package:drift/native.dart';
@@ -8,9 +8,9 @@ import 'package:hub/core/brand.dart';
 import 'package:hub/core/db/database.dart';
 
 void main() {
-  test('the app is called Oikos and exports are named after it', () {
-    expect(appName, 'Oikos');
-    expect(backupFileName(DateTime(2026, 12, 8)), 'oikos-backup-2026-12-08.json');
+  test('the app is called Ember and exports are named after it', () {
+    expect(appName, 'Ember');
+    expect(backupFileName(DateTime(2026, 12, 8)), 'ember-backup-2026-12-08.json');
   });
 
   test('a backup made before the rename still imports, and a new one keeps the same marker', () async {

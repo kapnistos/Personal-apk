@@ -4,21 +4,21 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
-### Hub is now Oikos
-- **New name and icon.** Oikos (οἶκος) is Greek for home and household, the root of "economy". The icon is a
-  paper-white arched door on terracotta, in the same colours as the rest of the app, with a monochrome version for
-  Android's themed icons. It shows on the launcher on Android, iPhone and Windows, in the Windows title bar, next
-  to the side bar on wide screens and under Me → About.
-- **Updates install over the old app.** The Android app id and signing key are unchanged, so Oikos replaces Hub and
+### Hub is now Ember
+- **New name and icon.** The icon is a grid of paper tiles on a dark ground with a terracotta ember at its
+  centre, in the same colours as the rest of the app, with a monochrome version for Android's themed icons. It
+  shows on the launcher on Android, iPhone and Windows, in the Windows title bar, next to the side bar on wide
+  screens and under Me → About.
+- **Updates install over the old app.** The Android app id and signing key are unchanged, so Ember replaces Hub and
   keeps every note, task and setting. Backups made by Hub import as before, and phones and the laptop keep syncing
   while they are updated one at a time.
-- The release files are now `Oikos.apk`, `Oikos-windows.zip` (run `Oikos.exe`) and `Oikos.ipa`. On the laptop,
+- The release files are now `Ember.apk`, `Ember-windows.zip` (run `Ember.exe`) and `Ember.ipa`. On the laptop,
   `server/setup-server.ps1` (was `setup-hub-server.ps1`) swaps the old Hub startup shortcut and firewall rules for
-  Oikos ones; unzipping the new build over the old folder also keeps an existing startup shortcut working.
-- Exports are now called `oikos-backup-DATE.json` and `oikos-wallet-DATE.csv`.
+  Ember ones; unzipping the new build over the old folder also keeps an existing startup shortcut working.
+- Exports are now called `ember-backup-DATE.json` and `ember-wallet-DATE.csv`.
 
 ### Small fixes
-- A task you are editing is saved when you switch away from the app, so nothing is lost if the phone closes Oikos
+- A task you are editing is saved when you switch away from the app, so nothing is lost if the phone closes Ember
   in the background.
 - When syncing with your own computer fails three times in a row, a small dot appears on your profile picture on
   Home. Me → Sync says what is wrong; the dot goes away after the next good sync.

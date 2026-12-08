@@ -236,7 +236,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 
   static const _chatIntro =
-      'You are a helpful assistant inside Oikos, the user\'s personal app. Answer plainly and briefly, '
+      'You are a helpful assistant inside Ember, the user\'s personal app. Answer plainly and briefly, '
       'like a knowledgeable friend. Avoid headings and filler.';
 
   /// The system prompt for a model that reads the app with tools, in two parts: the fixed instructions, which
@@ -250,7 +250,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         ? agentToolPrompt(now, currency: currency, name: name, withWhen: false)
         : '$_chatIntro\n$phoneStyle\nYou can read the user\'s calendar, tasks, money, notes, habits, spaces and '
               'more with the tools. Look before answering questions about their life. You cannot change anything '
-              'from Chat; for that the user switches to Oikos agent.';
+              'from Chat; for that the user switches to Ember agent.';
     final when = hubWhen(now, currency: currency, name: name);
     return (base, '$when\n\nToday at a glance (use the tools for anything more):\n$glance');
   }
@@ -263,7 +263,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final currency = context.settings.currency;
     final base = agent ? agentSystemPrompt(now, currency: currency, name: context.settings.name) : _chatBase(now);
     final data = await HubTools(db, currency: currency).snapshot();
-    return '$base\n\nThe user\'s data in Oikos right now (${HubTools.day(now)}):\n$data';
+    return '$base\n\nThe user\'s data in Ember right now (${HubTools.day(now)}):\n$data';
   }
 
   /// Most messages sent with a question.
@@ -438,7 +438,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final prompt = system == null ? text : '$system\n\nMy request: $text';
     if (!mounted) return;
     final sent = why ?? 'Sent to Claude';
-    setState(() => _turns.add(_Turn('note', '$sent. Copy its answer, then come back to Oikos to use it here.')));
+    setState(() => _turns.add(_Turn('note', '$sent. Copy its answer, then come back to Ember to use it here.')));
     await _save(agent);
     await askClaude(prompt);
   }
@@ -598,7 +598,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerLeft,
                             child: PillToggle<bool>(
-                              options: const [(false, 'Chat'), (true, 'Oikos agent')],
+                              options: const [(false, 'Chat'), (true, 'Ember agent')],
                               value: _agent,
                               onChanged: _switchMode,
                             ),
@@ -930,7 +930,7 @@ class _Empty extends StatelessWidget {
         children: [
           AppGlyph(icon: agent ? Icons.support_agent_rounded : Icons.chat_bubble_rounded, color: aiColor, size: 52),
           const SizedBox(height: 16),
-          Text(agent ? 'Ask Oikos' : 'Ask anything', style: Theme.of(context).textTheme.headlineSmall),
+          Text(agent ? 'Ask Ember' : 'Ask anything', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 6),
           Text(
             agent

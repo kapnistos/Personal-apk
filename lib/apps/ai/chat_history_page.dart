@@ -177,7 +177,7 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: PillToggle<bool>(
-                    options: const [(false, 'Chat'), (true, 'Oikos agent')],
+                    options: const [(false, 'Chat'), (true, 'Ember agent')],
                     value: _agent,
                     onChanged: (v) => setState(() => _agent = v),
                   ),
@@ -214,7 +214,7 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
                             q.isNotEmpty
                                 ? 'No chats match "$_query".'
                                 : _agent
-                                ? 'No Oikos agent chats yet. They are saved here as you go.'
+                                ? 'No Ember agent chats yet. They are saved here as you go.'
                                 : 'No chats yet. They are saved here as you go.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: p.muted, fontSize: 15, height: 1.4),

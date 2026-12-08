@@ -234,7 +234,7 @@ class SyncService {
           .get(endpoint(url, '/ping'), headers: {'authorization': 'Bearer $token'})
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 401) return 'The server refused this sync key.';
-      if (res.statusCode != 200 || !res.body.contains('"hub"')) return 'That address is not an Oikos server.';
+      if (res.statusCode != 200 || !res.body.contains('"hub"')) return 'That address is not an Ember server.';
       return null;
     } catch (_) {
       return 'Could not reach the server. Check the address and that Tailscale is connected.';

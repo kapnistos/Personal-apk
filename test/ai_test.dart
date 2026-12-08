@@ -327,7 +327,7 @@ void main() {
       expect(sent.url.toString(), 'https://openrouter.ai/api/v1/chat/completions');
       expect(sent.headers['authorization'], 'Bearer sk-or-v1-key');
       expect(sent.headers['HTTP-Referer'], 'https://github.com/hub-app');
-      expect(sent.headers['X-Title'], 'Oikos');
+      expect(sent.headers['X-Title'], 'Ember');
       final body = jsonDecode(sent.body) as Map;
       expect(body['model'], 'anthropic/claude-haiku-4.5');
       expect(body['max_tokens'], 300);
@@ -792,11 +792,11 @@ Sure!
           if (openrouter) {
             expect(r.url.host, 'openrouter.ai');
             expect(body['model'], 'deepseek/deepseek-chat-v3.1');
-            expect((body['messages'] as List).first['content'], contains('Oikos agent'));
+            expect((body['messages'] as List).first['content'], contains('Ember agent'));
             // Models on OpenRouter often wrap the JSON in a fence with a line before it.
             return json(openAiOk('Sure:\n```json\n$agentJson\n```'));
           }
-          expect(textOf(body['system']), contains('Oikos agent'));
+          expect(textOf(body['system']), contains('Ember agent'));
           return json(anthropicOk(agentJson));
         });
         await pumpWithDb(
@@ -888,9 +888,9 @@ Sure!
           expect(copied, 'Quick answer');
 
           // Switch to the agent; the tab remembers it.
-          await tester.tap(find.text('Oikos agent'));
+          await tester.tap(find.text('Ember agent'));
           await tester.pump(const Duration(milliseconds: 300));
-          expect(find.text('Ask Oikos'), findsOneWidget);
+          expect(find.text('Ask Ember'), findsOneWidget);
           final rows = await tester.runAsync(db.readSettings);
           expect(rows![AiChatPage.modeKey], 'agent');
           await tester.pump(const Duration(seconds: 5));

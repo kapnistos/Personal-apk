@@ -44,8 +44,8 @@ class _ClaudePlanBoxState extends State<ClaudePlanBox> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Runs Claude Code on this computer, or on the laptop running Oikos in Server mode. Sign in by running '
-          '`claude` there once. If it cannot be reached, Oikos opens the Claude app instead.',
+          'Runs Claude Code on this computer, or on the laptop running Ember in Server mode. Sign in by running '
+          '`claude` there once. If it cannot be reached, Ember opens the Claude app instead.',
           style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.4),
         ),
         const SizedBox(height: 10),

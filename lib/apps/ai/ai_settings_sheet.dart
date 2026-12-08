@@ -50,7 +50,7 @@ class AiSettingsSheet extends StatelessWidget {
                   const AiLabel('How it answers', top: 16),
                   AiCheckRow(
                     title: 'Claude Code (my plan)',
-                    subtitle: 'Answers in Oikos on your Claude plan. No cost per question.',
+                    subtitle: 'Answers in Ember on your Claude plan. No cost per question.',
                     selected: billing == AiSettings.claudeCode,
                     onTap: () => setBilling(AiSettings.claudeCode),
                   ),
@@ -99,7 +99,7 @@ class AiSettingsSheet extends StatelessWidget {
                     title: 'Let Chat see my data',
                     subtitle:
                         'Chat can look at your calendar, wallet, tasks and notes when a question needs them. '
-                        'The Oikos agent always can.',
+                        'The Ember agent always can.',
                     selected: ChatMemory(settings).shareContext,
                     onTap: () => ChatMemory(settings).setShareContext(!ChatMemory(settings).shareContext),
                   ),

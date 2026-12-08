@@ -39,7 +39,7 @@ const aiModels = [
     'anthropic.haiku',
     AiProvider.anthropic,
     'Claude Haiku',
-    'Everyday questions and the Oikos agent. Fast and cheap.',
+    'Everyday questions and the Ember agent. Fast and cheap.',
     'claude-haiku-5-5',
   ),
   AiModel('anthropic.sonnet', AiProvider.anthropic, 'Claude Sonnet', 'Writing and planning.', 'claude-sonnet-5-5'),
@@ -649,7 +649,7 @@ class AiClient {
   static List<Duration> retryDelays = const [Duration(seconds: 1), Duration(seconds: 3)];
 
   /// Tells OpenRouter which app is calling, as they ask.
-  static const openRouterHeaders = {'HTTP-Referer': 'https://github.com/hub-app', 'X-Title': 'Oikos'};
+  static const openRouterHeaders = {'HTTP-Referer': 'https://github.com/hub-app', 'X-Title': 'Ember'};
   static const openRouterBase = 'https://openrouter.ai/api/v1';
 
   static Uri endpoint(AiProvider p, {String? baseUrl}) => switch (p) {
@@ -807,7 +807,7 @@ class AiClient {
       try {
         j = jsonDecode(text) as Map<String, dynamic>;
       } catch (_) {
-        throw AiException('${provider.label} sent an answer Oikos could not read.');
+        throw AiException('${provider.label} sent an answer Ember could not read.');
       }
       if (!anthropic) {
         // OpenRouter can answer 200 and still carry an error from the model's company.
@@ -947,7 +947,7 @@ class AiClient {
     try {
       return OpenRouterModel.parseList(jsonDecode(text));
     } catch (_) {
-      throw const AiException('OpenRouter sent a model list Oikos could not read.');
+      throw const AiException('OpenRouter sent a model list Ember could not read.');
     }
   }
 

@@ -100,7 +100,7 @@ void main() {
     expect(o!.store, 'Jumbo');
     expect(seen.url.queryParameters['q'], 'melk');
     expect(seen.url.queryParameters['promotion_status'], 'active');
-    expect(seen.headers['User-Agent'], startsWith('Oikos/'));
+    expect(seen.headers['User-Agent'], startsWith('Ember/'));
     expect(seen.headers['User-Agent']!.toLowerCase(), isNot(contains('bot')));
   });
 

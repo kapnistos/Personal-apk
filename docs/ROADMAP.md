@@ -5,7 +5,7 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Done in December 2026
 
-- New name and icon: Hub is now Oikos.
+- New name and icon: Hub is now Ember.
 - A quiet dot on the profile picture when syncing with your own computer keeps failing.
 - The task editor saves what you typed when the app goes to the background.
 - Monthly and yearly repeats keep their day of the month (a new `repeat_day` column, schema 8), plus "every two
@@ -55,7 +55,7 @@ a day has to be right every time. Each item says why it matters and roughly how 
 ## Later: bigger pieces
 
 11. **Home screen widgets on Android (L).** Today, tasks and money left to spend, outside the app.
-12. **Share sheet (M).** Share a link or text into Oikos as a note, a task or a space item.
+12. **Share sheet (M).** Share a link or text into Ember as a note, a task or a space item.
 13. **Accessibility pass (M).** Screen reader labels on every icon button and chart, and checks at the largest
     text size on the smallest phone.
 14. **Faster start on older phones (M).** Measure the time to the first frame and move more of the startup work

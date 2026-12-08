@@ -553,7 +553,7 @@ class _QuickAsk extends StatelessWidget {
             builder: (context, v, _) {
               final ready = v.text.trim().isNotEmpty;
               return Tooltip(
-                message: 'Ask Oikos',
+                message: 'Ask Ember',
                 child: Semantics(
                   button: true,
                   child: GestureDetector(

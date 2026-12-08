@@ -95,7 +95,7 @@ class SpacesPage extends StatelessWidget {
                         child: ListTile(
                           leading: AppGlyph(icon: mySpaceIcon(s.icon), color: Color(s.color), size: 40),
                           title: Text(s.name),
-                          subtitle: Text(builtInSpaces.contains(s.name) ? 'Comes with Oikos' : 'Your space'),
+                          subtitle: Text(builtInSpaces.contains(s.name) ? 'Comes with Ember' : 'Your space'),
                           trailing: IconButton(
                             tooltip: 'Edit',
                             icon: const Icon(Icons.edit_outlined),

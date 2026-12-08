@@ -339,7 +339,7 @@ class WeatherService {
       f = Forecast.fromJson(json);
     } catch (_) {
       // A changed or truncated answer should show a message, not an endless spinner.
-      throw WeatherException('The forecast came back in a form Oikos could not read. Try again later.');
+      throw WeatherException('The forecast came back in a form Ember could not read. Try again later.');
     }
     f.source = 'Open-Meteo';
     return f;
@@ -450,7 +450,7 @@ class WeatherService {
     try {
       return jsonDecode(text) as Map<String, dynamic>;
     } catch (_) {
-      throw WeatherException('The weather service sent something Oikos could not read.');
+      throw WeatherException('The weather service sent something Ember could not read.');
     }
   }
 
