@@ -4,6 +4,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Finance hub, part 2: link your banks
+- **Link a bank** in Wallet → ⋯ → Connections and sync: pick ABN AMRO, Revolut, Eurobank or any of 2,500 European
+  banks, approve read-only access at the bank, and Ember comes back with the consent. On a phone it opens by itself;
+  on a computer you paste a short code.
+- Linked accounts land on your existing bank cards, savings and other currencies get their own, and a first sync
+  brings in up to a year of transactions. Transactions you imported from a bank file are not doubled.
+- **Reconnect** renews a consent before it ends (the Spending banner warns two weeks ahead); **Disconnect** ends it
+  and keeps your history.
+
 ### Quicker to use, and more private
 - **Search jumps straight there.** Type part of an app or setting ("wea", "dark mode", "fingerprint") and a
   **Go to** row opens it. Chips narrow results to tasks, notes, events, money, spaces, shopping or habits. What you

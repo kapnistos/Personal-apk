@@ -19,7 +19,9 @@ void main() {
   setUpAll(loadFonts);
   final keys = MemorySecretStore()
     ..values['fin.t212.key'] = 'demo'
-    ..values['fin.t212.secret'] = 'demo';
+    ..values['fin.t212.secret'] = 'demo'
+    ..values['fin.eb.appId'] = 'demo'
+    ..values['fin.eb.pem'] = 'demo';
   final shots = <String, Widget Function()>{
     'investing-t212': () => const WalletPage(initialTab: 2),
     'connections': () => ConnectionsPage(secrets: FinanceSecrets(keys)),

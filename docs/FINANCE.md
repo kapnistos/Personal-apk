@@ -43,9 +43,24 @@ Enable Banking's restricted mode is free for linking your own accounts.
    restricted and active.
 4. In the app: Connections and sync → Enable Banking → Set up, enter the id and choose the `.pem` file.
 
-Linking each bank from inside the app (the consent redirect, a reconnect button before a consent ends) is the
-next step. PSD2 only covers payment accounts: savings accounts and credit cards may not be visible and stay as
-accounts you update by hand.
+### Linking a bank
+
+Connections and sync → Link a bank → pick the country (Revolut is under Lithuania) and the bank. Your browser opens
+the bank, where you approve read-only access for up to 180 days. The bank then sends you to
+`https://kapnistos.github.io/personal-apk/eb-callback` (`docs/eb-callback.html`), a static page that hands the
+one-time code back: on a phone it opens Ember by itself (`ember://eb-callback`), on a computer it shows the code to
+paste in the window that is waiting. The code is useless without the private key on your device.
+
+The first current account goes on the card named after the bank (your ABN AMRO, Revolut and Eurobank cards keep
+their colour and history); savings accounts and other currencies get their own cards. Two weeks before a consent
+ends, Spending shows a banner and the bank shows **Reconnect**, which renews the same connection and cards.
+Disconnect ends the consent and turns the cards back into cards kept by hand; transactions stay.
+
+The return page needs GitHub Pages on the repository: Settings → Pages → Deploy from a branch → `main`, folder
+`/docs`. Add the same address as an allowed redirect URL of the Enable Banking application.
+
+PSD2 only covers payment accounts: savings accounts and credit cards may not be visible and stay as accounts you
+update by hand.
 
 ## Credits
 
