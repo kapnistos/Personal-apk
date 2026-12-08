@@ -9,8 +9,10 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../apps/ai/claude_code.dart';
+import '../backup.dart';
 import '../db/database.dart';
 import 'sync_engine.dart';
+import 'sync_schema.dart';
 
 const syncPort = 8787;
 
@@ -87,6 +89,8 @@ class SyncService {
       }
       if (req.method == 'POST' && req.uri.path == '/sync') {
         final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;
+        // A device syncing for the first time: keep a copy of the server's data before it merges in.
+        if (((body['since'] as num?)?.toInt() ?? 0) == 0) await safetyBackup(engine.db, 'first-sync');
         await engine.apply((body['changes'] as Map).cast<String, dynamic>());
         final now = SyncEngine.now();
         final changes = await engine.collect((body['since'] as num?)?.toInt() ?? 0);
@@ -156,16 +160,7 @@ class SyncService {
     _timer = Timer.periodic(const Duration(minutes: 2), (_) => syncNow());
     _changes = engine.db
         .tableUpdates(
-          TableUpdateQuery.onAllTables([
-            engine.db.notes,
-            engine.db.todos,
-            engine.db.events,
-            engine.db.calendars,
-            engine.db.entries,
-            engine.db.subscriptions,
-            engine.db.budgets,
-            engine.db.cities,
-          ]),
+          TableUpdateQuery.onAllTables(engine.db.allTables.where((t) => syncedTables.contains(t.actualTableName))),
         )
         .listen((_) {
           _debounce?.cancel();
@@ -192,6 +187,8 @@ class SyncService {
     _running = true;
     try {
       final state = await engine.state();
+      // The first time this device meets the server, keep a copy of how it was.
+      if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
       final pushStart = SyncEngine.now();
       final changes = await engine.collect(state['lastPush']!);
       final res = await http

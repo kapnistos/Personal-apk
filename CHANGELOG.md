@@ -4,6 +4,18 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Merge your phone and PC without losing anything
+- **Import → Merge** (was "Add to what's here") now combines two devices properly. Items are matched by their sync
+  id instead of their number on the device, so a note from the phone can no longer overwrite a different note on
+  the PC that happened to share its number. Links survive too: a space's notes, savings moves and habit check-ins
+  follow their parent. When the same item was edited on both, the newest edit wins; nothing is deleted on either
+  side, settings and mail accounts already on the device stay, and merging the same file twice adds nothing twice.
+- **Safety copies**: before every merge or replace, and the first time a device syncs with the laptop (on both the
+  device and the laptop), Hub saves a full copy under Import and export → Daily copies, labelled "before merge",
+  "before replace" or "before first sync". The last 10 are kept, apart from the 14 daily ones.
+- **Sync** now notices changes in every synced part of Hub (spaces, habits, shopping, savings, work log and more),
+  not only notes, tasks, calendar and wallet, so they reach the other devices within seconds.
+
 ### A calmer, hand-set look, and Shopping in Lists
 - **New look**: Hub now borrows the typography and colours of the owner's study site. Page titles, greetings and big
   numbers are set in Source Serif 4 at a medium weight, the interface stays in Inter, and the ground is warm paper
