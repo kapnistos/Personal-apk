@@ -14,6 +14,7 @@ import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
 import 'accounts_page.dart';
 import 'bank_import.dart';
+import 'connections_page.dart';
 import 'goals_page.dart';
 import 'insights.dart';
 import 'investing_page.dart';
@@ -101,12 +102,16 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               }
               if (v == 'import') importBankFile(context);
               if (v == 'banks') showBankHelp(context);
+              if (v == 'connections') {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConnectionsPage()));
+              }
               if (v == 'year') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YearPage()));
               if (v == 'export') exportEntries(context);
               if (v == 'budget') editSpendTarget(context);
               if (v == 'ai') openAgentWith(context, AgentPrompts.explainMonth);
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
               PopupMenuItem(value: 'ai', child: Text('Explain my month')),
               PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
               PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
@@ -413,6 +418,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
           child: CustomScrollView(
             slivers: [
               SliverToBoxAdapter(child: ContentWidth(child: _monthRow(p, isCurrent))),
+              const SliverToBoxAdapter(child: ConnectionBanner()),
               block(
                 _Press(
                   onTap: () => editSpendTarget(context),

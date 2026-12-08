@@ -2,8 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/wallet/insights.dart';
 import 'package:hub/core/db/database.dart';
 
-Entry _e(DateTime date, int cents, {EntryKind kind = EntryKind.expense}) =>
-    Entry(id: 0, amountCents: cents, kind: kind, category: 'Groceries', note: '', account: 'Card', date: date);
+Entry _e(DateTime date, int cents, {EntryKind kind = EntryKind.expense}) => Entry(
+  id: 0,
+  currency: 'EUR',
+  counterparty: '',
+  source: 'manual',
+  categoryLocked: false,
+  amountCents: cents,
+  kind: kind,
+  category: 'Groceries',
+  note: '',
+  account: 'Card',
+  date: date,
+);
 
 Subscription _s(DateTime next, int cents, {EntryKind kind = EntryKind.subscription, bool active = true}) =>
     Subscription(
