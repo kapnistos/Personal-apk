@@ -15,6 +15,7 @@ import 'apps/wallet/wallet_page.dart';
 import 'core/automations.dart';
 import 'core/backup.dart';
 import 'core/db/database.dart';
+import 'core/finance/finance_sync.dart';
 import 'core/reminders.dart';
 import 'core/settings.dart';
 import 'core/sync/sync_service.dart';
@@ -41,10 +42,13 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   AppLifecycleListener(
     onResume: () {
       SyncService.instance.syncNow();
+      unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
       Reminders.instance.resync(db);
     },
   );
   await db.bookDueSubscriptions();
+  // Banks and the broker, on the device that holds their keys.
+  FinanceSync.start(db);
   // A copy of everything, once a day, kept for two weeks (Me → Backup).
   if (settings.raw('auto.backup') != 'off') unawaited(autoBackup(db));
   unawaited(FeedSync.instance.syncStale(db));

@@ -31,6 +31,13 @@ const syncedTables = [
   'habit_checks',
   'research_items',
   'research_meta',
+  'fin_connections',
+  'balance_snapshots',
+  'category_rules',
+  'broker_positions',
+  'invest_activity',
+  'portfolio_snapshots',
+  'sync_runs',
 ];
 
 /// Tables keyed by a natural key instead of an id; the key doubles as the gid.

@@ -8,7 +8,19 @@ Entry _e(
   String note = '',
   String category = 'Groceries',
   EntryKind kind = EntryKind.expense,
-}) => Entry(id: 0, amountCents: cents, kind: kind, category: category, note: note, account: 'Card', date: date);
+}) => Entry(
+  id: 0,
+  currency: 'EUR',
+  counterparty: '',
+  source: 'manual',
+  categoryLocked: false,
+  amountCents: cents,
+  kind: kind,
+  category: category,
+  note: note,
+  account: 'Card',
+  date: date,
+);
 
 Subscription _s(DateTime next, {int period = 1, bool active = true, String name = 'Gym'}) => Subscription(
   id: 1,

@@ -8,6 +8,9 @@ import 'my_recurring.dart';
 import 'research_tables.dart';
 
 export 'research_tables.dart';
+import 'finance_tables.dart';
+
+export 'finance_tables.dart';
 
 export 'my_recurring.dart';
 
@@ -120,6 +123,18 @@ class Accounts extends Table {
   DateTimeColumn get balanceAt => dateTime().nullable()();
   TextColumn get number => text().withDefault(const Constant(''))();
   IntColumn get position => integer().withDefault(const Constant(0))();
+
+  /// Empty for accounts kept by hand; otherwise the provider that syncs this account.
+  TextColumn get provider => text().withDefault(const Constant(''))();
+
+  /// The provider's account id (Enable Banking account uid).
+  TextColumn get externalId => text().nullable()();
+  TextColumn get currency => text().withDefault(const Constant('EUR'))();
+
+  /// current, savings, card, broker
+  TextColumn get kind => text().withDefault(const Constant('current'))();
+  IntColumn get connectionId => integer().nullable()();
+  DateTimeColumn get syncedAt => dateTime().nullable()();
 }
 
 /// Something worth keeping in a space: a note, a link or a file on this device.
@@ -241,6 +256,21 @@ class Entries extends Table {
   DateTimeColumn get date => dateTime()();
   IntColumn get subscriptionId => integer().nullable()();
   TextColumn get importKey => text().nullable().unique()();
+
+  /// Currency the bank booked it in; [amountCents] is always EUR (converted with ECB rates).
+  TextColumn get currency => text().withDefault(const Constant('EUR'))();
+
+  /// The amount in [currency] when that is not EUR.
+  IntColumn get originalCents => integer().nullable()();
+
+  /// Who paid or was paid, as the bank reports it.
+  TextColumn get counterparty => text().withDefault(const Constant(''))();
+
+  /// manual, csv, or the provider that synced it (enablebanking, trading212).
+  TextColumn get source => text().withDefault(const Constant('manual'))();
+
+  /// Set when the person picked the category by hand; rules then leave it alone.
+  BoolColumn get categoryLocked => boolean().withDefault(const Constant(false))();
 }
 
 /// Recurring payments (Netflix, rent, insurance) and recurring income.
@@ -352,6 +382,14 @@ class Settings extends Table {
     HabitChecks,
     ResearchItems,
     ResearchMeta,
+    FinConnections,
+    BalanceSnapshots,
+    CategoryRules,
+    BrokerPositions,
+    InvestActivity,
+    PortfolioSnapshots,
+    FxRates,
+    SyncRuns,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -395,7 +433,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 4) {
         await _installSync(
-          only: syncedTables.where((t) => !spaceTables.contains(t) && !researchTables.contains(t)).toList(),
+          only: syncedTables
+              .where((t) => !spaceTables.contains(t) && !researchTables.contains(t) && !financeTables.contains(t))
+              .toList(),
         );
       }
       if (from < 5) {
@@ -441,6 +481,38 @@ class AppDatabase extends _$AppDatabase {
         ]);
       }
       if (from < 8) await _addMissingColumns(m, todos, [todos.repeatDay]);
+      if (from < 9) {
+        await _addMissingColumns(m, entries, [
+          entries.currency,
+          entries.originalCents,
+          entries.counterparty,
+          entries.source,
+          entries.categoryLocked,
+        ]);
+        await _addMissingColumns(m, accounts, [
+          accounts.provider,
+          accounts.externalId,
+          accounts.currency,
+          accounts.kind,
+          accounts.connectionId,
+          accounts.syncedAt,
+        ]);
+        for (final TableInfo t in [
+          finConnections,
+          balanceSnapshots,
+          categoryRules,
+          brokerPositions,
+          investActivity,
+          portfolioSnapshots,
+          fxRates,
+          syncRuns,
+        ]) {
+          await m.createTable(t);
+        }
+        for (final sql in syncInstallStatements(only: financeTables)) {
+          await customStatement(sql);
+        }
+      }
       if (from < 10) await _ensureResearch(m);
     },
     beforeOpen: (details) async {
@@ -476,6 +548,17 @@ class AppDatabase extends _$AppDatabase {
       if (!have.contains(c.name)) await m.addColumn(table, c);
     }
   }
+
+  /// Tables added in version 9 that sync (fx_rates stays per device).
+  static const financeTables = [
+    'fin_connections',
+    'balance_snapshots',
+    'category_rules',
+    'broker_positions',
+    'invest_activity',
+    'portfolio_snapshots',
+    'sync_runs',
+  ];
 
   /// Tables added in version 6 that sync.
   static const habitTables = ['habits', 'habit_checks'];

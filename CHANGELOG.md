@@ -18,6 +18,16 @@ Builds are numbered by the CI run. Notable changes, newest first.
   in a Research group. Tick them off there or tap to open them.
 - Tests with raw curves and files, the PDF library and Ask AI about papers come in part 2.
 
+### Finance hub, part 1: Trading 212 and the groundwork for bank sync
+- **Trading 212** in Investing: add a read-only API key under Wallet → ⋯ → Connections and sync, and Ember
+  reads cash, invested value, profit and loss, dividends and every position. It counts in the portfolio total
+  and appears as an account, so net worth includes it.
+- **Connections and sync**: keys stay in this device's secure storage and are never synced. The device with the
+  keys fetches when the app opens (at most hourly), every 6 hours while it stays open, and on Sync now. A log
+  shows every run and its errors.
+- **Enable Banking** key setup for ABN AMRO, Revolut and Eurobank, a reconnect banner before a bank consent ends,
+  category rules, ECB exchange rates and new finance tables (schema 9). Linking banks from the app comes next.
+  See [docs/FINANCE.md](docs/FINANCE.md).
 ### Hub is now Ember
 - **New name and icon.** The icon is a grid of paper tiles on a dark ground with a terracotta ember at its
   centre, in the same colours as the rest of the app, with a monochrome version for Android's themed icons. It
