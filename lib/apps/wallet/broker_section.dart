@@ -6,20 +6,19 @@ import '../../core/finance/fx.dart' show dayKey;
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/theme.dart';
+import '../../core/finance/returns.dart';
 import 'connections_page.dart';
+import 'holding_page.dart';
 
 /// The Spread bar's key and colour for everything held at the broker.
 const brokerKind = 'broker:trading212';
 const brokerColor = Color(0xFF5B6B7A);
 
-/// What the broker sync knows, for the Investing tab.
+/// What the broker sync knows, for the Investing tab. One is built per database change; the
+/// figures derived from it are worked out on first use and kept, so widgets never redo them while
+/// building.
 class BrokerData {
-  const BrokerData({
-    required this.positions,
-    this.snapshot,
-    this.snapshots = const [],
-    required this.activity,
-  });
+  BrokerData({required this.positions, this.snapshot, this.snapshots = const [], required this.activity});
   final List<BrokerPosition> positions;
   final PortfolioSnapshot? snapshot;
   final List<PortfolioSnapshot> snapshots;
@@ -34,12 +33,36 @@ class BrokerData {
   int get netDeposits =>
       activity.where((a) => a.kind == 'deposit' || a.kind == 'withdrawal').fold(0, (s, a) => s + a.amountCents);
 
+  /// Cash plus positions.
+  int get totalCents => (snapshot?.cashCents ?? 0) + valueCents;
+
+  int get unrealisedCents => snapshot?.unrealisedCents ?? positions.fold(0, (a, x) => a + x.unrealisedCents);
+
+  /// Rebuilt month-ends before the first sync, then every synced day.
+  late final ValueHistory valueHistory = ValueHistory.of(snapshots, activity);
+
+  late final DividendIncome dividends = dividendIncome(activity);
+
+  late final GrowthSplit growth = growthSplit(
+    valueCents: totalCents,
+    unrealisedCents: unrealisedCents,
+    realisedCents: snapshot?.realisedCents,
+    activity: activity,
+  );
+
+  late final List<HoldingDividends> dividendsPerHolding = dividendsByHolding(activity, positions);
+
+  final Map<ReturnPeriod, PeriodReturn> _returns = {};
+
+  /// Return over [period], worked out once.
+  PeriodReturn returnFor(ReturnPeriod period) => _returns[period] ??= periodReturn(valueHistory, period);
+
+  BrokerPosition? position(String ticker) => positions.where((p) => p.ticker == ticker).firstOrNull;
+
   static Stream<BrokerData> watch(AppDatabase db) {
     final positions = (db.select(db.brokerPositions)..orderBy([(p) => OrderingTerm.desc(p.valueCents)])).watch();
     return positions.asyncMap((ps) async {
-      final snaps = await (db.select(
-        db.portfolioSnapshots,
-      )..orderBy([(s) => OrderingTerm.asc(s.day)])).get();
+      final snaps = await (db.select(db.portfolioSnapshots)..orderBy([(s) => OrderingTerm.asc(s.day)])).get();
       final act = await db.select(db.investActivity).get();
       return BrokerData(positions: ps, snapshot: snaps.lastOrNull, snapshots: snaps, activity: act);
     });
@@ -71,7 +94,7 @@ class BrokerSection extends StatelessWidget {
         ],
       ),
     );
-    final unreal = s?.unrealisedCents ?? data.positions.fold<int>(0, (a, x) => a + x.unrealisedCents);
+    final unreal = data.unrealisedCents;
     return GroupSection(
       title: 'Trading 212',
       trailing: IconButton(
@@ -106,22 +129,29 @@ class BrokerSection extends StatelessWidget {
           ),
           for (final x in data.positions) ...[
             const Divider(height: 1),
-            ListTile(
-              title: Text(x.name.isEmpty ? x.ticker : x.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(
-                '${_qty(x.quantity)} × ${x.currentPrice.toStringAsFixed(2)} ${x.currency} · ${x.ticker.split('_').first}',
-                style: TextStyle(color: p.muted),
-              ),
-              trailing: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(money(x.valueCents, cur), style: const TextStyle(fontWeight: FontWeight.w500)),
-                  Text(
-                    money(x.unrealisedCents, cur, signed: true),
-                    style: TextStyle(fontSize: 13, color: x.unrealisedCents < 0 ? p.danger : p.positive),
-                  ),
-                ],
+            Press(
+              child: ListTile(
+                onTap: () => openHolding(context, x.ticker),
+                title: Text(positionName(x), maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  '${_qty(x.quantity)} × ${x.currentPrice.toStringAsFixed(2)} ${x.currency} · ${shortTicker(x.ticker)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.muted),
+                ),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(money(x.valueCents, cur), style: const TextStyle(fontWeight: FontWeight.w500)),
+                    Text(
+                      x.costCents == 0
+                          ? money(x.unrealisedCents, cur, signed: true)
+                          : '${x.unrealisedCents < 0 ? '' : '+'}${(x.unrealisedCents / x.costCents * 100).toStringAsFixed(1)}%',
+                      style: TextStyle(fontSize: 13, color: x.unrealisedCents < 0 ? p.danger : p.positive),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
