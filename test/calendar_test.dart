@@ -12,6 +12,20 @@ import 'flows_test.dart' show done, pumpPage, settle;
 
 const _phone = (Size(412, 915), false, 1.0);
 
+/// The steps a phone goes through when the app is put away and brought back.
+void background(WidgetTester t) {
+  for (final s in [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    t.binding.handleAppLifecycleStateChanged(s);
+  }
+}
+
 Occurrence occ(DateTime start, DateTime end, {bool allDay = false}) => Occurrence(
   Event(
     id: 1,
@@ -179,5 +193,101 @@ void main() {
     final e = (await t.runAsync(() => db.select(db.events).getSingle()))!;
     expect((e.allDay, e.remindMinutes), (true, -540));
     await done(t, db);
+  });
+
+  group('unsaved event changes', () {
+    Widget opener(Event? Function() event) => Builder(
+      builder: (context) => Scaffold(
+        body: Center(
+          child: TextButton(
+            onPressed: () => openEventEditor(context, event: event()),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('an edited event is saved when the app goes to the background and on back', (t) async {
+      Event? event;
+      final db = await pumpPage(t, _phone, () => opener(() => event), demo: false);
+      await t.runAsync(() async {
+        final cal = (await db.watchCalendars().first).first;
+        final id = await db.saveEvent(
+          EventsCompanion.insert(
+            calendarId: cal.id,
+            title: 'Haircut',
+            start: DateTime(2026, 11, 9, 9),
+            end: DateTime(2026, 11, 9, 10),
+          ),
+        );
+        event = await (db.select(db.events)..where((e) => e.id.equals(id))).getSingle();
+      });
+      await t.tap(find.text('open'));
+      await settle(t);
+      await t.enterText(find.widgetWithText(TextField, 'Haircut'), 'Barber');
+      await t.pump();
+      background(t);
+      await settle(t);
+      expect((await t.runAsync(() => db.select(db.events).getSingle()))!.title, 'Barber');
+      expect(find.text('Edit event'), findsOneWidget, reason: 'the editor stays open');
+
+      await t.enterText(find.widgetWithText(TextField, 'Barber'), 'Barber at 9');
+      await t.pump();
+      await t.state<NavigatorState>(find.byType(Navigator).first).maybePop();
+      await settle(t);
+      expect(find.text('Discard changes?'), findsNothing, reason: 'back saves an existing event');
+      expect(find.text('open'), findsOneWidget);
+      final saved = (await t.runAsync(() => db.select(db.events).get()))!;
+      expect(saved.single.title, 'Barber at 9');
+      await done(t, db);
+    });
+
+    testWidgets('a new event is kept as a draft and offered back', (t) async {
+      final db = await pumpPage(t, _phone, () => opener(() => null), demo: false);
+      await t.tap(find.text('open'));
+      await settle(t);
+      await t.enterText(find.widgetWithText(TextField, 'Add title'), 'Dentist');
+      await t.pump();
+      background(t);
+      await settle(t);
+      expect((await t.runAsync(() => db.select(db.events).get()))!, isEmpty, reason: 'no half-finished event');
+      expect((await t.runAsync(db.readSettings))!['draft.event'], contains('Dentist'));
+
+      // The page goes away without Save, as when the phone closes the app.
+      t.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await settle(t);
+      await t.tap(find.text('open'));
+      await settle(t);
+      expect(find.text('Restore your unsaved event?'), findsOneWidget);
+      await t.tap(find.text('Restore'));
+      await settle(t);
+      expect(find.widgetWithText(TextField, 'Dentist'), findsOneWidget);
+      await t.tap(find.text('Save'));
+      await settle(t);
+      expect((await t.runAsync(() => db.select(db.events).getSingle()))!.title, 'Dentist');
+      expect((await t.runAsync(db.readSettings))!['draft.event'], isEmpty);
+
+      await t.tap(find.text('open'));
+      await settle(t);
+      expect(find.text('Restore your unsaved event?'), findsNothing, reason: 'saving clears the draft');
+      await done(t, db);
+    });
+
+    testWidgets('discarding the offered draft forgets it', (t) async {
+      final db = await pumpPage(
+        t,
+        _phone,
+        () => opener(() => null),
+        demo: false,
+        before: (s) => s.setRaw('draft.event', '{"title":"Gym","notes":""}'),
+      );
+      await t.tap(find.text('open'));
+      await settle(t);
+      await t.tap(find.text('Discard'));
+      await settle(t);
+      expect(find.widgetWithText(TextField, 'Gym'), findsNothing);
+      expect((await t.runAsync(db.readSettings))!['draft.event'], isEmpty);
+      await done(t, db);
+    });
   });
 }
