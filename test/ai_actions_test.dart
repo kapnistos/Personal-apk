@@ -448,6 +448,7 @@ void main() {
           navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(agent: true)));
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 50));
           await tester.enterText(find.byType(TextField).last, 'eggs and bread, and delete the gym');
           await tester.tap(find.byTooltip('Send'));
           await settle(tester);

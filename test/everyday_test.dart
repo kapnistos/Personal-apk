@@ -364,6 +364,8 @@ void main() {
       // Push legacy HomePage quick-add bar to verify AI-off task creation directly.
       navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => HomePage(onOpenTab: (_) {})));
       await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 50));
       await tester.enterText(find.byType(TextField).last, 'water plants tomorrow');
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));

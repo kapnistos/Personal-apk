@@ -1,6 +1,8 @@
+import 'dart:async' show Timer;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -183,6 +185,9 @@ class _ShellState extends State<Shell> {
   int _tab = ShellTab.home;
   List<int> _order = [ShellTab.home, ...defaultTabs];
   AppSettings? _settings;
+  Timer? _barHold;
+  Offset? _barDown;
+  bool _barHeld = false;
 
   // Tabs are built the first time they are opened, then kept alive, so start-up only pays for Home.
   final _visited = <int>{ShellTab.home};
@@ -214,6 +219,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    _barHold?.cancel();
     _settings?.removeListener(_settingsChanged);
     super.dispose();
   }
@@ -318,13 +324,46 @@ class _ShellState extends State<Shell> {
       extendBody: true,
       body: body,
       // Holding the bar opens the tab picker.
-      bottomNavigationBar: GestureDetector(
-        onLongPress: _customize,
+      bottomNavigationBar: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (e) {
+          _barHeld = false;
+          _barDown = e.position;
+          _barHold?.cancel();
+          _barHold = Timer(kLongPressTimeout, () {
+            _barHeld = true;
+            if (mounted) _customize();
+          });
+        },
+        onPointerMove: (e) {
+          final down = _barDown;
+          if (down != null && (e.position - down).distance > 18) {
+            _barHold?.cancel();
+            _barHold = null;
+          }
+        },
+        onPointerUp: (_) {
+          _barHold?.cancel();
+          _barHold = null;
+          _barDown = null;
+        },
+        onPointerCancel: (_) {
+          _barHold?.cancel();
+          _barHold = null;
+          _barDown = null;
+          _barHeld = false;
+        },
         child: _FloatingBar(
           child: NavigationBar(
             height: 58,
             selectedIndex: _order.indexOf(_tab),
-            onDestinationSelected: select,
+            onDestinationSelected: (i) {
+              if (_barHeld) {
+                _barHeld = false;
+                return;
+              }
+              select(i);
+            },
             backgroundColor: Colors.transparent,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
             destinations: [
@@ -379,11 +418,12 @@ class _FloatingBar extends StatelessWidget {
     final p = Palette.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
+    final narrow = MediaQuery.sizeOf(context).width < 360;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: navBarMargin),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 16),
         child: Container(
           decoration: BoxDecoration(
             color: p.surface.withValues(alpha: dark ? 0.94 : 0.96),
@@ -402,8 +442,16 @@ class _FloatingBar extends StatelessWidget {
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: child,
+                padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 6),
+                child: LayoutBuilder(
+                  builder: (context, box) => box.maxWidth < 312
+                      ? FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.center,
+                          child: SizedBox(width: 312, child: child),
+                        )
+                      : child,
+                ),
               ),
             ),
           ),

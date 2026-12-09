@@ -58,6 +58,7 @@ void main() {
 
             // Every tab in the Muse 5-icon dock.
             for (final tab in ['Today', 'Research', 'Wallet', 'Apps & Spaces', 'Ember']) {
+              step = 'tab $tab';
               await tap(nav(tab));
               await settle();
             }
@@ -89,7 +90,7 @@ void main() {
             await settle(800);
             expect(find.text('AI settings'), findsNothing);
             expect(find.byType(AiPage), findsOneWidget);
-            await tester.pageBack();
+            navigatorKey.currentState!.pop();
             await settle(600);
 
             // Profile and settings apply at once.

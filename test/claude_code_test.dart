@@ -375,6 +375,8 @@ void main() {
     Future<void> openSettings(WidgetTester tester) async {
       navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(inTab: true)));
       await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 50));
       await tester.tap(find.byTooltip('AI settings'));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));

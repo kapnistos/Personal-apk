@@ -659,6 +659,7 @@ void main() {
           navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(agent: true)));
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 50));
           await tester.enterText(find.byType(TextField).last, 'what subscriptions do I have?');
           await tester.tap(find.byTooltip('Send'));
           await settle(tester);
@@ -754,6 +755,7 @@ void main() {
           navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(agent: true)));
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 50));
           await tester.enterText(find.byType(TextField).last, 'subscriptions?');
           await tester.tap(find.byTooltip('Send'));
           await settle(tester);

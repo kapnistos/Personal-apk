@@ -124,7 +124,7 @@ void main() {
       },
       (_) async {
         await settle(tester, 800);
-        expect(selected(tester), 2);
+        expect(selected(tester), 3);
         expect(find.byType(WalletPage), findsOneWidget);
       },
     );

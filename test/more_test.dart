@@ -121,6 +121,7 @@ void main() {
         navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage()));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 50));
         await tester.tap(find.text('Plan my day'));
         await settle(tester);
         expect(find.text('Here is your plan.'), findsOneWidget);
@@ -133,6 +134,7 @@ void main() {
         navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage()));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Here is your plan.'), findsOneWidget);
 
         await tester.tap(find.byTooltip('New chat'));
