@@ -424,10 +424,11 @@ class _HomePageState extends State<HomePage> {
           children: [
             SafeArea(
               bottom: false,
-              child: ListView(
-                cacheExtent: 1400,
+              child: SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(16, 12, 16, askBottom + homeAskHeight + 16),
-                children: [
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                   ContentWidth(
                     maxWidth: 680,
                     child: SettingSelector<(String, bool, bool)>(
@@ -480,6 +481,7 @@ class _HomePageState extends State<HomePage> {
                     child: Dashboard(key: _dash, editing: _editing, onEditing: (v) => setState(() => _editing = v)),
                   ),
                 ],
+                ),
               ),
             ),
             ...[
