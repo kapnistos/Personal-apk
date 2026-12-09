@@ -26,6 +26,7 @@ import 'insights.dart';
 import 'insights_page.dart';
 import 'investing_page.dart';
 import 'month_bar.dart' show pickMonth;
+import 'monthly_report_page.dart';
 import 'net_worth_page.dart';
 import 'pace_card.dart';
 import 'planner_page.dart';
@@ -127,6 +128,9 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'insights') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InsightsPage()));
               }
+              if (v == 'report') {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MonthlyReportPage()));
+              }
               if (v == 'analysis') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnalysisPage()));
               }
@@ -147,6 +151,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
               const PopupMenuItem(value: 'insights', child: Text('Insights')),
+              const PopupMenuItem(value: 'report', child: Text('Monthly report')),
               const PopupMenuItem(value: 'planner', child: Text('Plan ahead')),
               const PopupMenuItem(value: 'analysis', child: Text('Analysis and budgets')),
               const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
