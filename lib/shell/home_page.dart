@@ -304,7 +304,7 @@ class _HomePageState extends State<HomePage> {
       builder: (context, showToday) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 10),
+            const SizedBox(height: 8),
           if (greet) ...[
             ClockBuilder(
               builder: (context, now) => Align(
@@ -312,19 +312,19 @@ class _HomePageState extends State<HomePage> {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 330),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
                     decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
                     child: Text(
                       name.isEmpty
                           ? "${greeting(now)} — here's your day and finances."
                           : "${greeting(now)}, $name — here's your day and finances.",
-                      style: TextStyle(fontSize: 15.5, height: 1.38, color: p.ink),
+                      style: TextStyle(fontSize: 15.5, height: 1.35, color: p.ink),
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
           ],
           if (showToday) ...[
             ClockBuilder(
@@ -342,23 +342,8 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
           ],
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 330),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
-                child: Text(
-                  'Ask me to log an expense, plan your day, or open any app.',
-                  style: TextStyle(fontSize: 15, height: 1.38, color: p.ink),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -384,7 +369,22 @@ class _HomePageState extends State<HomePage> {
                 ),
             ],
           ),
-          const SizedBox(height: 96),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 330),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
+                child: Text(
+                  'Ask me to log an expense, plan your day, or open any app.',
+                  style: TextStyle(fontSize: 15, height: 1.35, color: p.ink),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 140),
         ],
       ),
     );
@@ -425,6 +425,7 @@ class _HomePageState extends State<HomePage> {
             SafeArea(
               bottom: false,
               child: ListView(
+                cacheExtent: 1400,
                 padding: EdgeInsets.fromLTRB(16, 12, 16, askBottom + homeAskHeight + 16),
                 children: [
                   ContentWidth(
@@ -902,7 +903,7 @@ class _MuseListRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(
           children: [
             Container(
