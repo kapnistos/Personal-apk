@@ -601,6 +601,7 @@ class _Alerts extends StatelessWidget {
     MoneyAlertKind.bill => Icons.event_rounded,
     MoneyAlertKind.budget => Icons.pie_chart_outline_rounded,
     MoneyAlertKind.change => Icons.sync_alt_rounded,
+    MoneyAlertKind.trial => Icons.hourglass_bottom_rounded,
   };
 
   @override
@@ -799,7 +800,12 @@ class _AlertSettingsSheetState extends State<_AlertSettingsSheet> {
               amount(_large, 'Large from', _s.large),
               toggle('Low balance', 'An account drops below an amount', _s.low, (x) => _s.copyWith(low: x)),
               amount(_low, 'Low below', _s.low),
-              toggle('Bills due tomorrow', 'The day before a payment leaves', _s.bills, (x) => _s.copyWith(bills: x)),
+              toggle(
+                'Bills due tomorrow',
+                'The day before a payment leaves, and before a free trial ends',
+                _s.bills,
+                (x) => _s.copyWith(bills: x),
+              ),
               toggle('Budgets', 'At 80% and when a budget is used up', _s.budgets, (x) => _s.copyWith(budgets: x)),
               toggle(
                 'Price changes',
