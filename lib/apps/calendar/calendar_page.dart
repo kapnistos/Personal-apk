@@ -28,7 +28,10 @@ extension on CalView {
 }
 
 class CalendarPage extends StatefulWidget {
-  const CalendarPage({super.key});
+  const CalendarPage({super.key, this.initialDay});
+
+  /// Opens on this day instead of today, as Search does for an event.
+  final DateTime? initialDay;
 
   @override
   State<CalendarPage> createState() => _CalendarPageState();
@@ -38,6 +41,14 @@ class _CalendarPageState extends State<CalendarPage> {
   CalView? _view;
   DateTime _anchor = dateOnly(DateTime.now());
   DateTime _selected = dateOnly(DateTime.now());
+
+  @override
+  void initState() {
+    super.initState();
+    final day = widget.initialDay;
+    // Every view's range is worked out from the anchor, so the day itself works as one for each of them.
+    if (day != null) _selected = _anchor = _base = dateOnly(day);
+  }
 
   bool _wide(BuildContext context) => MediaQuery.sizeOf(context).width >= 900;
 
