@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/finance/forecast.dart';
+import '../../core/finance/splits_store.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -31,6 +32,7 @@ import 'net_worth_page.dart';
 import 'pace_card.dart';
 import 'planner_page.dart';
 import 'savings_page.dart';
+import 'splits_page.dart';
 import 'transactions_page.dart';
 import 'year_page.dart';
 import 'subscriptions_page.dart';
@@ -147,6 +149,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'budget') editSpendTarget(context);
               if (v == 'ai') openAgentWith(context, AgentPrompts.explainMonth);
               if (v == 'planner') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage()));
+              if (v == 'splits') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SplitsPage()));
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
@@ -155,6 +158,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               const PopupMenuItem(value: 'planner', child: Text('Plan ahead')),
               const PopupMenuItem(value: 'analysis', child: Text('Analysis and budgets')),
               const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
+              const PopupMenuItem(value: 'splits', child: Text('Shared expenses')),
               if (context.settings.aiEnabled) const PopupMenuItem(value: 'ai', child: Text('Explain my month')),
               const PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
               const PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
@@ -1421,15 +1425,19 @@ class EntryTile extends StatelessWidget {
         child: Icon(info.icon, size: 20, color: Colors.white),
       ),
       title: Text(entry.note.isEmpty ? entry.category : entry.note, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        [
-          if (entry.note.isNotEmpty) entry.category,
-          if (entry.kind != EntryKind.expense) entry.kind.label,
-          if (entry.account.isNotEmpty) entry.account,
-        ].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: p.muted, fontSize: 13.5),
+      subtitle: ValueListenableBuilder(
+        valueListenable: SplitsStore.of(context.db).byEntryId,
+        builder: (context, splits, _) => Text(
+          [
+            if (splits[entry.id] case final split?) 'Split · your share ${money(split.shareOf('me'), currency)}',
+            if (entry.note.isNotEmpty) entry.category,
+            if (entry.kind != EntryKind.expense) entry.kind.label,
+            if (entry.account.isNotEmpty) entry.account,
+          ].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: p.muted, fontSize: 13.5),
+        ),
       ),
       trailing: Text(
         money(sign * entry.amountCents, currency, signed: sign != 0),
@@ -1647,6 +1655,12 @@ class _EntryEditorState extends State<_EntryEditor> {
                     label: const Text('Delete'),
                   ),
                 const Spacer(),
+                if (widget.entry != null && _kind == EntryKind.expense)
+                  TextButton.icon(
+                    onPressed: () => openSplitSheet(context, entry: widget.entry),
+                    icon: const Icon(Icons.call_split_rounded, size: 18),
+                    label: const Text('Split'),
+                  ),
                 FilledButton(onPressed: _save, child: Text(widget.entry == null ? 'Add' : 'Save')),
               ],
             ),
