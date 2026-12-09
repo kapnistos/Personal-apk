@@ -60,7 +60,10 @@ void main() {
       expect(selected(tester), 0);
 
       // Wallet is off the bar: tapping Monthly spending opens the Spending sheet, and Open in Wallet opens Wallet as a page.
-      final cell = find.descendant(of: find.byType(AiChatPage), matching: find.textContaining(RegExp('Spent|To spend')));
+      final cell = find.descendant(
+        of: find.byType(AiChatPage),
+        matching: find.textContaining(RegExp('Spent|To spend')),
+      );
       await tester.ensureVisible(cell.first);
       await tester.pump();
       await tester.tap(cell.first);
@@ -134,30 +137,40 @@ void main() {
     phone(tester);
     await pumpWithDb(
       tester,
-      (db, s) => Hub(db: db, settings: s, child: MaterialApp(home: HomePage(onOpenTab: (_) {}))),
+      (db, s) => Hub(
+        db: db,
+        settings: s,
+        child: MaterialApp(home: HomePage(onOpenTab: (_) {})),
+      ),
       (_) async {
         await settle(tester);
         expect(find.byType(AppGrid), findsOneWidget);
         final s = tester.element(find.byType(HomePage)).getInheritedWidgetOfExactType<Hub>()!.settings;
-      await tester.runAsync(() => setHomeShows(s, 'apps', false));
-      await tester.runAsync(() => setHomeShows(s, 'today', false));
-      await settle(tester);
-      expect(find.byType(AppGrid), findsNothing);
-      expect(find.textContaining(RegExp('Spent|To spend')), findsNothing);
-      await tester.runAsync(() => setHomeShows(s, 'apps', true));
-      await tester.runAsync(() => s.setRaw(homeAppGroupsKey, 'off'));
-      await settle(tester);
-      expect(find.byType(AppGrid), findsOneWidget);
-      expect(find.text('Plan'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        await tester.runAsync(() => setHomeShows(s, 'apps', false));
+        await tester.runAsync(() => setHomeShows(s, 'today', false));
+        await settle(tester);
+        expect(find.byType(AppGrid), findsNothing);
+        expect(find.textContaining(RegExp('Spent|To spend')), findsNothing);
+        await tester.runAsync(() => setHomeShows(s, 'apps', true));
+        await tester.runAsync(() => s.setRaw(homeAppGroupsKey, 'off'));
+        await settle(tester);
+        expect(find.byType(AppGrid), findsOneWidget);
+        expect(find.text('Plan'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   testWidgets('Me shows the new options, and a larger text size scales text app-wide', (tester) async {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
       await settle(tester);
+      // The mascot opens Ember's page; All settings is under its last tab.
       await tester.tap(find.descendant(of: find.byType(AiChatPage), matching: find.byType(CircleAvatar)).first);
+      await settle(tester, 800);
+      await tester.tap(find.byTooltip('More settings'));
+      await settle(tester);
+      await tester.tap(find.text('All settings'));
       await settle(tester, 800);
       expect(find.byType(MePage), findsOneWidget);
       await tester.tap(find.text('Largest'));

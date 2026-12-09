@@ -13,6 +13,7 @@ import '../apps/research/research_page.dart';
 import '../apps/wallet/wallet_page.dart';
 import '../core/diagnostics.dart';
 import '../core/settings.dart';
+import '../core/glass.dart';
 import '../core/theme.dart';
 import 'apps_page.dart';
 import 'customize.dart';
@@ -412,43 +413,24 @@ class _FloatingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
     final narrow = MediaQuery.sizeOf(context).width < 360;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: navBarMargin),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 16),
-        child: Container(
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: chromeBorder),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: dark ? 0.34 : 0.06),
-                blurRadius: 20,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          // A solid pill, no backdrop blur: the fill is opaque, so a blur showed nothing and cost a pass on
-          // every scrolled frame.
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 6),
-              child: LayoutBuilder(
-                builder: (context, box) => box.maxWidth < 312
-                    ? FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.center,
-                        child: SizedBox(width: 312, child: child),
-                      )
-                    : child,
-              ),
+        // See-through glass, like Home's top buttons and message bar: the page runs on beneath it.
+        child: Glass(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 6),
+            child: LayoutBuilder(
+              builder: (context, box) => box.maxWidth < 312
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.center,
+                      child: SizedBox(width: 312, child: child),
+                    )
+                  : child,
             ),
           ),
         ),

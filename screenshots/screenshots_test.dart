@@ -40,6 +40,7 @@ import 'package:hub/core/format.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/core/theme.dart';
 import 'package:hub/main.dart';
+import 'package:hub/shell/ember_sheet.dart';
 import 'package:hub/shell/me_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -604,6 +605,7 @@ void main() {
     'shopping': () => const ListsPage(initial: ListsView.shopping),
     'dashboard': null,
     'menu': null,
+    'ember': () => const EmberSheet(),
     'search': () => const SearchPage(initialQuery: 'rent'),
     'lock': () => PinEntry(
       title: 'Ember is locked',
@@ -632,7 +634,6 @@ void main() {
     for (final dark in [false, true]) {
       for (final e in shots.entries) {
         if (device == 'desktop' && !['home', 'calendar', 'wallet', 'weather'].contains(e.key)) continue;
-        if (e.key == 'menu' && dark) continue;
         if (e.key == 'dashboard' && device == 'desktop') continue;
         if (dark &&
             ![
@@ -653,6 +654,8 @@ void main() {
               'savings',
               'lock',
               'search',
+              'menu',
+              'ember',
             ].contains(e.key)) {
           continue;
         }
