@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../apps/research/research_file_sync.dart';
 import 'db/database.dart';
 import 'edition.dart';
 import 'format.dart';
@@ -16,7 +17,14 @@ const _skipSettings = {'news.cache', 'ai.openrouter.models'};
 
 /// Everything in the database as JSON: every table, every row, including the
 /// sync ids, so a restored row is the same row on every device.
-Future<Map<String, dynamic>> exportBackup(AppDatabase db) async {
+///
+/// With [withFiles] (the person's own Export), the research files (test
+/// attachments, curves, PDFs) come along as `researchFiles`, so the file alone
+/// rebuilds everything on a new device. The automatic daily and safety copies
+/// leave them out: the files sit untouched in their own folder, which nothing
+/// ever empties, so copying gigabytes of PDFs into every one of those copies
+/// would only fill the disk.
+Future<Map<String, dynamic>> exportBackup(AppDatabase db, {bool withFiles = false}) async {
   final tables = await db
       .customSelect("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .get();
@@ -31,10 +39,17 @@ Future<Map<String, dynamic>> exportBackup(AppDatabase db) async {
     ];
   }
   // 'Hub' is the app's old name. It stays the file marker so Hub and Ember can read each other's backups.
-  return {'app': 'Hub', 'version': db.schemaVersion, 'createdAt': DateTime.now().toIso8601String(), 'tables': out};
+  return {
+    'app': 'Hub',
+    'version': db.schemaVersion,
+    'createdAt': DateTime.now().toIso8601String(),
+    'tables': out,
+    if (withFiles) 'researchFiles': await researchFilesForBackup(db),
+  };
 }
 
-Future<String> backupJson(AppDatabase db) async => jsonEncode(await exportBackup(db));
+Future<String> backupJson(AppDatabase db, {bool withFiles = false}) async =>
+    jsonEncode(await exportBackup(db, withFiles: withFiles));
 
 /// Puts every row from a backup back. Rows with the same id are replaced by the
 /// backup's version; everything else already in the app stays. Returns the rows restored.
@@ -86,6 +101,7 @@ Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) a
   // Drift's streams don't see raw SQL writes; tell them everything changed.
   db.notifyUpdates({for (final t in db.allTables) TableUpdate.onTable(t)});
   await checkImportedApps(db);
+  await restoreResearchFiles(data['researchFiles']);
   return count;
 }
 
@@ -180,6 +196,7 @@ Future<int> mergeBackup(AppDatabase db, String json) async {
   });
   db.notifyUpdates({for (final t in db.allTables) TableUpdate.onTable(t)});
   await checkImportedApps(db);
+  await restoreResearchFiles(data['researchFiles']);
   return count;
 }
 

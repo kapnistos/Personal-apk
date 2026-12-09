@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import '../../shell/shell.dart' show aboveBar;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -12,9 +12,11 @@ import '../../core/reminders.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../shell/shell.dart' show aboveBar;
 import '../calendar/calendar_model.dart';
 import '../calendar/calendar_page.dart' show EventRow;
 import '../calendar/event_editor.dart';
+import '../calendar/feed_sync.dart';
 import '../todo/todo_page.dart';
 import '../research/research_page.dart';
 import 'space_model.dart';
@@ -59,8 +61,11 @@ class SpaceLauncher extends StatelessWidget {
 }
 
 class SpacePage extends StatelessWidget {
-  const SpacePage({super.key, required this.spaceId});
+  const SpacePage({super.key, required this.spaceId, this.showItemId});
   final int spaceId;
+
+  /// A saved item to scroll to and mark, as Search does when you tap one.
+  final int? showItemId;
 
   @override
   Widget build(BuildContext context) {
@@ -91,48 +96,73 @@ class SpacePage extends StatelessWidget {
               child: const Icon(Icons.add_rounded),
             ),
           ),
-          body: ListView(
-            // Room for the floating button (56 + its 16 margin) and the gesture bar, so the last rows, such
-            // as the Worked / Off / Holiday / Sick counts, can scroll clear of it.
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 120 + MediaQuery.paddingOf(context).bottom),
-            children: [
-              // The work log is what a job page is mostly for, so it comes first there.
-              if (space.icon == 'work') ...[ContentWidth(child: WorkLogCard(color: color)), const SizedBox(height: 12)],
-              if (space.icon == 'science') ...[
-                ContentWidth(
-                  child: Card(
-                    child: Press(
-                      child: ListTile(
-                        leading: Icon(Icons.biotech_rounded, color: color),
-                        title: const Text('Research', style: TextStyle(fontFamily: display, fontSize: 17)),
-                        subtitle: const Text('Plan, testing plan, results, annealing, papers, notes, next steps'),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () =>
-                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResearchPage())),
+          body: RefreshIndicator(
+            onRefresh: () => _refresh(context, space),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              // Saved sits last; built ahead of time so it can be scrolled to.
+              scrollCacheExtent: showItemId == null ? null : const ScrollCacheExtent.pixels(100000),
+              // Room for the floating button (56 + its 16 margin) and the gesture bar, so the last rows, such
+              // as the Worked / Off / Holiday / Sick counts, can scroll clear of it.
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 120 + MediaQuery.paddingOf(context).bottom),
+              children: [
+                // The work log is what a job page is mostly for, so it comes first there.
+                if (space.icon == 'work') ...[
+                  ContentWidth(child: WorkLogCard(color: color)),
+                  const SizedBox(height: 12),
+                ],
+                if (space.icon == 'science') ...[
+                  ContentWidth(
+                    child: Card(
+                      child: Press(
+                        child: ListTile(
+                          leading: Icon(Icons.biotech_rounded, color: color),
+                          title: const Text('Research', style: TextStyle(fontFamily: display, fontSize: 17)),
+                          subtitle: const Text('Plan, testing plan, results, annealing, papers, notes, next steps'),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () =>
+                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResearchPage())),
+                        ),
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                ],
+                ContentWidth(
+                  child: _UpcomingDates(space: space, title: words.dates),
                 ),
                 const SizedBox(height: 12),
+                ContentWidth(
+                  child: _Meetings(space: space, title: words.meetings),
+                ),
+                const SizedBox(height: 12),
+                ContentWidth(
+                  child: _Plan(space: space, words: words),
+                ),
+                const SizedBox(height: 12),
+                ContentWidth(
+                  child: _Saved(space: space, showItemId: showItemId),
+                ),
               ],
-              ContentWidth(
-                child: _UpcomingDates(space: space, title: words.dates),
-              ),
-              const SizedBox(height: 12),
-              ContentWidth(
-                child: _Meetings(space: space, title: words.meetings),
-              ),
-              const SizedBox(height: 12),
-              ContentWidth(
-                child: _Plan(space: space, words: words),
-              ),
-              const SizedBox(height: 12),
-              ContentWidth(child: _Saved(space: space)),
-            ],
+            ),
           ),
         );
       },
     );
+  }
+
+  /// Pull to refresh: a space whose calendar is a subscribed feed (a timetable link, say) fetches it again.
+  /// Everything else here is on the phone and already up to date.
+  static Future<void> _refresh(BuildContext context, Space space) async {
+    final db = context.db;
+    final messenger = ScaffoldMessenger.of(context);
+    final cal = (await db.watchCalendars().first).where((c) => c.id == space.calendarId).firstOrNull;
+    if (cal?.icsUrl == null) return;
+    try {
+      await FeedSync.instance.sync(db, cal!);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 
   static void _addMenu(BuildContext context, Space space, SpaceWords words) {
@@ -554,9 +584,32 @@ class _PlanState extends State<_Plan> {
   }
 }
 
-class _Saved extends StatelessWidget {
-  const _Saved({required this.space});
+class _Saved extends StatefulWidget {
+  const _Saved({required this.space, this.showItemId});
   final Space space;
+  final int? showItemId;
+
+  @override
+  State<_Saved> createState() => _SavedState();
+}
+
+class _SavedState extends State<_Saved> {
+  final _shown = GlobalKey();
+  bool _scrolled = false;
+
+  Space get space => widget.space;
+
+  /// Brings the item Search opened into view, once, after the list has laid it out.
+  void _scrollToShown() {
+    if (_scrolled) return;
+    _scrolled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _shown.currentContext;
+      if (c != null && c.mounted) {
+        Scrollable.ensureVisible(c, alignment: 0.3, duration: const Duration(milliseconds: 300));
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -566,6 +619,7 @@ class _Saved extends StatelessWidget {
       stream: db.watchSpaceItems(space.id),
       builder: (context, snap) {
         final items = snap.data ?? const <SpaceItem>[];
+        if (items.any((i) => i.id == widget.showItemId)) _scrollToShown();
         return _Block(
           title: 'Saved',
           onAdd: () => SpacePage._addMenu(context, space, SpaceWords.of(space.icon)),
@@ -587,6 +641,9 @@ class _Saved extends StatelessWidget {
                 },
                 child: Press(
                   child: ListTile(
+                    key: i.id == widget.showItemId ? _shown : null,
+                    // The item Search opened stands out in the space's colour.
+                    tileColor: i.id == widget.showItemId ? Color(space.color).withValues(alpha: 0.12) : null,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                     leading: Icon(switch (i.kind) {
                       'link' => Icons.link_rounded,

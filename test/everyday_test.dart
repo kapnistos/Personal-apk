@@ -1,8 +1,14 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/calendar/calendar_page.dart';
+import 'package:hub/apps/spaces/space_page.dart';
 import 'package:hub/core/automations.dart';
+import 'package:hub/core/db/database.dart';
+import 'package:hub/core/escape_to_close.dart';
 import 'package:hub/core/diagnostics.dart';
 import 'package:hub/core/lock/app_lock.dart';
 import 'package:hub/core/lock/lock_screen.dart';
@@ -205,6 +211,23 @@ void main() {
       await dir.delete(recursive: true);
     });
 
+    test('an error caught while the log is still loading is kept', () async {
+      final dir = await Directory.systemTemp.createTemp('diag');
+      final file = File('${dir.path}/diagnostics.json');
+      final first = Diagnostics(file: () async => file);
+      first.record(StateError('old'), null);
+      await first.load();
+      await first.flush();
+
+      // The app reads the log at the same time as the settings, so an error can arrive first.
+      final d = Diagnostics(file: () async => file);
+      final loading = d.load();
+      d.record(StateError('early'), null);
+      await loading;
+      expect([for (final e in d.errors) e.message], ['Bad state: early', 'Bad state: old']);
+      await dir.delete(recursive: true);
+    });
+
     test('switching the counts off clears them', () async {
       final d = Diagnostics(file: () async => null);
       d.opened('app:news');
@@ -230,6 +253,90 @@ void main() {
         d.opened('app:news');
       }
       expect(goToPlaces(usage: d).first.id, 'app:news');
+    });
+
+    // Search on its own page, with Escape closing pages the way the app sets it up.
+    Widget searchApp(AppDatabase db, AppSettings s) => Hub(
+      db: db,
+      settings: s,
+      child: MaterialApp(
+        builder: (context, child) => EscapeToClose(child: child!),
+        home: const SearchPage(),
+      ),
+    );
+
+    Future<void> search(WidgetTester tester, String q) async {
+      await tester.enterText(find.byType(TextField), q);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    testWidgets('an event opens the Calendar on its day; Escape closes the details, then the Calendar', (tester) async {
+      await pumpWithDb(tester, searchApp, (db) async {
+        await tester.runAsync(() async {
+          final cal = (await db.watchCalendars().first).first;
+          await db.saveEvent(
+            EventsCompanion.insert(
+              calendarId: cal.id,
+              title: 'Dentist checkup',
+              start: DateTime(2025, 3, 14, 10),
+              end: DateTime(2025, 3, 14, 11),
+            ),
+          );
+        });
+        await search(tester, 'dentist');
+        await tester.tap(find.text('Dentist checkup'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byType(CalendarPage), findsOneWidget);
+        // A phone-width calendar opens on the month of the event, not today's.
+        expect(find.text('March 2025'), findsOneWidget);
+        expect(find.byType(BottomSheet), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(CalendarPage), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(CalendarPage), findsNothing);
+        expect(find.byType(SearchPage), findsOneWidget);
+      });
+    });
+
+    testWidgets('a saved item opens its space scrolled to it', (tester) async {
+      // A short phone, so Saved starts below the fold.
+      tester.view.physicalSize = const Size(400, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpWithDb(tester, searchApp, (db) async {
+        final space = await tester.runAsync(() async {
+          final space = (await db.watchSpaces().first).last;
+          await db.saveSpaceItem(
+            SpaceItemsCompanion.insert(spaceId: space.id, kind: 'note', title: const Value('Thesis outline')),
+          );
+          return space;
+        });
+        await search(tester, 'thesis');
+        await tester.tap(find.text('Thesis outline'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 100)));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(SpacePage), findsOneWidget);
+        expect(find.text(space!.name), findsWidgets);
+        await tester.pump(const Duration(milliseconds: 600));
+        // Saved is the last section; the item is brought into view.
+        expect(find.text('Thesis outline').hitTestable(), findsOneWidget);
+        expect(tester.getCenter(find.text('Thesis outline')).dy, lessThan(500));
+      });
     });
   });
 

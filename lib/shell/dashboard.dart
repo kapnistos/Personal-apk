@@ -29,6 +29,7 @@ import '../core/db/database.dart';
 import '../core/format.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
+import '../core/watch_builder.dart';
 import '../core/widgets.dart';
 import 'home_page.dart';
 import 'shortcuts.dart';
@@ -674,11 +675,15 @@ class DashboardState extends State<Dashboard> {
                 SizedBox(
                   key: ValueKey(item.id),
                   width: sizes[item.id] == 'fill' ? c.maxWidth : widthOf(sizes[item.id]!),
-                  child: _slot(
-                    item,
-                    sizes[item.id] == 'fill' ? c.maxWidth : widthOf(sizes[item.id]!),
-                    compact ? 150 : 164,
-                    size: sizes[item.id] == 'fill' ? 's' : sizes[item.id],
+                  // Each widget paints on its own layer, so a ticking clock or a pressed card redraws only itself
+                  // rather than the whole of Home.
+                  child: RepaintBoundary(
+                    child: _slot(
+                      item,
+                      sizes[item.id] == 'fill' ? c.maxWidth : widthOf(sizes[item.id]!),
+                      compact ? 150 : 164,
+                      size: sizes[item.id] == 'fill' ? 's' : sizes[item.id],
+                    ),
                   ),
                 ),
               if (widget.editing)
@@ -1439,12 +1444,13 @@ class _NextEvent extends StatelessWidget {
     final db = context.db;
     final now = DateTime.now();
     final until = addDays(dateOnly(now), 30);
-    return StreamBuilder<List<Calendar>>(
-      stream: db.watchCalendars(),
+    return WatchBuilder<List<Calendar>>(
+      watch: () => db.watchCalendars(),
       builder: (context, cSnap) {
         final cals = {for (final c in cSnap.data ?? const <Calendar>[]) c.id: c};
-        return StreamBuilder<List<Event>>(
-          stream: db.watchEventsBetween(dateOnly(now), until),
+        return WatchBuilder<List<Event>>(
+          watch: () => db.watchEventsBetween(dateOnly(now), until),
+          args: (dateOnly(now), until),
           builder: (context, snap) {
             final list =
                 expand(snap.data ?? const [], cals, dateOnly(now), until)
@@ -1500,8 +1506,8 @@ class _Tasks extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Todo>>(
-      stream: context.db.watchTodos(),
+    return WatchBuilder<List<Todo>>(
+      watch: () => context.db.watchTodos(),
       builder: (context, snap) {
         final now = DateTime.now();
         final open = (snap.data ?? const <Todo>[]).where((t) => !t.done).toList()
@@ -1548,10 +1554,11 @@ class _Money extends StatelessWidget {
     final currency = context.settings.currency;
     final target = int.tryParse(context.settings.raw(spendTargetKey) ?? '');
     final hasTarget = target != null && target > 0;
-    return StreamBuilder<List<Entry>>(
-      stream: context.db.watchEntries(month, DateTime(now.year, now.month + 1)),
-      builder: (context, eSnap) => StreamBuilder<List<Subscription>>(
-        stream: context.db.watchSubscriptions(),
+    return WatchBuilder<List<Entry>>(
+      watch: () => context.db.watchEntries(month, DateTime(now.year, now.month + 1)),
+      args: (month, DateTime(now.year, now.month + 1)),
+      builder: (context, eSnap) => WatchBuilder<List<Subscription>>(
+        watch: () => context.db.watchSubscriptions(),
         builder: (context, sSnap) {
           final entries = eSnap.data ?? const <Entry>[];
           // Same numbers as the Wallet hero: only what has happened so far, bills still due set aside.
@@ -1641,10 +1648,11 @@ class _AccountsSmall extends StatelessWidget {
   Widget build(BuildContext context) {
     final db = context.db;
     final currency = context.settings.currency;
-    return StreamBuilder<List<Account>>(
-      stream: db.watchAccounts(),
-      builder: (context, aSnap) => StreamBuilder<List<Entry>>(
-        stream: db.watchEntries(DateTime(2000), DateTime(2100)),
+    return WatchBuilder<List<Account>>(
+      watch: () => db.watchAccounts(),
+      builder: (context, aSnap) => WatchBuilder<List<Entry>>(
+        watch: () => db.watchEntries(DateTime(2000), DateTime(2100)),
+        args: (DateTime(2000), DateTime(2100)),
         builder: (context, eSnap) {
           final accounts = aSnap.data ?? const <Account>[];
           final entries = eSnap.data ?? const <Entry>[];
@@ -1693,10 +1701,10 @@ class _Savings extends StatelessWidget {
   Widget build(BuildContext context) {
     final db = context.db;
     final currency = context.settings.currency;
-    return StreamBuilder<List<SavingsGoal>>(
-      stream: db.watchGoals(),
-      builder: (context, gSnap) => StreamBuilder<List<SavingsMove>>(
-        stream: db.watchMoves(),
+    return WatchBuilder<List<SavingsGoal>>(
+      watch: () => db.watchGoals(),
+      builder: (context, gSnap) => WatchBuilder<List<SavingsMove>>(
+        watch: () => db.watchMoves(),
         builder: (context, mSnap) {
           final goals = (gSnap.data ?? const <SavingsGoal>[]).where((g) => !g.archived && !isPurchase(g)).toList();
           final moves = mSnap.data ?? const <SavingsMove>[];
@@ -1771,10 +1779,10 @@ class _PurchaseGoals extends StatelessWidget {
   Widget build(BuildContext context) {
     final db = context.db;
     final currency = context.settings.currency;
-    return StreamBuilder<List<SavingsGoal>>(
-      stream: db.watchGoals(),
-      builder: (context, gSnap) => StreamBuilder<List<SavingsMove>>(
-        stream: db.watchMoves(),
+    return WatchBuilder<List<SavingsGoal>>(
+      watch: () => db.watchGoals(),
+      builder: (context, gSnap) => WatchBuilder<List<SavingsMove>>(
+        watch: () => db.watchMoves(),
         builder: (context, mSnap) {
           final moves = mSnap.data ?? const <SavingsMove>[];
           final goals = sortPurchaseGoals(
@@ -1868,8 +1876,8 @@ class _Investing extends StatelessWidget {
   Widget build(BuildContext context) {
     final currency = context.settings.currency;
     final p = Palette.of(context);
-    return StreamBuilder<List<Holding>>(
-      stream: context.db.watchHoldings(),
+    return WatchBuilder<List<Holding>>(
+      watch: () => context.db.watchHoldings(),
       builder: (context, snap) {
         final list = snap.data ?? const <Holding>[];
         final value = list.fold<int>(0, (t, h) => t + holdingValueCents(h));
@@ -1925,8 +1933,8 @@ class _Deadlines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Application>>(
-      stream: context.db.watchApplications(),
+    return WatchBuilder<List<Application>>(
+      watch: () => context.db.watchApplications(),
       builder: (context, snap) {
         final today = dateOnly(DateTime.now());
         final todo =
@@ -1984,8 +1992,9 @@ class _Work extends StatelessWidget {
     final now = DateTime.now();
     final allowance = int.tryParse(context.settings.raw('job.holidayAllowance') ?? '') ?? 25;
     final schedule = WorkSchedule.parse(context.settings.raw(WorkSchedule.key));
-    return StreamBuilder<List<WorkDay>>(
-      stream: context.db.watchWorkDays(DateTime(now.year), DateTime(now.year + 1)),
+    return WatchBuilder<List<WorkDay>>(
+      watch: () => context.db.watchWorkDays(DateTime(now.year), DateTime(now.year + 1)),
+      args: (DateTime(now.year), DateTime(now.year + 1)),
       builder: (context, snap) {
         final all = snap.data ?? const <WorkDay>[];
         final key = AppDatabase.dayKey(now).substring(0, 7);
@@ -2085,14 +2094,15 @@ class _TodaySmall extends StatelessWidget {
     final now = DateTime.now();
     final today = dateOnly(now);
     final tomorrow = addDays(today, 1);
-    return StreamBuilder<List<Calendar>>(
-      stream: db.watchCalendars(),
+    return WatchBuilder<List<Calendar>>(
+      watch: () => db.watchCalendars(),
       builder: (context, cSnap) {
         final cals = {for (final c in cSnap.data ?? const <Calendar>[]) c.id: c};
-        return StreamBuilder<List<Event>>(
-          stream: db.watchEventsBetween(today, tomorrow),
-          builder: (context, eSnap) => StreamBuilder<List<Todo>>(
-            stream: db.watchTodos(),
+        return WatchBuilder<List<Event>>(
+          watch: () => db.watchEventsBetween(today, tomorrow),
+          args: (today, tomorrow),
+          builder: (context, eSnap) => WatchBuilder<List<Todo>>(
+            watch: () => db.watchTodos(),
             builder: (context, tSnap) {
               final events = expand(eSnap.data ?? const [], cals, today, tomorrow);
               final left = events.where((o) => o.allDay || o.end.isAfter(now)).toList();
@@ -2194,8 +2204,8 @@ class _NoteSmall extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return StreamBuilder<List<Note>>(
-      stream: context.db.watchNotes(),
+    return WatchBuilder<List<Note>>(
+      watch: () => context.db.watchNotes(),
       builder: (context, snap) {
         final n = (snap.data ?? const <Note>[]).firstOrNull;
         return Card(
@@ -2251,8 +2261,8 @@ class _Shopping extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<ShoppingItem>>(
-      stream: context.db.watchShopping(),
+    return WatchBuilder<List<ShoppingItem>>(
+      watch: () => context.db.watchShopping(),
       builder: (context, snap) {
         final open = (snap.data ?? const <ShoppingItem>[]).where((i) => !i.done).toList();
         final byStore = <String, int>{};
@@ -2305,10 +2315,11 @@ class _HabitsWidget extends StatelessWidget {
   Widget _buildNow(BuildContext context) {
     final db = context.db;
     final today = dateOnly(DateTime.now());
-    return StreamBuilder<List<Habit>>(
-      stream: db.watchHabits(),
-      builder: (context, hSnap) => StreamBuilder<List<HabitCheck>>(
-        stream: db.watchHabitChecks(addDays(today, -400)),
+    return WatchBuilder<List<Habit>>(
+      watch: () => db.watchHabits(),
+      builder: (context, hSnap) => WatchBuilder<List<HabitCheck>>(
+        watch: () => db.watchHabitChecks(addDays(today, -400)),
+        args: addDays(today, -400),
         builder: (context, cSnap) {
           final habits = hSnap.data ?? const <Habit>[];
           final byHabit = <int, Set<String>>{};
@@ -2580,12 +2591,13 @@ class _MonthView extends StatelessWidget {
     final days = daysBetween(first, next);
     final lead = first.weekday - 1;
     final c = DashAccent.of(context, p.accent);
-    return StreamBuilder<List<Calendar>>(
-      stream: db.watchCalendars(),
+    return WatchBuilder<List<Calendar>>(
+      watch: () => db.watchCalendars(),
       builder: (context, cSnap) {
         final cals = {for (final c in cSnap.data ?? const <Calendar>[]) c.id: c};
-        return StreamBuilder<List<Event>>(
-          stream: db.watchEventsBetween(first, next),
+        return WatchBuilder<List<Event>>(
+          watch: () => db.watchEventsBetween(first, next),
+          args: (first, next),
           builder: (context, snap) {
             final occ = expand(snap.data ?? const [], cals, first, next);
             final dots = <int, Color>{};

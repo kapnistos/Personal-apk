@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../apps/ai/claude_code.dart';
+import '../../apps/research/research_file_sync.dart';
 import '../backup.dart';
 import '../db/database.dart';
 import 'sync_engine.dart';
@@ -130,6 +131,8 @@ class SyncService {
         res.write(jsonEncode(body));
         return;
       }
+      // Research files (attachments, curves, PDFs) travel beside the rows.
+      if (await handleResearchFiles(req)) return;
       res.statusCode = HttpStatus.notFound;
     } catch (e) {
       res.statusCode = HttpStatus.internalServerError;
@@ -253,7 +256,15 @@ class SyncService {
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       await engine.apply((body['changes'] as Map).cast<String, dynamic>());
       await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
-      status.value = 'Synced at ${_hm(DateTime.now())}';
+      // Then the files those rows point at. A file that doesn't make it is tried again next time.
+      final files = await syncResearchFiles(
+        engine.db,
+        (path, [query]) => endpoint(url, path).replace(queryParameters: query),
+        token,
+      );
+      status.value = files.failed == 0
+          ? 'Synced at ${_hm(DateTime.now())}'
+          : 'Synced at ${_hm(DateTime.now())}, ${files.failed} research ${files.failed == 1 ? 'file' : 'files'} still to send';
       failures.value = 0;
     } on SocketException {
       _failed('Server not reachable. Is the laptop on and Tailscale connected?');

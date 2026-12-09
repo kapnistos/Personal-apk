@@ -51,14 +51,26 @@ String relativeTime(DateTime d, {DateTime? now}) {
   return friendlyDay(d, now: n);
 }
 
-String money(int cents, String currency, {bool signed = false}) {
-  final f = NumberFormat.simpleCurrency(name: currency);
+/// Currency formats are slow to build and money is shown on every row of a list, so each one is made once.
+/// The locale is part of the key, so a change of language still shows.
+final _moneyFormats = <(String, String), NumberFormat>{};
+
+NumberFormat _moneyFormat(String currency) =>
+    _moneyFormats[(Intl.getCurrentLocale(), currency)] ??= NumberFormat.simpleCurrency(name: currency);
+
+/// Global privacy flag synced by [AppSettings.hideAmounts]. When true, [money]
+/// masks all formatted amounts as `••••` unless `forceShow: true` is passed.
+bool hideMoneyAmounts = false;
+
+String money(int cents, String currency, {bool signed = false, bool forceShow = false}) {
+  if (hideMoneyAmounts && !forceShow) return '••••';
+  final f = _moneyFormat(currency);
   final text = f.format(cents.abs() / 100);
   if (!signed || cents == 0) return cents < 0 ? '-$text' : text;
   return cents > 0 ? '+$text' : '-$text';
 }
 
-String currencySymbol(String currency) => NumberFormat.simpleCurrency(name: currency).currencySymbol;
+String currencySymbol(String currency) => _moneyFormat(currency).currencySymbol;
 
 /// Parses "12", "12.5", "12,50" or "1.234,56" into cents. Returns null if invalid.
 int? parseMoney(String input) {

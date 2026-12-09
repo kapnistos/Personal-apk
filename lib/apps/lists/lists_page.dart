@@ -34,7 +34,8 @@ class _ListsPageState extends State<ListsPage> {
     if (v == view) return;
     HapticFeedback.selectionClick();
     setState(() => _view = v);
-    context.settings.setRaw(listsViewKey, v.name);
+    // Quiet: only this page cares, and a loud write would redraw every open screen of the app.
+    context.settings.setRaw(listsViewKey, v.name, quiet: true);
   }
 
   @override
