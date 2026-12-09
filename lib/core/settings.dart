@@ -77,6 +77,12 @@ class AppSettings extends ChangeNotifier {
     syncToken = s['syncToken'] ?? '';
   }
 
+  /// Reads everything again after the database changed under the app (an import), and redraws.
+  Future<void> reload() async {
+    await load();
+    notifyListeners();
+  }
+
   Future<void> setSync({required String mode, String? url, String? token}) async {
     syncMode = mode;
     if (url != null) syncUrl = url.trim();
