@@ -62,6 +62,12 @@ function toolNames(result: Record<string, unknown>): string[] {
   return names;
 }
 
+/** How long one question may take before the answer is given up on, in ms. */
+export function answerTimeoutMs(): number {
+  const set = Number(process.env.MASTRA_TIMEOUT_MS ?? '');
+  return Number.isFinite(set) && set > 0 ? set : 120_000;
+}
+
 /**
  * Answers one request: the agent reads Ember's database with its tools and
  * proposes changes, which come back as cards the app shows for the user to tap.
@@ -87,10 +93,29 @@ export async function runAgent(
     tools: emberTools(db, proposals, blocks, currency),
   });
 
-  const result = (await agent.generate(
-    messages as unknown as Parameters<typeof agent.generate>[0],
-    { maxSteps: 8 },
-  )) as unknown as Record<string, unknown>;
+  // A model that never comes back must not hold the one slot the service has: the
+  // question is dropped, the phone is told, and the next question gets through.
+  const stop = new AbortController();
+  const late = 'The agent took too long and the question was given up on. Ask again.';
+  const timer = setTimeout(() => stop.abort(), answerTimeoutMs());
+  // The race is what guarantees an answer: a provider that ignores the abort would
+  // otherwise keep the service busy forever.
+  const giveUp = new Promise<never>((_, fail) => setTimeout(() => fail(new Error(late)), answerTimeoutMs()));
+  let result: Record<string, unknown>;
+  try {
+    result = (await Promise.race([
+      agent.generate(messages as unknown as Parameters<typeof agent.generate>[0], {
+        maxSteps: 8,
+        abortSignal: stop.signal,
+      }),
+      giveUp,
+    ])) as unknown as Record<string, unknown>;
+  } catch (e) {
+    if (stop.signal.aborted) throw new Error(late);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 
   const { input, output } = tokens(result.usage);
   return {

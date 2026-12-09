@@ -84,6 +84,7 @@ flutter:
 
   assets:
     - assets/icon/mark.png
+    - assets/demo/hub.sqlite
 
   # Inter (SIL Open Font License) so Windows and Android look the same. The app's only family.
   fonts:

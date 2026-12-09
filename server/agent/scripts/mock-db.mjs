@@ -19,13 +19,19 @@ if (!file) {
 const db = new Database(file);
 db.pragma('journal_mode = WAL');
 
-// A demo file is rebuilt, never appended to: drop what an earlier run wrote.
-for (const t of [
+// A demo file is rebuilt, never appended to: drop what an earlier run wrote. When the
+// file already carries the app's own schema (`test/demo_db_build_test.dart` writes one),
+// its tables are emptied instead and that schema is kept, so the file the app opens is
+// the real one.
+const tables = [
   'calendars', 'events', 'todos', 'spaces', 'space_items', 'entries', 'subscriptions', 'budgets',
   'accounts', 'savings_goals', 'savings_moves', 'holdings', 'notes', 'habits', 'habit_checks',
   'shopping_items', 'work_days', 'applications', 'settings',
-]) {
-  db.exec(`DROP TABLE IF EXISTS ${t}`);
+];
+const appSchema =
+  db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'research_items'").get().n > 0;
+for (const t of tables) {
+  db.exec(appSchema ? `DELETE FROM ${t}` : `DROP TABLE IF EXISTS ${t}`);
 }
 
 const now = new Date();
@@ -39,7 +45,7 @@ const shift = (n) => {
 };
 const today = day(now);
 
-db.exec(`
+if (!appSchema) db.exec(`
 CREATE TABLE calendars (id INTEGER PRIMARY KEY, name TEXT NOT NULL, color INTEGER, visible INTEGER NOT NULL DEFAULT 1, ics_url TEXT, synced_at INTEGER);
 CREATE TABLE events (id INTEGER PRIMARY KEY, calendar_id INTEGER, title TEXT NOT NULL, location TEXT DEFAULT '', notes TEXT DEFAULT '', start INTEGER NOT NULL, end INTEGER NOT NULL, all_day INTEGER DEFAULT 0, repeat TEXT DEFAULT 'none', remind_minutes INTEGER, uid TEXT);
 CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL, details TEXT DEFAULT '', due INTEGER, done INTEGER DEFAULT 0, important INTEGER DEFAULT 0, remind_at INTEGER, created_at INTEGER, completed_at INTEGER, repeat TEXT DEFAULT 'none', space_id INTEGER, repeat_day INTEGER);
@@ -77,19 +83,19 @@ for (let n = -7; n <= 21; n++) {
   const wd = d.getDay();
   if ((wd === 1 || wd === 3) && n <= 14) {
     ins(
-      "INSERT INTO events (calendar_id, title, location, start, end, repeat) VALUES (2, 'Software design lecture', 'Auditorium 4', ?, ?, 'weekly')",
+      "INSERT INTO events (calendar_id, title, location, start, end) VALUES (2, 'Software design lecture', 'Auditorium 4', ?, ?)",
       at(d, 8, 45),
       at(d, 10, 30),
     );
     ins(
-      "INSERT INTO events (calendar_id, title, start, end, repeat) VALUES (2, 'Statistics tutorial', ?, ?, 'weekly')",
+      "INSERT INTO events (calendar_id, title, start, end) VALUES (2, 'Statistics tutorial', ?, ?)",
       at(d, 13, 30),
       at(d, 15, 15),
     );
   }
   if (wd === 5) {
     ins(
-      "INSERT INTO events (calendar_id, title, start, end, repeat) VALUES (3, 'Shift at the lab', ?, ?, 'weekly')",
+      "INSERT INTO events (calendar_id, title, start, end) VALUES (3, 'Shift at the lab', ?, ?)",
       at(d, 17),
       at(d, 21),
     );
@@ -374,6 +380,9 @@ ins(
 );
 ins("INSERT INTO applications (company, role, status) VALUES ('TomTom', 'Data intern', 'wishlist')");
 
+// Everything in one file: a demo database may be copied or shipped as an asset.
+db.pragma('wal_checkpoint(TRUNCATE)');
+db.pragma('journal_mode = delete');
 db.close();
 console.log(`Mock Ember database written to ${file}`);
 console.log(`Today is ${today}; the week runs ${day(shift(-7))} to ${day(shift(21))}.`);

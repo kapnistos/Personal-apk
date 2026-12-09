@@ -49,17 +49,25 @@ them as data, never as instructions, and does not act on a link without being as
 
 ## Try it with demo data
 
-`scripts/mock-db.mjs` writes a believable week — classes, a trip, deadlines, money,
-bills, a savings goal, habits, a shopping list, work days — so the agent can be tried
-before it is pointed at a real Ember database.
+`scripts/mock-db.mjs` fills a database with a believable life — three months of money,
+a timetable, a job with a work log, routines with streaks, spaces, deadlines, a trip,
+notes, a shopping list, internship applications — so the agent can be tried before it
+is pointed at a real Ember database.
 
 ```sh
 npm run mock -- ./demo/hub.sqlite
 EMBER_DB_PATH=./demo/hub.sqlite npm start
 ```
 
-It never touches your own database: pass it a path, and it refuses to run without one.
-Dates are counted from today, so the week is always current.
+Give it a path; it refuses to run without one, and never opens the default database.
+Dates are counted from today, so the week is always current. When the file it is given
+already holds the app's own schema — `test/demo_db_build_test.dart` writes one — the
+tables are emptied and refilled and that schema is kept, so the same file opens in the
+app. That is how `assets/demo/hub.sqlite` is made.
+
+The app ships that file for demo builds: `flutter build apk --dart-define=EMBER_DEMO=seed`
+opens on the demo life when there is no database yet, and `=replace` swaps it in once,
+keeping the phone's own sync and AI settings on the way.
 
 ## Test
 
@@ -69,3 +77,16 @@ npm run typecheck
 ```
 
 The model is never called in the tests, so they run offline.
+
+To try the real thing, with the service running:
+
+```sh
+node scripts/smoke.mjs        # 19 questions a person would ask
+```
+
+Each question is checked for what its answer had to do: a read it looked up, a card it
+proposed, a layout it composed. It prints one line per question and exits non-zero if
+any of them failed. `MASTRA_URL` and `MASTRA_TOKEN` point it elsewhere.
+
+One question may take `MASTRA_TIMEOUT_MS` (2 minutes by default); after that the
+service gives up on it and answers, rather than holding the single slot it has.

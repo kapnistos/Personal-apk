@@ -16,6 +16,7 @@ import 'apps/wallet/wallet_page.dart';
 import 'core/automations.dart';
 import 'core/backup.dart';
 import 'core/db/database.dart';
+import 'core/db/demo_seed.dart';
 import 'core/diagnostics.dart';
 import 'core/finance/bank_link.dart';
 import 'core/lock/app_lock.dart';
@@ -35,6 +36,8 @@ Future<void> main() async {
   final diag = Diagnostics.instance;
   await diag.load();
   diag.install();
+  // The demo build opens on a made-up life the first time; a real build does nothing here.
+  await seedDemoDatabase().catchError((Object e, StackTrace s) => diag.record(e, s, where: 'demo'));
   final db = AppDatabase();
   final settings = AppSettings(db);
   // The settings and the lock read at the same time; both are small.
