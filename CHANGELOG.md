@@ -4,6 +4,9 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Privacy: one-tap hide amounts
+- **Hide financial amounts**: tap the eye button in Wallet or the **Hide amounts** item in the navigation menu (also in Me → Privacy) to mask all balances, transactions, budgets, holdings and cash numbers as `••••`.
+
 ### Research: files that follow you, and an overview with charts
 - **Attachments and PDFs sync**: test attachments, raw curves and the PDF library now travel between your devices
   through the laptop, like the rest of your data. After each sync a device sends the laptop the files it lacks and

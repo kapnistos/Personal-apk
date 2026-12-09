@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -53,6 +54,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final hidden = context.settings.hideAmounts;
     // Spending has its own round Add button at the top of the page.
     final fab = switch (_tabs.index) {
       0 => null,
@@ -96,6 +98,19 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
           style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.3),
         ),
         actions: [
+          IconButton(
+            tooltip: hidden ? 'Show amounts' : 'Hide amounts',
+            style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(48, 48)),
+            icon: Icon(
+              hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+              color: hidden ? p.accent : p.ink,
+            ),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              context.settings.setHideAmounts(!hidden);
+            },
+          ),
+          const SizedBox(width: 8),
           PopupMenuButton<String>(
             tooltip: 'More',
             style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(48, 48)),

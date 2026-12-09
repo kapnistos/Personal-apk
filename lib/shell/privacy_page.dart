@@ -95,6 +95,18 @@ class PrivacySection extends StatelessWidget {
             ),
           ],
           SwitchListTile(
+            secondary: RowIcon(s.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            title: const Text('Hide financial amounts'),
+            subtitle: Text(
+              s.hideAmounts
+                  ? 'Balances and transactions are masked as ••••'
+                  : 'Mask balances and transactions as ••••',
+              style: TextStyle(color: p.muted),
+            ),
+            value: s.hideAmounts,
+            onChanged: s.setHideAmounts,
+          ),
+          SwitchListTile(
             secondary: const RowIcon(Icons.auto_awesome_outlined),
             title: const Text('AI help'),
             subtitle: Text(

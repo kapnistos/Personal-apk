@@ -58,7 +58,12 @@ final _moneyFormats = <(String, String), NumberFormat>{};
 NumberFormat _moneyFormat(String currency) =>
     _moneyFormats[(Intl.getCurrentLocale(), currency)] ??= NumberFormat.simpleCurrency(name: currency);
 
-String money(int cents, String currency, {bool signed = false}) {
+/// Global privacy flag synced by [AppSettings.hideAmounts]. When true, [money]
+/// masks all formatted amounts as `••••` unless `forceShow: true` is passed.
+bool hideMoneyAmounts = false;
+
+String money(int cents, String currency, {bool signed = false, bool forceShow = false}) {
+  if (hideMoneyAmounts && !forceShow) return '••••';
   final f = _moneyFormat(currency);
   final text = f.format(cents.abs() / 100);
   if (!signed || cents == 0) return cents < 0 ? '-$text' : text;
