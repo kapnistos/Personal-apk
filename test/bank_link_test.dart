@@ -171,4 +171,27 @@ void main() {
     expect(abn.connectionId, isNull);
     expect((await db.select(db.entries).get()).where((e) => e.source == 'enablebanking'), hasLength(2));
   });
+
+  test('the return address must match what the Enable Banking application lists', () {
+    const url = BankLinker.redirectUrl;
+    expect(BankLinker.pickRedirect(const []), url);
+    expect(BankLinker.pickRedirect(const ['https://localhost:8789/eb-callback', url]), url);
+    expect(BankLinker.pickRedirect(const ['$url/']), '$url/');
+    expect(
+      () => BankLinker.pickRedirect(const ['https://kapnistos.github.io/personal-apk/eb-callback']),
+      throwsA(isA<BankException>().having((e) => e.message, 'message', contains('capital P'))),
+    );
+    expect(
+      () => BankLinker.pickRedirect(const ['https://example.org/back']),
+      throwsA(isA<BankException>().having((e) => e.message, 'message', contains(url))),
+    );
+  });
+
+  test('checking the setup without a key says what to do', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final checks = await BankLinker(db, secrets: FinanceSecrets(MemorySecretStore())).checkSetup();
+    expect(checks.single.$1, isFalse);
+    expect(checks.single.$2, contains('Enable Banking key'));
+  });
 }

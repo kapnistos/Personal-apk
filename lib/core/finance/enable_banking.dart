@@ -79,6 +79,9 @@ class EnableBanking implements BankProvider {
       (429, _) || (_, 'ASPSP_RATE_LIMIT_EXCEEDED') =>
         'The bank allows only a few refreshes a day without you. It will be tried again later.',
       (401, _) => 'Enable Banking did not accept the application id or key.',
+      (400 || 422, _) when res.body.toLowerCase().contains('redirect') =>
+        'Enable Banking does not accept the return address. Add https://kapnistos.github.io/Personal-apk/eb-callback '
+            'under Redirect URLs of your application in the Control Panel.',
       (403, _) when res.body.toLowerCase().contains('not active') =>
         'The Enable Banking application is not active yet. Link your accounts in its Control Panel.',
       _ => 'Enable Banking answered with an error (HTTP ${res.statusCode}${code == null ? '' : ', $code'}).',

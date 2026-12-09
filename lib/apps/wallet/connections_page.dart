@@ -160,6 +160,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                                 await _load();
                               }
                             : null,
+                        onCheck: _hasEb == true ? () => _checkBankSetup(context, _secrets) : null,
                       ),
                       for (final b in banks) ...[
                         const Divider(indent: 64),
@@ -261,6 +262,7 @@ class _LinkTile extends StatelessWidget {
     this.action,
     this.onAction,
     this.onRemove,
+    this.onCheck,
   });
 
   final String name;
@@ -271,6 +273,7 @@ class _LinkTile extends StatelessWidget {
   final String? action;
   final VoidCallback? onAction;
   final VoidCallback? onRemove;
+  final VoidCallback? onCheck;
 
   @override
   Widget build(BuildContext context) {
@@ -290,8 +293,13 @@ class _LinkTile extends StatelessWidget {
           ? PopupMenuButton<String>(
               tooltip: 'Key options',
               icon: const Icon(Icons.more_horiz_rounded),
-              onSelected: (v) => v == 'remove' ? onRemove!() : onAction?.call(),
+              onSelected: (v) => switch (v) {
+                'remove' => onRemove!(),
+                'check' => onCheck?.call(),
+                _ => onAction?.call(),
+              },
               itemBuilder: (_) => [
+                if (onCheck != null) const PopupMenuItem(value: 'check', child: Text('Check setup')),
                 PopupMenuItem(value: 'change', child: Text(action ?? 'Change key')),
                 const PopupMenuItem(value: 'remove', child: Text('Remove key from this device')),
               ],
@@ -348,6 +356,53 @@ class _BankTile extends StatelessWidget {
             ),
     );
   }
+}
+
+/// Runs [BankLinker.checkSetup] and shows each check as a line with a tick or a cross.
+Future<void> _checkBankSetup(BuildContext context, FinanceSecrets secrets) async {
+  final checks = BankLinker(context.db, secrets: secrets).checkSetup();
+  await showDialog<void>(
+    context: context,
+    builder: (d) {
+      final p = Palette.of(d);
+      return AlertDialog(
+        title: const Text('Bank setup'),
+        content: FutureBuilder<List<(bool, String)>>(
+          future: checks,
+          builder: (d, snap) {
+            if (!snap.hasData) {
+              return const SizedBox(height: 64, child: Center(child: CircularProgressIndicator()));
+            }
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (ok, text) in snap.data!)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            ok ? Icons.check_rounded : Icons.close_rounded,
+                            size: 18,
+                            color: ok ? p.accent : p.danger,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(child: SelectableText(text, style: const TextStyle(height: 1.35))),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Close'))],
+      );
+    },
+  );
 }
 
 /// Picks a bank, opens its consent page, and waits for the approval to come back: by itself on a
@@ -567,7 +622,8 @@ class _WaitForBankState extends State<_WaitForBank> {
         children: [
           const Text(
             'Your browser opened your bank. Approve read-only access there. On a phone, Ember opens again by '
-            'itself. On a computer, copy the code the last page shows and paste it here.',
+            'itself. On a computer, copy the code the last page shows and paste it here. If that page shows an '
+            'error instead, copy the whole address from the browser\'s address bar and paste that.',
           ),
           const SizedBox(height: 12),
           TextField(
