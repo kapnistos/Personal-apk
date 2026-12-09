@@ -204,7 +204,7 @@ class _PaceSection extends StatelessWidget {
                 money(data.spent, currency),
                 maxLines: 1,
                 style: const TextStyle(
-                  fontFamily: serif,
+                  fontFamily: 'Inter',
                   fontSize: 30,
                   fontWeight: FontWeight.w500,
                   letterSpacing: -0.5,
@@ -646,7 +646,7 @@ class _Donut extends StatelessWidget {
                         centre,
                         maxLines: 1,
                         style: const TextStyle(
-                          fontFamily: serif,
+                          fontFamily: 'Inter',
                           fontSize: 20,
                           fontWeight: FontWeight.w500,
                           fontFeatures: _tabular,
@@ -742,7 +742,7 @@ class _CalendarSection extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
                   child: Text(
                     DateFormat('EEEE d MMMM').format(date),
-                    style: const TextStyle(fontFamily: serif, fontSize: 21, fontWeight: FontWeight.w500),
+                    style: const TextStyle(fontFamily: 'Inter', fontSize: 21, fontWeight: FontWeight.w500),
                   ),
                 ),
                 Padding(

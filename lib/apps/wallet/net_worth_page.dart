@@ -585,7 +585,7 @@ class _NetWorthRowState extends State<NetWorthRow> {
                         money(total, widget.currency),
                         maxLines: 1,
                         style: TextStyle(
-                          fontFamily: serif,
+                          fontFamily: 'Inter',
                           fontSize: 20,
                           fontWeight: FontWeight.w500,
                           color: p.ink,

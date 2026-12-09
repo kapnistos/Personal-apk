@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:flutter/services.dart';
 
 import '../../core/db/database.dart';
@@ -60,6 +61,53 @@ String toggleChecklistLine(String body, int line) {
   if (m == null) return body;
   final ticked = m[2]!.toLowerCase() == 'x';
   lines[line] = '${m[1]}- [${ticked ? ' ' : 'x'}] ${m[3]}';
+  return lines.join('\n');
+}
+
+/// Unticks every checklist item. A "[x]" elsewhere in the text is left alone.
+String untickAll(String body) => [
+  for (final l in body.split('\n'))
+    if (_checkLine.firstMatch(l) case final m? when m[2]!.toLowerCase() == 'x') '${m[1]}- [ ] ${m[3]}' else l,
+].join('\n');
+
+/// The line numbers of the checklist items in [body], top to bottom.
+List<int> checklistLines(String body) => [
+  for (final (i, l) in body.split('\n').indexed)
+    if (_checkLine.hasMatch(l)) i,
+];
+
+/// Moves checklist item [from] to position [to], both counted among the checklist items only. The items trade
+/// places among the lines they already sit on, so headings and other text stay where they are.
+String moveChecklistItem(String body, int from, int to) {
+  final lines = body.split('\n');
+  final slots = checklistLines(body);
+  if (from == to || from < 0 || to < 0 || from >= slots.length || to >= slots.length) return body;
+  final items = [for (final i in slots) lines[i]];
+  items.insert(to, items.removeAt(from));
+  for (var k = 0; k < slots.length; k++) {
+    lines[slots[k]] = items[k];
+  }
+  return lines.join('\n');
+}
+
+/// Moves ticked items below the unticked ones in each run of checklist lines, keeping their order otherwise.
+String moveTickedToBottom(String body) {
+  final lines = body.split('\n');
+  bool ticked(String l) => _checkLine.firstMatch(l)![2]!.toLowerCase() == 'x';
+  var i = 0;
+  while (i < lines.length) {
+    if (!_checkLine.hasMatch(lines[i])) {
+      i++;
+      continue;
+    }
+    var end = i;
+    while (end < lines.length && _checkLine.hasMatch(lines[end])) {
+      end++;
+    }
+    final run = lines.sublist(i, end);
+    lines.replaceRange(i, end, [...run.where((l) => !ticked(l)), ...run.where(ticked)]);
+    i = end;
+  }
   return lines.join('\n');
 }
 
@@ -145,7 +193,7 @@ class _NotesPageState extends State<NotesPage> {
           const SizedBox(width: 4),
         ],
       ),
-      floatingActionButton: Column(
+      floatingActionButton: aboveBar(Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           FloatingActionButton.small(
@@ -162,7 +210,7 @@ class _NotesPageState extends State<NotesPage> {
             child: const Icon(Icons.edit_rounded),
           ),
         ],
-      ),
+      )),
       body: Column(
         children: [
           Padding(
@@ -564,11 +612,16 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   late int? _id = widget.note?.id;
   late bool _pinned = widget.note?.pinned ?? false;
   late int _color = widget.note?.color ?? 0;
-  late final AppDatabase _db;
+  // Not final: didChangeDependencies runs again whenever something the page reads changes (the screen's safe
+  // area when the phone turns, say), and setting a final field twice throws.
+  late AppDatabase _db;
   Timer? _debounce;
   bool _dirty = false;
   bool _deleted = false;
   String _lastBody = '';
+
+  /// Shows the checklist items as rows that can be ticked and dragged, instead of the raw text.
+  bool _checklistView = false;
 
   /// The words as they are in the database, so moving the cursor or opening a note to read it does not count
   /// as an edit (which would move it to the top as "edited just now").
@@ -578,7 +631,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _lastBody = _body.text;
+    _lastBody = _shownBody = _body.text;
+    _shownTitle = _title.text;
     _title.addListener(_changed);
     _body.addListener(_bodyChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -643,9 +697,11 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _changed();
   }
 
-  /// The words the page was last drawn with, so a tap that only moves the cursor doesn't redraw it.
-  late String _shownTitle = _title.text;
-  late String _shownBody = _body.text;
+  /// The words the page was last drawn with, so a tap that only moves the cursor doesn't redraw it. Set in
+  /// initState: a lazy start would take the words of the first change, so that change (Untick all right after
+  /// opening, say) never redrew the page.
+  late String _shownTitle;
+  late String _shownBody;
 
   void _changed() {
     // Controllers also report cursor and selection moves; only a change in the words needs a save.
@@ -715,7 +771,9 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   void _toggleLinePrefix(String prefix) {
     final text = _body.text;
     final at = _body.selection.isValid ? _body.selection.start : text.length;
-    final lineStart = text.lastIndexOf('\n', at - 1 < 0 ? 0 : at - 1) + 1;
+    // At the very start the line starts there too. Looking back from 0 would find a new line that sits right after
+    // the cursor, and the line would end before it starts.
+    final lineStart = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
     final lineEnd = text.indexOf('\n', at) < 0 ? text.length : text.indexOf('\n', at);
     final line = text.substring(lineStart, lineEnd);
     final stripped = line.replaceFirst(RegExp(r'^\s*([-*•] \[( |x|X)\] |[-*•] )'), '');
@@ -727,6 +785,16 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       selection: TextSelection.collapsed(offset: lineStart + next.length),
     );
     _changed();
+  }
+
+  /// Replaces the whole body, as the checklist view and the menu do. The cursor goes to the end.
+  void _setBody(String next) {
+    if (next == _body.text) return;
+    _lastBody = next;
+    _body.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
   }
 
   void _insert(String s) {
@@ -772,6 +840,107 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     navigator.pop();
   }
 
+  /// The note's checklist items as rows: tap one to tick it, drag its handle to move it. The body text is
+  /// rewritten on each change, so switching back to text shows the new order.
+  Widget _checklist(BuildContext context, List<Widget> head) {
+    final p = Palette.of(context);
+    final lines = _body.text.split('\n');
+    final slots = checklistLines(_body.text);
+    final others = lines.length - slots.length - lines.where((l) => l.trim().isEmpty).length;
+    // Keys follow the words, so a row keeps its place in the animation after a drop. Repeated items are counted.
+    final seen = <String, int>{};
+    return ReorderableListView.builder(
+      padding: const EdgeInsets.fromLTRB(20, 4, 8, 48),
+      buildDefaultDragHandles: false,
+      header: Padding(
+        padding: const EdgeInsets.only(right: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ...head,
+            if (others > 0)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Other lines stay where they are. Switch to text to edit them.',
+                  style: TextStyle(color: p.muted, fontSize: 13),
+                ),
+              ),
+          ],
+        ),
+      ),
+      proxyDecorator: (child, _, _) => Material(
+        color: p.surface,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: p.line),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: child,
+      ),
+      // The new position already allows for the dragged row having left its old place.
+      onReorderItem: (from, to) {
+        HapticFeedback.selectionClick();
+        _setBody(moveChecklistItem(_body.text, from, to));
+      },
+      itemCount: slots.length,
+      itemBuilder: (context, k) {
+        final line = lines[slots[k]];
+        final m = _checkLine.firstMatch(line)!;
+        final ticked = m[2]!.toLowerCase() == 'x';
+        final n = seen[line] = (seen[line] ?? 0) + 1;
+        return Row(
+          key: ValueKey('$line#$n'),
+          children: [
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _setBody(toggleChecklistLine(_body.text, slots[k]));
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        checked: ticked,
+                        child: Icon(
+                          ticked ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                          size: 22,
+                          color: ticked ? TileColors.notes : p.muted,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          m[3]!,
+                          style: TextStyle(
+                            fontSize: 16,
+                            height: 1.35,
+                            color: ticked ? p.muted : p.ink,
+                            decoration: ticked ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            ReorderableDragStartListener(
+              index: k,
+              child: Semantics(
+                label: 'Drag to move',
+                child: SizedBox(width: 44, height: 44, child: Icon(Icons.drag_indicator_rounded, color: p.muted)),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -785,9 +954,40 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     final words = RegExp(r'\S+').allMatches(_body.text).length;
     final (done, total) = checklistCount(_body.text);
+    final checklist = _checklistView && total > 0;
+    final head = <Widget>[
+      TextField(
+        controller: _title,
+        autofocus: widget.note == null && widget.startWith.isEmpty,
+        textCapitalization: TextCapitalization.sentences,
+        style: Theme.of(context).textTheme.headlineSmall,
+        decoration: plain.copyWith(hintText: 'Title'),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 4),
+        child: Text(
+          [
+            if (widget.note != null) 'Edited ${relativeTime(widget.note!.updatedAt)}',
+            '$words ${words == 1 ? 'word' : 'words'}',
+            if (total > 0) '$done of $total done',
+          ].join(' · '),
+          style: TextStyle(color: p.muted, fontSize: 13),
+        ),
+      ),
+      const SizedBox(height: 12),
+    ];
     return Scaffold(
       appBar: HubBar(
         actions: [
+          if (total > 0)
+            IconButton(
+              tooltip: checklist ? 'Edit as text' : 'Tick and reorder items',
+              icon: Icon(checklist ? Icons.notes_rounded : Icons.checklist_rtl_rounded),
+              onPressed: () {
+                FocusScope.of(context).unfocus();
+                setState(() => _checklistView = !checklist);
+              },
+            ),
           IconButton(
             tooltip: _pinned ? 'Unpin' : 'Pin',
             icon: Icon(
@@ -810,13 +1010,12 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
                 }
               }
-              if (v == 'untick') {
-                _lastBody = _body.text.replaceAll(RegExp(r'\[(x|X)\]'), '[ ]');
-                _body.text = _lastBody;
-              }
+              if (v == 'untick') _setBody(untickAll(_body.text));
+              if (v == 'ticked') _setBody(moveTickedToBottom(_body.text));
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'copy', child: Text('Copy text')),
+              if (done > 0) const PopupMenuItem(value: 'ticked', child: Text('Move ticked items to the bottom')),
               if (total > 0) const PopupMenuItem(value: 'untick', child: Text('Untick all items')),
               PopupMenuItem(
                 value: 'delete',
@@ -837,40 +1036,24 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         children: [
           Expanded(
             child: ContentWidth(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 48),
-                children: [
-                  TextField(
-                    controller: _title,
-                    autofocus: widget.note == null && widget.startWith.isEmpty,
-                    textCapitalization: TextCapitalization.sentences,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                    decoration: plain.copyWith(hintText: 'Title'),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6, bottom: 4),
-                    child: Text(
-                      [
-                        if (widget.note != null) 'Edited ${relativeTime(widget.note!.updatedAt)}',
-                        '$words ${words == 1 ? 'word' : 'words'}',
-                        if (total > 0) '$done of $total done',
-                      ].join(' · '),
-                      style: TextStyle(color: p.muted, fontSize: 13),
+              child: checklist
+                  ? _checklist(context, head)
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 48),
+                      children: [
+                        ...head,
+                        TextField(
+                          controller: _body,
+                          autofocus: widget.startWith.isNotEmpty,
+                          maxLines: null,
+                          minLines: 12,
+                          keyboardType: TextInputType.multiline,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: const TextStyle(fontSize: 16, height: 1.5),
+                          decoration: plain.copyWith(hintText: 'Start writing'),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _body,
-                    autofocus: widget.startWith.isNotEmpty,
-                    maxLines: null,
-                    minLines: 12,
-                    keyboardType: TextInputType.multiline,
-                    textCapitalization: TextCapitalization.sentences,
-                    style: const TextStyle(fontSize: 16, height: 1.5),
-                    decoration: plain.copyWith(hintText: 'Start writing'),
-                  ),
-                ],
-              ),
             ),
           ),
           Container(
@@ -880,26 +1063,29 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             padding: EdgeInsets.fromLTRB(8, 4, 8, 4 + MediaQuery.paddingOf(context).bottom),
             child: Row(
               children: [
-                IconButton(
-                  tooltip: 'Checklist item',
-                  icon: const Icon(Icons.check_box_outlined),
-                  onPressed: () => _toggleLinePrefix('- [ ] '),
-                ),
-                IconButton(
-                  tooltip: 'Bullet',
-                  icon: const Icon(Icons.format_list_bulleted_rounded),
-                  onPressed: () => _toggleLinePrefix('- '),
-                ),
-                IconButton(
-                  tooltip: 'Insert date and time',
-                  icon: const Icon(Icons.schedule_rounded),
-                  onPressed: () {
-                    final now = DateTime.now();
-                    _insert(
-                      '${friendlyDay(now)} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')} ',
-                    );
-                  },
-                ),
+                // These work on the line under the cursor, which the checklist view doesn't show.
+                if (!checklist) ...[
+                  IconButton(
+                    tooltip: 'Checklist item',
+                    icon: const Icon(Icons.check_box_outlined),
+                    onPressed: () => _toggleLinePrefix('- [ ] '),
+                  ),
+                  IconButton(
+                    tooltip: 'Bullet',
+                    icon: const Icon(Icons.format_list_bulleted_rounded),
+                    onPressed: () => _toggleLinePrefix('- '),
+                  ),
+                  IconButton(
+                    tooltip: 'Insert date and time',
+                    icon: const Icon(Icons.schedule_rounded),
+                    onPressed: () {
+                      final now = DateTime.now();
+                      _insert(
+                        '${friendlyDay(now)} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')} ',
+                      );
+                    },
+                  ),
+                ],
                 // On narrow phones the colours scroll instead of spilling off the edge.
                 Expanded(
                   child: SingleChildScrollView(

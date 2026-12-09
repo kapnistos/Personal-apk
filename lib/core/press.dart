@@ -150,9 +150,9 @@ class HubBar extends StatelessWidget implements PreferredSizeWidget {
             ? null
             : DefaultTextStyle.merge(
                 style: pushed
-                    ? const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.2)
+                    ? const TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.2)
                     : const TextStyle(
-                        fontFamily: serif,
+                        fontFamily: display,
                         fontSize: 30,
                         fontWeight: FontWeight.w500,
                         letterSpacing: -0.5,
@@ -309,7 +309,7 @@ class GroupLabel extends StatelessWidget {
 
 /// Heavy, tight numerals for key numbers.
 TextStyle numeralStyle(double size, {Color? color}) => TextStyle(
-  fontFamily: serif,
+  fontFamily: display,
   fontSize: size,
   fontWeight: FontWeight.w500,
   letterSpacing: -size * 0.02,

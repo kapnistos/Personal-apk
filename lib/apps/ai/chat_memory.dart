@@ -23,6 +23,7 @@ class SavedTurn {
     this.model,
     this.tools = const [],
     this.actions = const [],
+    this.blocks = const [],
     this.done = const {},
     this.at,
   });
@@ -44,6 +45,9 @@ class SavedTurn {
 
   /// Proposed changes, as their JSON, and which were added or skipped (index to 'added' or 'skipped').
   final List<Map<String, dynamic>> actions;
+
+  /// Laid-out answers the agent composed, as their JSON.
+  final List<Map<String, dynamic>> blocks;
   final Map<int, String> done;
   final DateTime? at;
 
@@ -60,6 +64,7 @@ class SavedTurn {
     if (model != null) 'm': model,
     if (tools.isNotEmpty) 'k': tools,
     if (actions.isNotEmpty) 'a': actions,
+    if (blocks.isNotEmpty) 'u': blocks,
     if (done.isNotEmpty) 'd': {for (final e in done.entries) '${e.key}': e.value},
     if (at != null) 'at': at!.toIso8601String(),
   };
@@ -83,6 +88,10 @@ class SavedTurn {
       actions: [
         for (final a in (j['a'] is List ? j['a'] as List : const []))
           if (a is Map) a.cast<String, dynamic>(),
+      ],
+      blocks: [
+        for (final b in (j['u'] is List ? j['u'] as List : const []))
+          if (b is Map) b.cast<String, dynamic>(),
       ],
       done: {
         if (d is Map)

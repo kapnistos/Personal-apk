@@ -201,7 +201,7 @@ class _UntilPayday extends StatelessWidget {
             child: Text(
               money(safe, currency),
               style: TextStyle(
-                fontFamily: serif,
+                fontFamily: 'Inter',
                 fontSize: 38,
                 fontWeight: FontWeight.w500,
                 letterSpacing: -0.8,
@@ -787,7 +787,7 @@ class _AlertSettingsSheetState extends State<_AlertSettingsSheet> {
             children: [
               Text(
                 'Alerts',
-                style: TextStyle(fontFamily: serif, fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
+                style: TextStyle(fontFamily: 'Inter', fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
               ),
               const SizedBox(height: 4),
               Text(

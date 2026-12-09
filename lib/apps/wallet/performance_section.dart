@@ -228,7 +228,7 @@ class _Headline extends StatelessWidget {
             Text(
               twr == null ? '–' : percent(twr),
               style: TextStyle(
-                fontFamily: serif,
+                fontFamily: 'Inter',
                 fontSize: 32,
                 fontWeight: FontWeight.w500,
                 letterSpacing: -0.5,
@@ -935,7 +935,7 @@ class _DividendsBody extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   money(inc.trailing12, cur),
-                  style: TextStyle(fontFamily: serif, fontSize: 34, fontWeight: FontWeight.w500, color: p.ink),
+                  style: TextStyle(fontFamily: 'Inter', fontSize: 34, fontWeight: FontWeight.w500, color: p.ink),
                 ),
                 Text(
                   'About ${money((inc.trailing12 / 12).round(), cur)} a month',

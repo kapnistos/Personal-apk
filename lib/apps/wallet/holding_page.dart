@@ -134,7 +134,7 @@ class _HoldingPageState extends State<HoldingPage> {
               children: [
                 Text(
                   v.name,
-                  style: TextStyle(fontFamily: serif, fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
+                  style: TextStyle(fontFamily: 'Inter', fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
                 ),
                 const SizedBox(height: 2),
                 Text(

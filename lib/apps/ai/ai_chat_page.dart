@@ -6,6 +6,7 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../claude/claude_bridge.dart';
+import 'ai_blocks.dart';
 import 'ai_service.dart';
 import 'ai_settings_sheet.dart';
 import 'ai_usage.dart';
@@ -15,6 +16,7 @@ import 'chat_history_page.dart';
 import 'chat_memory.dart';
 import 'claude_code.dart' show ClaudePlanUnavailable;
 import 'hub_agent.dart';
+import 'mastra_agent.dart';
 import 'hub_tools.dart';
 
 class _Turn {
@@ -29,6 +31,7 @@ class _Turn {
     this.model,
     this.tools = const [],
     this.actions = const [],
+    this.blocks = const [],
     Map<int, String>? done,
     DateTime? at,
   }) : done = done ?? {},
@@ -45,6 +48,9 @@ class _Turn {
   final String? model;
   final List<String> tools;
   final List<AgentAction> actions;
+
+  /// The laid-out answers the agent composed for this turn.
+  final List<AgentBlock> blocks;
   final Map<int, String> done; // action index to 'added' or 'skipped'
   final DateTime at;
 
@@ -75,6 +81,7 @@ class _Turn {
     model: model,
     tools: tools,
     actions: [for (final a in actions) a.toJson()],
+    blocks: [for (final b in blocks) b.toJson()],
     done: done,
     at: at,
   );
@@ -90,6 +97,7 @@ class _Turn {
     model: t.model,
     tools: t.tools,
     actions: [for (final a in t.actions) ?AgentAction.fromJson(a)],
+    blocks: [for (final b in t.blocks) ?AgentBlock.fromJson(b)],
     done: Map.of(t.done),
     at: t.at,
   );
@@ -295,7 +303,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     }
   });
 
-  _Turn _assistant(AiReply r, {required bool agent, List<AgentAction> proposed = const []}) {
+  _Turn _assistant(
+    AiReply r, {
+    required bool agent,
+    List<AgentAction> proposed = const [],
+    List<AgentBlock> blocks = const [],
+  }) {
     var text = r.text;
     var actions = proposed;
     // A model without tools answers in JSON; one with tools sometimes does too.
@@ -317,6 +330,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       model: r.model,
       tools: r.toolsUsed.where((t) => !t.startsWith('propose_')).toSet().toList(),
       actions: actions,
+      blocks: blocks,
     );
   }
 
@@ -369,7 +383,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     try {
       AiReply? reply;
       var proposed = const <AgentAction>[];
-      if (ai.canUseTools && (agent || _memory.shareContext)) {
+      var blocks = const <AgentBlock>[];
+      if (ai.useMastra) {
+        final a = await MastraAgent.ask(context.settings, history, agent: agent);
+        reply = a.reply;
+        proposed = a.actions;
+        blocks = a.blocks;
+      } else if (ai.canUseTools && (agent || _memory.shareContext)) {
         final tools = HubTools(db, currency: currency, writes: agent);
         try {
           final (system, systemTail) = await _toolSystem(agent);
@@ -404,7 +424,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (!mounted || gen != _gen) return;
       await usage.record(reply.model ?? ai.modelId, reply.inputTokens, reply.outputTokens, reply.cost);
       if (!mounted || gen != _gen) return;
-      setState(() => _turns.add(_assistant(reply!, agent: agent, proposed: proposed)));
+      setState(() => _turns.add(_assistant(reply!, agent: agent, proposed: proposed, blocks: blocks)));
     } on ClaudePlanUnavailable catch (e) {
       // Claude Code could not be reached: ask in the Claude app instead.
       if (mounted && gen == _gen) await _handOff(text, agent, why: e.note);
@@ -1037,6 +1057,11 @@ class _Bubble extends StatelessWidget {
               child: answer
                   ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.raised))
                   : SelectableText(turn.text, style: style),
+            ),
+          if (turn.blocks.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: AgentBlocks(blocks: turn.blocks),
             ),
           for (var i = 0; i < turn.actions.length; i++)
             _ActionCard(

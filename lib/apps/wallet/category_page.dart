@@ -200,7 +200,7 @@ class HistoryHeader extends StatelessWidget {
             money(cents, currency),
             maxLines: 1,
             style: const TextStyle(
-              fontFamily: serif,
+              fontFamily: 'Inter',
               fontSize: 30,
               fontWeight: FontWeight.w500,
               letterSpacing: -0.5,

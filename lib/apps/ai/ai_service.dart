@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/settings.dart';
 import 'claude_code.dart';
+import 'mastra_agent.dart';
 
 /// The companies Hub can call with your own key.
 enum AiProvider {
@@ -209,6 +210,9 @@ class AiSettings {
 
   /// 'plan' was already taken by the Claude-app hand-off, so this has its own value.
   static const claudeCode = 'claudecode';
+
+  /// Ember's own agent on the computer that keeps the data, built on Mastra.
+  static const mastra = 'mastra';
 
   /// haiku, sonnet or opus for Claude Code. Unset, it follows [model] as before.
   static const claudeCodeModel = 'ai.claudecode.model';
@@ -414,11 +418,16 @@ class AiSetup {
   /// Your Claude plan through Claude Code.
   bool get usePlan => settings.raw(AiSettings.billing) == AiSettings.claudeCode;
 
-  /// Answers come back into Hub (API key or Claude Code) rather than the Claude app.
-  bool get inApp => useApi || usePlan;
+  /// Ember's own agent, on the computer that keeps the data.
+  bool get useMastra => settings.raw(AiSettings.billing) == AiSettings.mastra;
 
-  /// 'api', 'claudecode' or 'plan' (the Claude app), after the edition rules.
-  String get billing => usePlan
+  /// Answers come back into Hub (API key, Claude Code or the agent) rather than the Claude app.
+  bool get inApp => useApi || usePlan || useMastra;
+
+  /// 'api', 'claudecode', 'mastra' or 'plan' (the Claude app), after the edition rules.
+  String get billing => useMastra
+      ? AiSettings.mastra
+      : usePlan
       ? AiSettings.claudeCode
       : useApi
       ? 'api'
@@ -438,6 +447,7 @@ class AiSetup {
 
   /// The model that actually answers: Claude Code runs Claude models only.
   String get modelName {
+    if (useMastra) return 'Ember agent';
     if (usePlan) return aiModelById('anthropic.$planAlias').name;
     if (model.provider == AiProvider.openrouter) return openRouterName(openRouterModel);
     return model.name;
@@ -462,7 +472,11 @@ class AiSetup {
   }
 
   /// The model id for usage totals: what is sent to the provider, or "claude-code/haiku" on the plan.
-  String get modelId => usePlan ? 'claude-code/$planAlias' : modelIdFor(model);
+  String get modelId => useMastra
+      ? 'mastra/${modelIdFor(model)}'
+      : usePlan
+      ? 'claude-code/$planAlias'
+      : modelIdFor(model);
 
   /// Models that refused tools before, one id a line, so they get the data in the prompt straight away.
   static const noToolsKey = 'ai.notools';
@@ -483,6 +497,7 @@ class AiSetup {
 
   /// What answers, in a few words for the header chip: "Claude Haiku · Claude Code".
   String get label => switch (billing) {
+    AiSettings.mastra => 'Ember agent · Mastra',
     AiSettings.claudeCode => '$modelName · Claude Code',
     'api' => model.provider == AiProvider.openrouter ? '$modelName · OpenRouter' : modelName,
     _ => 'Claude app',
@@ -507,7 +522,9 @@ class AiSetup {
   /// True when calls are answered inside Hub: API mode with a key (or a keyless Llama), or
   /// the Claude plan, which throws [ClaudePlanUnavailable] from [ask] when it cannot answer.
   Future<bool> apiReady() async =>
-      usePlan || (useApi && (model.provider.keyOptional || (await keyFor(model.provider)).isNotEmpty));
+      useMastra ||
+      usePlan ||
+      (useApi && (model.provider.keyOptional || (await keyFor(model.provider)).isNotEmpty));
 
   /// Sends [messages] to the chosen model. This is the one place every AI request goes through.
   /// With [tools] and [runTool] (API keys only, see [canUseTools]) the model may look things up first.
@@ -524,6 +541,10 @@ class AiSetup {
     AiToolRunner? runTool,
   }) async {
     final m = model;
+    if (useMastra) {
+      final a = await MastraAgent.ask(settings, messages, agent: false, client: httpClient);
+      return a.reply;
+    }
     if (usePlan) {
       final r = await ClaudePlan.ask(
         settings,

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show OrderingTerm, StringExpressionOperators;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../shell/shell.dart' show aboveBar;
 import '../../core/db/database.dart';
 import '../../core/finance/balances.dart';
 import '../../core/finance/finance_sync.dart' show consentDaysLeft;
@@ -192,11 +193,13 @@ class _AccountPageState extends State<AccountPage> {
           ),
           floatingActionButton: isInvestmentAccount(a)
               ? null
-              : FloatingActionButton.extended(
-                  heroTag: 'account-add',
-                  onPressed: () => editEntry(context, account: a.name),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Add'),
+              : aboveBar(
+                  FloatingActionButton.extended(
+                    heroTag: 'account-add',
+                    onPressed: () => editEntry(context, account: a.name),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Add'),
+                  ),
                 ),
           body: CustomScrollView(
             slivers: [
@@ -299,7 +302,7 @@ class _Header extends StatelessWidget {
         else
           Text(
             'No balance yet',
-            style: TextStyle(fontFamily: serif, fontSize: 28, color: p.muted),
+            style: TextStyle(fontFamily: 'Inter', fontSize: 28, color: p.muted),
           ),
         const SizedBox(height: 6),
         if (linked && synced != null)
@@ -640,7 +643,7 @@ class _TransactionsState extends State<_Transactions> {
               child: Text(
                 'Transactions',
                 style: TextStyle(
-                  fontFamily: serif,
+                  fontFamily: 'Inter',
                   fontSize: 20,
                   fontWeight: FontWeight.w500,
                   letterSpacing: -0.4,
