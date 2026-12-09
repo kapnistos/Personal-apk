@@ -122,4 +122,7 @@ class Hub extends InheritedNotifier<AppSettings> {
 extension HubContext on BuildContext {
   AppDatabase get db => getInheritedWidgetOfExactType<Hub>()!.db;
   AppSettings get settings => Hub.of(this).settings;
+
+  /// The settings without subscribing to their changes: for initState, callbacks and dispose.
+  AppSettings get settingsOnce => getInheritedWidgetOfExactType<Hub>()!.settings;
 }

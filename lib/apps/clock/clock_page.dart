@@ -455,7 +455,7 @@ class _TimerViewState extends State<_TimerView> {
   }
 
   Future<void> _save(ClockTimer? t) async {
-    final s = context.settings;
+    final s = context.settingsOnce;
     await s.setRaw(timerKey, t == null ? '' : jsonEncode(t.toJson()));
     await _reschedule(s);
   }
@@ -480,7 +480,10 @@ class _TimerViewState extends State<_TimerView> {
                 },
                 child: Padding(
                   padding: const EdgeInsets.all(8),
-                  child: Text(clockText(_pick), style: numeralStyle(68)),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(clockText(_pick), style: numeralStyle(68)),
+                  ),
                 ),
               ),
             ),
@@ -539,7 +542,10 @@ class _TimerViewState extends State<_TimerView> {
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(done ? 'Done' : clockText(left), style: numeralStyle(52)),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(done ? 'Done' : clockText(left), style: numeralStyle(52)),
+                    ),
                     if (t.label.isNotEmpty || t.paused)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
@@ -552,11 +558,12 @@ class _TimerViewState extends State<_TimerView> {
           ),
         ),
         const SizedBox(height: 28),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 12,
+          runSpacing: 10,
           children: [
             OutlinedButton(onPressed: () => _save(null), child: Text(done ? 'Clear' : 'Cancel')),
-            const SizedBox(width: 12),
             if (!done)
               FilledButton.icon(
                 onPressed: () {
@@ -575,7 +582,6 @@ class _TimerViewState extends State<_TimerView> {
                 label: Text(t.paused ? 'Resume' : 'Pause'),
               ),
             if (!done && !t.paused) ...[
-              const SizedBox(width: 12),
               OutlinedButton(
                 onPressed: () => _save(ClockTimer(endsAt: t.endsAt + 60000, total: t.total + 60000, label: t.label)),
                 child: const Text('+1 min'),
@@ -665,7 +671,7 @@ class _StopwatchViewState extends State<_StopwatchView> with SingleTickerProvide
   void initState() {
     super.initState();
     try {
-      final j = jsonDecode(context.settings.raw(stopwatchKey) ?? '{}');
+      final j = jsonDecode(context.settingsOnce.raw(stopwatchKey) ?? '{}');
       if (j is Map) {
         _startedAt = j['start'] is int ? j['start'] as int : null;
         _before = j['before'] is int ? j['before'] as int : 0;
@@ -686,7 +692,7 @@ class _StopwatchViewState extends State<_StopwatchView> with SingleTickerProvide
 
   int get _elapsed => _before + (_startedAt == null ? 0 : DateTime.now().millisecondsSinceEpoch - _startedAt!);
 
-  void _persist() => context.settings.setRaw(
+  void _persist() => context.settingsOnce.setRaw(
     stopwatchKey,
     jsonEncode({'start': ?_startedAt, 'before': _before, 'laps': _laps}),
     quiet: true,
@@ -750,8 +756,9 @@ class _StopwatchViewState extends State<_StopwatchView> with SingleTickerProvide
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
             child: Row(
               children: [
-                Text('Lap ${_laps.length - i}', style: TextStyle(color: p.muted)),
-                const Spacer(),
+                Expanded(
+                  child: Text('Lap ${_laps.length - i}', maxLines: 1, style: TextStyle(color: p.muted)),
+                ),
                 Text(
                   '+${clockText(Duration(milliseconds: lap - (i + 1 < _laps.length ? _laps[i + 1] : 0)), tenths: true)}',
                   style: TextStyle(color: p.muted, fontFeatures: const [FontFeature.tabularFigures()]),
