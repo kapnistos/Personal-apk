@@ -49,7 +49,7 @@ class _TodoPageState extends State<TodoPage> {
 
   void _setSort(TodoSort s) {
     setState(() => _sort = s);
-    context.settings.setRaw('todo.sort', s.name);
+    context.settings.setRaw('todo.sort', s.name, quiet: true);
   }
 
   @override

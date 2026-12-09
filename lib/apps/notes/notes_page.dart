@@ -127,7 +127,7 @@ class _NotesPageState extends State<NotesPage> {
             onPressed: () {
               final v = !listView;
               setState(() => _list = v);
-              context.settings.setRaw('notes.view', v ? 'list' : 'grid');
+              context.settings.setRaw('notes.view', v ? 'list' : 'grid', quiet: true);
             },
           ),
           PopupMenuButton<NoteSort>(
@@ -135,7 +135,7 @@ class _NotesPageState extends State<NotesPage> {
             icon: const Icon(Icons.sort_rounded),
             onSelected: (v) {
               setState(() => _sort = v);
-              context.settings.setRaw('notes.sort', v.name);
+              context.settings.setRaw('notes.sort', v.name, quiet: true);
             },
             itemBuilder: (_) => [
               for (final v in NoteSort.values)
@@ -643,6 +643,10 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _changed();
   }
 
+  /// The words the page was last drawn with, so a tap that only moves the cursor doesn't redraw it.
+  late String _shownTitle = _title.text;
+  late String _shownBody = _body.text;
+
   void _changed() {
     // Controllers also report cursor and selection moves; only a change in the words needs a save.
     if (_title.text != _savedTitle || _body.text != _savedBody) {
@@ -650,6 +654,11 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _debounce?.cancel();
       _debounce = Timer(const Duration(milliseconds: 600), _save);
     }
+    // Redraw (word and checklist counts) only when the words changed. Every tap in a note moves the cursor, and
+    // redrawing the whole page for each one made long notes feel slow.
+    if (_title.text == _shownTitle && _body.text == _shownBody) return;
+    _shownTitle = _title.text;
+    _shownBody = _body.text;
     setState(() {});
   }
 
