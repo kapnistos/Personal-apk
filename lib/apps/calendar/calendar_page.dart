@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -281,7 +282,24 @@ class _CalendarPageState extends State<CalendarPage> {
                       onPageChanged: _onPage,
                       itemBuilder: (context, i) => period(shift(view, _base, i - _origin)),
                     );
-              if (!wide) return main;
+              // A subscribed calendar that failed to update: its older events stay, with a line saying so on top.
+              final withBanner = ValueListenableBuilder<FeedProblem?>(
+                valueListenable: FeedSync.instance.problem,
+                builder: (context, problem, _) => Column(
+                  children: [
+                    if (problem != null)
+                      StaleBanner(
+                        what: problem.name,
+                        error: problem.error,
+                        loadedAt: problem.syncedAt,
+                        onRetry: () => _refreshFeeds(context),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      ),
+                    Expanded(child: main),
+                  ],
+                ),
+              );
+              if (!wide) return withBanner;
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -296,7 +314,7 @@ class _CalendarPageState extends State<CalendarPage> {
                     ),
                   ),
                   VerticalDivider(width: 1, color: p.line),
-                  Expanded(child: main),
+                  Expanded(child: withBanner),
                 ],
               );
             },
@@ -1486,9 +1504,12 @@ class EventRow extends StatelessWidget {
   }
 }
 
-/// Pull to refresh on the calendar: fetches subscribed calendars again and says so when one fails.
+/// Pull to refresh on the calendar: fetches subscribed calendars again. A failure shows as the banner above the
+/// calendar (see [FeedSync.problem]); a calendar that never loaded still gets a short message.
 Future<void> _refreshFeeds(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
   final problem = await FeedSync.instance.syncAll(context.db);
-  if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
+  if (problem != null && FeedSync.instance.problem.value == null) {
+    messenger.showSnackBar(SnackBar(content: Text(problem)));
+  }
 }

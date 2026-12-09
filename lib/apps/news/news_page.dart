@@ -3,6 +3,7 @@ import '../../shell/shell.dart' show aboveBar;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/format.dart';
+import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -101,12 +102,22 @@ class _NewsPageState extends State<NewsPage> {
                 onChanged: (t) => setState(() => _topic = t),
               ),
               if (_loading) const LinearProgressIndicator(minHeight: 2, color: newsColor),
+              // Every feed failed: say so once, above the stories from last time.
+              if (_news.lastError != null && _news.items.isNotEmpty && !_loading)
+                StaleBanner(
+                  what: 'the news',
+                  error: _news.lastError!,
+                  loadedAt: _news.fetchedAt,
+                  onRetry: _refresh,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
                 child: Text(
                   [
                     if (_news.fetchedAt != null) 'Updated ${relativeTime(_news.fetchedAt!)}',
-                    if (_news.failed.isNotEmpty) 'could not load ${_news.failed.join(', ')}',
+                    // Only some feeds failed (all failing shows the banner instead).
+                    if (_news.failed.isNotEmpty && _news.lastError == null) 'could not load ${_news.failed.join(', ')}',
                     if (_topic == 'Briefing') 'the newest stories from each topic',
                   ].join(' · '),
                   style: TextStyle(color: p.muted, fontSize: 13),
@@ -119,13 +130,13 @@ class _NewsPageState extends State<NewsPage> {
                   title: 'Nothing in $_topic right now',
                   message: 'Pull down to check again, or add a feed for it under Sources.',
                 )
+              else if (items.isEmpty && !_loading && _news.lastError != null)
+                LoadFailedState(what: 'the news', error: _news.lastError!, onRetry: _refresh)
               else if (items.isEmpty && !_loading)
-                EmptyState(
-                  icon: Icons.cloud_off_rounded,
+                const EmptyState(
+                  icon: Icons.newspaper_rounded,
                   title: 'No news yet',
-                  message: _news.failed.isEmpty
-                      ? 'Pull down to load the latest headlines.'
-                      : 'Check your connection and pull down to try again.',
+                  message: 'Pull down to load the latest headlines.',
                 ),
             ];
             // Built lazily: the full list can hold a hundred stories with pictures.

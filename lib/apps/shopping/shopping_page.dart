@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -34,6 +35,9 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
   bool _byShop = true;
   bool _checking = false;
   List<ShoppingItem> _items = const [];
+
+  /// Why the last price check reached neither price source; shown as a banner until a check works.
+  Object? _priceError;
 
   @override
   String get answerQuestion => "Use Claude's prices from your clipboard?";
@@ -105,14 +109,15 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     final deals = dealsResult is Map<String, Offer?> ? dealsResult : null;
     final shelf = shelfResult is ShelfPrices ? shelfResult : null;
     if (deals == null && shelf == null) {
-      // No connection to either, or both are down: the AI check still works.
-      if (mounted) setState(() => _checking = false);
-      if (!askAi) {
-        messenger
-          ..removeCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('Could not reach the price sites. Check your connection.')));
-        return;
+      // No connection to either, or both are down: the AI check still works. The banner says what went wrong.
+      if (mounted) {
+        setState(() {
+          _checking = false;
+          _priceError = dealsResult;
+        });
       }
+      messenger.removeCurrentSnackBar();
+      if (!askAi) return;
       await _askClaude(items);
       return;
     }
@@ -138,6 +143,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     setState(() {
       _checking = false;
       _byShop = true;
+      _priceError = null;
     });
     final priced = open.length - rest.length;
     final ai = AiSetup(settings);
@@ -462,6 +468,14 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                   ),
                 ),
                 const SizedBox(height: 6),
+                if (_priceError != null && open.isNotEmpty)
+                  StaleBanner(
+                    what: 'prices',
+                    error: _priceError!,
+                    loadedAt: offersCheckedAt(context.settings),
+                    onRetry: _checking ? null : () => _bestPrices(_items, askAi: false),
+                    padding: const EdgeInsets.only(top: 4, bottom: 4),
+                  ),
                 if (items.isEmpty)
                   const EmptyState(
                     icon: Icons.shopping_basket_outlined,

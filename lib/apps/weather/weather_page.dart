@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -136,13 +137,16 @@ class _CityForecast extends StatefulWidget {
 
 class _CityForecastState extends State<_CityForecast> {
   Forecast? _forecast;
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
     super.initState();
-    _forecast = WeatherService.instance.cached(widget.city.latitude, widget.city.longitude);
-    if (_forecast == null) _load();
+    final lat = widget.city.latitude, lon = widget.city.longitude;
+    // An older forecast stays on screen while a fresh one loads, and if loading fails.
+    final fresh = WeatherService.instance.cached(lat, lon);
+    _forecast = fresh ?? WeatherService.instance.lastKnown(lat, lon);
+    if (fresh == null) _load();
   }
 
   final _nowcastKey = GlobalKey<RainNowcastCardState>();
@@ -157,31 +161,22 @@ class _CityForecastState extends State<_CityForecast> {
           _error = null;
         });
       }
-    } on WeatherException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Something went wrong loading the forecast.');
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
     }
+  }
+
+  void _retry() {
+    setState(() => _error = null);
+    _load(force: true);
   }
 
   @override
   Widget build(BuildContext context) {
     final f = _forecast;
+    final error = _error;
     if (f == null) {
-      if (_error != null) {
-        return EmptyState(
-          icon: Icons.cloud_off_rounded,
-          title: 'Forecast unavailable',
-          message: _error!,
-          action: OutlinedButton(
-            onPressed: () {
-              setState(() => _error = null);
-              _load(force: true);
-            },
-            child: const Text('Try again'),
-          ),
-        );
-      }
+      if (error != null) return LoadFailedState(what: 'the forecast', error: error, onRetry: _retry);
       return const SingleChildScrollView(child: Skeleton(lines: 6, padding: EdgeInsets.fromLTRB(16, 12, 16, 12)));
     }
     final unit = context.settings.tempUnit;
@@ -190,6 +185,14 @@ class _CityForecastState extends State<_CityForecast> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          if (error != null)
+            StaleBanner(
+              what: 'the weather',
+              error: error,
+              loadedAt: f.fetchedAt,
+              onRetry: _retry,
+              padding: const EdgeInsets.only(bottom: 12),
+            ),
           ContentWidth(
             child: _NowCard(city: widget.city, f: f, unit: unit),
           ),
