@@ -128,11 +128,11 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'planner') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage()));
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'planner', child: Text('Plan ahead')),
-              const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
-              const PopupMenuItem(value: 'insights', child: Text('Insights')),
-              const PopupMenuItem(value: 'analysis', child: Text('Analysis & budgets')),
               const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
+              const PopupMenuItem(value: 'insights', child: Text('Insights')),
+              const PopupMenuItem(value: 'planner', child: Text('Plan ahead')),
+              const PopupMenuItem(value: 'analysis', child: Text('Analysis and budgets')),
+              const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
               if (context.settings.aiEnabled) const PopupMenuItem(value: 'ai', child: Text('Explain my month')),
               const PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
               const PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
@@ -646,16 +646,20 @@ class _Actions extends StatelessWidget {
           children: [
             action(Icons.add_rounded, 'Add', () => editEntry(context), primary: true),
             action(
+              Icons.donut_large_rounded,
+              'Insights',
+              () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InsightsPage())),
+            ),
+            action(
+              Icons.event_note_rounded,
+              'Plan',
+              () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage())),
+            ),
+            action(
               Icons.autorenew_rounded,
               'Recurring',
               () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SubscriptionsPage())),
             ),
-            action(
-              Icons.bar_chart_rounded,
-              'Year',
-              () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YearPage())),
-            ),
-            action(Icons.file_download_outlined, 'Import', () => importBankFile(context)),
           ],
         ),
       ),
