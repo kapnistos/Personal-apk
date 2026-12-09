@@ -4,6 +4,16 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Wallet: monthly report, shared expenses, a better Recurring
+- **Monthly report** (Wallet → ⋯): what came in and went out, savings rate against last month and your usual,
+  six months of in and out, where it went, top places, budgets kept, net worth and investing, and a plain-text
+  summary to share. Hide amounts keeps it private.
+- **Shared expenses**: split any expense equally, by amount or by percentage, see who owes you and what you owe,
+  settle up in full or in part (optionally booking the money back as income). Splits sync between your devices.
+- **Recurring** now shows fixed costs per month and per year, a category chart, what renews soon, price rises,
+  items not seen in your bank lately (mark them stopped), repeating payments not kept yet, and free trials with an
+  alert two days before they end.
+
 ### Wallet: insights, plan ahead, account pages and investing performance
 - **Insights** (new quick action): this month against last month as a running line, a category donut, a calendar
   of daily spending, spending by weekday, top merchants, biggest purchases, and a "Worth a look" list of anything
