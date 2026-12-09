@@ -1,9 +1,12 @@
+import 'dart:async' show Timer;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../apps/ai/ai_chat_page.dart';
 import '../apps/ai/ai_page.dart';
 import '../apps/calendar/calendar_page.dart';
 import '../apps/lists/lists_page.dart';
@@ -12,8 +15,8 @@ import '../apps/wallet/wallet_page.dart';
 import '../core/diagnostics.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
+import 'apps_page.dart';
 import 'customize.dart';
-import 'home_page.dart';
 import 'nav_menu.dart';
 import 'search_page.dart';
 
@@ -28,8 +31,11 @@ abstract final class ShellTab {
   static const todo = 3;
   static const ai = 4;
 
-  /// Research, ported from Research Organizer. Off the bar until chosen in Bottom tabs.
+  /// Research, ported from Research Organizer.
   static const research = 5;
+
+  /// Muse Apps & Spaces launcher.
+  static const apps = 6;
 }
 
 /// One tab the bar can hold.
@@ -45,15 +51,22 @@ class TabSpec {
   final Widget Function() page;
 }
 
-/// Every tab, Home first, then the rest in their starting order.
+/// Every tab, Ember (agentic chat home) first, then the rest in Muse order.
 final tabSpecs = <TabSpec>[
-  TabSpec(ShellTab.home, 'home', Icons.grid_view_outlined, Icons.grid_view_rounded, 'Home', () => const SizedBox()),
+  TabSpec(
+    ShellTab.home,
+    'home',
+    Icons.chat_bubble_outline_rounded,
+    Icons.chat_bubble_rounded,
+    'Ember',
+    () => const SizedBox(),
+  ),
   TabSpec(
     ShellTab.calendar,
     'calendar',
     Icons.calendar_today_outlined,
     Icons.calendar_today_rounded,
-    'Calendar',
+    'Today',
     () => const CalendarPage(),
   ),
   TabSpec(
@@ -72,26 +85,34 @@ final tabSpecs = <TabSpec>[
     'Lists',
     () => const ListsPage(),
   ),
-  TabSpec(ShellTab.ai, 'ai', Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'AI', () => const AiPage()),
+  TabSpec(ShellTab.ai, 'ai', Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'AI', () => const AiPage()),
   TabSpec(
     ShellTab.research,
     'research',
-    Icons.biotech_outlined,
-    Icons.biotech_rounded,
+    Icons.lightbulb_outline_rounded,
+    Icons.lightbulb_rounded,
     'Research',
     () => const ResearchPage(),
+  ),
+  TabSpec(
+    ShellTab.apps,
+    'apps',
+    Icons.grid_view_outlined,
+    Icons.grid_view_rounded,
+    'Apps & Spaces',
+    () => const AppsPage(),
   ),
 ];
 
 TabSpec tabSpec(int tab) => tabSpecs.firstWhere((t) => t.tab == tab);
 
-/// Which tabs follow Home on the bar, in order, and which one opens on start.
+/// Which tabs follow Ember on the bar, in order, and which one opens on start.
 const tabsKey = 'shell.tabs';
 const startTabKey = 'shell.startTab';
 
-/// The bar holds Home and at most this many more, so labels stay readable on a phone.
+/// The bar holds Ember and at most this many more (5 total in the Muse floating pill dock).
 const maxExtraTabs = 4;
-const defaultTabs = [ShellTab.calendar, ShellTab.wallet, ShellTab.todo, ShellTab.ai];
+const defaultTabs = [ShellTab.calendar, ShellTab.research, ShellTab.wallet, ShellTab.apps];
 
 /// The tabs after Home, in the owner's order. Unknown names are skipped, and an empty or broken value falls
 /// back to the starting four, so the bar always has at least two tabs.
@@ -164,6 +185,9 @@ class _ShellState extends State<Shell> {
   int _tab = ShellTab.home;
   List<int> _order = [ShellTab.home, ...defaultTabs];
   AppSettings? _settings;
+  Timer? _barHold;
+  Offset? _barDown;
+  bool _barHeld = false;
 
   // Tabs are built the first time they are opened, then kept alive, so start-up only pays for Home.
   final _visited = <int>{ShellTab.home};
@@ -174,7 +198,7 @@ class _ShellState extends State<Shell> {
       t.tab: KeyedSubtree(
         key: ValueKey(t.id),
         child: switch (t.tab) {
-          ShellTab.home => HomePage(onOpenTab: openTab),
+          ShellTab.home => AiChatPage(agent: true, inTab: true, museHome: true, onOpenTab: openTab),
           _ => t.page(),
         },
       ),
@@ -195,6 +219,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    _barHold?.cancel();
     _settings?.removeListener(_settingsChanged);
     super.dispose();
   }
@@ -299,19 +324,52 @@ class _ShellState extends State<Shell> {
       extendBody: true,
       body: body,
       // Holding the bar opens the tab picker.
-      bottomNavigationBar: GestureDetector(
-        onLongPress: _customize,
+      bottomNavigationBar: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (e) {
+          _barHeld = false;
+          _barDown = e.position;
+          _barHold?.cancel();
+          _barHold = Timer(kLongPressTimeout, () {
+            _barHeld = true;
+            if (mounted) _customize();
+          });
+        },
+        onPointerMove: (e) {
+          final down = _barDown;
+          if (down != null && (e.position - down).distance > 18) {
+            _barHold?.cancel();
+            _barHold = null;
+          }
+        },
+        onPointerUp: (_) {
+          _barHold?.cancel();
+          _barHold = null;
+          _barDown = null;
+        },
+        onPointerCancel: (_) {
+          _barHold?.cancel();
+          _barHold = null;
+          _barDown = null;
+          _barHeld = false;
+        },
         child: _FloatingBar(
           child: NavigationBar(
+            height: 58,
             selectedIndex: _order.indexOf(_tab),
-            onDestinationSelected: select,
+            onDestinationSelected: (i) {
+              if (_barHeld) {
+                _barHeld = false;
+                return;
+              }
+              select(i);
+            },
             backgroundColor: Colors.transparent,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
             destinations: [
               for (final t in _order.map(tabSpec))
                 NavigationDestination(
-                  // No tooltip: labels always show, and holding the bar opens the tab picker instead.
-                  tooltip: '',
+                  tooltip: t.label,
                   icon: Icon(t.icon),
                   selectedIcon: Icon(t.selectedIcon),
                   label: t.label,
@@ -357,23 +415,44 @@ class _FloatingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(navBarHeight / 2);
+    final p = Palette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
+    final narrow = MediaQuery.sizeOf(context).width < 360;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: navBarMargin),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: frostedGlass(context),
-                borderRadius: radius,
-                border: Border.fromBorderSide(frostedEdge(context)),
+        padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 16),
+        child: Container(
+          decoration: BoxDecoration(
+            color: p.surface.withValues(alpha: dark ? 0.94 : 0.96),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: chromeBorder),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.34 : 0.06),
+                blurRadius: 20,
+                offset: const Offset(0, 4),
               ),
-              child: child,
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 6),
+                child: LayoutBuilder(
+                  builder: (context, box) => box.maxWidth < 312
+                      ? FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.center,
+                          child: SizedBox(width: 312, child: child),
+                        )
+                      : child,
+                ),
+              ),
             ),
           ),
         ),

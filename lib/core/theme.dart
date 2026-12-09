@@ -28,29 +28,29 @@ class Palette extends ThemeExtension<Palette> {
   });
 
   static const light = Palette(
-    background: Color(0xFFFAF9F5),
+    background: Color(0xFFFFFFFF),
     surface: Color(0xFFFFFFFF),
-    raised: Color(0xFFF3F1EA),
-    ink: Color(0xFF29261B),
-    muted: Color(0xFF6E695B),
-    line: Color(0xFFE8E5DA),
-    accent: Color(0xFFC96442),
+    raised: Color(0xFFF4F5F7),
+    ink: Color(0xFF111315),
+    muted: Color(0xFF666B75),
+    line: Color(0xFFEAECEF),
+    accent: Color(0xFF1A63FF),
     onAccent: Color(0xFFFFFFFF),
-    danger: Color(0xFFB4443A),
-    positive: Color(0xFF4F7546),
+    danger: Color(0xFFDC2626),
+    positive: Color(0xFF16A34A),
   );
 
   static const dark = Palette(
-    background: Color(0xFF262624),
-    surface: Color(0xFF2F2F2C),
-    raised: Color(0xFF393936),
-    ink: Color(0xFFF0EEE6),
-    muted: Color(0xFFA19E94),
-    line: Color(0xFF3E3D39),
-    accent: Color(0xFFD97757),
+    background: Color(0xFF0E1012),
+    surface: Color(0xFF14171A),
+    raised: Color(0xFF181B1F),
+    ink: Color(0xFFF3F4F6),
+    muted: Color(0xFF9CA3AF),
+    line: Color(0xFF262A30),
+    accent: Color(0xFF2A6BF2),
     onAccent: Color(0xFFFFFFFF),
-    danger: Color(0xFFE5776B),
-    positive: Color(0xFFA3B897),
+    danger: Color(0xFFF87171),
+    positive: Color(0xFF4ADE80),
   );
 
   /// The palette the current theme was built with (accent and background follow the user's choice).
@@ -115,28 +115,27 @@ class AccentChoice {
 }
 
 const accentChoices = [
+  AccentChoice('cobalt', 'Blue', Color(0xFF2A6BF2), Color(0xFF1A63FF)),
   AccentChoice('clay', 'Clay', Color(0xFFD97757), Color(0xFFC96442)),
   AccentChoice('sage', 'Sage', Color(0xFFA3B897), Color(0xFF5F7354)),
   AccentChoice('plum', 'Plum', Color(0xFFB7A6C9), Color(0xFF7C6A8F)),
   AccentChoice('ochre', 'Ochre', Color(0xFFD8B878), Color(0xFF8B6A2E)),
   AccentChoice('harbour', 'Harbour', Color(0xFF8FA9CC), Color(0xFF3D5A80)),
-  AccentChoice('ink', 'Ink', Color(0xFFF0EEE6), Color(0xFF29261B)),
+  AccentChoice('ink', 'Ink', Color(0xFFF3F4F6), Color(0xFF111315)),
 ];
 
-/// Dark backgrounds: warm charcoal, like the study site at night, or pure black (lights no pixels on OLED).
-const darkBackgrounds = {'warm': 'Charcoal', 'black': 'True black'};
+/// Dark backgrounds: Muse slate or pure black (lights no pixels on OLED).
+const darkBackgrounds = {'warm': 'Slate', 'black': 'True black'};
 
 /// Text sizes on top of the phone's own font size setting.
 const textSizes = {'system': ('Standard', 1.0), 'large': ('Larger', 1.12), 'larger': ('Largest', 1.25)};
 
 /// Appearance keys kept in raw settings.
-/// New keys with the paper look (December 2026), so everyone starts on clay and charcoal once; the old blue and
-/// black choices were the defaults of the previous look, not real choices worth carrying over.
 const accentKey = 'look.tint';
 const darkBackgroundKey = 'look.dark';
 
 /// The defaults for the keys above.
-const defaultAccent = 'clay';
+const defaultAccent = 'cobalt';
 const defaultDarkBackground = 'warm';
 
 /// The one family in the app: Inter, for body text and titles alike.
@@ -179,9 +178,9 @@ Palette _paletteFor(Brightness brightness, String accent, String background) {
       accent: a,
       onAccent: on,
       background: const Color(0xFF000000),
-      surface: const Color(0xFF1A1A18),
-      raised: const Color(0xFF262624),
-      line: const Color(0xFF2C2C29),
+      surface: const Color(0xFF14171A),
+      raised: const Color(0xFF181B1F),
+      line: const Color(0xFF262A30),
     );
   }
   return base.copyWith(accent: a, onAccent: on);
@@ -249,30 +248,42 @@ ThemeData _build(Brightness brightness, String accent, String background) {
   );
 
   final text = base.textTheme.apply(bodyColor: p.ink, displayColor: p.ink);
-  // Titles are set in the display at a medium weight, slightly tight, like headings on the study site.
-  TextStyle? head(TextStyle? t, double size, {double spacing = -0.3}) =>
-      t?.copyWith(fontFamily: display, fontSize: size, fontWeight: FontWeight.w500, letterSpacing: spacing, height: 1.2);
-  const radius = 14.0;
+  const tabular = [FontFeature.tabularFigures()];
+  TextStyle? head(TextStyle? t, double size, {double spacing = -0.4}) => t?.copyWith(
+    fontFamily: display,
+    fontSize: size,
+    fontWeight: FontWeight.w600,
+    letterSpacing: spacing,
+    height: 1.18,
+    fontFeatures: tabular,
+  );
+  const radius = 22.0;
   final hairline = BorderSide(color: p.line);
+  final dark = brightness == Brightness.dark;
 
   return base.copyWith(
     extensions: [p],
     textTheme: text.copyWith(
-      displayLarge: head(text.displayLarge, 54, spacing: -1.2),
-      displayMedium: head(text.displayMedium, 44, spacing: -1),
-      displaySmall: head(text.displaySmall, 36, spacing: -0.6),
-      headlineLarge: head(text.headlineLarge, 32, spacing: -0.5),
-      headlineMedium: head(text.headlineMedium, 28, spacing: -0.4),
-      headlineSmall: head(text.headlineSmall, 24, spacing: -0.3),
-      titleLarge: head(text.titleLarge, 21, spacing: -0.2),
-      titleMedium: text.titleMedium?.copyWith(fontSize: 16.5, fontWeight: FontWeight.w600, letterSpacing: -0.1),
-      titleSmall: text.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w600, letterSpacing: 0),
-      bodyLarge: text.bodyLarge?.copyWith(fontSize: 16.5, letterSpacing: 0, height: 1.45),
-      bodyMedium: text.bodyMedium?.copyWith(fontSize: 15, letterSpacing: 0, height: 1.45),
-      bodySmall: text.bodySmall?.copyWith(fontSize: 13, letterSpacing: 0, height: 1.4, color: p.muted),
-      labelLarge: text.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w500, letterSpacing: 0),
-      labelMedium: text.labelMedium?.copyWith(fontSize: 13, letterSpacing: 0),
-      labelSmall: text.labelSmall?.copyWith(fontSize: 12, letterSpacing: 0.2),
+      displayLarge: head(text.displayLarge, 52, spacing: -1.2),
+      displayMedium: head(text.displayMedium, 42, spacing: -1),
+      displaySmall: head(text.displaySmall, 34, spacing: -0.6),
+      headlineLarge: head(text.headlineLarge, 30, spacing: -0.5),
+      headlineMedium: head(text.headlineMedium, 26, spacing: -0.4),
+      headlineSmall: head(text.headlineSmall, 22, spacing: -0.3),
+      titleLarge: head(text.titleLarge, 20, spacing: -0.2),
+      titleMedium: text.titleMedium?.copyWith(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.1,
+        fontFeatures: tabular,
+      ),
+      titleSmall: text.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w600, fontFeatures: tabular),
+      bodyLarge: text.bodyLarge?.copyWith(fontSize: 16, letterSpacing: 0, height: 1.4, fontFeatures: tabular),
+      bodyMedium: text.bodyMedium?.copyWith(fontSize: 15, letterSpacing: 0, height: 1.4, fontFeatures: tabular),
+      bodySmall: text.bodySmall?.copyWith(fontSize: 13, letterSpacing: 0, height: 1.38, color: p.muted, fontFeatures: tabular),
+      labelLarge: text.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w600, fontFeatures: tabular),
+      labelMedium: text.labelMedium?.copyWith(fontSize: 13, fontWeight: FontWeight.w500, fontFeatures: tabular),
+      labelSmall: text.labelSmall?.copyWith(fontSize: 12, letterSpacing: 0.1, fontFeatures: tabular),
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: p.background,
@@ -283,10 +294,11 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       centerTitle: false,
       titleTextStyle: TextStyle(
         fontFamily: display,
-        fontSize: 26,
-        fontWeight: FontWeight.w500,
+        fontSize: 22,
+        fontWeight: FontWeight.w600,
         letterSpacing: -0.4,
         color: p.ink,
+        fontFeatures: tabular,
       ),
     ),
     cardTheme: CardThemeData(
@@ -296,7 +308,6 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius), side: hairline),
     ),
-    // Tabs are words with a thin clay underline under the open one, as on the study site.
     tabBarTheme: TabBarThemeData(
       dividerColor: p.line,
       dividerHeight: 1,
@@ -313,38 +324,38 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     listTileTheme: ListTileThemeData(iconColor: p.muted, contentPadding: const EdgeInsets.symmetric(horizontal: 16)),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: p.surface,
+      fillColor: p.raised,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       hintStyle: TextStyle(fontFamily: 'Inter', color: p.muted),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: hairline),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: hairline),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: hairline),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: hairline),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: p.accent, width: 1.2),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: p.accent, width: 1.4),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 46),
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w500),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 46),
         foregroundColor: p.ink,
-        backgroundColor: Colors.transparent,
+        backgroundColor: p.raised,
         side: hairline,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w500),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: p.accent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: const StadiumBorder(),
         textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w500),
       ),
     ),
@@ -356,26 +367,26 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       focusElevation: 0,
       hoverElevation: 0,
       highlightElevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
+      shape: const StadiumBorder(),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: p.background,
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      // No pill behind the chosen tab and no ripple: the ink colour alone marks it.
-      indicatorColor: Colors.transparent,
+      indicatorColor: dark ? const Color(0xFF23272D) : const Color(0xFFF2F3F5),
+      indicatorShape: const StadiumBorder(),
       overlayColor: WidgetStateProperty.all(Colors.transparent),
       elevation: 0,
-      height: 64,
+      height: 60,
       labelTextStyle: WidgetStateProperty.resolveWith(
         (s) => TextStyle(
           fontFamily: 'Inter',
-          fontSize: 12.5,
+          fontSize: 11.5,
           fontWeight: s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500,
           color: s.contains(WidgetState.selected) ? p.ink : p.muted,
         ),
       ),
       iconTheme: WidgetStateProperty.resolveWith(
-        (s) => IconThemeData(color: s.contains(WidgetState.selected) ? p.ink : p.muted, size: 24),
+        (s) => IconThemeData(color: s.contains(WidgetState.selected) ? p.ink : p.muted, size: 22),
       ),
     ),
     navigationRailTheme: NavigationRailThemeData(
@@ -413,19 +424,19 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: p.background,
+      backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
       dragHandleColor: p.line,
       elevation: 0,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: p.background,
+      backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      titleTextStyle: TextStyle(fontFamily: display, fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: hairline),
+      titleTextStyle: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w600, color: p.ink),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: hairline),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: p.surface,

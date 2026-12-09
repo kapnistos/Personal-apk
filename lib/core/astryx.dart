@@ -113,6 +113,8 @@ class AstryxNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final selectedFill = dark ? const Color(0xFF23272D) : const Color(0xFFE8EAEE);
     final activeIcon = selected ? (selectedIcon ?? icon) : icon;
     final resolvedIconColor = selected
         ? (iconColor ?? p.ink)
@@ -125,24 +127,17 @@ class AstryxNavItem extends StatelessWidget {
           message: label,
           child: Press(
             child: Material(
-              color: selected ? p.raised : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              color: selected ? selectedFill : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
               child: InkWell(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 onTap: () {
                   HapticFeedback.selectionClick();
                   onTap();
                 },
-                child: Container(
+                child: SizedBox(
                   height: 44,
-                  decoration: selected
-                      ? BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: p.line),
-                        )
-                      : null,
-                  alignment: Alignment.center,
-                  child: Icon(activeIcon, size: 22, color: resolvedIconColor),
+                  child: Center(child: Icon(activeIcon, size: 22, color: resolvedIconColor)),
                 ),
               ),
             ),
@@ -152,49 +147,33 @@ class AstryxNavItem extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1.5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       child: Press(
         child: Material(
-          color: selected ? p.raised : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          color: selected ? selectedFill : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             onTap: () {
               HapticFeedback.selectionClick();
               onTap();
             },
             child: Container(
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: selected
-                  ? BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: p.line.withValues(alpha: 0.85)),
-                    )
-                  : null,
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    width: 3,
-                    height: selected ? 18 : 0,
-                    margin: EdgeInsets.only(right: selected ? 8 : 0),
-                    decoration: BoxDecoration(
-                      color: p.accent,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                  ),
                   Icon(activeIcon, size: 20, color: resolvedIconColor),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 15,
                         fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                        color: selected ? p.ink : p.ink.withValues(alpha: 0.86),
+                        color: selected ? p.ink : p.muted,
                       ),
                     ),
                   ),

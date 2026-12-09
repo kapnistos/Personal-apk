@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/calendar/calendar_page.dart';
 import 'package:hub/core/edition.dart';
 import 'package:hub/shell/dashboard.dart';
+import 'package:hub/shell/home_page.dart';
 
 import '../screenshots/screenshots_test.dart' show loadFonts;
 import 'flows_test.dart' show configName, done, pumpPage, scrollThrough, settle;
@@ -28,7 +29,7 @@ void main() {
 
   for (final c in const [(Size(412, 915), true, 1.3), (Size(360, 740), false, 1.3), (Size(412, 915), false, 1.0)]) {
     testWidgets('every Home widget draws and opens ${configName(c)}', (t) async {
-      final db = await pumpPage(t, c, null, before: (s) => s.setRaw('home.layout', layout));
+      final db = await pumpPage(t, c, () => HomePage(onOpenTab: (_) {}), before: (s) => s.setRaw('home.layout', layout));
       await scrollThrough(t);
       // Back at the bottom of Home, where the widgets are, whatever the top of Home takes up.
       final home = t.state<ScrollableState>(
@@ -45,7 +46,7 @@ void main() {
     final db = await pumpPage(
       t,
       (const Size(412, 915), true, 1.3),
-      null,
+      () => HomePage(onOpenTab: (_) {}),
       before: (s) => s.setRaw(
         'home.layout',
         jsonEncode([

@@ -420,6 +420,7 @@ class DashboardState extends State<Dashboard> {
       ..removeCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          behavior: SnackBarBehavior.floating,
           content: Text('${kindOf(item.type).title} removed'),
           action: SnackBarAction(label: 'Undo', onPressed: undo),
           margin: const EdgeInsets.fromLTRB(16, 0, 16, homeSnackLift),

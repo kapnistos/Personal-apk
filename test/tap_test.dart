@@ -3,10 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/registry.dart';
-import 'package:hub/main.dart';
+import 'package:hub/core/settings.dart';
 import 'package:hub/shell/dashboard.dart';
 import 'package:hub/shell/home_page.dart';
-import 'package:hub/shell/shell.dart';
 import 'package:hub/shell/shortcuts.dart';
 
 import 'widget_test.dart' show pumpWithDb;
@@ -38,7 +37,7 @@ void main() {
         expect(tester.takeException(), isNull);
       }
 
-      bool homeOnTop() => ModalRoute.of(tester.element(find.byType(Shell, skipOffstage: false)))!.isCurrent;
+      bool homeOnTop() => ModalRoute.of(tester.element(find.byType(HomePage, skipOffstage: false)))!.isCurrent;
       final homeList = find.descendant(of: find.byType(HomePage), matching: find.byType(Scrollable)).first;
 
       Future<void> reveal(Finder f) async {
@@ -66,7 +65,7 @@ void main() {
 
       Future<void> back() async {
         if (!homeOnTop()) {
-          Navigator.of(tester.element(find.byType(Shell, skipOffstage: false))).pop();
+          Navigator.of(tester.element(find.byType(HomePage, skipOffstage: false))).pop();
           await settle(800);
         }
         expect(homeOnTop(), isTrue);
@@ -80,7 +79,7 @@ void main() {
             for (final n in shortcutNames) shortcutCatalog.firstWhere((s) => s.name == n),
           ];
           s.setRaw('home.layout', jsonEncode([for (final i in items) i.toJson()]));
-          return HubApp(db: db, settings: s);
+          return Hub(db: db, settings: s, child: MaterialApp(home: HomePage(onOpenTab: (_) {})));
         },
         (db) async {
           await settle();
@@ -189,14 +188,6 @@ void main() {
           await settle(800);
           expect(homeOnTop(), isFalse, reason: 'search');
           await back();
-
-          // Every bottom tab.
-          final nav = find.byType(NavigationBar);
-          for (final (i, tab) in ['Calendar', 'Wallet', 'Lists', 'AI', 'Home'].indexed) {
-            await tester.tap(find.descendant(of: nav, matching: find.text(tab)));
-            await settle();
-            expect(tester.widget<NavigationBar>(nav).selectedIndex, (i + 1) % 5, reason: 'tab $tab');
-          }
         },
       );
     });

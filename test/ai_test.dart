@@ -735,8 +735,10 @@ Sure!
       });
       addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
       await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
-        await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('AI')));
+        navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(inTab: true)));
         await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Claude app'), findsOneWidget);
         await tester.tap(find.byTooltip('AI settings'));
         await tester.pump(const Duration(milliseconds: 400));
@@ -813,9 +815,10 @@ Sure!
             navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(agent: true)));
             await tester.pump(const Duration(milliseconds: 400));
             await tester.pump(const Duration(milliseconds: 400));
+            await tester.pump(const Duration(milliseconds: 50));
             // Home's quick-ask field sits under the chat; type into the chat's own.
             await tester.enterText(find.byType(TextField).last, '12 euro lunch and remind me to call the landlord');
-            await tester.tap(find.byTooltip('Send'));
+            await tester.tap(find.byTooltip('Send').last);
             await settle(tester);
             expect(calls, 1);
             expect(find.text('Got it.'), findsOneWidget);
@@ -857,8 +860,10 @@ Sure!
           return HubApp(db: db, settings: s);
         },
         (db) async {
-          await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('AI')));
+          navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(inTab: true)));
           await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 50));
           expect(find.text('Auto · OpenRouter'), findsOneWidget);
           expect(find.text('Ask anything'), findsWidgets);
           await tester.tap(find.text('Plan my day'));
@@ -872,7 +877,7 @@ Sure!
           expect(find.text('Too late'), findsNothing);
           // The chat works again straight away, and the answer can be copied.
           await tester.enterText(find.byType(TextField).last, 'Again');
-          await tester.tap(find.byTooltip('Send'));
+          await tester.tap(find.byTooltip('Send').last);
           await tester.pump(const Duration(milliseconds: 300));
           expect(find.text('Quick answer'), findsOneWidget);
           String? copied;

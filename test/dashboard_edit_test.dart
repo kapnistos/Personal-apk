@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/weather/weather_service.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
-import 'package:hub/main.dart';
+import 'package:hub/core/theme.dart';
 import 'package:hub/shell/dashboard.dart';
 import 'package:hub/shell/home_page.dart';
 
@@ -75,12 +75,22 @@ void main() {
       }
     }
 
-    await tester.pumpWidget(HubApp(db: db, settings: settings));
+    Widget app() => Hub(
+      db: db,
+      settings: settings,
+      child: MaterialApp(
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(Brightness.dark),
+        themeMode: mode,
+        home: HomePage(onOpenTab: (_) {}),
+      ),
+    );
+    await tester.pumpWidget(app());
     await settle();
     Future<void> restart() async {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
-      await tester.pumpWidget(HubApp(db: db, settings: settings));
+      await tester.pumpWidget(app());
       await settle();
     }
 

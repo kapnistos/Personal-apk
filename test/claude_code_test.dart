@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:hub/apps/ai/ai_service.dart';
@@ -372,8 +373,10 @@ void main() {
     tearDown(() => personalEdition = true);
 
     Future<void> openSettings(WidgetTester tester) async {
-      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('AI')));
+      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(inTab: true)));
       await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 50));
       await tester.tap(find.byTooltip('AI settings'));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 400));

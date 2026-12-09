@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
-import 'package:hub/main.dart';
 import 'package:hub/shell/dashboard.dart';
 import 'package:hub/shell/home_page.dart';
 
@@ -59,7 +58,10 @@ void main() {
       tester.view.physicalSize = const Size(1080, 2424);
       tester.view.devicePixelRatio = 2.625;
       addTearDown(tester.view.reset);
-      await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
+      await pumpWithDb(
+        tester,
+        (db, s) => Hub(db: db, settings: s, child: MaterialApp(home: HomePage(onOpenTab: (_) {}))),
+        (db) async {
         // A space of your own, made once the starting data is in.
         await tester.runAsync(() async {
           await Future<void>.delayed(const Duration(milliseconds: 300));

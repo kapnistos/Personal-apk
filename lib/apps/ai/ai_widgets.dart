@@ -47,7 +47,7 @@ class AiPill extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               decoration: ShapeDecoration(
                 color: filled ? (color ?? p.accent) : p.raised,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: const StadiumBorder(),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

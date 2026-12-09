@@ -7,6 +7,7 @@ import '../apps/registry.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../core/astryx.dart';
 import '../core/db/database.dart';
+import '../core/ember_mascot.dart';
 import '../core/mini_app.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
@@ -47,8 +48,8 @@ class AstryxSideNav extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
-        width: collapsed ? 76 : 248,
-        color: p.background,
+        width: collapsed ? 76 : 264,
+        color: p.surface,
         child: SafeArea(
           right: false,
           child: LayoutBuilder(
@@ -91,7 +92,7 @@ class AstryxMobileDrawer extends StatelessWidget {
     final width = math.min(300.0, MediaQuery.sizeOf(context).width * 0.84);
     return Drawer(
       width: width,
-      backgroundColor: p.background,
+      backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.horizontal(right: Radius.circular(18)),
@@ -145,9 +146,6 @@ class _NavMenuBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final s = context.settings;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final pinnedIds = pinnedMenuIds(s);
     final tabs = order.map(tabSpec).toList();
 
     return Column(
@@ -155,20 +153,11 @@ class _NavMenuBody extends StatelessWidget {
       children: [
         _header(context, p),
         _searchButton(context, p),
-        const SizedBox(height: 6),
+        const SizedBox(height: 12),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.only(bottom: 12),
             children: [
-              AstryxNavSection(
-                title: 'Navigation',
-                actionLabel: 'Tabs',
-                onAction: () {
-                  _closeIfDrawer(context);
-                  showTabsSheet(hostContext);
-                },
-                collapsed: collapsed,
-              ),
               for (final (i, t) in tabs.indexed)
                 AstryxNavItem(
                   icon: t.icon,
@@ -176,65 +165,11 @@ class _NavMenuBody extends StatelessWidget {
                   label: t.label,
                   selected: t.tab == activeTab,
                   collapsed: collapsed,
-                  trailing: !isDrawer && !collapsed ? 'Ctrl+${i + 1}' : null,
                   onTap: () {
                     _closeIfDrawer(context);
                     onSelect(i);
                   },
                 ),
-              AstryxNavSection(
-                title: 'Pinned',
-                actionLabel: 'Edit',
-                onAction: () {
-                  _closeIfDrawer(context);
-                  showNavMenuSheet(hostContext);
-                },
-                collapsed: collapsed,
-              ),
-              StreamBuilder<List<Space>>(
-                stream: context.db.watchSpaces(),
-                builder: (context, snap) {
-                  final items = _resolvePinned(pinnedIds, snap.data ?? const <Space>[]);
-                  if (items.isEmpty) {
-                    if (collapsed) {
-                      return AstryxNavItem(
-                        icon: Icons.push_pin_outlined,
-                        label: 'Pin apps & spaces',
-                        collapsed: true,
-                        onTap: () => showNavMenuSheet(hostContext),
-                      );
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          _closeIfDrawer(context);
-                          showNavMenuSheet(hostContext);
-                        },
-                        icon: const Icon(Icons.push_pin_outlined, size: 17),
-                        label: const Text('Pin apps or spaces'),
-                      ),
-                    );
-                  }
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final app in items)
-                        AstryxNavItem(
-                          icon: app.icon,
-                          iconColor: dark ? Color.lerp(app.color, Colors.white, 0.35)! : app.color,
-                          label: app.title,
-                          collapsed: collapsed,
-                          onTap: () {
-                            _closeIfDrawer(context);
-                            app.open(hostContext);
-                          },
-                        ),
-                    ],
-                  );
-                },
-              ),
             ],
           ),
         ),
@@ -250,10 +185,7 @@ class _NavMenuBody extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         child: Column(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset('assets/icon/mark.png', width: 32, height: 32),
-            ),
+            const EmberMascot(size: 34),
             const SizedBox(height: 8),
             IconButton(
               tooltip: 'Expand menu',
@@ -266,13 +198,10 @@ class _NavMenuBody extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 14, 8, 10),
+      padding: const EdgeInsets.fromLTRB(14, 16, 8, 10),
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.asset('assets/icon/mark.png', width: 28, height: 28),
-          ),
+          const EmberMascot(size: 30),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -281,9 +210,9 @@ class _NavMenuBody extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: display,
-                fontSize: 20,
-                fontWeight: FontWeight.w500,
-                letterSpacing: -0.3,
+                fontSize: 19,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.2,
                 color: p.ink,
               ),
             ),
@@ -333,19 +262,19 @@ class _NavMenuBody extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Press(
         child: Material(
           color: p.surface,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             onTap: () => _openPage(context, const SearchPage()),
             child: Container(
-              height: 38,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: p.line),
               ),
               child: Row(
@@ -433,16 +362,6 @@ class _NavMenuBody extends StatelessWidget {
       return (p.danger, status);
     }
     return (p.positive, status);
-  }
-
-  static List<MiniApp> _resolvePinned(List<String> ids, List<Space> spaces) {
-    final byId = <String, MiniApp>{
-      for (final a in miniApps) 'app:${a.id}': a,
-      for (final s in customSpaceApps(spaces)) s.id: s,
-    };
-    return [
-      for (final id in ids) ?byId[id],
-    ];
   }
 }
 

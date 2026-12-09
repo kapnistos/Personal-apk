@@ -4,6 +4,9 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Muse-style Ember design system
+- **Clean airy palette & floating pill dock**: adopted the Ember design canvas light (`#FFFFFF` / `#F4F5F7` / `#1A63FF`) and dark (`#0E1012` / `#181B1F` / `#2A6BF2`) tokens, Inter tabular typography, `22px` cards, `28px` bottom sheets, floating `999px` pill bottom dock, and the new Ember mascot emblem across Chat and the navigation rail.
+
 ### Wallet: monthly report, shared expenses, a better Recurring
 - **Monthly report** (Wallet → ⋯): what came in and went out, savings rate against last month and your usual,
   six months of in and out, where it went, top places, budgets kept, net worth and investing, and a plain-text

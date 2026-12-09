@@ -171,7 +171,7 @@ Widget _sheetTitle(BuildContext context, String title, String subtitle) {
 }
 
 /// A short line naming the tabs on the bar, for the row in Me.
-String tabsSummary(AppSettings s) => ['Home', for (final t in shownTabs(s)) tabSpec(t).label].join(', ');
+String tabsSummary(AppSettings s) => [tabSpec(ShellTab.home).label, for (final t in shownTabs(s)) tabSpec(t).label].join(', ');
 
 /// Choose the bottom tabs, put them in order and pick the one Hub opens on. Home always comes first.
 Future<void> showTabsSheet(BuildContext context) => showModalBottomSheet<void>(
@@ -227,7 +227,7 @@ class _TabsSheetState extends State<_TabsSheet> {
           _sheetTitle(context, 'Bottom tabs', 'Home is always first. Drag to reorder; up to ${maxExtraTabs + 1} fit.'),
           ListTile(
             leading: RowIcon(tabSpec(ShellTab.home).selectedIcon),
-            title: const Text('Home'),
+            title: Text(tabSpec(ShellTab.home).label),
             trailing: Icon(Icons.lock_outline_rounded, size: 20, color: p.muted),
           ),
           ReorderableListView(
