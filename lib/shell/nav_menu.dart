@@ -9,11 +9,13 @@ import '../apps/registry.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../core/astryx.dart';
 import '../core/db/database.dart';
+import '../core/diagnostics.dart';
 import '../core/ember_mascot.dart';
 import '../core/mini_app.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
+import '../core/watch_builder.dart';
 import '../core/widgets.dart';
 import 'connectors_page.dart';
 import 'customize.dart';
@@ -46,7 +48,10 @@ class AstryxSideNav extends StatelessWidget {
     final collapsed = isSidebarCollapsed(s);
 
     return GestureDetector(
-      onLongPress: onCustomize,
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        showNavMenuSheet(context);
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
@@ -102,7 +107,12 @@ class AstryxMobileDrawer extends StatelessWidget {
       ),
       child: SafeArea(
         child: GestureDetector(
-          onLongPress: onCustomize,
+          // Holding the menu edits it: what is pinned here, and the bar.
+          onLongPress: () {
+            HapticFeedback.mediumImpact();
+            Navigator.of(context).pop();
+            showNavMenuSheet(hostContext);
+          },
           child: _NavMenuBody(
             order: order,
             activeTab: activeTab,
@@ -181,6 +191,7 @@ class _NavMenuBody extends StatelessWidget {
                     onSelect(i);
                   },
                 ),
+              _PinnedItems(order: order, collapsed: collapsed, open: (page) => _openPage(context, page)),
               _divider(p),
               if (!collapsed) _section(p, 'More'),
               AstryxNavItem(
@@ -198,11 +209,20 @@ class _NavMenuBody extends StatelessWidget {
                   editSpace(hostContext);
                 },
               ),
+              AstryxNavItem(
+                icon: Icons.tune_rounded,
+                label: 'Edit menu and bar',
+                collapsed: collapsed,
+                onTap: () {
+                  _closeIfDrawer(context);
+                  showNavMenuSheet(hostContext);
+                },
+              ),
               if (!collapsed)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(22, 6, 22, 4),
                   child: Text(
-                    'Make Ember yours. Hold the menu to reorder the tabs above, or add a space for anything '
+                    'Make Ember yours. Pin any app here or on the bar, reorder them, or add a space for anything '
                     'you care about.',
                     style: TextStyle(fontSize: 13.5, height: 1.35, color: p.muted),
                   ),
@@ -388,6 +408,65 @@ class _NavMenuBody extends StatelessWidget {
   }
 }
 
+/// The apps and spaces pinned to the menu, under the tabs. Ones already on the bar are left out.
+class _PinnedItems extends StatelessWidget {
+  const _PinnedItems({required this.order, required this.collapsed, required this.open});
+  final List<int> order;
+  final bool collapsed;
+  final ValueChanged<Widget> open;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.settings;
+    final pins = pinnedMenuIds(s);
+    if (pins.isEmpty) return const SizedBox.shrink();
+    final onBar = {for (final t in order) tabSpec(t).id};
+    Widget list(List<Space> spaces) {
+      final byId = {for (final a in miniApps) 'app:${a.id}': a, for (final a in customSpaceApps(spaces)) a.id: a};
+      final apps = [
+        for (final id in pins)
+          if (byId[id] case final app? when !onBar.contains(id) && !onBar.contains(app.id)) app,
+      ];
+      if (apps.isEmpty) return const SizedBox.shrink();
+      final p = Palette.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: collapsed ? 16 : 20, vertical: 10),
+            child: Divider(height: 1, color: p.line),
+          ),
+          if (!collapsed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 6, 20, 6),
+              child: Text(
+                'PINNED',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: p.muted),
+              ),
+            ),
+          for (final a in apps)
+            AstryxNavItem(
+              icon: a.icon,
+              label: a.title,
+              collapsed: collapsed,
+              onTap: () {
+                Diagnostics.instance.opened('app:${a.id}');
+                open(Builder(builder: a.builder));
+              },
+            ),
+        ],
+      );
+    }
+
+    // Spaces only need reading when one of your own is pinned.
+    if (!pins.any((id) => id.startsWith('space:'))) return list(const []);
+    return WatchBuilder<List<Space>>(
+      watch: context.db.watchSpaces,
+      builder: (context, snap) => list(snap.data ?? const []),
+    );
+  }
+}
+
 /// Bottom sheet to pin, unpin, and reorder Spaces and mini-apps in the sidebar/drawer,
 /// or jump to bottom tab customization.
 Future<void> showNavMenuSheet(BuildContext context) => showModalBottomSheet<void>(
@@ -428,8 +507,8 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
       initialChildSize: 0.72,
       minChildSize: 0.45,
       maxChildSize: 0.92,
-      builder: (context, controller) => StreamBuilder<List<Space>>(
-        stream: context.db.watchSpaces(),
+      builder: (context, controller) => WatchBuilder<List<Space>>(
+        watch: context.db.watchSpaces,
         builder: (context, snap) {
           final all = <(String, MiniApp)>[
             for (final a in miniApps) ('app:${a.id}', a),
@@ -465,7 +544,7 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Pin spaces and mini-apps to the sidebar and drawer, or drag to reorder.',
+                      'Pin any app or space to the menu, or drag to reorder. To put one on the bar, use Bottom tabs.',
                       style: TextStyle(color: p.muted, height: 1.35),
                     ),
                   ],

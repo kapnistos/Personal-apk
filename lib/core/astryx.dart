@@ -10,7 +10,7 @@ const pinnedNavKey = 'shell.pinnedMenu';
 const sidebarCollapsedKey = 'shell.sidebarCollapsed';
 
 /// Starting pinned items shown in the sidebar and mobile drawer until the owner changes them.
-const defaultPinnedMenu = <String>['app:weather', 'app:mail', 'app:research', 'app:spaces'];
+const defaultPinnedMenu = <String>['app:weather', 'app:clock', 'app:mail', 'app:spaces'];
 
 /// Ordered ids (`app:<id>` or `space:<id>`) pinned to the navigation menu.
 /// An empty saved value means the owner deliberately unpinned everything.
