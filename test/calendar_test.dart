@@ -7,6 +7,7 @@ import 'package:hub/apps/calendar/event_editor.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/edition.dart';
 import 'package:hub/core/format.dart';
+import 'package:intl/intl.dart';
 
 import 'flows_test.dart' show done, pumpPage, settle;
 
@@ -178,6 +179,23 @@ void main() {
     await settle(t);
     final e = (await t.runAsync(() => db.select(db.events).getSingle()))!;
     expect((e.allDay, e.remindMinutes), (true, -540));
+    await done(t, db);
+  });
+
+  testWidgets('Today after a swipe shows today, not only in the title', (t) async {
+    final db = await pumpPage(t, _phone, () => const CalendarPage(), demo: false);
+    await t.tap(find.byTooltip('View'));
+    await settle(t);
+    await t.tap(find.text('Day').last);
+    await settle(t);
+    await t.tap(find.byTooltip('Next'));
+    await settle(t);
+    await t.tap(find.text('Today'));
+    await settle(t);
+    expect(find.text(DateFormat('EEE d MMMM').format(DateTime.now())), findsOneWidget);
+    // The page itself is back on today too: its day column shows today's number.
+    final pager = t.widget<PageView>(find.byType(PageView));
+    expect(pager.controller!.page, pager.controller!.initialPage);
     await done(t, db);
   });
 }
