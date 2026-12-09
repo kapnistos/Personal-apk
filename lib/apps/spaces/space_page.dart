@@ -339,7 +339,7 @@ class _SpaceCover extends StatelessWidget {
                       const SizedBox(height: 10),
                       Text.rich(
                         next == null
-                            ? TextSpan(text: 'Nothing on ${words.dates.toLowerCase()} yet.')
+                            ? TextSpan(text: 'No ${words.dates.toLowerCase()} coming up.')
                             : TextSpan(
                                 children: [
                                   TextSpan(text: next.event.title),
@@ -361,10 +361,11 @@ class _SpaceCover extends StatelessWidget {
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          _CoverChip(
-                            '${dates.length} ${dates.length == 1 ? 'date' : 'dates'} ahead',
-                            strong: days != null && days <= 7,
-                          ),
+                          if (dates.isNotEmpty)
+                            _CoverChip(
+                              '${dates.length} ${dates.length == 1 ? 'date' : 'dates'} ahead',
+                              strong: days != null && days <= 7,
+                            ),
                           _CoverChip('$week this week'),
                         ],
                       ),
