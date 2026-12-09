@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
+import '../../core/drafts.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -65,7 +66,7 @@ class _EventEditor extends StatefulWidget {
   State<_EventEditor> createState() => _EventEditorState();
 }
 
-class _EventEditorState extends State<_EventEditor> {
+class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver {
   late final Event? _source = widget.event ?? widget.copyOf;
   late final _title = TextEditingController(text: _source?.title ?? widget.title);
   late final _location = TextEditingController(text: _source?.location ?? '');
@@ -95,6 +96,12 @@ class _EventEditorState extends State<_EventEditor> {
 
   bool get _dirty => !_saved && _snapshot() != _initial;
 
+  late AppDatabase _db;
+  late AppSettings _settings;
+
+  /// An existing event as it is in the database now: as opened, or as last kept when the app went away.
+  late String _stored = _initial;
+
   @override
   void initState() {
     super.initState();
@@ -106,6 +113,75 @@ class _EventEditorState extends State<_EventEditor> {
     for (final c in [_title, _location, _notes]) {
       c.addListener(_typed);
     }
+    WidgetsBinding.instance.addObserver(this);
+    // A plain "New event" offers back one that was typed earlier and never saved.
+    if (widget.event == null && widget.copyOf == null && widget.title.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _offerDraft());
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _db = context.db;
+    _settings = context.settings;
+  }
+
+  /// The phone may close the app while it is in the background, so what was typed is kept as it leaves.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) _keep();
+  }
+
+  static const _draft = Draft('draft.event');
+
+  /// Bumped when a draft is restored, so the drop-downs show its choices rather than the ones they opened with.
+  int _restores = 0;
+
+  /// An existing event saves what was changed; a new one is only kept as a draft, so a half-finished event
+  /// never turns up in the calendar on its own.
+  void _keep() {
+    if (_saved) return;
+    if (widget.event != null) {
+      final now = _snapshot();
+      if (now == _stored) return;
+      _stored = now;
+      _db.saveEvent(_companion(_calendarId ?? widget.event!.calendarId));
+    } else if (_dirty && (_title.text.trim().isNotEmpty || _notes.text.trim().isNotEmpty)) {
+      _draft.write(_settings, {
+        'title': _title.text,
+        'location': _location.text,
+        'notes': _notes.text,
+        'start': _start.toIso8601String(),
+        'end': _end.toIso8601String(),
+        'allDay': _allDay,
+        'repeat': _repeat,
+        'remind': _remind,
+        'calendarId': _calendarId,
+      });
+    }
+  }
+
+  Future<void> _offerDraft() async {
+    final d = _draft.read(_settings);
+    if (d == null || !mounted) return;
+    final restore = await askRestoreDraft(context, 'event');
+    if (restore == null) return;
+    // Either way it is answered: a restored draft lives in the editor now and is kept again if it is left.
+    _draft.clear(_settings);
+    if (!restore || !mounted) return;
+    setState(() {
+      _restores++;
+      _title.text = d['title'] as String? ?? '';
+      _location.text = d['location'] as String? ?? '';
+      _notes.text = d['notes'] as String? ?? '';
+      _start = DateTime.tryParse(d['start'] as String? ?? '') ?? _start;
+      _end = DateTime.tryParse(d['end'] as String? ?? '') ?? _end;
+      _allDay = d['allDay'] as bool? ?? _allDay;
+      _repeat = d['repeat'] as String? ?? _repeat;
+      _remind = d['remind'] as int?;
+      _calendarId = d['calendarId'] as int? ?? _calendarId;
+    });
   }
 
   bool _wasDirty = false;
@@ -133,6 +209,9 @@ class _EventEditorState extends State<_EventEditor> {
 
   Future<void> _close() async {
     if (await _confirmDiscard() && mounted) {
+      // Discard means the event as it was opened, even if a change was kept when the app went away.
+      if (widget.event != null && _stored != _initial) _db.saveEvent(widget.event!.toCompanion(false));
+      if (widget.event == null) _draft.clear(_settings);
       _saved = true;
       Navigator.of(context).pop();
     }
@@ -140,6 +219,9 @@ class _EventEditorState extends State<_EventEditor> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Closed by back or a swipe: keep what was typed rather than losing it.
+    _keep();
     _title.dispose();
     _location.dispose();
     _notes.dispose();
@@ -196,7 +278,7 @@ class _EventEditorState extends State<_EventEditor> {
     });
   }
 
-  Future<void> _save(List<Calendar> cals) async {
+  EventsCompanion _companion(int calendarId) {
     final title = _title.text.trim().isEmpty ? '(No title)' : _title.text.trim();
     var start = _start;
     var end = _end;
@@ -204,21 +286,24 @@ class _EventEditorState extends State<_EventEditor> {
       start = dateOnly(_start);
       end = addDays(dateOnly(_end), 1);
     }
-    await context.db.saveEvent(
-      EventsCompanion(
-        id: widget.event == null ? const Value.absent() : Value(widget.event!.id),
-        calendarId: Value(cals.where((c) => c.id == _calendarId).firstOrNull?.id ?? cals.first.id),
-        title: Value(title),
-        location: Value(_location.text.trim()),
-        notes: Value(_notes.text.trim()),
-        start: Value(start),
-        end: Value(end),
-        allDay: Value(_allDay),
-        repeat: Value(_repeat),
-        remindMinutes: Value(_remind),
-      ),
+    return EventsCompanion(
+      id: widget.event == null ? const Value.absent() : Value(widget.event!.id),
+      calendarId: Value(calendarId),
+      title: Value(title),
+      location: Value(_location.text.trim()),
+      notes: Value(_notes.text.trim()),
+      start: Value(start),
+      end: Value(end),
+      allDay: Value(_allDay),
+      repeat: Value(_repeat),
+      remindMinutes: Value(_remind),
     );
+  }
+
+  Future<void> _save(List<Calendar> cals) async {
     _saved = true;
+    await _db.saveEvent(_companion(cals.where((c) => c.id == _calendarId).firstOrNull?.id ?? cals.first.id));
+    if (widget.event == null) _draft.clear(_settings);
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -236,8 +321,9 @@ class _EventEditorState extends State<_EventEditor> {
           if (reminderOptions.containsKey(_remind)) _remind: reminderOptions[_remind]!,
         };
         return PopScope(
-          // Back and the close button ask first when something was changed, so an edit is never lost by accident.
-          canPop: !_dirty,
+          // An existing event saves on back. A new one asks first when something was typed, so it is never lost
+          // by accident; the close button always asks.
+          canPop: widget.event != null || !_dirty,
           onPopInvokedWithResult: (popped, _) {
             if (!popped) _close();
           },
@@ -297,6 +383,7 @@ class _EventEditorState extends State<_EventEditor> {
                     _Row(
                       icon: Icons.repeat_rounded,
                       child: DropdownButtonFormField<String>(
+                        key: ValueKey(_restores),
                         initialValue: _repeat,
                         isExpanded: true,
                         decoration: const InputDecoration(),
@@ -314,7 +401,7 @@ class _EventEditorState extends State<_EventEditor> {
                       icon: Icons.notifications_none_rounded,
                       child: DropdownButtonFormField<int?>(
                         // Rebuilt when all-day flips, since the choices and the value change with it.
-                        key: ValueKey(_allDay),
+                        key: ValueKey((_allDay, _restores)),
                         initialValue: reminders.containsKey(_remind) ? _remind : null,
                         isExpanded: true,
                         decoration: const InputDecoration(),
@@ -582,10 +669,7 @@ Future<void> showEventDetails(BuildContext context, Occurrence o) {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            e.title,
-                            style: Theme.of(sheet).textTheme.titleLarge,
-                          ),
+                          Text(e.title, style: Theme.of(sheet).textTheme.titleLarge),
                           StreamBuilder<List<Calendar>>(
                             stream: db.watchCalendars(),
                             builder: (context, snap) {
