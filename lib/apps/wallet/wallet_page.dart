@@ -25,6 +25,7 @@ import 'investing_page.dart';
 import 'month_bar.dart' show pickMonth;
 import 'net_worth_page.dart';
 import 'pace_card.dart';
+import 'planner_page.dart';
 import 'savings_page.dart';
 import 'transactions_page.dart';
 import 'year_page.dart';
@@ -124,8 +125,10 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'export') exportEntries(context);
               if (v == 'budget') editSpendTarget(context);
               if (v == 'ai') openAgentWith(context, AgentPrompts.explainMonth);
+              if (v == 'planner') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage()));
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'planner', child: Text('Plan ahead')),
               const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
               const PopupMenuItem(value: 'insights', child: Text('Insights')),
               const PopupMenuItem(value: 'analysis', child: Text('Analysis & budgets')),
