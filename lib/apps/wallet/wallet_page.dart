@@ -19,6 +19,7 @@ import 'bank_import.dart';
 import 'connections_page.dart';
 import 'goals_page.dart';
 import 'insights.dart';
+import 'insights_page.dart';
 import 'investing_page.dart';
 import 'month_bar.dart' show pickMonth;
 import 'pace_card.dart';
@@ -103,6 +104,9 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'transactions') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage()));
               }
+              if (v == 'insights') {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InsightsPage()));
+              }
               if (v == 'analysis') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnalysisPage()));
               }
@@ -121,6 +125,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
+              const PopupMenuItem(value: 'insights', child: Text('Insights')),
               const PopupMenuItem(value: 'analysis', child: Text('Analysis & budgets')),
               const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
               if (context.settings.aiEnabled) const PopupMenuItem(value: 'ai', child: Text('Explain my month')),
