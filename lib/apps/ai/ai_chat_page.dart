@@ -1521,6 +1521,8 @@ class _ActionCard extends StatelessWidget {
     'edit_event' => Icons.edit_calendar_rounded,
     'delete_event' || 'delete_task' => Icons.delete_outline_rounded,
     'shopping' => Icons.shopping_basket_outlined,
+    'alarm' => Icons.alarm_rounded,
+    'timer' => Icons.timer_outlined,
     'recurring' || 'edit_recurring' => Icons.autorenew_rounded,
     'saving' => Icons.savings_outlined,
     'purchase_goal' => Icons.shopping_bag_outlined,

@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 import 'package:intl/intl.dart';
 
+import '../clock/alarms.dart';
+import '../clock/clock_page.dart' show addAlarm, removeAlarm, startClockTimer, stopClockTimer;
+
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
@@ -163,6 +166,8 @@ class AgentAction {
     'work_day',
     'space_date',
     'habit',
+    'alarm',
+    'timer',
   };
 
   String _s(String k) => (fields[k] ?? '').toString().trim();
@@ -258,6 +263,8 @@ class AgentAction {
     'work_day' => date('date') != null && allWorkStatuses.contains(_status),
     'space_date' => _has('space') && title.isNotEmpty && date('date') != null,
     'habit' => id != null || name.isNotEmpty,
+    'alarm' => _clock('time') != null,
+    'timer' => (_int('minutes') ?? 0) > 0 || (_int('seconds') ?? 0) > 0,
     _ => false,
   };
 
@@ -302,6 +309,8 @@ class AgentAction {
       }(),
       'space_date' => '$title, ${_has('time') ? HubDates.withTime(_spaceStart) : HubDates.short(date('date')!)}',
       'habit' => '${name.isNotEmpty ? name : _s('target')}, ${_habitDayWords()}',
+      'alarm' => '${_alarm.time}${_alarm.label.isEmpty ? '' : ', ${_alarm.label}'}',
+      'timer' => '${clockText(_timerLength)}${_s('label').isEmpty ? '' : ', ${_s('label')}'}',
       _ => type,
     };
   }
@@ -371,6 +380,10 @@ class AgentAction {
         if (_has('note')) parts.add(_s('note'));
       case 'space_date':
         parts.add('In ${_s('space')}');
+      case 'alarm':
+        parts.add(_alarm.daysLabel);
+        final at = armed(_alarm, DateTime.now()).nextAfter(DateTime.now());
+        if (at != null) parts.add('rings ${ringsIn(at, DateTime.now())}');
       case 'delete_event' || 'delete_task':
         break;
     }
@@ -410,6 +423,22 @@ class AgentAction {
     return DateTime(d.year, d.month, d.day, t ~/ 60, t % 60);
   }
 
+  /// The alarm this action describes: "time" HH:MM, optional "label", "days" as weekday names or
+  /// weekdays / weekends / daily.
+  Alarm get _alarm {
+    final want = _s('days').toLowerCase();
+    var days = 0;
+    if (want.contains('weekday')) days = 0x1f;
+    if (want.contains('weekend')) days |= 0x60;
+    if (want.contains('daily') || want.contains('every day')) days = 0x7f;
+    for (final (i, d) in const ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexed) {
+      if (want.contains(d)) days |= 1 << i;
+    }
+    return Alarm(id: 0, minutes: _clock('time') ?? 7 * 60, label: _s('label'), days: days);
+  }
+
+  Duration get _timerLength => Duration(minutes: _int('minutes') ?? 0, seconds: _int('seconds') ?? 0);
+
   DateTime _habitDay([DateTime? now]) => dateOnly(date('date') ?? now ?? DateTime.now());
 
   String _habitDayWords() {
@@ -445,6 +474,8 @@ class AgentAction {
     'work_day' => 'Job hours',
     'space_date' => 'Important date',
     'habit' => 'Habit',
+    'alarm' => 'Alarm',
+    'timer' => 'Timer',
     _ => type,
   };
 
@@ -454,6 +485,8 @@ class AgentAction {
     'delete_task' || 'delete_event' => 'Delete',
     'edit_note' || 'edit_task' || 'edit_event' || 'edit_recurring' || 'budget_target' => 'Save',
     'work_day' => 'Log',
+    'alarm' => 'Set',
+    'timer' => 'Start',
     _ => 'Add',
   };
 
@@ -463,6 +496,8 @@ class AgentAction {
     'Delete' => 'Deleted',
     'Save' => 'Saved',
     'Log' => 'Logged',
+    'Set' => 'Set',
+    'Start' => 'Started',
     _ => 'Added',
   };
 
@@ -478,6 +513,8 @@ class AgentAction {
     'edit_recurring' => 'Recurring payment saved',
     'budget_target' => 'Budget saved',
     'work_day' => 'Hours logged',
+    'alarm' => 'Alarm set',
+    'timer' => 'Timer started',
     _ => '$label added',
   };
 
@@ -863,6 +900,14 @@ class AgentAction {
           ),
         );
         return () => db.deleteEvent(rowId);
+      case 'alarm':
+        if (settings == null) throw StateError('No settings');
+        final a = await addAlarm(settings, _alarm.minutes, label: _alarm.label, days: _alarm.days);
+        return () => removeAlarm(settings, a.id);
+      case 'timer':
+        if (settings == null) throw StateError('No settings');
+        await startClockTimer(settings, _timerLength, label: _s('label'));
+        return () => stopClockTimer(settings);
       case 'habit':
         final h = await _findHabit(db);
         if (h == null) throw StateError('No such habit');

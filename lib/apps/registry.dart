@@ -6,6 +6,7 @@ import '../core/settings.dart' show aiFeaturesOn;
 import '../core/theme.dart';
 import 'calendar/calendar_page.dart';
 import 'claude/claude_page.dart';
+import 'clock/clock_page.dart';
 import 'habits/habits_page.dart';
 import 'internships/internships_page.dart';
 import 'lists/lists_page.dart';
@@ -40,6 +41,14 @@ final _allApps = <MiniApp>[
     icon: Icons.calendar_month_rounded,
     color: const Color(0xFF2D8C9E),
     builder: (_) => const CalendarPage(),
+  ),
+  MiniApp(
+    id: 'clock',
+    title: 'Clock',
+    subtitle: 'Alarms, timer and stopwatch',
+    icon: Icons.alarm_rounded,
+    color: clockColor,
+    builder: (_) => const ClockPage(),
   ),
   MiniApp(
     id: 'todo',

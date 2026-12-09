@@ -1,0 +1,770 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/services.dart';
+
+import '../../core/press.dart';
+import '../../core/reminders.dart';
+import '../../core/settings.dart';
+import '../../core/theme.dart';
+import '../../core/widgets.dart';
+import '../../shell/shell.dart' show aboveBar;
+import 'alarms.dart';
+
+const clockColor = Color(0xFF3E6A9A);
+
+enum ClockView { alarms, timer, stopwatch }
+
+/// Alarms, a timer (with focus presets) and a stopwatch.
+class ClockPage extends StatefulWidget {
+  const ClockPage({super.key, this.initial = ClockView.alarms});
+  final ClockView initial;
+
+  @override
+  State<ClockPage> createState() => _ClockPageState();
+}
+
+class _ClockPageState extends State<ClockPage> {
+  late ClockView _view = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: HubBar(title: const Text('Clock')),
+      floatingActionButton: _view == ClockView.alarms
+          ? aboveBar(
+              FloatingActionButton.extended(
+                onPressed: () => editAlarm(context),
+                icon: const Icon(Icons.add_alarm_rounded),
+                label: const Text('New alarm'),
+              ),
+            )
+          : null,
+      body: ContentWidth(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PillTabs<ClockView>(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              options: const [
+                (ClockView.alarms, 'Alarms'),
+                (ClockView.timer, 'Timer'),
+                (ClockView.stopwatch, 'Stopwatch'),
+              ],
+              value: _view,
+              onChanged: (v) => setState(() => _view = v),
+            ),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: switch (_view) {
+                  ClockView.alarms => const _AlarmsView(key: ValueKey('alarms')),
+                  ClockView.timer => const _TimerView(key: ValueKey('timer')),
+                  ClockView.stopwatch => const _StopwatchView(key: ValueKey('stopwatch')),
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Saves [alarms] and rebuilds the ring schedule, asking for notification permission the first time.
+Future<void> saveAlarms(AppSettings s, List<Alarm> alarms) async {
+  await s.setRaw(alarmsKey, writeAlarms(alarms));
+  await _reschedule(s);
+}
+
+Future<void> _reschedule(AppSettings s) async {
+  final r = Reminders.instance;
+  await r.ensurePermission();
+  await r.resync(s.database);
+}
+
+class _AlarmsView extends StatelessWidget {
+  const _AlarmsView({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.settings;
+    final p = Palette.of(context);
+    final alarms = readAlarms(s.raw(alarmsKey));
+    return ClockBuilder(
+      builder: (context, now) {
+        if (alarms.isEmpty) {
+          return EmptyState(
+            icon: Icons.alarm_rounded,
+            title: 'No alarms',
+            message: 'Set one for the morning, or ask the assistant: "wake me at 7".',
+            action: FilledButton.icon(
+              onPressed: () => editAlarm(context),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('New alarm'),
+            ),
+          );
+        }
+        DateTime? next;
+        for (final a in alarms) {
+          if (!a.on) continue;
+          final t = a.nextAfter(now);
+          if (t != null && (next == null || t.isBefore(next))) next = t;
+        }
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 140),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+              child: Text(
+                next == null ? 'No alarm is on' : 'Next alarm ${ringsIn(next, now)}',
+                style: TextStyle(color: p.muted, fontSize: 14.5),
+              ),
+            ),
+            for (final a in alarms) ...[_AlarmTile(alarm: a, all: alarms, now: now), const SizedBox(height: 10)],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _AlarmTile extends StatelessWidget {
+  const _AlarmTile({required this.alarm, required this.all, required this.now});
+  final Alarm alarm;
+  final List<Alarm> all;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.settings;
+    final p = Palette.of(context);
+    final active = alarm.activeAt(now);
+    final next = active ? alarm.nextAfter(now) : null;
+    final skipped = alarm.repeats && alarm.skipUntil != null && alarm.skipUntil! > now.millisecondsSinceEpoch && active;
+    final sub = [
+      if (alarm.label.isNotEmpty) alarm.label,
+      alarm.daysLabel,
+      if (next != null) ringsIn(next, now),
+      if (skipped) 'next one skipped',
+    ].join(' · ');
+    void replace(Alarm a) => saveAlarms(s, [for (final x in all) x.id == a.id ? a : x]);
+    return Dismissible(
+      key: ValueKey('alarm-${alarm.id}'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 24),
+        decoration: BoxDecoration(color: p.danger, borderRadius: BorderRadius.circular(14)),
+        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+      ),
+      onDismissed: (_) {
+        saveAlarms(s, [
+          for (final x in all)
+            if (x.id != alarm.id) x,
+        ]);
+        showUndo(context, 'Alarm deleted', () => saveAlarms(s, all));
+      },
+      child: Press(
+        child: Material(
+          color: p.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: p.line),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => editAlarm(context, alarm: alarm),
+            onLongPress: alarm.repeats && active
+                ? () {
+                    HapticFeedback.mediumImpact();
+                    final ring = alarm.nextAfter(now, honourSkip: false);
+                    if (ring == null) return;
+                    replace(
+                      skipped
+                          ? alarm.copyWith(clearSkip: true)
+                          : alarm.copyWith(skipUntil: ring.add(const Duration(minutes: 1)).millisecondsSinceEpoch),
+                    );
+                    ScaffoldMessenger.of(context)
+                      ..removeCurrentSnackBar()
+                      ..showSnackBar(SnackBar(content: Text(skipped ? 'Next alarm back on' : 'Next alarm skipped')));
+                  }
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(alarm.time, style: numeralStyle(38, color: active ? p.ink : p.muted)),
+                        const SizedBox(height: 4),
+                        Text(
+                          sub,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: p.muted, fontSize: 13.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: active,
+                    onChanged: (v) {
+                      HapticFeedback.selectionClick();
+                      replace(v ? armed(alarm, DateTime.now()) : alarm.copyWith(on: false, clearSkip: true));
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Adds or edits an alarm in a sheet.
+Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
+  final s = context.settings;
+  final now = DateTime.now();
+  var minutes = alarm?.minutes ?? 7 * 60;
+  var days = alarm?.days ?? 0;
+  final label = TextEditingController(text: alarm?.label ?? '');
+  final saved = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheet) {
+        final p = Palette.of(ctx);
+        final preview = Alarm(id: 0, minutes: minutes, days: days);
+        final at = armed(preview, DateTime.now()).nextAfter(DateTime.now());
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Press(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () async {
+                          final t = await showTimePicker(
+                            context: ctx,
+                            initialTime: TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60),
+                            builder: (c, child) =>
+                                MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true), child: child!),
+                          );
+                          if (t != null) setSheet(() => minutes = t.hour * 60 + t.minute);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                          child: Text(preview.time, style: numeralStyle(64)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (at != null)
+                    Center(
+                      child: Text('Rings ${ringsIn(at, DateTime.now())}', style: TextStyle(color: p.muted)),
+                    ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var d = 1; d <= 7; d++)
+                        _DayDot(
+                          letter: weekdayLetters[d - 1],
+                          tooltip: weekdayShort[d - 1],
+                          on: days & (1 << (d - 1)) != 0,
+                          onTap: () => setSheet(() => days ^= 1 << (d - 1)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    children: [
+                      for (final (v, l) in const [
+                        (0, 'Once'),
+                        (0x1f, 'Weekdays'),
+                        (0x60, 'Weekends'),
+                        (0x7f, 'Every day'),
+                      ])
+                        ChoiceChip(label: Text(l), selected: days == v, onSelected: (_) => setSheet(() => days = v)),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: label,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(labelText: 'Label (optional)', hintText: 'Gym, lecture, pills…'),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+  final text = label.text.trim();
+  label.dispose();
+  if (saved != true) return;
+  final all = readAlarms(s.raw(alarmsKey));
+  final base = alarm ?? Alarm(id: freeAlarmId(all), minutes: minutes);
+  final next = armed(base.copyWith(minutes: minutes, days: days, label: text), now);
+  await saveAlarms(s, [
+    for (final x in all)
+      if (x.id != next.id) x,
+    next,
+  ]);
+  if (context.mounted) {
+    final at = next.nextAfter(DateTime.now());
+    if (at != null) {
+      ScaffoldMessenger.of(context)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Alarm set for ${ringsIn(at, DateTime.now())}')));
+    }
+  }
+}
+
+class _DayDot extends StatelessWidget {
+  const _DayDot({required this.letter, required this.tooltip, required this.on, required this.onTap});
+  final String letter;
+  final String tooltip;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: Press(
+        child: Semantics(
+          button: true,
+          selected: on,
+          label: tooltip,
+          child: GestureDetector(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              width: 40,
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: on ? p.accent : Colors.transparent,
+                border: Border.all(color: on ? p.accent : p.line),
+              ),
+              child: Text(
+                letter,
+                style: TextStyle(fontWeight: FontWeight.w600, color: on ? p.onAccent : p.ink),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Starts the timer for [length] and schedules its ring. Used by the Timer tab and the assistant.
+Future<void> startClockTimer(AppSettings s, Duration length, {String label = ''}) async {
+  final ms = length.inMilliseconds;
+  final t = ClockTimer(endsAt: DateTime.now().millisecondsSinceEpoch + ms, total: ms, label: label);
+  await s.setRaw(timerKey, jsonEncode(t.toJson()));
+  await _reschedule(s);
+}
+
+/// Stops the timer (the assistant's Undo).
+Future<void> stopClockTimer(AppSettings s) async {
+  await s.setRaw(timerKey, '');
+  await _reschedule(s);
+}
+
+/// Sets an alarm at [minutes] after midnight; used by the assistant. Returns the alarm.
+Future<Alarm> addAlarm(AppSettings s, int minutes, {String label = '', int days = 0}) async {
+  final all = readAlarms(s.raw(alarmsKey));
+  final a = armed(Alarm(id: freeAlarmId(all), minutes: minutes, label: label, days: days), DateTime.now());
+  await saveAlarms(s, [...all, a]);
+  return a;
+}
+
+/// Removes an alarm again (the assistant's Undo).
+Future<void> removeAlarm(AppSettings s, int id) => saveAlarms(s, [
+  for (final a in readAlarms(s.raw(alarmsKey)))
+    if (a.id != id) a,
+]);
+
+class _TimerView extends StatefulWidget {
+  const _TimerView({super.key});
+
+  @override
+  State<_TimerView> createState() => _TimerViewState();
+}
+
+class _TimerViewState extends State<_TimerView> {
+  Timer? _tick;
+  var _pick = const Duration(minutes: 5);
+  static const _presets = [
+    (Duration(minutes: 1), '1 min', ''),
+    (Duration(minutes: 5), '5 min', ''),
+    (Duration(minutes: 10), '10 min', ''),
+    (Duration(minutes: 25), 'Focus 25', 'Focus done, take 5'),
+    (Duration(minutes: 50), 'Focus 50', 'Focus done, take 10'),
+    (Duration(minutes: 5), 'Break 5', 'Break over'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (mounted && _running != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  ClockTimer? get _running {
+    final t = ClockTimer.parse(context.settings.raw(timerKey));
+    if (t == null) return null;
+    if (!t.paused && t.endsAt <= DateTime.now().millisecondsSinceEpoch - 60000) return null;
+    return t;
+  }
+
+  Future<void> _save(ClockTimer? t) async {
+    final s = context.settings;
+    await s.setRaw(timerKey, t == null ? '' : jsonEncode(t.toJson()));
+    await _reschedule(s);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final s = context.settings;
+    final t = _running;
+    final now = DateTime.now();
+    if (t == null) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 28, 20, 140),
+        children: [
+          Center(
+            child: Press(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () async {
+                  final d = await _pickDuration(context, _pick);
+                  if (d != null && d > Duration.zero) setState(() => _pick = d);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(clockText(_pick), style: numeralStyle(68)),
+                ),
+              ),
+            ),
+          ),
+          Center(
+            child: Text('Tap the time to change it', style: TextStyle(color: p.muted)),
+          ),
+          const SizedBox(height: 22),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (d, l, label) in _presets)
+                ActionChip(
+                  label: Text(l),
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    startClockTimer(s, d, label: label).then((_) => mounted ? setState(() {}) : null);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 28),
+          Center(
+            child: FilledButton.icon(
+              onPressed: () => startClockTimer(s, _pick).then((_) => mounted ? setState(() {}) : null),
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Start'),
+            ),
+          ),
+        ],
+      );
+    }
+    final left = t.left(now);
+    final done = !t.paused && left == Duration.zero;
+    final progress = t.total == 0 ? 0.0 : 1 - left.inMilliseconds / t.total;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 140),
+      children: [
+        Center(
+          child: SizedBox(
+            width: 240,
+            height: 240,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox.expand(
+                  child: CircularProgressIndicator(
+                    value: progress.clamp(0.0, 1.0),
+                    strokeWidth: 6,
+                    backgroundColor: p.raised,
+                    strokeCap: StrokeCap.round,
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(done ? 'Done' : clockText(left), style: numeralStyle(52)),
+                    if (t.label.isNotEmpty || t.paused)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(t.paused ? 'Paused' : t.label, style: TextStyle(color: p.muted)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 28),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            OutlinedButton(onPressed: () => _save(null), child: Text(done ? 'Clear' : 'Cancel')),
+            const SizedBox(width: 12),
+            if (!done)
+              FilledButton.icon(
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  _save(
+                    t.paused
+                        ? ClockTimer(
+                            endsAt: DateTime.now().millisecondsSinceEpoch + t.pausedLeft!,
+                            total: t.total,
+                            label: t.label,
+                          )
+                        : ClockTimer(endsAt: t.endsAt, total: t.total, label: t.label, pausedLeft: left.inMilliseconds),
+                  );
+                },
+                icon: Icon(t.paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
+                label: Text(t.paused ? 'Resume' : 'Pause'),
+              ),
+            if (!done && !t.paused) ...[
+              const SizedBox(width: 12),
+              OutlinedButton(
+                onPressed: () => _save(ClockTimer(endsAt: t.endsAt + 60000, total: t.total + 60000, label: t.label)),
+                child: const Text('+1 min'),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+Future<Duration?> _pickDuration(BuildContext context, Duration start) async {
+  var h = start.inHours, m = start.inMinutes % 60, sec = start.inSeconds % 60;
+  return showModalBottomSheet<Duration>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheet) {
+        Widget wheel(int count, int value, String unit, ValueChanged<int> on) => Expanded(
+          child: Column(
+            children: [
+              SizedBox(
+                height: 150,
+                child: ListWheelScrollView.useDelegate(
+                  controller: FixedExtentScrollController(initialItem: value),
+                  itemExtent: 40,
+                  physics: const FixedExtentScrollPhysics(),
+                  onSelectedItemChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    on(v);
+                  },
+                  childDelegate: ListWheelChildBuilderDelegate(
+                    childCount: count,
+                    builder: (_, i) => Center(child: Text(i.toString().padLeft(2, '0'), style: numeralStyle(26))),
+                  ),
+                ),
+              ),
+              Text(unit, style: TextStyle(color: Palette.of(ctx).muted)),
+            ],
+          ),
+        );
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    wheel(24, h, 'hours', (v) => h = v),
+                    wheel(60, m, 'min', (v) => m = v),
+                    wheel(60, sec, 'sec', (v) => sec = v),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(ctx, Duration(hours: h, minutes: m, seconds: sec)),
+                    child: const Text('Done'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _StopwatchView extends StatefulWidget {
+  const _StopwatchView({super.key});
+
+  @override
+  State<_StopwatchView> createState() => _StopwatchViewState();
+}
+
+/// Kept in settings (quietly) so it keeps running while the app is closed.
+class _StopwatchViewState extends State<_StopwatchView> with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker((_) => setState(() {}));
+  int? _startedAt;
+  int _before = 0;
+  List<int> _laps = [];
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      final j = jsonDecode(context.settings.raw(stopwatchKey) ?? '{}');
+      if (j is Map) {
+        _startedAt = j['start'] is int ? j['start'] as int : null;
+        _before = j['before'] is int ? j['before'] as int : 0;
+        _laps = [
+          for (final l in (j['laps'] is List ? j['laps'] as List : const []))
+            if (l is int) l,
+        ];
+      }
+    } catch (_) {}
+    if (_startedAt != null) _ticker.start();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  int get _elapsed => _before + (_startedAt == null ? 0 : DateTime.now().millisecondsSinceEpoch - _startedAt!);
+
+  void _persist() => context.settings.setRaw(
+    stopwatchKey,
+    jsonEncode({'start': ?_startedAt, 'before': _before, 'laps': _laps}),
+    quiet: true,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final running = _startedAt != null;
+    final elapsed = _elapsed;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 36, 20, 140),
+      children: [
+        Center(
+          child: Text(clockText(Duration(milliseconds: elapsed), tenths: true), style: numeralStyle(60)),
+        ),
+        const SizedBox(height: 28),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            OutlinedButton(
+              onPressed: elapsed == 0
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        if (running) {
+                          _laps.insert(0, elapsed);
+                        } else {
+                          _before = 0;
+                          _laps = [];
+                        }
+                      });
+                      _persist();
+                    },
+              child: Text(running ? 'Lap' : 'Reset'),
+            ),
+            const SizedBox(width: 12),
+            FilledButton(
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  if (running) {
+                    _before = elapsed;
+                    _startedAt = null;
+                    _ticker.stop();
+                  } else {
+                    _startedAt = DateTime.now().millisecondsSinceEpoch;
+                    _ticker.start();
+                  }
+                });
+                _persist();
+              },
+              child: Text(running ? 'Stop' : 'Start'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        for (final (i, lap) in _laps.indexed)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+            child: Row(
+              children: [
+                Text('Lap ${_laps.length - i}', style: TextStyle(color: p.muted)),
+                const Spacer(),
+                Text(
+                  '+${clockText(Duration(milliseconds: lap - (i + 1 < _laps.length ? _laps[i + 1] : 0)), tenths: true)}',
+                  style: TextStyle(color: p.muted, fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
+                const SizedBox(width: 16),
+                Text(
+                  clockText(Duration(milliseconds: lap), tenths: true),
+                  style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

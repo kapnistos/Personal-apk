@@ -436,6 +436,30 @@ class HubTools {
       ),
     ),
     AiTool(
+      'propose_alarm',
+      'Proposes an alarm on this device ("wake me at 7", "alarm every weekday at 6:30"). $_saved',
+      _obj(
+        {
+          'time': {'type': 'string', 'description': '24-hour HH:MM.'},
+          'label': {'type': 'string'},
+          'days': {
+            'type': 'string',
+            'description': 'Empty for once; or "weekdays", "weekends", "daily", or day names like "mon wed fri".',
+          },
+        },
+        ['time'],
+      ),
+    ),
+    AiTool(
+      'propose_timer',
+      'Proposes starting a countdown timer ("timer 10 minutes", "focus 25"). $_saved',
+      _obj({
+        'minutes': {'type': 'integer'},
+        'seconds': {'type': 'integer'},
+        'label': {'type': 'string', 'description': 'Shown when it rings, such as "Pasta".'},
+      }, []),
+    ),
+    AiTool(
       'propose_habit_done',
       'Proposes ticking a habit off for a day. $_saved',
       _obj(

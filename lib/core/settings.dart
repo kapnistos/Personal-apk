@@ -23,6 +23,9 @@ class AppSettings extends ChangeNotifier {
 
   final AppDatabase _db;
 
+  /// The database these settings live in.
+  AppDatabase get database => _db;
+
   ThemeMode themeMode = ThemeMode.system;
   TempUnit tempUnit = TempUnit.celsius;
   String currency = 'EUR';
