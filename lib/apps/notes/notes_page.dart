@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:flutter/services.dart';
 
 import '../../core/db/database.dart';
@@ -145,7 +146,7 @@ class _NotesPageState extends State<NotesPage> {
           const SizedBox(width: 4),
         ],
       ),
-      floatingActionButton: Column(
+      floatingActionButton: aboveBar(Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           FloatingActionButton.small(
@@ -162,7 +163,7 @@ class _NotesPageState extends State<NotesPage> {
             child: const Icon(Icons.edit_rounded),
           ),
         ],
-      ),
+      )),
       body: Column(
         children: [
           Padding(

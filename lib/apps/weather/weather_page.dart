@@ -258,7 +258,7 @@ class _NowCard extends StatelessWidget {
               Text(
                 formatTemp(f.temperature, unit),
                 style: const TextStyle(
-                  fontFamily: serif,
+                  fontFamily: display,
                   fontSize: 84,
                   height: 0.95,
                   fontWeight: FontWeight.w400,

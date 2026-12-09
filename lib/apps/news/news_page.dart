@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/format.dart';
@@ -187,7 +188,7 @@ class _LeadStory extends StatelessWidget {
                     Text(
                       item.title,
                       style: const TextStyle(
-                        fontFamily: serif,
+                        fontFamily: display,
                         fontSize: 19,
                         fontWeight: FontWeight.w500,
                         height: 1.25,
@@ -373,7 +374,9 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add_rounded)),
+      floatingActionButton: aboveBar(
+        FloatingActionButton(onPressed: _add, child: const Icon(Icons.add_rounded)),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         children: [

@@ -142,7 +142,7 @@ class _Tile extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(formatTokens(total.tokens), style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500)),
+            child: Text(formatTokens(total.tokens), style: const TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500)),
           ),
           Text('tokens', style: TextStyle(color: p.muted, fontSize: 12)),
           const SizedBox(height: 6),

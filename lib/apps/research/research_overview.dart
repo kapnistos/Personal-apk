@@ -187,7 +187,7 @@ class _Panel extends StatelessWidget {
         children: [
           Text(
             title,
-            style: TextStyle(fontFamily: serif, fontSize: 17, color: p.ink),
+            style: TextStyle(fontFamily: display, fontSize: 17, color: p.ink),
           ),
           if (caption != null)
             Padding(

@@ -16,7 +16,10 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.hub.personal"
+        // -Pdemo builds the demo app: its own package and name, so it installs beside the real
+        // one with its own database, filled from assets/demo/hub.sqlite.
+        applicationId = if (project.hasProperty("demo")) "app.hub.demo" else "app.hub.personal"
+        manifestPlaceholders["appLabel"] = if (project.hasProperty("demo")) "Ember demo" else "Ember"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

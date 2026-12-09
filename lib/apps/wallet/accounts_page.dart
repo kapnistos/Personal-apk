@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -280,11 +281,13 @@ class AccountPage extends StatelessWidget {
                       const SizedBox(width: 4),
                     ],
                   ),
-                  floatingActionButton: FloatingActionButton.extended(
-                    heroTag: 'account-add',
-                    onPressed: () => editEntry(context, account: a.name),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Add'),
+                  floatingActionButton: aboveBar(
+                    FloatingActionButton.extended(
+                      heroTag: 'account-add',
+                      onPressed: () => editEntry(context, account: a.name),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Add'),
+                    ),
                   ),
                   body: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),

@@ -428,7 +428,7 @@ class _PdfLibraryViewState extends State<PdfLibraryView> {
                                   ),
                                   title: Text(
                                     row.title.isEmpty ? '${m['name'] ?? 'Untitled'}' : row.title,
-                                    style: const TextStyle(fontFamily: serif, fontSize: 16),
+                                    style: const TextStyle(fontFamily: display, fontSize: 16),
                                   ),
                                   subtitle: Text(
                                     subParts.join(' · '),

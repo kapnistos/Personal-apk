@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -145,7 +146,7 @@ class ResearchPage extends StatelessWidget {
                   children: [
                     Press(
                       child: ListTile(
-                        title: const Text('Tests', style: TextStyle(fontFamily: serif, fontSize: 17)),
+                        title: const Text('Tests', style: TextStyle(fontFamily: display, fontSize: 17)),
                         subtitle: const Text(
                           'Experiments, raw CSV curves, effective temp & attachments',
                           maxLines: 1,
@@ -158,7 +159,7 @@ class ResearchPage extends StatelessWidget {
                     ),
                     Press(
                       child: ListTile(
-                        title: const Text('PDF library', style: TextStyle(fontFamily: serif, fontSize: 17)),
+                        title: const Text('PDF library', style: TextStyle(fontFamily: display, fontSize: 17)),
                         subtitle: const Text(
                           'Articles, standards, datasheets & attached files',
                           maxLines: 1,
@@ -180,7 +181,7 @@ class ResearchPage extends StatelessWidget {
                     for (final s in researchSections)
                       Press(
                         child: ListTile(
-                          title: Text(s.title, style: const TextStyle(fontFamily: serif, fontSize: 17)),
+                          title: Text(s.title, style: const TextStyle(fontFamily: display, fontSize: 17)),
                           subtitle: Text(s.sub, maxLines: 1, overflow: TextOverflow.ellipsis),
                           trailing: Text('${counts[s.id] ?? 0}', style: TextStyle(color: p.muted)),
                           onTap: () =>
@@ -257,10 +258,12 @@ class _ResearchSectionPageState extends State<ResearchSectionPage> {
       appBar: HubBar(title: Text(section.title), actions: [if (isPapers) const AskAiPapersButton()]),
       floatingActionButton: isPapers && _showPdfLibrary
           ? null
-          : FloatingActionButton(
-              tooltip: 'New ${section.one}',
-              onPressed: () => openResearchEditor(context, section),
-              child: const Icon(Icons.add_rounded),
+          : aboveBar(
+              FloatingActionButton(
+                tooltip: 'New ${section.one}',
+                onPressed: () => openResearchEditor(context, section),
+                child: const Icon(Icons.add_rounded),
+              ),
             ),
       body: Column(
         children: [
@@ -364,7 +367,7 @@ class _Row extends StatelessWidget {
               child: Text(
                 row.title.isEmpty ? 'Untitled' : row.title,
                 style: TextStyle(
-                  fontFamily: serif,
+                  fontFamily: display,
                   fontSize: 16.5,
                   color: done ? p.muted : p.ink,
                   decoration: done && section.id == 'next' ? TextDecoration.lineThrough : null,
@@ -770,7 +773,7 @@ class _RoImportPageState extends State<RoImportPage> {
                   _result!.changed == 0
                       ? 'Everything in the file was already here. Nothing changed.'
                       : 'Done. ${_result!.changed} items were added or updated.',
-                  style: const TextStyle(fontFamily: serif, fontSize: 18),
+                  style: const TextStyle(fontFamily: display, fontSize: 18),
                 ),
               ),
             ),

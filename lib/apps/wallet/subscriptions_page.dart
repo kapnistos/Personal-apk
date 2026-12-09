@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -38,10 +39,12 @@ class SubscriptionsPage extends StatelessWidget {
           const SizedBox(width: 4),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _edit(context, null),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add'),
+      floatingActionButton: aboveBar(
+        FloatingActionButton.extended(
+          onPressed: () => _edit(context, null),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Add'),
+        ),
       ),
       // Rebuilds when a cancel reminder is set or cleared.
       body: ListenableBuilder(
@@ -489,7 +492,7 @@ class _BillStrip extends StatelessWidget {
                       Text(
                         '${d.day}',
                         style: const TextStyle(
-                          fontFamily: serif,
+                          fontFamily: display,
                           fontSize: 20,
                           fontWeight: FontWeight.w500,
                           height: 1.15,

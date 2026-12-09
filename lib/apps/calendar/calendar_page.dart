@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -237,10 +238,12 @@ class _CalendarPageState extends State<CalendarPage> {
           ),
           floatingActionButton: wide
               ? null
-              : FloatingActionButton(
-                  tooltip: 'New event',
-                  onPressed: () => openEventEditor(context, start: _defaultStart()),
-                  child: const Icon(Icons.add_rounded),
+              : aboveBar(
+                  FloatingActionButton(
+                    tooltip: 'New event',
+                    onPressed: () => openEventEditor(context, start: _defaultStart()),
+                    child: const Icon(Icons.add_rounded),
+                  ),
                 ),
           body: Builder(
             builder: (context) {
@@ -1404,7 +1407,7 @@ class _AgendaState extends State<_Agenda> {
                               child: Text(
                                 '${d.day}',
                                 style: TextStyle(
-                                  fontFamily: serif,
+                                  fontFamily: display,
                                   fontSize: 21,
                                   fontWeight: FontWeight.w500,
                                   letterSpacing: -0.3,

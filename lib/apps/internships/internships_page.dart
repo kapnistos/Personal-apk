@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -52,12 +53,14 @@ class _InternshipsPageState extends State<InternshipsPage> {
     final p = Palette.of(context);
     return Scaffold(
       appBar: HubBar(title: const Text('Internships')),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: internshipColor,
-        foregroundColor: Colors.white,
-        onPressed: () => editApplication(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add'),
+      floatingActionButton: aboveBar(
+        FloatingActionButton.extended(
+          backgroundColor: internshipColor,
+          foregroundColor: Colors.white,
+          onPressed: () => editApplication(context),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Add'),
+        ),
       ),
       body: StreamBuilder<List<Application>>(
         stream: context.db.watchApplications(),
