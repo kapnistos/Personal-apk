@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../apps/calendar/calendar_model.dart';
+import '../apps/calendar/calendar_page.dart';
 import '../apps/calendar/event_editor.dart';
 import '../apps/habits/habits_page.dart';
 import '../apps/notes/notes_page.dart';
@@ -330,6 +331,18 @@ class _SearchPageState extends State<SearchPage> {
 
   void _push(Widget page) => _open(() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page)));
 
+  /// Opens the Calendar on the event's day with its details on top, so closing them leaves you where it is. A
+  /// repeating event goes to its next time from today, or its first if it has ended.
+  void _openEvent(Event e) {
+    final today = dateOnly(DateTime.now());
+    final start = e.repeat == 'none' ? e.start : occurrences(e, today, addDays(today, 400)).firstOrNull ?? e.start;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalendarPage(initialDay: start)));
+    showEventDetails(
+      context,
+      Occurrence(e, start, occurrenceEnd(e, start), Color(_cals[e.calendarId]?.color ?? 0xFF888888)),
+    );
+  }
+
   Widget _recent(Palette p) {
     final recent = RecentSearches.read(context.settings);
     // The places you open most, so the usual jump is one tap without typing.
@@ -472,12 +485,7 @@ class _SearchPageState extends State<SearchPage> {
                             '${e.repeat != 'none' ? ' · ${repeatLabels[e.repeat]}' : ''}',
                             style: TextStyle(color: p.muted),
                           ),
-                          onTap: () => _open(
-                            () => showEventDetails(
-                              context,
-                              Occurrence(e, e.start, e.end, Color(_cals[e.calendarId]?.color ?? 0xFF888888)),
-                            ),
-                          ),
+                          onTap: () => _open(() => _openEvent(e)),
                         ),
                       ),
                   ]),
@@ -527,7 +535,7 @@ class _SearchPageState extends State<SearchPage> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: p.muted),
                           ),
-                          onTap: () => _push(SpacePage(spaceId: i.spaceId)),
+                          onTap: () => _push(SpacePage(spaceId: i.spaceId, showItemId: i.id)),
                         ),
                       ),
                   ]),

@@ -25,6 +25,7 @@ import 'core/reminders.dart';
 import 'core/settings.dart';
 import 'core/sync/sync_service.dart';
 import 'core/edition.dart';
+import 'core/escape_to_close.dart';
 import 'core/theme.dart';
 import 'shell/shell.dart';
 
@@ -209,8 +210,9 @@ class _HubAppState extends State<HubApp> {
         locale: const Locale('en', 'GB'),
         // Me → Appearance → Text size draws all text a step larger than the phone's own setting.
         // Me → Privacy → App lock covers everything with the PIN screen while locked.
+        // Escape closes the page on top, as its back button does.
         builder: (context, child) {
-          final gated = LockGate(child: child!);
+          final gated = LockGate(child: EscapeToClose(child: child!));
           if (_textSize == 1.0) return gated;
           final mq = MediaQuery.of(context);
           return MediaQuery(
