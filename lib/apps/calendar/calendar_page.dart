@@ -73,6 +73,9 @@ class _CalendarPageState extends State<CalendarPage> {
   PageController _pages = PageController(initialPage: _origin);
   int _page = _origin;
 
+  /// Counts jumps, so each one builds a new pager (see [_goTo]).
+  int _jumps = 0;
+
   static DateTime shift(CalView v, DateTime base, int n) => switch (v) {
     CalView.month => DateTime(base.year, base.month + n, 1),
     CalView.week => addDays(base, 7 * n),
@@ -121,7 +124,11 @@ class _CalendarPageState extends State<CalendarPage> {
     _base = v == CalView.month ? DateTime(d.year, d.month, 1) : d;
     _anchor = _base;
     _page = _origin;
-    _pages.dispose();
+    // A fresh pager each time: when the day it starts from is the same as before (Today after a swipe), the old
+    // one would keep its scrolled place, so the title said today while the page still showed the other day.
+    _jumps++;
+    final old = _pages;
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     _pages = PageController(initialPage: _origin);
   });
 
@@ -277,7 +284,7 @@ class _CalendarPageState extends State<CalendarPage> {
               final main = view == CalView.agenda
                   ? _Agenda(key: ValueKey(_base), start: _base, calendars: cals)
                   : PageView.builder(
-                      key: ValueKey((view, _base)),
+                      key: ValueKey((view, _base, _jumps)),
                       controller: _pages,
                       onPageChanged: _onPage,
                       itemBuilder: (context, i) => period(shift(view, _base, i - _origin)),
