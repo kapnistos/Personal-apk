@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/registry.dart';
+import 'package:hub/core/settings.dart';
 import 'package:hub/shell/dashboard.dart';
 import 'package:hub/shell/home_page.dart';
 import 'package:hub/shell/shortcuts.dart';

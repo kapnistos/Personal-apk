@@ -4,7 +4,7 @@ import '../apps/registry.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../apps/spaces/space_page.dart';
 import '../core/db/database.dart';
-import '../core/mini_app.dart';
+import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'me_page.dart';
