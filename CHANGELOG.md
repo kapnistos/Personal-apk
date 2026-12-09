@@ -4,6 +4,18 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Research: files that follow you, and an overview with charts
+- **Attachments and PDFs sync**: test attachments, raw curves and the PDF library now travel between your devices
+  through the laptop, like the rest of your data. After each sync a device sends the laptop the files it lacks and
+  fetches the ones it lacks itself. A file is never overwritten or deleted by sync, a half-sent file is thrown away
+  and tried again next time, and the sync status says when files are still waiting to send.
+- **In your backup**: Export (Import and export) now includes the research files, so one file restores everything on
+  a new device. Restoring or merging puts back the files that are missing and leaves existing ones alone. The
+  automatic daily and safety copies keep only the data, since the files themselves are never removed.
+- **Research overview**: the Research home opens with what is coming up or late across plan, testing plan,
+  annealing and next steps; progress per plan phase; tests per month over the last year (done shown darker);
+  specimens tested out of planned; and the reading list by status.
+
 ### Astryx & Muse-inspired navigation shell
 - **Collapsible sidebar & mobile menu**: wide windows now show a collapsible Astryx-styled sidebar (`AstryxSideNav`)
   with section headings, selected tab accents, keyboard shortcut hints and a sync status pill; phones keep the frosted
