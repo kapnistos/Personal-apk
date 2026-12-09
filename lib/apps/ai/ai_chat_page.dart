@@ -590,9 +590,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                       ),
                       const SizedBox(width: 10),
                     ],
-                    const EmberMascot(size: 28),
-                    const SizedBox(width: 8),
-                    Text('Ember', style: Theme.of(context).textTheme.headlineMedium),
+                    const EmberMascot(size: 26),
+                    const SizedBox(width: 6),
+                    Text('Ember', style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Align(
@@ -600,7 +600,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                         child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
                       ),
                     ),
-                    if (MediaQuery.sizeOf(context).width >= 380) ...[
+                    if (MediaQuery.sizeOf(context).width >= 520) ...[
                       const SizedBox(width: 6),
                       AiRoundButton(
                         icon: settings.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined,
