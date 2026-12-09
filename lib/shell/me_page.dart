@@ -240,7 +240,7 @@ class MePage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            const ContentWidth(child: _SyncSection()),
+            const ContentWidth(child: SyncSection()),
             const SizedBox(height: 16),
             ContentWidth(
               child: GroupSection(
@@ -326,14 +326,14 @@ Future<String?> _prompt(BuildContext context, String title, String initial, {Str
   );
 }
 
-class _SyncSection extends StatefulWidget {
-  const _SyncSection();
+class SyncSection extends StatefulWidget {
+  const SyncSection({super.key});
 
   @override
-  State<_SyncSection> createState() => _SyncSectionState();
+  State<SyncSection> createState() => _SyncSectionState();
 }
 
-class _SyncSectionState extends State<_SyncSection> {
+class _SyncSectionState extends State<SyncSection> {
   final _url = TextEditingController();
   final _token = TextEditingController();
   bool _filled = false;
