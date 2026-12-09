@@ -16,15 +16,19 @@ import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
+import 'account_page.dart';
 import 'accounts_page.dart';
 import 'analysis_page.dart';
 import 'bank_import.dart';
 import 'connections_page.dart';
 import 'goals_page.dart';
 import 'insights.dart';
+import 'insights_page.dart';
 import 'investing_page.dart';
 import 'month_bar.dart' show pickMonth;
+import 'net_worth_page.dart';
 import 'pace_card.dart';
+import 'planner_page.dart';
 import 'savings_page.dart';
 import 'transactions_page.dart';
 import 'year_page.dart';
@@ -120,6 +124,9 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'transactions') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage()));
               }
+              if (v == 'insights') {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InsightsPage()));
+              }
               if (v == 'analysis') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnalysisPage()));
               }
@@ -135,11 +142,14 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'export') exportEntries(context);
               if (v == 'budget') editSpendTarget(context);
               if (v == 'ai') openAgentWith(context, AgentPrompts.explainMonth);
+              if (v == 'planner') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage()));
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
-              const PopupMenuItem(value: 'analysis', child: Text('Analysis & budgets')),
               const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
+              const PopupMenuItem(value: 'insights', child: Text('Insights')),
+              const PopupMenuItem(value: 'planner', child: Text('Plan ahead')),
+              const PopupMenuItem(value: 'analysis', child: Text('Analysis and budgets')),
+              const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
               if (context.settings.aiEnabled) const PopupMenuItem(value: 'ai', child: Text('Explain my month')),
               const PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
               const PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
@@ -654,16 +664,20 @@ class _Actions extends StatelessWidget {
           children: [
             action(Icons.add_rounded, 'Add', () => editEntry(context), primary: true),
             action(
+              Icons.donut_large_rounded,
+              'Insights',
+              () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InsightsPage())),
+            ),
+            action(
+              Icons.event_note_rounded,
+              'Plan',
+              () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage())),
+            ),
+            action(
               Icons.autorenew_rounded,
               'Recurring',
               () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SubscriptionsPage())),
             ),
-            action(
-              Icons.bar_chart_rounded,
-              'Year',
-              () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YearPage())),
-            ),
-            action(Icons.file_download_outlined, 'Import', () => importBankFile(context)),
           ],
         ),
       ),
@@ -706,6 +720,9 @@ class _AccountsList extends StatelessWidget {
                     )
                   : Column(
                       children: [
+                        // Tapping the total opens net worth over time.
+                        NetWorthRow(currency: currency),
+                        const Divider(height: 1),
                         for (var i = 0; i < accounts.length; i++) ...[
                           if (i > 0) const Divider(indent: 76),
                           WatchBuilder<List<Entry>>(

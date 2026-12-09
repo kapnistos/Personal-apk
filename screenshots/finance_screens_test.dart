@@ -2,7 +2,12 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/wallet/account_page.dart';
 import 'package:hub/apps/wallet/connections_page.dart';
+import 'package:hub/apps/wallet/holding_page.dart';
+import 'package:hub/apps/wallet/insights_page.dart';
+import 'package:hub/apps/wallet/net_worth_page.dart';
+import 'package:hub/apps/wallet/planner_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/edition.dart';
@@ -26,6 +31,11 @@ void main() {
     'investing-t212': () => const WalletPage(initialTab: 2),
     'connections': () => ConnectionsPage(secrets: FinanceSecrets(keys)),
     'wallet-banner': () => const WalletPage(),
+    'insights': () => const InsightsPage(),
+    'planner': () => const PlannerPage(),
+    'net-worth': () => const NetWorthPage(),
+    'account': () => const AccountPage(accountId: 1),
+    'holding': () => const HoldingPage(ticker: 'VWCE_EQ'),
   };
   for (final dark in [false, true]) {
     for (final e in shots.entries) {

@@ -212,6 +212,13 @@ class SubscriptionsPage extends StatelessWidget {
   }
 }
 
+/// Opens the editor for a recurring item, or for a new one when [sub] is null.
+Future<void> editRecurring(BuildContext context, Subscription? sub) => showModalBottomSheet(
+  context: context,
+  isScrollControlled: true,
+  builder: (_) => _SubscriptionEditor(sub: sub),
+);
+
 class _SubscriptionEditor extends StatefulWidget {
   const _SubscriptionEditor({this.sub});
   final Subscription? sub;

@@ -90,9 +90,45 @@ Future<void> seedFinanceDemo(AppDatabase db, {DateTime? now}) async {
           amountCents: cents,
         ),
       );
+  Future<void> trade(
+    String kind,
+    String ticker,
+    String name,
+    double qty,
+    double price,
+    int cents,
+    int daysAgo, [
+    int? realised,
+  ]) => db
+      .into(db.investActivity)
+      .insert(
+        InvestActivityCompanion.insert(
+          provider: 'trading212',
+          externalId: 'demo-${n++}',
+          kind: kind,
+          date: t.subtract(Duration(days: daysAgo)),
+          ticker: Value(ticker),
+          name: Value(name),
+          quantity: Value(qty),
+          price: Value(price),
+          amountCents: cents,
+          realisedCents: Value(realised),
+        ),
+      );
+  // Adds up: cash left is the snapshot's, and growth is unrealised plus realised plus dividends.
   await act('deposit', 1000000, 200);
+  await trade('buy', 'IWDA_EQ', 'iShares Core MSCI World', 40, 90.50, -362000, 185);
+  await trade('buy', 'VWCE_EQ', 'Vanguard FTSE All-World', 30, 108.00, -324000, 180);
+  await trade('buy', 'AAPL_US_EQ', 'Apple', 5, 172.40, -80000, 150);
+  await trade('buy', 'EUNA_EQ', 'iShares Core Euro Govt Bond', 31, 43.55, -135000, 120);
+  await act('dividend', 3650, 120, 'VWCE_EQ');
+  await act('dividend', 1790, 100, 'EUNA_EQ');
+  await trade('sell', 'AAPL_US_EQ', 'Apple', 5, 219.10, 101540, 70, 21540);
   await act('deposit', 150000, 40);
+  await trade('buy', 'VWCE_EQ', 'Vanguard FTSE All-World', 22, 120.91, -266000, 38);
+  await trade('buy', 'ASML_EQ', 'ASML Holding', 0.25, 600.00, -15000, 35);
   await act('dividend', 4212, 30, 'VWCE_EQ');
+  await act('withdrawal', -46792, 15);
   await act('dividend', 1830, 10, 'EUNA_EQ');
   final runs = [('fx', true, 0, ''), ('trading212', true, 3, ''), ('enablebanking:Demo Bank', true, 12, '')];
   for (final (i, (source, ok, added, msg)) in runs.indexed) {

@@ -8,6 +8,7 @@ import 'bank_provider.dart';
 import 'categorize.dart';
 import 'enable_banking.dart';
 import 'fx.dart';
+import 'money_alerts.dart';
 import 'secrets.dart';
 import 'trading212.dart';
 
@@ -113,6 +114,11 @@ class FinanceSync {
       }
     }
     await _trimLog();
+    try {
+      await checkMoneyAlerts(db, now: _now());
+    } catch (e) {
+      debugPrint('money alerts: $e');
+    }
     return result;
   }
 

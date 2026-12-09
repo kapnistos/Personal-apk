@@ -1,17 +1,15 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
-import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
-import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'savings_page.dart' show confirmDelete;
 import 'wallet_model.dart';
-import 'wallet_page.dart' show EntryTile, editEntry;
+import 'account_page.dart';
 
 const accountColors = [
   0xFF00716B, 0xFF2F55D4, 0xFFB3122E, 0xFF1F1F24, 0xFF7A5BC0, 0xFFCF7A18, 0xFF2F8F5B, 0xFF8A5A44, //
@@ -246,231 +244,63 @@ class _Mini extends StatelessWidget {
   );
 }
 
-/// One account: balance, what is due, the recurring payments on it and every entry.
-class AccountPage extends StatelessWidget {
-  const AccountPage({super.key, required this.accountId});
-  final int accountId;
-
-  @override
-  Widget build(BuildContext context) {
-    final db = context.db;
-    final p = Palette.of(context);
-    final currency = context.settings.currency;
-    return StreamBuilder<List<Account>>(
-      stream: db.watchAccounts(),
-      builder: (context, snap) {
-        final a = (snap.data ?? const <Account>[]).where((x) => x.id == accountId).firstOrNull;
-        if (a == null) return Scaffold(appBar: HubBar());
-        return StreamBuilder<List<Subscription>>(
-          stream: db.watchSubscriptions(),
-          builder: (context, subSnap) {
-            final subs = subSnap.data ?? const <Subscription>[];
-            return _AccountEntries(
-              account: a,
-              builder: (entries) {
-                final s = AccountState(a, entries, subs);
-                return Scaffold(
-                  appBar: HubBar(
-                    title: Text(a.name),
-                    actions: [
-                      IconButton(
-                        tooltip: 'Edit card',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () => editAccount(context, account: a),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                  ),
-                  floatingActionButton: aboveBar(
-                    FloatingActionButton.extended(
-                      heroTag: 'account-add',
-                      onPressed: () => editEntry(context, account: a.name),
-                      icon: const Icon(Icons.add_rounded),
-                      label: const Text('Add'),
-                    ),
-                  ),
-                  body: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                    children: [
-                      ContentWidth(
-                        child: SizedBox(
-                          height: 196,
-                          child: AccountCard(state: s, currency: currency),
+/// Picks which recurring payments and income go through [a].
+Future<void> assignRecurring(BuildContext context, Account a, List<Subscription> subs) async {
+  final db = context.db;
+  final chosen = {
+    for (final s in subs)
+      if (_onAccount(s.account, a)) s.id,
+  };
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('Paid through ${a.name}', style: Theme.of(context).textTheme.titleMedium),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final s in subs)
+                      CheckboxListTile(
+                        value: chosen.contains(s.id),
+                        title: Text(s.name),
+                        subtitle: Text(
+                          [
+                            money(s.kind.sign * s.amountCents, context.settings.currency, signed: true),
+                            if (s.account.isNotEmpty && !_onAccount(s.account, a)) 'now on ${s.account}',
+                          ].join(' · '),
                         ),
+                        onChanged: (v) => setState(() => v == true ? chosen.add(s.id) : chosen.remove(s.id)),
                       ),
-                      const SizedBox(height: 12),
-                      ContentWidth(
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () => setAccountBalance(context, a),
-                                icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
-                                label: const Text('Set current balance'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (s.hasBalance) ...[
-                        const SizedBox(height: 8),
-                        ContentWidth(
-                          child: Text(
-                            'Set ${relativeTime(a.balanceAt!)}. Entries on ${a.name} since then are counted in. '
-                            '${s.dueThisMonth != 0 ? 'After this month\'s recurring payments: ${money(s.afterBills, currency)}.' : ''}',
-                            style: TextStyle(color: p.muted, fontSize: 13.5),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      ContentWidth(
-                        child: GroupSection(
-                          title: 'Paid from this card',
-                          trailing: TextButton(
-                            onPressed: () => _assignRecurring(context, a, subs),
-                            child: const Text('Choose'),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Column(
-                              children: [
-                                if (s.recurring.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                                    child: Text(
-                                      'Pick which of your recurring payments and income go through ${a.name}.',
-                                      style: TextStyle(color: p.muted),
-                                    ),
-                                  ),
-                                for (final r in s.recurring)
-                                  ListTile(
-                                    dense: true,
-                                    leading: Icon(
-                                      categoryInfo(r.category).icon,
-                                      color: categoryInfo(r.category).color,
-                                      size: 20,
-                                    ),
-                                    title: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w500)),
-                                    subtitle: Text('${periodLabel(r.periodMonths)} · next ${friendlyDay(r.nextDate)}'),
-                                    trailing: Text(
-                                      money(r.kind.sign * r.amountCents, currency, signed: true),
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        color: r.kind.sign > 0 ? p.positive : p.ink,
-                                      ),
-                                    ),
-                                  ),
-                                if (s.recurring.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text('Per month', style: TextStyle(color: p.muted)),
-                                        ),
-                                        Text(
-                                          money(s.monthly, currency, signed: true),
-                                          style: const TextStyle(fontWeight: FontWeight.w700),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      ContentWidth(
-                        child: GroupSection(
-                          title: 'Activity',
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Column(
-                              children: [
-                                if (entries.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                                    child: Text(
-                                      'Nothing booked on ${a.name} yet. Entries whose account is "${a.name}" show up here, '
-                                      'including bank imports and recurring payments.',
-                                      style: TextStyle(color: p.muted),
-                                    ),
-                                  ),
-                                for (final e in entries.take(60)) EntryTile(entry: e, currency: currency),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Future<void> _assignRecurring(BuildContext context, Account a, List<Subscription> subs) async {
-    final db = context.db;
-    final chosen = {
-      for (final s in subs)
-        if (_onAccount(s.account, a)) s.id,
-    };
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text('Paid through ${a.name}', style: Theme.of(context).textTheme.titleMedium),
+                  ],
                 ),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final s in subs)
-                        CheckboxListTile(
-                          value: chosen.contains(s.id),
-                          title: Text(s.name),
-                          subtitle: Text(
-                            [
-                              money(s.kind.sign * s.amountCents, context.settings.currency, signed: true),
-                              if (s.account.isNotEmpty && !_onAccount(s.account, a)) 'now on ${s.account}',
-                            ].join(' · '),
-                          ),
-                          onChanged: (v) => setState(() => v == true ? chosen.add(s.id) : chosen.remove(s.id)),
-                        ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                  child: FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
-                ),
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
+              ),
+            ],
           ),
         ),
       ),
-    );
-    if (ok != true) return;
-    for (final s in subs) {
-      final on = _onAccount(s.account, a);
-      if (chosen.contains(s.id) && !on) await db.setSubscriptionAccount(s.id, a.name);
-      if (!chosen.contains(s.id) && on) await db.setSubscriptionAccount(s.id, '');
-    }
+    ),
+  );
+  if (ok != true) return;
+  for (final s in subs) {
+    final on = _onAccount(s.account, a);
+    if (chosen.contains(s.id) && !on) await db.setSubscriptionAccount(s.id, a.name);
+    if (!chosen.contains(s.id) && on) await db.setSubscriptionAccount(s.id, '');
   }
 }
 

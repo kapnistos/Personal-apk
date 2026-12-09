@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../db/database.dart';
 import 'bank_provider.dart';
+import 'enable_banking.dart';
 import 'finance_sync.dart';
 import 'secrets.dart';
 
@@ -32,6 +33,97 @@ class BankLinker {
 
   static const redirectUrl = 'https://kapnistos.github.io/Personal-apk/eb-callback';
 
+  /// Picks the return address to send to the bank from the ones registered on the Enable Banking
+  /// application. Enable Banking refuses any address that is not registered letter for letter, and
+  /// the GitHub page only answers at [redirectUrl] itself, so a near miss gets a clear message.
+  static String pickRedirect(List<String> registered) {
+    if (registered.isEmpty || registered.contains(redirectUrl)) return redirectUrl;
+    String norm(String u) => u.trim().replaceAll(RegExp(r'/+$'), '');
+    for (final u in registered) {
+      if (norm(u) == redirectUrl) return u;
+    }
+    final near = registered.where((u) => norm(u).toLowerCase() == redirectUrl.toLowerCase()).firstOrNull;
+    throw BankException(
+      0,
+      near != null
+          ? 'Your Enable Banking application lists the return address as $near, but the page lives at '
+                '$redirectUrl (capital P). Add that exact address under Redirect URLs in the Control Panel and try again.'
+          : 'Add $redirectUrl under Redirect URLs of your Enable Banking application in the Control Panel, then try again.',
+    );
+  }
+
+  /// The return address to use for this application. If Enable Banking can't be asked, the
+  /// standard one is used and Enable Banking itself will say if it is not registered.
+  Future<String> _redirectFor(BankProvider provider) async {
+    if (provider is! EnableBanking) return redirectUrl;
+    List<String> registered;
+    try {
+      final app = await provider.application();
+      registered = [for (final u in (app['redirect_urls'] as List? ?? const [])) '$u'];
+    } catch (_) {
+      return redirectUrl;
+    }
+    return pickRedirect(registered);
+  }
+
+  /// A plain report on the Enable Banking setup: the key works, the application is active, the
+  /// return address is registered, and banks can be listed. One line per check.
+  Future<List<(bool, String)>> checkSetup() async {
+    final out = <(bool, String)>[];
+    final BankProvider provider;
+    try {
+      provider = await _provider();
+    } on BankException catch (e) {
+      return [(false, e.message)];
+    } on FormatException catch (e) {
+      return [(false, 'The key file could not be read: ${e.message}')];
+    }
+    if (provider is EnableBanking) {
+      try {
+        final app = await provider.application();
+        out.add((true, 'Key accepted for "${app['name'] ?? 'your application'}".'));
+        final env = '${app['environment'] ?? ''}'.toUpperCase();
+        if (env.isNotEmpty) {
+          out.add((
+            env == 'PRODUCTION',
+            env == 'PRODUCTION'
+                ? 'Production application, so real banks can be linked.'
+                : 'This is a $env application. Real banks need a Production application.',
+          ));
+        }
+        final active = app['active'] == true;
+        out.add((
+          active,
+          active
+              ? 'The application is active.'
+              : 'The application is not active yet. In the Control Panel, link your own accounts to it first.',
+        ));
+        final registered = [for (final u in (app['redirect_urls'] as List? ?? const [])) '$u'];
+        try {
+          pickRedirect(registered);
+          out.add((true, 'The return address is registered.'));
+        } on BankException catch (e) {
+          out.add((false, e.message));
+        }
+      } on BankException catch (e) {
+        out.add((false, e.message));
+        return out;
+      } catch (e) {
+        out.add((false, 'Could not reach Enable Banking. Check the internet connection.'));
+        return out;
+      }
+    }
+    try {
+      final n = (await provider.institutions('NL')).length;
+      out.add((n > 0, n > 0 ? 'Bank list loads ($n banks in the Netherlands).' : 'The bank list came back empty.'));
+    } on BankException catch (e) {
+      out.add((false, e.message));
+    } catch (_) {
+      out.add((false, 'The bank list could not be loaded.'));
+    }
+    return out;
+  }
+
   /// Longest consent asked for; most banks allow 180 days.
   static const maxConsentDays = 180;
 
@@ -57,9 +149,10 @@ class BankLinker {
   Future<Uri> start(BankInstitution bank, {int? reconnect}) async {
     final days = min(bank.maxConsentDays ?? maxConsentDays, maxConsentDays);
     final state = _randomState();
-    final link = await (await _provider()).startLink(
+    final provider = await _provider();
+    final link = await provider.startLink(
       institution: bank,
-      redirectUrl: redirectUrl,
+      redirectUrl: await _redirectFor(provider),
       state: state,
       validUntil: _now().add(Duration(days: days)),
     );

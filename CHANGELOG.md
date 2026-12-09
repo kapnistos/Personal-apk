@@ -4,6 +4,23 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Wallet: insights, plan ahead, account pages and investing performance
+- **Insights** (new quick action): this month against last month as a running line, a category donut, a calendar
+  of daily spending, spending by weekday, top merchants, biggest purchases, and a "Worth a look" list of anything
+  unusual. Categories and merchants open their own page with 12 months of history; a merchant's category can be
+  set once for all its past and future payments.
+- **Plan ahead**: safe to spend until payday (found from your salary), per day, a balance line to payday, the next
+  30 days of bills on a day strip, and money alerts (large payment, low balance, bill due tomorrow, budget at 80%
+  and 100%, a recurring payment that changed amount), never repeated and quiet during quiet hours.
+- **Account pages**: tap an account for its balance over time (1M to All, touch to read a day), this month's money
+  in and out, its recurring payments and a searchable list of its transactions. Linked banks show their consent.
+- **Net worth**: cash and investments over time, change since a month and a year ago, and every account's share.
+- **Investing**: a Performance section (time-weighted return per period, value against what you put in, growth
+  split, dividends by month, allocation by holding, currency and type), a page per holding and a Dividends page.
+- **Bank linking**: Ember now reads the return addresses registered on your Enable Banking application and says
+  exactly what to add when they don't match. **Check setup** (Connections → Enable Banking → ⋯) tests the key,
+  the application, the return address and the bank list in one go.
+
 ### Privacy: one-tap hide amounts
 - **Hide financial amounts**: tap the eye button in Wallet or the **Hide amounts** item in the navigation menu (also in Me → Privacy) to mask all balances, transactions, budgets, holdings and cash numbers as `••••`.
 
