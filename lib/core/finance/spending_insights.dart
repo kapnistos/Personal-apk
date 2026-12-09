@@ -516,6 +516,7 @@ class SpendingInsights {
 
 /// Compact money for chart labels: "€1.2k" past a thousand.
 String shortMoney(int cents, String currency) {
+  if (hideMoneyAmounts) return '••••';
   final v = cents.abs() / 100;
   if (v < 1000) return money(cents, currency).replaceAll(RegExp(r'[.,]00$'), '');
   final sym = currencySymbol(currency);

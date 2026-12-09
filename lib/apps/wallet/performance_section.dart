@@ -24,7 +24,7 @@ const sliceColors = [
 
 /// "€12.8K", for chart labels.
 String compactMoney(int cents, String currency) =>
-    NumberFormat.compactSimpleCurrency(name: currency).format(cents / 100);
+    hideMoneyAmounts ? '••••' : NumberFormat.compactSimpleCurrency(name: currency).format(cents / 100);
 
 /// "+4.2%" or "−1.0%".
 String percent(double share, {int digits = 1}) =>

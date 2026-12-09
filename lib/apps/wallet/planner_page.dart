@@ -516,7 +516,7 @@ class _CalendarStrip extends StatelessWidget {
     }
     final payday = plan.payday?.next;
     return SizedBox(
-      height: 74,
+      height: 36 + MediaQuery.textScalerOf(context).scale(32),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),

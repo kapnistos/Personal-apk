@@ -366,6 +366,7 @@ class _ChartPainter extends CustomPainter {
   }
 
   String _short(int cents) {
+    if (hideMoneyAmounts) return '••••';
     final f = NumberFormat.compactSimpleCurrency(name: currency);
     return f.format(cents / 100);
   }
