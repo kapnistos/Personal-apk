@@ -313,8 +313,8 @@ class _HomePageState extends State<HomePage> {
     // The page runs on under the bottom bar; padding.bottom is the bar and its fog.
     final pad = MediaQuery.paddingOf(context).bottom;
     final underBar = pad > navFogHeight;
-    // The ask bar rests just above the bar's fog, so the fog never dims it.
-    final askBottom = underBar ? pad + 2 : pad + 12;
+    // The ask bar floats just above the tab pill (padding.bottom less the fog above the pill).
+    final askBottom = underBar ? pad - navFogHeight + 10 : pad + 12;
     return PopScope(
       canPop: !_editing,
       onPopInvokedWithResult: (popped, _) {
@@ -375,36 +375,23 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             ...[
-              // The ask bar sits on the same frosted glass as the tab bar, so the two read as one panel and
-              // nothing on the page shows through sharply between them. A short fog above lets the page fade out.
+              // Under the floating ask bar and tab pill the page fades out into the paper, so neither sits on
+              // sharp content. Taps pass through.
               Positioned(
                 left: 0,
                 right: 0,
-                bottom: underBar ? pad - navFogHeight : 0,
-                height: (underBar ? navFogHeight : askBottom) + homeAskHeight + 12 + _panelFog,
+                bottom: 0,
+                height: askBottom + homeAskHeight + _panelFog,
                 child: IgnorePointer(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(
-                        height: _panelFog,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [p.background.withValues(alpha: 0), frostedGlass(context)],
-                          ),
-                        ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [p.background.withValues(alpha: 0), p.background.withValues(alpha: 0.86)],
+                        stops: const [0, 0.5],
                       ),
-                      Expanded(
-                        child: ClipRect(
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
-                            child: ColoredBox(color: frostedGlass(context)),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),

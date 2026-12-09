@@ -372,7 +372,12 @@ void main() {
     tearDown(() => personalEdition = true);
 
     Future<void> openSettings(WidgetTester tester) async {
-      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('AI')));
+      await tester.tap(
+        find.ancestor(
+          of: find.descendant(of: find.byType(NavigationBar), matching: find.text('AI')),
+          matching: find.byType(NavigationDestination),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.byTooltip('AI settings'));
       await tester.pump(const Duration(milliseconds: 400));

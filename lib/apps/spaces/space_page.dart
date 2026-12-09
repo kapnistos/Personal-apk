@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value, Variable;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -77,15 +78,6 @@ class SpacePage extends StatelessWidget {
         final color = Color(space.color);
         final words = SpaceWords.of(space.icon);
         return Scaffold(
-          appBar: HubBar(
-            title: Row(
-              children: [
-                Icon(spaceIcon(space.icon), color: color),
-                const SizedBox(width: 10),
-                Flexible(child: Text(space.name, overflow: TextOverflow.ellipsis)),
-              ],
-            ),
-          ),
           floatingActionButton: FloatingActionButton(
             tooltip: 'Add',
             backgroundColor: color,
@@ -101,45 +93,51 @@ class SpacePage extends StatelessWidget {
               scrollCacheExtent: showItemId == null ? null : const ScrollCacheExtent.pixels(100000),
               // Room for the floating button (56 + its 16 margin) and the gesture bar, so the last rows, such
               // as the Worked / Off / Holiday / Sick counts, can scroll clear of it.
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 120 + MediaQuery.paddingOf(context).bottom),
+              padding: EdgeInsets.only(bottom: 120 + MediaQuery.paddingOf(context).bottom),
               children: [
-                // The work log is what a job page is mostly for, so it comes first there.
-                if (space.icon == 'work') ...[
-                  ContentWidth(child: WorkLogCard(color: color)),
-                  const SizedBox(height: 12),
-                ],
-                if (space.icon == 'science') ...[
-                  ContentWidth(
-                    child: Card(
-                      child: Press(
-                        child: ListTile(
-                          leading: Icon(Icons.biotech_rounded, color: color),
-                          title: const Text('Research', style: TextStyle(fontFamily: serif, fontSize: 17)),
-                          subtitle: const Text('Plan, testing plan, results, annealing, papers, notes, next steps'),
-                          trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () =>
-                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResearchPage())),
+                // A cover page first, in the spirit of the study site: the space's name set large, and what is
+                // coming up in one line under it.
+                _SpaceCover(space: space, words: words),
+                const SizedBox(height: 16),
+                ...[
+                  // The work log is what a job page is mostly for, so it comes first there.
+                  if (space.icon == 'work') ...[
+                    ContentWidth(child: WorkLogCard(color: color)),
+                    const SizedBox(height: 12),
+                  ],
+                  if (space.icon == 'science') ...[
+                    ContentWidth(
+                      child: Card(
+                        child: Press(
+                          child: ListTile(
+                            leading: Icon(Icons.biotech_rounded, color: color),
+                            title: const Text('Research', style: TextStyle(fontFamily: serif, fontSize: 17)),
+                            subtitle: const Text('Plan, testing plan, results, annealing, papers, notes, next steps'),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () =>
+                                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResearchPage())),
+                          ),
                         ),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                  ],
+                  ContentWidth(
+                    child: _UpcomingDates(space: space, title: words.dates),
                   ),
                   const SizedBox(height: 12),
-                ],
-                ContentWidth(
-                  child: _UpcomingDates(space: space, title: words.dates),
-                ),
-                const SizedBox(height: 12),
-                ContentWidth(
-                  child: _Meetings(space: space, title: words.meetings),
-                ),
-                const SizedBox(height: 12),
-                ContentWidth(
-                  child: _Plan(space: space, words: words),
-                ),
-                const SizedBox(height: 12),
-                ContentWidth(
-                  child: _Saved(space: space, showItemId: showItemId),
-                ),
+                  ContentWidth(
+                    child: _Meetings(space: space, title: words.meetings),
+                  ),
+                  const SizedBox(height: 12),
+                  ContentWidth(
+                    child: _Plan(space: space, words: words),
+                  ),
+                  const SizedBox(height: 12),
+                  ContentWidth(
+                    child: _Saved(space: space, showItemId: showItemId),
+                  ),
+                ].map((w) => Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: w)),
               ],
             ),
           ),
@@ -239,6 +237,186 @@ class SpacePage extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The top of a space: a dark cover with the name in the serif, the next important date in one sentence, and a
+/// few counts as chips. It replaces the plain title bar and carries its own back button.
+class _SpaceCover extends StatelessWidget {
+  const _SpaceCover({required this.space, required this.words});
+  final Space space;
+  final SpaceWords words;
+
+  static const _paper = Color(0xFFFAF9F5);
+  static const _soft = Color(0xFFD8D2C2);
+
+  @override
+  Widget build(BuildContext context) {
+    final db = context.db;
+    final p = Palette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final cover = dark ? const Color(0xFF1B1B19) : const Color(0xFF262624);
+    final top = MediaQuery.paddingOf(context).top;
+    final today = dateOnly(DateTime.now());
+    final to = addDays(today, 366);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Container(
+        key: const ValueKey('space-cover'),
+        decoration: BoxDecoration(
+          color: cover,
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+        ),
+        padding: EdgeInsets.fromLTRB(16, top + 10, 16, 24),
+        child: ContentWidth(
+          child: StreamBuilder<List<Calendar>>(
+            stream: db.watchCalendars(),
+            builder: (context, cSnap) {
+              final cals = {for (final c in cSnap.data ?? const <Calendar>[]) c.id: c};
+              return StreamBuilder<List<Event>>(
+                stream: db.watchEventsBetween(today, to),
+                builder: (context, snap) {
+                  final occ = expand(
+                    (snap.data ?? const []).where((e) => e.calendarId == space.calendarId).toList(),
+                    cals,
+                    today,
+                    to,
+                  );
+                  final dates = occ.where((o) => o.allDay).toList();
+                  final week = occ.where((o) => !o.allDay && o.start.isBefore(addDays(today, 7))).length;
+                  final next = dates.firstOrNull;
+                  final days = next == null ? null : daysBetween(today, next.start);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          _CoverButton(
+                            icon: Icons.arrow_back_rounded,
+                            tooltip: 'Back',
+                            onTap: () => Navigator.of(context).maybePop(),
+                          ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _paper.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(spaceIcon(space.icon), color: Color(space.color), size: 16),
+                                const SizedBox(width: 6),
+                                const Text('Space', style: TextStyle(color: _paper, fontSize: 12.5)),
+                              ],
+                            ),
+                          ),
+                          const Spacer(),
+                          // Balances the back button so the label sits in the middle.
+                          const SizedBox(width: 44),
+                        ],
+                      ),
+                      const SizedBox(height: 22),
+                      Text(
+                        space.name,
+                        style: const TextStyle(
+                          fontFamily: serif,
+                          fontSize: 34,
+                          height: 1.1,
+                          letterSpacing: -0.3,
+                          fontWeight: FontWeight.w500,
+                          color: _paper,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text.rich(
+                        next == null
+                            ? TextSpan(text: 'Nothing on ${words.dates.toLowerCase()} yet.')
+                            : TextSpan(
+                                children: [
+                                  TextSpan(text: next.event.title),
+                                  TextSpan(
+                                    text: switch (days!) {
+                                      0 => ' is today',
+                                      1 => ' is tomorrow',
+                                      _ => ' in $days days',
+                                    },
+                                    style: TextStyle(fontStyle: FontStyle.italic, color: p.accent),
+                                  ),
+                                  TextSpan(text: ', ${DateFormat('EEE d MMM').format(next.start)}.'),
+                                ],
+                              ),
+                        style: const TextStyle(fontFamily: serif, fontSize: 18, height: 1.35, color: _soft),
+                      ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _CoverChip(
+                            '${dates.length} ${dates.length == 1 ? 'date' : 'dates'} ahead',
+                            strong: days != null && days <= 7,
+                          ),
+                          _CoverChip('$week this week'),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CoverButton extends StatelessWidget {
+  const _CoverButton({required this.icon, required this.tooltip, required this.onTap});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: Semantics(
+      button: true,
+      label: tooltip,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Pressable(
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: _SpaceCover._paper.withValues(alpha: 0.12), shape: BoxShape.circle),
+            child: Icon(icon, color: _SpaceCover._paper, size: 21),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _CoverChip extends StatelessWidget {
+  const _CoverChip(this.text, {this.strong = false});
+  final String text;
+
+  /// Filled in the accent, for something close.
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(color: strong ? p.accent : _SpaceCover._paper, borderRadius: BorderRadius.circular(16)),
+      child: Text(text, style: TextStyle(fontSize: 13, color: strong ? p.onAccent : const Color(0xFF29261B))),
     );
   }
 }

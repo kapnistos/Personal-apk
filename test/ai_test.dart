@@ -735,7 +735,12 @@ Sure!
       });
       addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
       await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
-        await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('AI')));
+        await tester.tap(
+          find.ancestor(
+            of: find.descendant(of: find.byType(NavigationBar), matching: find.text('AI')),
+            matching: find.byType(NavigationDestination),
+          ),
+        );
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Claude app'), findsOneWidget);
         await tester.tap(find.byTooltip('AI settings'));
@@ -857,7 +862,12 @@ Sure!
           return HubApp(db: db, settings: s);
         },
         (db) async {
-          await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('AI')));
+          await tester.tap(
+            find.ancestor(
+              of: find.descendant(of: find.byType(NavigationBar), matching: find.text('AI')),
+              matching: find.byType(NavigationDestination),
+            ),
+          );
           await tester.pump(const Duration(milliseconds: 400));
           expect(find.text('Auto · OpenRouter'), findsOneWidget);
           expect(find.text('Ask anything'), findsWidgets);

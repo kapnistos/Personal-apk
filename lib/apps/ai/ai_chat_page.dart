@@ -1038,33 +1038,95 @@ class _Bubble extends StatelessWidget {
                   ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.raised))
                   : SelectableText(turn.text, style: style),
             ),
-          for (var i = 0; i < turn.actions.length; i++)
-            _ActionCard(
-              key: ValueKey('ai-card-$i'),
-              action: turn.actions[i],
-              currency: currency,
-              state: turn.done[i],
-              canUndo: turn.undo.containsKey(i),
-              onAdd: () => onAction(i, true),
-              onSkip: () => onAction(i, false),
-              onUndo: () => onUndo(i),
-            ),
-          if (allable.length >= 2)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: AiPill(
-                    label: allable.length == turn.pending.length
-                        ? 'Add all ${allable.length}'
-                        : 'Add the other ${allable.length}',
-                    icon: Icons.done_all_rounded,
-                    filled: true,
-                    onTap: onAll,
+          // Everything Ember wants to change sits together on one panel, like a permission prompt: nothing
+          // is saved until you say so, card by card or all at once.
+          if (turn.actions.isNotEmpty)
+            Container(
+              key: const ValueKey('ai-approval'),
+              constraints: const BoxConstraints(maxWidth: 560),
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: p.line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.verified_user_outlined, size: 20, color: aiColor),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          turn.pending.isEmpty
+                              ? 'Ember asked first'
+                              : turn.actions.length == 1
+                              ? 'Ember wants to make a change'
+                              : 'Ember wants to make ${turn.actions.length} changes',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
+                  if (turn.pending.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2, left: 28),
+                      child: Text('Nothing is saved until you say so.', style: TextStyle(color: p.muted, fontSize: 13)),
+                    ),
+                  for (var i = 0; i < turn.actions.length; i++)
+                    _ActionCard(
+                      key: ValueKey('ai-card-$i'),
+                      action: turn.actions[i],
+                      currency: currency,
+                      state: turn.done[i],
+                      canUndo: turn.undo.containsKey(i),
+                      onAdd: () => onAction(i, true),
+                      onSkip: () => onAction(i, false),
+                      onUndo: () => onUndo(i),
+                    ),
+                  if (allable.length >= 2)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                for (final i in allable) {
+                                  onAction(i, false);
+                                }
+                              },
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 46),
+                                shape: const StadiumBorder(),
+                              ),
+                              child: const Text('Not now'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: onAll,
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 46),
+                                shape: const StadiumBorder(),
+                                backgroundColor: aiColor,
+                                foregroundColor: Colors.white,
+                              ),
+                              icon: const Icon(Icons.done_all_rounded, size: 18),
+                              label: Text(
+                                allable.length == turn.pending.length
+                                    ? 'Add all ${allable.length}'
+                                    : 'Add the other ${allable.length}',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ),
           if (answer)
@@ -1218,8 +1280,8 @@ class _ActionCard extends StatelessWidget {
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: danger && state == null ? Color.alphaBlend(p.danger.withValues(alpha: 0.07), p.surface) : p.surface,
-        borderRadius: BorderRadius.circular(14),
+        color: danger && state == null ? Color.alphaBlend(p.danger.withValues(alpha: 0.07), p.raised) : p.raised,
+        borderRadius: BorderRadius.circular(16),
         border: danger && state == null ? Border.all(color: p.danger.withValues(alpha: 0.35)) : null,
       ),
       child: LayoutBuilder(

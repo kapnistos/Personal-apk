@@ -139,12 +139,10 @@ class Shell extends StatefulWidget {
   const Shell({super.key});
 
   /// Whether a mobile drawer menu is attached in this ancestor scope.
-  static bool hasMenu(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<_ShellScope>() != null;
+  static bool hasMenu(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>() != null;
 
   /// Opens the mobile navigation drawer when present.
-  static void openMenu(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<_ShellScope>()?.openMenu();
+  static void openMenu(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.openMenu();
 
   @override
   State<Shell> createState() => _ShellState();
@@ -160,6 +158,7 @@ class _ShellScope extends InheritedWidget {
 
 class _ShellState extends State<Shell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+
   /// The open tab, by [ShellTab] id.
   int _tab = ShellTab.home;
   List<int> _order = [ShellTab.home, ...defaultTabs];
@@ -272,12 +271,7 @@ class _ShellState extends State<Shell> {
   Widget _rail(BuildContext context, Widget body) => Scaffold(
     body: Row(
       children: [
-        AstryxSideNav(
-          order: _order,
-          activeTab: _tab,
-          onSelect: select,
-          onCustomize: _customize,
-        ),
+        AstryxSideNav(order: _order, activeTab: _tab, onSelect: select, onCustomize: _customize),
         VerticalDivider(width: 1, color: Palette.of(context).line),
         Expanded(child: body),
       ],
@@ -295,29 +289,35 @@ class _ShellState extends State<Shell> {
         onCustomize: _customize,
         hostContext: context,
       ),
-      // Pages run on under the bar; it blurs what passes beneath and fades it out above its top edge.
+      // Pages run on under the bar: it floats as a pill of frosted glass, and the page fades out around it.
       extendBody: true,
       body: body,
       // Holding the bar opens the tab picker.
-      bottomNavigationBar: GestureDetector(
+      bottomNavigationBar: _FloatingBar(
         onLongPress: _customize,
-        child: _FrostedBar(
-          child: NavigationBar(
-            selectedIndex: _order.indexOf(_tab),
-            onDestinationSelected: select,
-            backgroundColor: Colors.transparent,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            destinations: [
-              for (final t in _order.map(tabSpec))
-                NavigationDestination(
-                  // No tooltip: labels always show, and holding the bar opens the tab picker instead.
-                  tooltip: '',
-                  icon: Icon(t.icon),
-                  selectedIcon: Icon(t.selectedIcon),
-                  label: t.label,
-                ),
-            ],
+        tabs: _order.length,
+        child: NavigationBar(
+          selectedIndex: _order.indexOf(_tab),
+          onDestinationSelected: select,
+          backgroundColor: Colors.transparent,
+          height: floatingBarHeight,
+          // Icons only, as in the pill: each label is still there for screen readers.
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+          indicatorColor: Color.alphaBlend(
+            Palette.of(context).accent.withValues(alpha: 0.16),
+            Palette.of(context).background,
           ),
+          indicatorShape: const StadiumBorder(),
+          destinations: [
+            for (final t in _order.map(tabSpec))
+              NavigationDestination(
+                // No tooltip: holding the bar opens the tab picker instead.
+                tooltip: '',
+                icon: Icon(t.icon),
+                selectedIcon: Icon(t.selectedIcon, color: Palette.of(context).accent),
+                label: t.label,
+              ),
+          ],
         ),
       ),
     ),
@@ -341,47 +341,78 @@ const frostedBlur = 22.0;
 BorderSide frostedEdge(BuildContext context) =>
     BorderSide(color: Palette.of(context).line.withValues(alpha: 0.6), width: 0.5);
 
-/// The bottom bar as a pane of frosted glass: the page shows through, blurred, at about three quarters
-/// opacity, and a soft fog above the top edge lets scrolling content fade out instead of being cut off.
-class _FrostedBar extends StatelessWidget {
-  const _FrostedBar({required this.child});
+/// How tall the floating tab pill is, and how much room each tab gets in it.
+const floatingBarHeight = 60.0;
+const floatingTabWidth = 64.0;
+
+/// The gap between the pill and the bottom of the screen (above the system bar).
+const floatingBarGap = 12.0;
+
+/// The tab bar as a floating pill of frosted glass, centred above the bottom edge. A soft fog above and around
+/// it lets scrolling content fade out instead of being cut off; taps beside the pill reach the page.
+class _FloatingBar extends StatelessWidget {
+  const _FloatingBar({required this.child, required this.tabs, required this.onLongPress});
   final Widget child;
+  final int tabs;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final glass = frostedGlass(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Taps pass straight through the fog to the page.
-        IgnorePointer(
-          child: Container(
-            height: navFogHeight,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [p.background.withValues(alpha: 0), glass],
-                stops: const [0, 1],
+    final safe = MediaQuery.paddingOf(context).bottom;
+    final width = tabs * floatingTabWidth + 12;
+    final radius = BorderRadius.circular(floatingBarHeight / 2);
+    return SizedBox(
+      height: navFogHeight + floatingBarHeight + floatingBarGap + safe,
+      child: Stack(
+        children: [
+          // Taps pass straight through the fog to the page.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [p.background.withValues(alpha: 0), p.background.withValues(alpha: 0.86)],
+                    stops: const [0, 0.55],
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-        ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: glass,
-                border: Border(top: frostedEdge(context)),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: floatingBarGap + safe,
+            child: Center(
+              child: GestureDetector(
+                onLongPress: onLongPress,
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
+                    child: Container(
+                      key: const ValueKey('floating-tab-bar'),
+                      width: width,
+                      height: floatingBarHeight,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: glass,
+                        borderRadius: radius,
+                        border: Border.fromBorderSide(frostedEdge(context)),
+                      ),
+                      // The bar reads the safe area itself; the pill already sits above it.
+                      child: MediaQuery.removePadding(context: context, removeBottom: true, child: child),
+                    ),
+                  ),
+                ),
               ),
-              child: child,
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

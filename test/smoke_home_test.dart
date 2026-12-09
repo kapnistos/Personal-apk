@@ -34,7 +34,10 @@ void main() {
           await tester.tap(f);
         }
 
-        Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+        Finder nav(String label) => find.ancestor(
+          of: find.descendant(of: find.byType(NavigationBar), matching: find.text(label)),
+          matching: find.byType(NavigationDestination),
+        );
         Future<void> show(Finder f, Type page, [double step = 200]) async {
           await tester.scrollUntilVisible(
             f,

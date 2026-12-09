@@ -193,7 +193,12 @@ void main() {
           // Every bottom tab.
           final nav = find.byType(NavigationBar);
           for (final (i, tab) in ['Calendar', 'Wallet', 'Lists', 'AI', 'Home'].indexed) {
-            await tester.tap(find.descendant(of: nav, matching: find.text(tab)));
+            await tester.tap(
+              find.ancestor(
+                of: find.descendant(of: nav, matching: find.text(tab)),
+                matching: find.byType(NavigationDestination),
+              ),
+            );
             await settle();
             expect(tester.widget<NavigationBar>(nav).selectedIndex, (i + 1) % 5, reason: 'tab $tab');
           }
