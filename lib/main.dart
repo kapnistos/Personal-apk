@@ -31,26 +31,34 @@ import 'shell/shell.dart';
 Future<void> main() async {
   final launch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
-  // The private error log first, so a problem while starting is caught too.
-  final diag = Diagnostics.instance;
-  await diag.load();
-  diag.install();
+  // The private error log catches errors first, so a problem while starting is caught too.
+  final diag = Diagnostics.instance..install();
   final db = AppDatabase();
   final settings = AppSettings(db);
-  // The settings and the lock read at the same time; both are small.
+  // Everything the first frame needs reads at the same time: the error log (a small file), the settings (the
+  // theme depends on them), the lock (so a locked app never shows its content) and, in the public build, whether
+  // imported data has internships. The database opens while the log is read.
   await Future.wait([
+    diag.load(),
     settings.load(),
     AppLock.instance.load().catchError((Object e, s) => diag.record(e, s, where: 'lock')),
+    if (!personalEdition) checkImportedApps(db).catchError((_) {}),
   ]);
-  if (!personalEdition) await checkImportedApps(db).catchError((_) {});
   runApp(HubApp(db: db, settings: settings));
   // How long until something is on screen, for Me → Usage and errors.
-  unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) => diag.startedIn(launch.elapsed)));
-  unawaited(_startBackground(db, settings));
+  final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+  unawaited(firstFrame.then((_) => diag.startedIn(launch.elapsed)));
+  // The rest waits until Home is on screen. If no frame comes (the app was started out of sight), it goes ahead
+  // after a few seconds so reminders and sync still run.
+  unawaited(
+    Future.any([firstFrame, Future<void>.delayed(const Duration(seconds: 3))])
+        .then((_) => _startBackground(db, settings)),
+  );
 }
 
-/// Work that should not delay the first frame.
+/// Work that should not delay the first frame: it starts once the first frame is drawn.
 Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
+  // Reading the time zone table takes tens of milliseconds; only reminders and calendar feeds need it.
   tzdata.initializeTimeZones();
   await settings.startSync();
   // Days pass while the app sits in the background, so the reminder schedule is

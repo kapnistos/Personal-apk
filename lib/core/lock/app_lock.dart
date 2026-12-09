@@ -125,11 +125,14 @@ class AppLock extends ChangeNotifier {
   Future<void> load() async {
     if (_loaded) return;
     _loaded = true;
-    _pin = await _store.read(_pinKey);
-    biometrics = await _store.read(_bioKey) == 'on';
-    lockAfterMinutes = int.tryParse(await _store.read(_afterKey) ?? '') ?? 1;
+    // The app waits for this before it draws anything, so the reads and the device check run side by side.
+    final pin = _store.read(_pinKey), bio = _store.read(_bioKey), after = _store.read(_afterKey);
+    final available = device.available();
+    _pin = await pin;
+    biometrics = await bio == 'on';
+    lockAfterMinutes = int.tryParse(await after ?? '') ?? 1;
     _locked = enabled;
-    biometricsAvailable = await device.available();
+    biometricsAvailable = await available;
   }
 
   static String _hash(String salt, String pin) => sha256.convert(utf8.encode('$salt:$pin')).toString();
