@@ -421,6 +421,7 @@ class _HomePageState extends State<HomePage> {
       },
       child: Scaffold(
         body: Stack(
+          fit: StackFit.expand,
           children: [
             SafeArea(
               bottom: false,
