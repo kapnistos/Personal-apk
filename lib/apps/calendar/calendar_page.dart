@@ -9,6 +9,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
 import 'calendar_model.dart';
@@ -139,8 +140,8 @@ class _CalendarPageState extends State<CalendarPage> {
     final view = _effectiveView(context);
     final p = Palette.of(context);
 
-    return StreamBuilder<List<Calendar>>(
-      stream: db.watchCalendars(),
+    return WatchBuilder<List<Calendar>>(
+      watch: () => db.watchCalendars(),
       builder: (context, calSnap) {
         final cals = {for (final c in calSnap.data ?? const <Calendar>[]) c.id: c};
         return Scaffold(
@@ -234,8 +235,9 @@ class _CalendarPageState extends State<CalendarPage> {
             builder: (context) {
               Widget period(DateTime anchor) {
                 final (from, to) = rangeFor(view, anchor);
-                return StreamBuilder<List<Event>>(
-                  stream: db.watchEventsBetween(from, to),
+                return WatchBuilder<List<Event>>(
+                  watch: () => db.watchEventsBetween(from, to),
+                  args: (from, to),
                   builder: (context, snap) {
                     final occ = expand(snap.data ?? const [], cals, from, to);
                     return switch (view) {
@@ -1299,8 +1301,9 @@ class _AgendaState extends State<_Agenda> {
   Widget _buildNow(BuildContext context) {
     final p = Palette.of(context);
     final to = addDays(_from, _days);
-    return StreamBuilder<List<Event>>(
-      stream: context.db.watchEventsBetween(_from, to),
+    return WatchBuilder<List<Event>>(
+      watch: () => context.db.watchEventsBetween(_from, to),
+      args: (_from, to),
       builder: (context, snap) {
         final occ = expand(snap.data ?? const [], widget.calendars, _from, to);
         final byDay = <DateTime, List<Occurrence>>{};

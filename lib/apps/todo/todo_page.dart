@@ -9,6 +9,7 @@ import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
 import '../research/research_steps.dart';
@@ -95,15 +96,18 @@ class _TodoPageState extends State<TodoPage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: StreamBuilder<List<Space>>(
-        stream: db.watchSpaces(),
+      body: WatchBuilder<List<Space>>(
+        watch: () => db.watchSpaces(),
         builder: (context, spaceSnap) {
           final spaces = {for (final s in spaceSnap.data ?? const <Space>[]) s.id: s};
-          return StreamBuilder<List<Todo>>(
-            stream: widget.spaceId == null ? db.watchTodos() : db.watchSpaceTodos(widget.spaceId!),
-            builder: (context, snap) => StreamBuilder<List<ResearchItem>>(
+          // Opened once, not on every rebuild: before, each tap that redrew the page asked the database again.
+          return WatchBuilder<List<Todo>>(
+            watch: () => widget.spaceId == null ? db.watchTodos() : db.watchSpaceTodos(widget.spaceId!),
+            args: widget.spaceId,
+            builder: (context, snap) => WatchBuilder<List<ResearchItem>>(
               // Research's next steps show here too (not on a space's own list).
-              stream: widget.spaceId == null ? db.watchResearch('next') : const Stream.empty(),
+              watch: () => widget.spaceId == null ? db.watchResearch('next') : const Stream<List<ResearchItem>>.empty(),
+              args: widget.spaceId,
               builder: (context, researchSnap) {
                 if (!snap.hasData) return const SizedBox.shrink();
                 final all = snap.data!;
