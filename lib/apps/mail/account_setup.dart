@@ -990,7 +990,7 @@ class _DeviceCodeCard extends StatelessWidget {
           const SizedBox(height: 8),
           SelectableText(
             code.userCode,
-            style: const TextStyle(fontFamily: serif, fontSize: 28, fontWeight: FontWeight.w500, letterSpacing: 4),
+            style: const TextStyle(fontFamily: display, fontSize: 28, fontWeight: FontWeight.w500, letterSpacing: 4),
           ),
           const SizedBox(height: 4),
           Text('Copied. Waiting for you to approve…', style: TextStyle(color: p.muted, fontSize: 13.5)),

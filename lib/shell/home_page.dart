@@ -31,13 +31,13 @@ import 'customize.dart';
 import 'dashboard.dart';
 import 'me_page.dart';
 import 'search_page.dart';
-import 'shell.dart' show Shell, ShellTab, frostedBlur, frostedEdge, frostedGlass, navFogHeight;
+import 'shell.dart' show Shell, ShellTab, frostedBlur, frostedEdge, frostedGlass, navBarLift;
 
 /// How tall the ask bar (and, while arranging, the Add and Done bar) at the bottom of Home is.
 const homeAskHeight = 52.0;
 
 /// How far a snack bar shown on Home floats up, so it sits above the ask bar instead of on it.
-const homeSnackLift = navFogHeight + homeAskHeight + 12;
+const homeSnackLift = navBarLift + homeAskHeight + 12;
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.onOpenTab});
@@ -48,8 +48,6 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  static const _panelFog = 22.0;
-
   final _dash = GlobalKey<DashboardState>();
   final _ask = TextEditingController();
   bool _editing = false;
@@ -180,7 +178,7 @@ class _HomePageState extends State<HomePage> {
                     backgroundColor: Color.alphaBlend(p.accent.withValues(alpha: 0.16), p.background),
                     child: Text(
                       name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                      style: TextStyle(fontFamily: serif, color: p.accent, fontWeight: FontWeight.w500, fontSize: 22),
+                      style: TextStyle(fontFamily: display, color: p.accent, fontWeight: FontWeight.w500, fontSize: 22),
                     ),
                   ),
                   // Sync with your own computer has failed a few times in a row: Me > Sync says why.
@@ -309,11 +307,9 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    // The page runs on under the bottom bar; padding.bottom is the bar and its fog.
-    final pad = MediaQuery.paddingOf(context).bottom;
-    final underBar = pad > navFogHeight;
-    // The ask bar rests just above the bar's fog, so the fog never dims it.
-    final askBottom = underBar ? pad + 2 : pad + 12;
+    // The page runs on under the floating bar, and the body's padding already carries its height:
+    // the ask bar rests just above that, with a hairline of air.
+    final askBottom = MediaQuery.paddingOf(context).bottom + 6;
     return PopScope(
       canPop: !_editing,
       onPopInvokedWithResult: (popped, _) {
@@ -325,7 +321,7 @@ class _HomePageState extends State<HomePage> {
             SafeArea(
               bottom: false,
               child: ListView(
-                padding: EdgeInsets.fromLTRB(16, 12, 16, askBottom + homeAskHeight + _panelFog + 24),
+                padding: EdgeInsets.fromLTRB(16, 12, 16, askBottom + homeAskHeight + 16),
                 children: [
                   ContentWidth(
                     maxWidth: 960,
@@ -374,36 +370,21 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             ...[
-              // The ask bar sits on the same frosted glass as the tab bar, so the two read as one panel and
-              // nothing on the page shows through sharply between them. A short fog above lets the page fade out.
+              // The page fades out under the ask bar, so the tiles below it are not cut in half.
               Positioned(
                 left: 0,
                 right: 0,
-                bottom: underBar ? pad - navFogHeight : 0,
-                height: (underBar ? navFogHeight : askBottom) + homeAskHeight + 12 + _panelFog,
+                bottom: askBottom,
+                height: 26,
                 child: IgnorePointer(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(
-                        height: _panelFog,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [p.background.withValues(alpha: 0), frostedGlass(context)],
-                          ),
-                        ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [p.background.withValues(alpha: 0), p.background],
                       ),
-                      Expanded(
-                        child: ClipRect(
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
-                            child: ColoredBox(color: frostedGlass(context)),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -1064,7 +1045,7 @@ class _WeatherHeroCardState extends State<_WeatherHeroCard> with WidgetsBindingO
                             child: Text(
                               f == null ? '--' : formatTemp(f.temperature, unit),
                               style: TextStyle(
-                                fontFamily: serif,
+                                fontFamily: display,
                                 color: white,
                                 fontSize: 72,
                                 fontWeight: FontWeight.w400,
@@ -1706,7 +1687,7 @@ Future<void> pickVisibleApps(BuildContext context) async {
                 children: [
                   const Text(
                     'Apps on Home',
-                    style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
+                    style: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
                   ),
                   const SizedBox(height: 4),
                   Text(

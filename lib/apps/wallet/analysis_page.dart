@@ -194,7 +194,7 @@ class _AnalysisPageState extends State<AnalysisPage> {
         Expanded(
           child: Text(
             DateFormat('MMMM y').format(_month),
-            style: TextStyle(fontFamily: serif, fontSize: 26, fontWeight: FontWeight.w500, color: p.ink),
+            style: TextStyle(fontFamily: display, fontSize: 26, fontWeight: FontWeight.w500, color: p.ink),
           ),
         ),
         if (!isCurrent)

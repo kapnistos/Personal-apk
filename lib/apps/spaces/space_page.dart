@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -81,12 +82,14 @@ class SpacePage extends StatelessWidget {
               ],
             ),
           ),
-          floatingActionButton: FloatingActionButton(
-            tooltip: 'Add',
-            backgroundColor: color,
-            foregroundColor: Colors.white,
-            onPressed: () => _addMenu(context, space, words),
-            child: const Icon(Icons.add_rounded),
+          floatingActionButton: aboveBar(
+            FloatingActionButton(
+              tooltip: 'Add',
+              backgroundColor: color,
+              foregroundColor: Colors.white,
+              onPressed: () => _addMenu(context, space, words),
+              child: const Icon(Icons.add_rounded),
+            ),
           ),
           body: ListView(
             // Room for the floating button (56 + its 16 margin) and the gesture bar, so the last rows, such
@@ -101,7 +104,7 @@ class SpacePage extends StatelessWidget {
                     child: Press(
                       child: ListTile(
                         leading: Icon(Icons.biotech_rounded, color: color),
-                        title: const Text('Research', style: TextStyle(fontFamily: serif, fontSize: 17)),
+                        title: const Text('Research', style: TextStyle(fontFamily: display, fontSize: 17)),
                         subtitle: const Text('Plan, testing plan, results, annealing, papers, notes, next steps'),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () =>

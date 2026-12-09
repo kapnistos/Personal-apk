@@ -75,7 +75,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
       appBar: AppBar(
         title: const Text(
           'Connections',
-          style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.3),
+          style: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.3),
         ),
         actions: [
           ValueListenableBuilder<bool>(
@@ -425,7 +425,7 @@ class _BankPickerState extends State<_BankPicker> {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Text(
               'Link a bank',
-              style: TextStyle(fontFamily: serif, fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
+              style: TextStyle(fontFamily: display, fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
             ),
           ),
           Padding(

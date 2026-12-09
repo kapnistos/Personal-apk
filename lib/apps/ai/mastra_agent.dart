@@ -7,6 +7,7 @@ import 'package:http/io_client.dart';
 
 import '../../core/settings.dart';
 import '../../core/sync/sync_service.dart' show SyncService;
+import 'ai_blocks.dart';
 import 'ai_service.dart';
 import 'hub_agent.dart' show AgentAction;
 
@@ -20,9 +21,12 @@ class MastraException extends AiException {
 
 /// The answer from the agent on your computer, with the changes it proposes.
 class MastraAnswer {
-  const MastraAnswer(this.reply, {this.actions = const []});
+  const MastraAnswer(this.reply, {this.actions = const [], this.blocks = const []});
   final AiReply reply;
   final List<AgentAction> actions;
+
+  /// The laid-out answers the agent composed, drawn by the app.
+  final List<AgentBlock> blocks;
 }
 
 /// Ember's agent on your own computer, built on Mastra (`server/agent` in the repo).
@@ -113,6 +117,9 @@ class MastraAgent {
         if (j['actions'] is List)
           for (final a in j['actions'] as List) ?AgentAction.fromJson(a),
       ];
+      final blocks = <AgentBlock>[
+        if (j['ui'] is List) for (final b in j['ui'] as List) ?AgentBlock.fromJson(b),
+      ];
       return MastraAnswer(
         AiReply(
           (j['text'] as String? ?? '').trim(),
@@ -124,6 +131,7 @@ class MastraAgent {
           ],
         ),
         actions: actions,
+        blocks: blocks,
       );
     } finally {
       if (client == null) c.close();

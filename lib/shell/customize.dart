@@ -161,7 +161,7 @@ Widget _sheetTitle(BuildContext context, String title, String subtitle) {
       children: [
         Text(
           title,
-          style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
+          style: const TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
         ),
         const SizedBox(height: 4),
         Text(subtitle, style: TextStyle(color: p.muted, height: 1.35)),

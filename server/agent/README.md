@@ -39,6 +39,20 @@ phone, connect to that computer first in **Me → Sync**, then pick the same opt
 
 `mode` in the request picks the job: `agent` may propose changes, `chat` only reads.
 
+## Try it with demo data
+
+`scripts/mock-db.mjs` writes a believable week — classes, a trip, deadlines, money,
+bills, a savings goal, habits, a shopping list, work days — so the agent can be tried
+before it is pointed at a real Ember database.
+
+```sh
+npm run mock -- ./demo/hub.sqlite
+EMBER_DB_PATH=./demo/hub.sqlite npm start
+```
+
+It never touches your own database: pass it a path, and it refuses to run without one.
+Dates are counted from today, so the week is always current.
+
 ## Test
 
 ```sh

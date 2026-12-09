@@ -5,6 +5,9 @@ import { addDays, dateOnly, day, dayShort, dayTime, money, parseDay, startOfMont
 /** One change the app will show as a card. Nothing is saved until the user taps it. */
 export type Proposal = { type: string } & Record<string, unknown>;
 
+/** One laid-out answer the app draws itself, from the catalog below. */
+export type Block = { kind: string; title: string } & Record<string, unknown>;
+
 type Row = Record<string, unknown>;
 
 const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
@@ -20,6 +23,7 @@ const KINDS_DOWN = new Set(['expense', 'subscription', 'tax', 'transfer']);
 export function emberTools(
   db: Db,
   proposals: Proposal[],
+  blocks: Block[],
   currency = 'EUR',
   opts: { writes?: boolean } = {},
 ) {
@@ -208,7 +212,68 @@ export function emberTools(
 
   // Tools
 
+  // The catalog of layouts: the app draws these itself, so the answer reads like a page of Ember.
+
+  const render = createTool({
+    id: 'render',
+    description:
+      "Lay the answer out as one of the app's own blocks, instead of a wall of text. Use it when the answer " +
+      'is inherently a list: a week of events (agenda), a few amounts (rows), or things to do (checklist). ' +
+      'Then keep the reply text to one short line that does not repeat what the block shows.',
+    inputSchema: z.object({
+      kind: z.enum(['agenda', 'rows', 'checklist']),
+      title: z.string().describe('A few words, e.g. "This week" or "Eating out in December".'),
+      days: z
+        .array(
+          z.object({
+            date: z.string().describe('e.g. "Wed 9 Dec".'),
+            items: z.array(
+              z.object({
+                time: z.string().optional().describe('e.g. 08:45–10:30.'),
+                title: z.string(),
+                place: z.string().optional(),
+              }),
+            ),
+          }),
+        )
+        .optional()
+        .describe('For an agenda.'),
+      rows: z
+        .array(
+          z.object({
+            label: z.string(),
+            value: z.string().describe('The number or amount, already formatted.'),
+            hint: z.string().optional(),
+          }),
+        )
+        .optional()
+        .describe('For rows.'),
+      items: z
+        .array(
+          z.object({
+            title: z.string(),
+            detail: z.string().optional(),
+            done: z.boolean().optional(),
+          }),
+        )
+        .optional()
+        .describe('For a checklist.'),
+    }),
+    execute: async (args) => {
+      const block: Block = { kind: args.kind, title: args.title };
+      if (args.days?.length) block.days = args.days;
+      if (args.rows?.length) block.rows = args.rows;
+      if (args.items?.length) block.items = args.items;
+      const filled =
+        (args.kind === 'agenda' && block.days) || (args.kind === 'rows' && block.rows) || (args.kind === 'checklist' && block.items);
+      if (!filled) return { shown: false, error: `A ${args.kind} block needs its own list.` };
+      blocks.push(block);
+      return { shown: true, note: 'The app draws this for the user now. Do not repeat its contents in your text.' };
+    },
+  });
+
   const reads = {
+    render,
     get_calendar: createTool({
       id: 'get-calendar',
       description:

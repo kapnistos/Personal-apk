@@ -4,7 +4,9 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:hub/apps/ai/ai_blocks.dart';
 import 'package:hub/apps/ai/ai_service.dart';
+import 'package:hub/apps/ai/chat_memory.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/mastra_agent.dart';
 import 'package:hub/core/db/database.dart';
@@ -61,6 +63,49 @@ void main() {
       expect(answer.reply.toolsUsed, ['get-calendar', 'propose-task']);
       expect(answer.actions, hasLength(1));
       expect(answer.actions.single, isA<AgentAction>().having((a) => a.type, 'type', 'task'));
+    });
+
+    test('brings the laid-out blocks back, and drops empty ones', () async {
+      final answer = await MastraAgent.ask(
+        settings,
+        const [AiMessage('user', 'what is on this week?')],
+        agent: true,
+        client: MockClient((r) async {
+          return json({
+            'text': 'This week:',
+            'ui': [
+              {
+                'kind': 'agenda',
+                'title': 'This week',
+                'days': [
+                  {
+                    'date': 'Wed 9 Dec',
+                    'items': [
+                      {'time': '08:45', 'title': 'Lecture', 'place': 'Auditorium 4'},
+                    ],
+                  },
+                ],
+              },
+              {'kind': 'rows', 'title': 'Nothing in it', 'rows': []},
+            ],
+          });
+        }),
+      );
+      expect(answer.blocks, hasLength(1));
+      expect(answer.blocks.single.kind, 'agenda');
+      expect(answer.blocks.single.days.single.items.single.title, 'Lecture');
+    });
+
+    test('a laid-out answer survives being saved and opened again', () async {
+      final block = AgentBlock(
+        'rows',
+        'Eating out',
+        rows: const [AgentRow('December', '€45.40')],
+      );
+      final turn = SavedTurn('assistant', 'Here:', blocks: [block.toJson()]);
+      final back = SavedTurn.fromJson(jsonDecode(jsonEncode(turn.toJson())));
+      expect(back, isNotNull);
+      expect(AgentBlock.fromJson(back!.blocks.single)?.rows.single.value, '€45.40');
     });
 
     test('chat asks for chat mode', () async {

@@ -301,7 +301,7 @@ class _ShellState extends State<Shell> {
       // Holding the bar opens the tab picker.
       bottomNavigationBar: GestureDetector(
         onLongPress: _customize,
-        child: _FrostedBar(
+        child: _FloatingBar(
           child: NavigationBar(
             selectedIndex: _order.indexOf(_tab),
             onDestinationSelected: select,
@@ -324,8 +324,16 @@ class _ShellState extends State<Shell> {
   );
 }
 
-/// How far the fog above the bottom bar reaches up into the page.
-const navFogHeight = 18.0;
+/// How tall the floating tab bar is, and how far its pill sits off the bottom edge.
+const navBarHeight = 64.0;
+const navBarMargin = 10.0;
+
+/// How far up a page's own floating button lifts, so it clears the bar the page runs under.
+const navBarLift = navBarHeight + navBarMargin + 6;
+
+/// Lifts a page's floating button clear of the floating bar. Null stays null.
+Widget? aboveBar(Widget? button) =>
+    button == null ? null : Padding(padding: const EdgeInsets.only(bottom: navBarLift), child: button);
 
 /// The see-through glass the bottom bar is made of, and Home's ask bar with it.
 Color frostedGlass(BuildContext context) {
@@ -341,47 +349,35 @@ const frostedBlur = 22.0;
 BorderSide frostedEdge(BuildContext context) =>
     BorderSide(color: Palette.of(context).line.withValues(alpha: 0.6), width: 0.5);
 
-/// The bottom bar as a pane of frosted glass: the page shows through, blurred, at about three quarters
-/// opacity, and a soft fog above the top edge lets scrolling content fade out instead of being cut off.
-class _FrostedBar extends StatelessWidget {
-  const _FrostedBar({required this.child});
+/// The bottom bar as a rounded pane of frosted glass that floats above the page: the page runs on
+/// beneath it, blurred, and the pill's own edge is the only boundary.
+class _FloatingBar extends StatelessWidget {
+  const _FloatingBar({required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final glass = frostedGlass(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Taps pass straight through the fog to the page.
-        IgnorePointer(
-          child: Container(
-            height: navFogHeight,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [p.background.withValues(alpha: 0), glass],
-                stops: const [0, 1],
-              ),
-            ),
-          ),
-        ),
-        ClipRect(
+    final radius = BorderRadius.circular(navBarHeight / 2);
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: navBarMargin),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: ClipRRect(
+          borderRadius: radius,
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: glass,
-                border: Border(top: frostedEdge(context)),
+                color: frostedGlass(context),
+                borderRadius: radius,
+                border: Border.fromBorderSide(frostedEdge(context)),
               ),
               child: child,
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }

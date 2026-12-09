@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { openDb, resolveDbPath } from './db.ts';
-import { runAgent, modelName, type ChatMessage } from './agent.ts';
+import { runAgent, modelName, modelConfig, type ChatMessage } from './agent.ts';
 
 /**
  * The Ember agent as a small local service.
@@ -27,7 +27,8 @@ if (!dbPath) {
 }
 
 const db = openDb(dbPath);
-console.log(`Ember agent: ${modelName()}`);
+const model = modelConfig();
+console.log(`Ember agent: ${typeof model === 'string' ? model : `${model.modelId} at ${model.url}`}`);
 console.log(`Reading ${dbPath}`);
 console.log(`Listening on http://${host}:${port}`);
 
@@ -117,6 +118,7 @@ const server = createServer(async (req, res) => {
       json(res, 200, {
         text: answer.text,
         actions: answer.actions,
+        ui: answer.blocks,
         tools: answer.tools,
         model: answer.model,
         input_tokens: answer.inputTokens,

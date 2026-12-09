@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
@@ -98,10 +99,12 @@ class HabitsPage extends StatelessWidget {
     final from = addDays(today, -400);
     return Scaffold(
       appBar: HubBar(title: const Text('Habits')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => editHabit(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('New habit'),
+      floatingActionButton: aboveBar(
+        FloatingActionButton.extended(
+          onPressed: () => editHabit(context),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('New habit'),
+        ),
       ),
       body: StreamBuilder<List<Habit>>(
         stream: db.watchHabits(),
@@ -183,7 +186,7 @@ class HabitsPage extends StatelessWidget {
                                       ? 'All done today'
                                       : '${dueToday.length - doneToday} to go today',
                                   style: const TextStyle(
-                                    fontFamily: serif,
+                                    fontFamily: display,
                                     fontSize: 22,
                                     fontWeight: FontWeight.w500,
                                     letterSpacing: -0.3,
@@ -562,7 +565,7 @@ class _HabitHistoryState extends State<HabitHistory> {
             children: [
               Text(
                 value,
-                style: const TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500),
+                style: const TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500),
               ),
               Text(label, style: TextStyle(color: p.muted, fontSize: 12.5)),
             ],

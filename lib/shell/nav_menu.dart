@@ -280,7 +280,7 @@ class _NavMenuBody extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontFamily: serif,
+                fontFamily: display,
                 fontSize: 20,
                 fontWeight: FontWeight.w500,
                 letterSpacing: -0.3,
@@ -500,7 +500,7 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
                   children: [
                     const Text(
                       'Pinned menu',
-                      style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
+                      style: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
                     ),
                     const SizedBox(height: 4),
                     Text(

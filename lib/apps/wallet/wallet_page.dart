@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -92,7 +93,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
             : null,
         title: const Text(
           'Wallet',
-          style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.3),
+          style: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.3),
         ),
         actions: [
           PopupMenuButton<String>(
@@ -139,7 +140,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
           child: _PillTabs(controller: _tabs, labels: const ['Spending', 'Savings', 'Investing', 'Goals']),
         ),
       ),
-      floatingActionButton: fab,
+      floatingActionButton: aboveBar(fab),
       body: TabBarView(
         controller: _tabs,
         // Sideways swipes inside Spending change the month, so tabs change by tapping.
@@ -354,7 +355,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                         DateFormat('MMMM y').format(_month),
                         maxLines: 1,
                         style: TextStyle(
-                          fontFamily: serif,
+                          fontFamily: display,
                           fontSize: 28,
                           fontWeight: FontWeight.w500,
                           letterSpacing: -0.8,
@@ -458,7 +459,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                           child: Text(
                             'Entries',
                             style: TextStyle(
-                              fontFamily: serif,
+                              fontFamily: display,
                               fontSize: 20,
                               fontWeight: FontWeight.w500,
                               letterSpacing: -0.4,

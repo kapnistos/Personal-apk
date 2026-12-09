@@ -1,6 +1,6 @@
 import { Agent } from '@mastra/core/agent';
 import { chatInstructions, instructions, when } from './prompt.ts';
-import { emberTools, type Proposal } from './tools.ts';
+import { emberTools, type Block, type Proposal } from './tools.ts';
 import type { Db } from './db.ts';
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string };
@@ -11,15 +11,32 @@ export type AgentMode = 'agent' | 'chat';
 export type AgentAnswer = {
   text: string;
   actions: Proposal[];
+  blocks: Block[];
   tools: string[];
   inputTokens: number;
   outputTokens: number;
   model: string;
 };
 
-/** The model that answers: any provider Mastra knows, as "provider/model". */
+/** The model that answers, as "provider/model" for the routers Mastra knows. */
 export function modelName(): string {
   return process.env.MASTRA_MODEL?.trim() || 'openrouter/anthropic/claude-haiku-4.5';
+}
+
+/**
+ * The model to hand the agent: a "provider/model" string for the built-in routers,
+ * or any OpenAI-compatible endpoint when MASTRA_BASE_URL is set (SubQ, a local
+ * server, a gateway of your own).
+ */
+export function modelConfig(): string | { providerId: string; modelId: string; url: string; apiKey: string } {
+  const url = process.env.MASTRA_BASE_URL?.trim() ?? '';
+  if (url === '') return modelName();
+  return {
+    providerId: process.env.MASTRA_PROVIDER?.trim() || 'custom',
+    modelId: modelName(),
+    url,
+    apiKey: process.env.MASTRA_API_KEY?.trim() ?? '',
+  };
 }
 
 /** Token counts come back in more than one shape, depending on the provider. */
@@ -58,14 +75,16 @@ export async function runAgent(
   const currency = opts.currency ?? 'EUR';
   const mode = opts.mode ?? 'agent';
   const proposals: Proposal[] = [];
-  const model = modelName();
+  const blocks: Block[] = [];
+  const model = modelConfig();
+  const modelLabel = modelName();
 
   const agent = new Agent({
     id: 'ember',
     name: 'Ember agent',
     instructions: `${instructions()}\n\n${when(now, currency, opts.name ?? '')}`,
     model,
-    tools: emberTools(db, proposals, currency),
+    tools: emberTools(db, proposals, blocks, currency),
   });
 
   const result = (await agent.generate(
@@ -77,9 +96,10 @@ export async function runAgent(
   return {
     text: typeof result.text === 'string' ? result.text.trim() : '',
     actions: proposals,
+    blocks,
     tools: toolNames(result),
     inputTokens: input,
     outputTokens: output,
-    model,
+    model: modelLabel,
   };
 }

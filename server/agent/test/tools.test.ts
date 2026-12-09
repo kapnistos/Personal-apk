@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { emberTools, occurrences, type Proposal } from '../src/tools.ts';
+import { emberTools, occurrences, type Block, type Proposal } from '../src/tools.ts';
 
 /** Ember's tables, as drift makes them, with a few rows in them. */
 const schema = `
@@ -34,6 +34,7 @@ const seconds = (y: number, m: number, d: number, h = 12, min = 0) =>
 let dir: string;
 let db: Database.Database;
 let proposals: Proposal[];
+let blocks: Block[];
 /** Both kinds of tool, whatever shape the framework's generics take. */
 type AnyTool = { execute?: (input: never, context: never) => Promise<unknown> };
 let tools: Record<string, AnyTool>;
@@ -101,7 +102,8 @@ beforeEach(() => {
   );
 
   proposals = [];
-  tools = emberTools(db, proposals, 'EUR') as unknown as Record<string, AnyTool>;
+  blocks = [];
+  tools = emberTools(db, proposals, blocks, 'EUR') as unknown as Record<string, AnyTool>;
 });
 
 afterEach(() => {
@@ -191,6 +193,26 @@ describe('proposals', () => {
     const out = await run('propose_complete_task', { id: 1 });
     expect(out.proposed).toBe(true);
     expect(proposals[0]).toMatchObject({ type: 'complete', id: 1 });
+  });
+});
+
+describe('layouts', () => {
+  it('collects an agenda the app can draw', async () => {
+    const out = await run('render', {
+      kind: 'agenda',
+      title: 'This week',
+      days: [{ date: 'Wed 9 Dec', items: [{ time: '08:45', title: 'Lecture', place: 'Auditorium 4' }] }],
+    });
+    expect(out.shown).toBe(true);
+    expect(blocks).toEqual([
+      expect.objectContaining({ kind: 'agenda', title: 'This week' }),
+    ]);
+  });
+
+  it('refuses a block with nothing in it', async () => {
+    const out = await run('render', { kind: 'rows', title: 'Nothing' });
+    expect(out.shown).toBe(false);
+    expect(blocks).toEqual([]);
   });
 });
 
