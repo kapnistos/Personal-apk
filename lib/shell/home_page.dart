@@ -328,12 +328,12 @@ class _HomePageState extends State<HomePage> {
           ],
           if (showToday) ...[
             ClockBuilder(
-              builder: (context, now) => _MuseSummaryCard(
+              builder: (context, now) => MuseSummaryCard(
                 now: now,
                 onCalendar: () => widget.onOpenTab(ShellTab.calendar),
                 onTasks: () => widget.onOpenTab(ShellTab.todo),
                 onResearch: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResearchPage())),
-                onSpending: (spent, target, currency) => _showSpendingSheet(
+                onSpending: (spent, target, currency) => showMuseSpendingSheet(
                   context,
                   spentCents: spent,
                   targetCents: target,
@@ -762,8 +762,9 @@ class _MuseActionPill extends StatelessWidget {
 }
 
 /// Muse-style 4-row stacked monochrome live summary card on Home.
-class _MuseSummaryCard extends StatelessWidget {
-  const _MuseSummaryCard({
+class MuseSummaryCard extends StatelessWidget {
+  const MuseSummaryCard({
+    super.key,
     required this.now,
     required this.onCalendar,
     required this.onTasks,
@@ -946,7 +947,7 @@ class _MuseListRow extends StatelessWidget {
 }
 
 /// Muse slide-up Monthly Spending sheet with Open in Wallet and quick Hide amounts toggle.
-Future<void> _showSpendingSheet(
+Future<void> showMuseSpendingSheet(
   BuildContext context, {
   required int spentCents,
   required int? targetCents,

@@ -1,12 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/ember_mascot.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
+import '../../core/sync/sync_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../shell/home_page.dart' show MuseSummaryCard, homeGreetingKey, showMuseSpendingSheet;
+import '../../shell/me_page.dart';
+import '../../shell/search_page.dart';
+import '../../shell/shell.dart' show Shell, ShellTab;
+import '../../shell/wallet_inspector.dart';
+import '../calendar/calendar_page.dart';
 import '../claude/claude_bridge.dart';
+import '../lists/lists_page.dart';
+import '../research/research_page.dart';
+import '../wallet/wallet_page.dart';
 import 'ai_blocks.dart';
 import 'ai_service.dart';
 import 'ai_settings_sheet.dart';
@@ -108,7 +119,14 @@ class _Turn {
 /// the Hub agent, the conversation, and a composer. Conversations are saved and listed under History;
 /// the model chip opens AI settings.
 class AiChatPage extends StatefulWidget {
-  const AiChatPage({super.key, this.agent = false, this.initialText, this.inTab = false});
+  const AiChatPage({
+    super.key,
+    this.agent = false,
+    this.initialText,
+    this.inTab = false,
+    this.museHome = false,
+    this.onOpenTab,
+  });
   final bool agent;
 
   /// Sent as the first message once the chat opens, e.g. from the quick-ask bar on Home.
@@ -116,6 +134,12 @@ class AiChatPage extends StatefulWidget {
 
   /// Shown as the AI tab: no back button, and it remembers the last mode.
   final bool inTab;
+
+  /// True when mounted as the primary Muse Chat-First home screen.
+  final bool museHome;
+
+  /// Callback to switch shell tabs from the inline Muse summary card / inspector.
+  final ValueChanged<int>? onOpenTab;
 
   /// The mode the AI tab last showed: 'agent' or 'chat'.
   static const modeKey = 'ai.mode';
@@ -132,6 +156,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   bool _busy = false;
   bool _answerForAgent = false;
   bool _loaded = false;
+  bool _showInspector = true;
 
   /// The open conversation; null until the first message of a new chat.
   Conversation? _conv;
@@ -148,7 +173,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     super.didChangeDependencies();
     if (_loaded) return;
     _loaded = true;
-    if (widget.inTab) _agent = context.settings.raw(AiChatPage.modeKey) == 'agent';
+    if (widget.inTab) {
+      _agent = widget.museHome
+          ? context.settings.raw(AiChatPage.modeKey) != 'chat'
+          : context.settings.raw(AiChatPage.modeKey) == 'agent';
+    }
     final first = widget.initialText?.trim() ?? '';
     // The list is updated in memory at once; the database catches up in the background.
     _memory.migrate();
@@ -560,153 +589,489 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
   }
 
+  Widget _museHeader(BuildContext context, AppSettings settings, AiSetup ai, bool wide, bool showDesktopPanel) {
+    final p = Palette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final hidden = settings.hideAmounts;
+    final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
+    final shadow = [
+      BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.30 : 0.06), blurRadius: 16, offset: const Offset(0, 4)),
+    ];
+    Widget pill({required Widget child}) => Container(
+      height: 44,
+      decoration: BoxDecoration(
+        color: p.surface.withValues(alpha: dark ? 0.94 : 0.96),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: chromeBorder),
+        boxShadow: shadow,
+      ),
+      child: child,
+    );
+
+    if (wide) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: Row(
+          children: [
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: p.raised,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: p.line),
+              ),
+              child: Text(
+                'Today · ${DateFormat('d MMM').format(DateTime.now())}',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.muted),
+              ),
+            ),
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Flexible(child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context))),
+                  const SizedBox(width: 6),
+                  AiRoundButton(
+                    icon: hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                    tooltip: hidden ? 'Show amounts' : 'Hide amounts',
+                    onTap: () => settings.setHideAmounts(!hidden),
+                  ),
+                  const SizedBox(width: 6),
+                  AiRoundButton(icon: Icons.history_rounded, tooltip: 'History', onTap: _openHistory),
+                  const SizedBox(width: 6),
+                  AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
+                  if (showDesktopPanel && !_showInspector) ...[
+                    const SizedBox(width: 6),
+                    AiRoundButton(
+                      icon: Icons.account_balance_wallet_outlined,
+                      tooltip: 'Show Wallet overview',
+                      onTap: () => setState(() => _showInspector = true),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final hasMenu = Shell.hasMenu(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          pill(
+            child: SizedBox(
+              width: 42,
+              height: 42,
+              child: Tooltip(
+                message: hasMenu ? 'Menu' : 'Search',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    if (hasMenu) {
+                      Shell.openMenu(context);
+                    } else {
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage()));
+                    }
+                  },
+                  child: Icon(hasMenu ? Icons.drag_handle_rounded : Icons.search_rounded, size: 20, color: p.ink),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Center(
+              child: Semantics(
+                button: true,
+                label: 'Me and settings',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MePage())),
+                  child: Pressable(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            const CircleAvatar(
+                              radius: 22,
+                              backgroundColor: Colors.transparent,
+                              child: EmberMascot(size: 44),
+                            ),
+                            Positioned(
+                              right: -2,
+                              top: -2,
+                              child: ValueListenableBuilder<int>(
+                                valueListenable: SyncService.instance.failures,
+                                builder: (context, failures, _) => failures < SyncService.failuresToShow
+                                    ? const SizedBox.shrink()
+                                    : Semantics(
+                                        label: 'Sync is failing',
+                                        child: Container(
+                                          key: const ValueKey('sync-failing-dot'),
+                                          width: 12,
+                                          height: 12,
+                                          decoration: BoxDecoration(
+                                            color: p.accent,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(color: p.background, width: 2),
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Transform.translate(
+                          offset: const Offset(0, -6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: chromeBorder),
+                              boxShadow: shadow,
+                            ),
+                            child: Text(
+                              'Ember',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.ink),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          pill(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 42,
+                  height: 42,
+                  child: Tooltip(
+                    message: hidden ? 'Show amounts' : 'Hide amounts',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        settings.setHideAmounts(!hidden);
+                      },
+                      child: Icon(
+                        hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        size: 19,
+                        color: hidden ? p.accent : p.ink,
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 42,
+                  height: 42,
+                  child: PopupMenuButton<String>(
+                    tooltip: 'More',
+                    padding: EdgeInsets.zero,
+                    icon: Icon(Icons.more_horiz_rounded, size: 19, color: p.ink),
+                    onSelected: (v) {
+                      if (v == 'settings') showAiSettings(context);
+                      if (v == 'history') _openHistory();
+                      if (v == 'new') _newChat();
+                      if (v == 'mode') _switchMode(!_agent);
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'new', child: Text('New chat')),
+                      const PopupMenuItem(value: 'history', child: Text('History')),
+                      const PopupMenuItem(value: 'settings', child: Text('AI settings')),
+                      PopupMenuItem(
+                        value: 'mode',
+                        child: Text(_agent ? 'Switch to general chat' : 'Switch to Ember agent'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _museBriefingHeader(BuildContext context, AppSettings settings) {
+    final p = Palette.of(context);
+    final greet = settings.raw(homeGreetingKey) != 'off';
+    final showToday = settings.raw('home.show.today') != 'off';
+    final name = settings.name;
+    void openTab(int tab, Widget Function() fallback) {
+      if (widget.onOpenTab != null) {
+        widget.onOpenTab!(tab);
+      } else {
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => fallback()));
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (greet) ...[
+          ClockBuilder(
+            builder: (context, now) => Align(
+              alignment: Alignment.centerLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 330),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
+                  child: Text(
+                    name.isEmpty
+                        ? "${greeting(now)} — here's your day and finances."
+                        : "${greeting(now)}, $name — here's your day and finances.",
+                    style: TextStyle(fontSize: 15.5, height: 1.38, color: p.ink),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (showToday) ...[
+          ClockBuilder(
+            builder: (context, now) => MuseSummaryCard(
+              now: now,
+              onCalendar: () => openTab(ShellTab.calendar, () => const CalendarPage()),
+              onTasks: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListsPage())),
+              onResearch: () => openTab(ShellTab.research, () => const ResearchPage()),
+              onSpending: (spent, target, currency) => showMuseSpendingSheet(
+                context,
+                spentCents: spent,
+                targetCents: target,
+                currency: currency,
+                onOpenWallet: () => openTab(ShellTab.wallet, () => const WalletPage()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_turns.isEmpty) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 330),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
+                child: Text(
+                  _agent
+                      ? 'Want me to log an expense, plan your day, or check your research?'
+                      : 'Ask anything, or switch on Ember agent from the top menu.',
+                  style: TextStyle(fontSize: 15.5, height: 1.38, color: p.ink),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final q in (_agent ? agentSuggestions : chatSuggestions).take(3))
+                AiPill(label: q, onTap: () => _send(q)),
+            ],
+          ),
+        ],
+        if (_turns.isNotEmpty) const SizedBox(height: 8),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.settings;
     final ai = AiSetup(settings);
     final canPop = !widget.inTab && Navigator.of(context).canPop();
     final bottom = MediaQuery.paddingOf(context).bottom;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 840;
+    final showDesktopPanel = widget.museHome && width >= 1080;
     final conv = _conv;
     final tokens = _turns.fold(0, (a, t) => a + t.inputTokens + t.outputTokens);
     final priced = _turns.where((t) => t.cost != null);
     final cost = priced.isEmpty ? null : priced.fold<double>(0, (a, t) => a + t.cost!);
+
+    final mainColumn = ContentWidth(
+      maxWidth: 760,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.museHome)
+            _museHeader(context, settings, ai, wide, showDesktopPanel)
+          else ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Row(
+                children: [
+                  if (canPop) ...[
+                    AiRoundButton(
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: 'Back',
+                      onTap: () => Navigator.of(context).maybePop(),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  const EmberMascot(size: 26),
+                  const SizedBox(width: 6),
+                  Text('Ember', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
+                    ),
+                  ),
+                  if (width >= 520) ...[
+                    const SizedBox(width: 6),
+                    AiRoundButton(
+                      icon: settings.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      tooltip: settings.hideAmounts ? 'Show amounts' : 'Hide amounts',
+                      onTap: () => settings.setHideAmounts(!settings.hideAmounts),
+                    ),
+                  ],
+                  const SizedBox(width: 6),
+                  AiRoundButton(icon: Icons.history_rounded, tooltip: 'History', onTap: _openHistory),
+                  const SizedBox(width: 6),
+                  AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final showConv = conv != null && _turns.isNotEmpty;
+                  return Row(
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: showConv ? box.maxWidth - 96 : box.maxWidth),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: PillToggle<bool>(
+                            options: const [(false, 'Chat'), (true, 'Ember agent')],
+                            value: _agent,
+                            onChanged: _switchMode,
+                          ),
+                        ),
+                      ),
+                      if (showConv) ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _ConvLine(
+                            title: Conversation.autoTitle([for (final t in _turns) t.saved]),
+                            custom: conv.title,
+                            tokens: tokens,
+                            cost: cost,
+                            onTap: () => showAiUsage(context, conversation: (conv.name, tokens, cost)),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+          Expanded(
+            child: !widget.museHome && _turns.isEmpty
+                ? _Empty(
+                    agent: _agent,
+                    onSuggestion: _send,
+                    usingDay: _memory.shareContext,
+                    onUseDay: () => _memory.setShareContext(true),
+                    recent: _memory.list(agent: _agent).take(3).toList(),
+                    onOpen: (id) {
+                      final c = _memory.open(id);
+                      _memory.setCurrent(_agent, id);
+                      setState(() => _openConv(c));
+                      _toBottom(jump: true);
+                    },
+                    onAll: _openHistory,
+                  )
+                : ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
+                    itemBuilder: (context, idx) {
+                      if (widget.museHome && idx == 0) {
+                        return _museBriefingHeader(context, settings);
+                      }
+                      final i = widget.museHome ? idx - 1 : idx;
+                      if (i == _turns.length) return _Thinking(label: _activity ?? 'Thinking…');
+                      final t = _turns[i];
+                      final newDay = i == 0 || dateOnly(_turns[i - 1].at) != dateOnly(t.at);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (newDay && i > 0) _DayDivider(day: t.at),
+                          _Bubble(
+                            turn: t,
+                            currency: settings.currency,
+                            museStyle: widget.museHome,
+                            onAction: (j, add) => _act(t, j, add),
+                            onAll: () => _actAll(t),
+                            onUndo: (j) => _undo(t, [j]),
+                            onCopy: () => _copy(t.text),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottom),
+            child: _Composer(
+              controller: _input,
+              hint: widget.museHome ? (wide ? 'Message Ember…' : 'Message') : (_agent ? 'Ask, or add something' : 'Ask anything'),
+              busy: _busy,
+              inApp: ai.inApp,
+              onAttach: widget.museHome ? _newChat : null,
+              onSend: _send,
+              onStop: _stop,
+            ),
+          ),
+        ],
+      ),
+    );
+
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: ContentWidth(
-          maxWidth: 760,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: Row(
-                  children: [
-                    if (canPop) ...[
-                      AiRoundButton(
-                        icon: Icons.arrow_back_rounded,
-                        tooltip: 'Back',
-                        onTap: () => Navigator.of(context).maybePop(),
-                      ),
-                      const SizedBox(width: 10),
-                    ],
-                    const EmberMascot(size: 26),
-                    const SizedBox(width: 6),
-                    Text('Ember', style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
-                      ),
+        child: showDesktopPanel
+            ? Row(
+                children: [
+                  Expanded(child: mainColumn),
+                  if (_showInspector)
+                    WalletInspectorPanel(
+                      onClose: () => setState(() => _showInspector = false),
+                      onOpenWallet: () {
+                        if (widget.onOpenTab != null) {
+                          widget.onOpenTab!(ShellTab.wallet);
+                        } else {
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WalletPage()));
+                        }
+                      },
                     ),
-                    if (MediaQuery.sizeOf(context).width >= 520) ...[
-                      const SizedBox(width: 6),
-                      AiRoundButton(
-                        icon: settings.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                        tooltip: settings.hideAmounts ? 'Show amounts' : 'Hide amounts',
-                        onTap: () => settings.setHideAmounts(!settings.hideAmounts),
-                      ),
-                    ],
-                    const SizedBox(width: 6),
-                    AiRoundButton(icon: Icons.history_rounded, tooltip: 'History', onTap: _openHistory),
-                    const SizedBox(width: 6),
-                    AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final showConv = conv != null && _turns.isNotEmpty;
-                    return Row(
-                      children: [
-                        // Shrinks on very narrow screens rather than overflowing.
-                        ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: showConv ? box.maxWidth - 96 : box.maxWidth),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: PillToggle<bool>(
-                              options: const [(false, 'Chat'), (true, 'Ember agent')],
-                              value: _agent,
-                              onChanged: _switchMode,
-                            ),
-                          ),
-                        ),
-                        if (showConv) ...[
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _ConvLine(
-                              title: Conversation.autoTitle([for (final t in _turns) t.saved]),
-                              custom: conv.title,
-                              tokens: tokens,
-                              cost: cost,
-                              onTap: () => showAiUsage(context, conversation: (conv.name, tokens, cost)),
-                            ),
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
-              ),
-              Expanded(
-                child: _turns.isEmpty
-                    ? _Empty(
-                        agent: _agent,
-                        onSuggestion: _send,
-                        usingDay: _memory.shareContext,
-                        onUseDay: () => _memory.setShareContext(true),
-                        recent: _memory.list(agent: _agent).take(3).toList(),
-                        onOpen: (id) {
-                          final c = _memory.open(id);
-                          _memory.setCurrent(_agent, id);
-                          setState(() => _openConv(c));
-                          _toBottom(jump: true);
-                        },
-                        onAll: _openHistory,
-                      )
-                    : ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                        itemCount: _turns.length + (_busy ? 1 : 0),
-                        itemBuilder: (context, i) {
-                          if (i == _turns.length) return _Thinking(label: _activity ?? 'Thinking…');
-                          final t = _turns[i];
-                          final newDay = i == 0 || dateOnly(_turns[i - 1].at) != dateOnly(t.at);
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (newDay && i > 0) _DayDivider(day: t.at),
-                              _Bubble(
-                                turn: t,
-                                currency: settings.currency,
-                                onAction: (j, add) => _act(t, j, add),
-                                onAll: () => _actAll(t),
-                                onUndo: (j) => _undo(t, [j]),
-                                onCopy: () => _copy(t.text),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottom),
-                child: _Composer(
-                  controller: _input,
-                  hint: _agent ? 'Ask, or add something' : 'Ask anything',
-                  busy: _busy,
-                  inApp: ai.inApp,
-                  onSend: _send,
-                  onStop: _stop,
-                ),
-              ),
-            ],
-          ),
-        ),
+                ],
+              )
+            : mainColumn,
       ),
     );
   }
@@ -873,6 +1238,7 @@ class _Composer extends StatelessWidget {
     required this.inApp,
     required this.onSend,
     required this.onStop,
+    this.onAttach,
   });
   final TextEditingController controller;
   final String hint;
@@ -880,12 +1246,13 @@ class _Composer extends StatelessWidget {
   final bool inApp;
   final VoidCallback onSend;
   final VoidCallback onStop;
+  final VoidCallback? onAttach;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 4, 5, 4),
+      padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 6, 4, 5, 4),
       decoration: BoxDecoration(
         color: p.raised,
         borderRadius: BorderRadius.circular(999),
@@ -894,6 +1261,14 @@ class _Composer extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
+          if (onAttach != null) ...[
+            IconButton(
+              tooltip: 'New chat',
+              onPressed: onAttach,
+              icon: Icon(Icons.add_rounded, color: p.muted, size: 22),
+            ),
+            const SizedBox(width: 2),
+          ],
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 13),
@@ -1014,9 +1389,11 @@ class _Bubble extends StatelessWidget {
     required this.onAll,
     required this.onUndo,
     required this.onCopy,
+    this.museStyle = false,
   });
   final _Turn turn;
   final String currency;
+  final bool museStyle;
   final void Function(int index, bool add) onAction;
   final VoidCallback onAll;
   final void Function(int index) onUndo;
@@ -1090,6 +1467,7 @@ class _Bubble extends StatelessWidget {
               key: ValueKey('ai-card-$i'),
               action: turn.actions[i],
               currency: currency,
+              museStyle: museStyle,
               state: turn.done[i],
               canUndo: turn.undo.containsKey(i),
               onAdd: () => onAction(i, true),
@@ -1163,9 +1541,11 @@ class _ActionCard extends StatelessWidget {
     required this.onAdd,
     required this.onSkip,
     required this.onUndo,
+    this.museStyle = false,
   });
   final AgentAction action;
   final String currency;
+  final bool museStyle;
 
   /// null while waiting, 'added' or 'skipped'.
   final String? state;
@@ -1255,9 +1635,14 @@ class _ActionCard extends StatelessWidget {
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AiPill(label: 'Skip', onTap: onSkip),
+              AiPill(label: museStyle ? 'Deny' : 'Skip', onTap: onSkip),
               const SizedBox(width: 6),
-              AiPill(label: action.verb, filled: true, color: danger ? p.danger : null, onTap: onAdd),
+              AiPill(
+                label: museStyle && !danger ? 'Allow' : action.verb,
+                filled: true,
+                color: danger ? p.danger : null,
+                onTap: onAdd,
+              ),
             ],
           );
     final dark = Theme.of(context).brightness == Brightness.dark;

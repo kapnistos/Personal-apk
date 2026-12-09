@@ -45,8 +45,8 @@ void main() {
       await settle(tester);
       final sideNav = find.byType(AstryxSideNav);
       expect(sideNav, findsOneWidget);
-      expect(find.descendant(of: sideNav, matching: find.text('Ember')), findsOneWidget);
-      expect(find.descendant(of: sideNav, matching: find.text('PINNED')), findsOneWidget);
+      expect(find.descendant(of: sideNav, matching: find.text('Ember')), findsAtLeastNWidgets(1));
+      expect(find.descendant(of: sideNav, matching: find.text('Apps & Spaces')), findsOneWidget);
 
       await tester.tap(find.byTooltip('Collapse menu'));
       await settle(tester);
@@ -55,7 +55,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Expand menu'));
       await settle(tester);
-      expect(find.descendant(of: sideNav, matching: find.text('Ember')), findsOneWidget);
+      expect(find.descendant(of: sideNav, matching: find.text('Ember')), findsAtLeastNWidgets(1));
       expect(tester.takeException(), isNull);
     });
   });
@@ -77,8 +77,8 @@ void main() {
 
         final drawer = find.byType(AstryxMobileDrawer);
         expect(drawer, findsOneWidget);
-        expect(find.descendant(of: drawer, matching: find.text('Ember')), findsOneWidget);
-        expect(find.descendant(of: drawer, matching: find.text('PINNED')), findsOneWidget);
+        expect(find.descendant(of: drawer, matching: find.text('Ember')), findsAtLeastNWidgets(1));
+        expect(find.descendant(of: drawer, matching: find.text('Apps & Spaces')), findsOneWidget);
 
         await tester.tap(find.byTooltip('Close menu'));
         await settle(tester);

@@ -13,7 +13,7 @@ import 'package:hub/apps/claude/claude_page.dart';
 import 'package:hub/apps/mail/mail_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
-import 'package:hub/main.dart';
+import 'package:hub/shell/home_page.dart';
 import 'package:hub/shell/me_page.dart';
 import 'package:hub/shell/search_page.dart';
 import 'package:hub/apps/internships/internships_page.dart';
@@ -40,18 +40,25 @@ Future<void> pumpWithDb(
 
 void main() {
   testWidgets('home screen shows the mini-apps', (tester) async {
-    await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
-      for (final title in ['Weather', 'Calendar', 'Lists', 'Wallet', 'Claude']) {
-        expect(find.text(title), findsWidgets);
-      }
-    });
+    await pumpWithDb(
+      tester,
+      (db, s) => Hub(db: db, settings: s, child: MaterialApp(home: HomePage(onOpenTab: (_) {}))),
+      (_) async {
+        for (final title in ['Weather', 'Calendar', 'Lists', 'Wallet', 'Claude']) {
+          expect(find.text(title), findsWidgets);
+        }
+      },
+    );
   });
 
   testWidgets('home edit mode: gallery, remove with undo, new widgets', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
-    await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
+    await pumpWithDb(
+      tester,
+      (db, s) => Hub(db: db, settings: s, child: MaterialApp(home: HomePage(onOpenTab: (_) {}))),
+      (_) async {
       await tester.tap(find.byTooltip('Edit home'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Edit home'), findsOneWidget);

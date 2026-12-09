@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/main.dart';
-import 'package:hub/shell/home_page.dart';
 import 'package:hub/shell/nav_menu.dart';
 
 import 'widget_test.dart' show pumpWithDb;
@@ -18,7 +18,7 @@ void main() {
   }
 
   int selected(WidgetTester tester) => tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
-  Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+  Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.byTooltip(label));
 
   void phone(WidgetTester tester) {
     tester.view.physicalSize = const Size(1080, 2424);
@@ -26,7 +26,7 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  testWidgets('Wallet is a tab, without a back button, between Calendar and Lists', (tester) async {
+  testWidgets('Wallet is a tab, without a back button, in the Muse 5-icon bar', (tester) async {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
@@ -34,21 +34,21 @@ void main() {
         for (final d in tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations)
           (d as NavigationDestination).label,
       ];
-      expect(labels, ['Home', 'Calendar', 'Wallet', 'Lists', 'AI']);
+      expect(labels, ['Ember', 'Today', 'Research', 'Wallet', 'Apps & Spaces']);
       await tester.tap(nav('Wallet'));
       await settle(tester, 800);
-      expect(selected(tester), 2);
+      expect(selected(tester), 3);
       expect(find.byType(WalletPage), findsOneWidget);
       expect(find.byTooltip('Back'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
 
-  testWidgets('back on another tab goes Home; back on Home is left to the system', (tester) async {
+  testWidgets('back on another tab goes Ember home; back on Ember is left to the system', (tester) async {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
-      for (final tab in ['Calendar', 'Wallet', 'Lists', 'AI']) {
+      for (final tab in ['Today', 'Research', 'Wallet', 'Apps & Spaces']) {
         await tester.tap(nav(tab));
         await settle(tester);
         expect(selected(tester), isNot(0));
@@ -58,15 +58,7 @@ void main() {
         expect(handled, isTrue, reason: tab);
         expect(selected(tester), 0, reason: 'back from $tab');
       }
-
-      // Back while arranging Home only ends arranging.
-      await tester.tap(find.byTooltip('Edit home'));
-      await settle(tester);
-      expect(find.text('Edit home'), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await settle(tester);
-      expect(find.text('Edit home'), findsNothing);
-      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.byType(AiChatPage), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -102,14 +94,14 @@ void main() {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
-      final cell = find.descendant(of: find.byType(HomePage), matching: find.textContaining(RegExp('Spent|To spend')));
+      final cell = find.descendant(of: find.byType(AiChatPage), matching: find.textContaining(RegExp('Spent|To spend')));
       await tester.ensureVisible(cell.first);
       await tester.pump();
       await tester.tap(cell.first);
       await settle(tester, 600);
       await tester.tap(find.text('Open in Wallet'));
       await settle(tester);
-      expect(selected(tester), 2);
+      expect(selected(tester), 3);
       // A tab, not a page pushed over Home.
       expect(find.byTooltip('Back'), findsNothing);
     });

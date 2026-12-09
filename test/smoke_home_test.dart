@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/ai/ai_page.dart';
 import 'package:hub/core/theme.dart';
+import 'package:hub/shell/apps_page.dart';
 import 'package:hub/shell/home_page.dart';
 import 'package:hub/shell/me_page.dart';
 import 'package:hub/main.dart';
@@ -34,7 +36,7 @@ void main() {
           await tester.tap(f);
         }
 
-        Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+        Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.byTooltip(label));
         Future<void> show(Finder f, Type page, [double step = 200]) async {
           await tester.scrollUntilVisible(
             f,
@@ -54,15 +56,15 @@ void main() {
           (db) async {
             await settle();
 
-            // Every tab.
-            for (final tab in ['Calendar', 'Wallet', 'Lists', 'AI', 'Home']) {
+            // Every tab in the Muse 5-icon dock.
+            for (final tab in ['Today', 'Research', 'Wallet', 'Apps & Spaces', 'Ember']) {
               await tap(nav(tab));
               await settle();
             }
 
-            // AI: the tab is the chat; settings sit behind the model chip.
-            await tap(nav('AI'));
-            await settle();
+            // AI settings & modes via AiPage.
+            navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiPage()));
+            await settle(600);
             await tap(find.text('Ember agent'));
             await settle();
             expect(find.text('Ask Ember'), findsOneWidget);
@@ -87,11 +89,11 @@ void main() {
             await settle(800);
             expect(find.text('AI settings'), findsNothing);
             expect(find.byType(AiPage), findsOneWidget);
-            await tap(nav('Home'));
-            await settle();
+            await tester.pageBack();
+            await settle(600);
 
             // Profile and settings apply at once.
-            await tap(find.descendant(of: find.byType(HomePage), matching: find.byType(CircleAvatar)).first);
+            await tap(find.descendant(of: find.byType(AiChatPage), matching: find.byType(CircleAvatar)).first);
             await settle(800);
             expect(find.text('Appearance'), findsOneWidget);
             await tap(find.byTooltip('Plum'));
@@ -112,7 +114,9 @@ void main() {
             expect(find.textContaining('Good '), findsNothing);
             expect(Palette.of(tester.element(find.byType(NavigationBar))).accent, pink);
 
-            // Edit home with the button, then with a long press.
+            // Edit home with the button, then with a long press on the Home page.
+            navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => HomePage(onOpenTab: (_) {})));
+            await settle(600);
             await tap(find.byTooltip('Edit home'));
             await settle();
             expect(find.text('Edit home'), findsOneWidget);
@@ -178,11 +182,15 @@ void main() {
             await show(find.byTooltip('Add a widget'), HomePage, -500);
             await tap(find.text('Done').first);
             await settle();
+            await tester.pageBack();
+            await settle(600);
 
-            // Spaces: open and make one.
+            // Spaces: open via Apps & Spaces and make one.
             step = 'spaces';
+            await tap(nav('Apps & Spaces'));
+            await settle();
             await tester.pump(const Duration(seconds: 5));
-            await show(find.text('Spaces').first, HomePage, 300);
+            await show(find.text('Spaces').first, AppsPage, 300);
             await tap(find.text('Spaces').first);
             await settle(800);
             await tap(find.text('New space'));

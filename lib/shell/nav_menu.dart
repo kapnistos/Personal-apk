@@ -146,9 +146,6 @@ class _NavMenuBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final s = context.settings;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final pinnedIds = pinnedMenuIds(s);
     final tabs = order.map(tabSpec).toList();
 
     return Column(
@@ -156,20 +153,11 @@ class _NavMenuBody extends StatelessWidget {
       children: [
         _header(context, p),
         _searchButton(context, p),
-        const SizedBox(height: 6),
+        const SizedBox(height: 12),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.only(bottom: 12),
             children: [
-              AstryxNavSection(
-                title: 'Navigation',
-                actionLabel: 'Tabs',
-                onAction: () {
-                  _closeIfDrawer(context);
-                  showTabsSheet(hostContext);
-                },
-                collapsed: collapsed,
-              ),
               for (final (i, t) in tabs.indexed)
                 AstryxNavItem(
                   icon: t.icon,
@@ -177,65 +165,11 @@ class _NavMenuBody extends StatelessWidget {
                   label: t.label,
                   selected: t.tab == activeTab,
                   collapsed: collapsed,
-                  trailing: !isDrawer && !collapsed ? 'Ctrl+${i + 1}' : null,
                   onTap: () {
                     _closeIfDrawer(context);
                     onSelect(i);
                   },
                 ),
-              AstryxNavSection(
-                title: 'Pinned',
-                actionLabel: 'Edit',
-                onAction: () {
-                  _closeIfDrawer(context);
-                  showNavMenuSheet(hostContext);
-                },
-                collapsed: collapsed,
-              ),
-              StreamBuilder<List<Space>>(
-                stream: context.db.watchSpaces(),
-                builder: (context, snap) {
-                  final items = _resolvePinned(pinnedIds, snap.data ?? const <Space>[]);
-                  if (items.isEmpty) {
-                    if (collapsed) {
-                      return AstryxNavItem(
-                        icon: Icons.push_pin_outlined,
-                        label: 'Pin apps & spaces',
-                        collapsed: true,
-                        onTap: () => showNavMenuSheet(hostContext),
-                      );
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          _closeIfDrawer(context);
-                          showNavMenuSheet(hostContext);
-                        },
-                        icon: const Icon(Icons.push_pin_outlined, size: 17),
-                        label: const Text('Pin apps or spaces'),
-                      ),
-                    );
-                  }
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final app in items)
-                        AstryxNavItem(
-                          icon: app.icon,
-                          iconColor: dark ? Color.lerp(app.color, Colors.white, 0.35)! : app.color,
-                          label: app.title,
-                          collapsed: collapsed,
-                          onTap: () {
-                            _closeIfDrawer(context);
-                            app.open(hostContext);
-                          },
-                        ),
-                    ],
-                  );
-                },
-              ),
             ],
           ),
         ),
@@ -428,16 +362,6 @@ class _NavMenuBody extends StatelessWidget {
       return (p.danger, status);
     }
     return (p.positive, status);
-  }
-
-  static List<MiniApp> _resolvePinned(List<String> ids, List<Space> spaces) {
-    final byId = <String, MiniApp>{
-      for (final a in miniApps) 'app:${a.id}': a,
-      for (final s in customSpaceApps(spaces)) s.id: s,
-    };
-    return [
-      for (final id in ids) ?byId[id],
-    ];
   }
 }
 

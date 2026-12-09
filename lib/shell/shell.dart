@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../apps/ai/ai_chat_page.dart';
 import '../apps/ai/ai_page.dart';
 import '../apps/calendar/calendar_page.dart';
 import '../apps/lists/lists_page.dart';
@@ -12,8 +13,8 @@ import '../apps/wallet/wallet_page.dart';
 import '../core/diagnostics.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
+import 'apps_page.dart';
 import 'customize.dart';
-import 'home_page.dart';
 import 'nav_menu.dart';
 import 'search_page.dart';
 
@@ -28,8 +29,11 @@ abstract final class ShellTab {
   static const todo = 3;
   static const ai = 4;
 
-  /// Research, ported from Research Organizer. Off the bar until chosen in Bottom tabs.
+  /// Research, ported from Research Organizer.
   static const research = 5;
+
+  /// Muse Apps & Spaces launcher.
+  static const apps = 6;
 }
 
 /// One tab the bar can hold.
@@ -45,15 +49,22 @@ class TabSpec {
   final Widget Function() page;
 }
 
-/// Every tab, Home first, then the rest in their starting order.
+/// Every tab, Ember (agentic chat home) first, then the rest in Muse order.
 final tabSpecs = <TabSpec>[
-  TabSpec(ShellTab.home, 'home', Icons.grid_view_outlined, Icons.grid_view_rounded, 'Home', () => const SizedBox()),
+  TabSpec(
+    ShellTab.home,
+    'home',
+    Icons.chat_bubble_outline_rounded,
+    Icons.chat_bubble_rounded,
+    'Ember',
+    () => const SizedBox(),
+  ),
   TabSpec(
     ShellTab.calendar,
     'calendar',
     Icons.calendar_today_outlined,
     Icons.calendar_today_rounded,
-    'Calendar',
+    'Today',
     () => const CalendarPage(),
   ),
   TabSpec(
@@ -72,26 +83,34 @@ final tabSpecs = <TabSpec>[
     'Lists',
     () => const ListsPage(),
   ),
-  TabSpec(ShellTab.ai, 'ai', Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'AI', () => const AiPage()),
+  TabSpec(ShellTab.ai, 'ai', Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'AI', () => const AiPage()),
   TabSpec(
     ShellTab.research,
     'research',
-    Icons.biotech_outlined,
-    Icons.biotech_rounded,
+    Icons.lightbulb_outline_rounded,
+    Icons.lightbulb_rounded,
     'Research',
     () => const ResearchPage(),
+  ),
+  TabSpec(
+    ShellTab.apps,
+    'apps',
+    Icons.grid_view_outlined,
+    Icons.grid_view_rounded,
+    'Apps & Spaces',
+    () => const AppsPage(),
   ),
 ];
 
 TabSpec tabSpec(int tab) => tabSpecs.firstWhere((t) => t.tab == tab);
 
-/// Which tabs follow Home on the bar, in order, and which one opens on start.
+/// Which tabs follow Ember on the bar, in order, and which one opens on start.
 const tabsKey = 'shell.tabs';
 const startTabKey = 'shell.startTab';
 
-/// The bar holds Home and at most this many more, so labels stay readable on a phone.
+/// The bar holds Ember and at most this many more (5 total in the Muse floating pill dock).
 const maxExtraTabs = 4;
-const defaultTabs = [ShellTab.calendar, ShellTab.wallet, ShellTab.todo, ShellTab.ai];
+const defaultTabs = [ShellTab.calendar, ShellTab.research, ShellTab.wallet, ShellTab.apps];
 
 /// The tabs after Home, in the owner's order. Unknown names are skipped, and an empty or broken value falls
 /// back to the starting four, so the bar always has at least two tabs.
@@ -174,7 +193,7 @@ class _ShellState extends State<Shell> {
       t.tab: KeyedSubtree(
         key: ValueKey(t.id),
         child: switch (t.tab) {
-          ShellTab.home => HomePage(onOpenTab: openTab),
+          ShellTab.home => AiChatPage(agent: true, inTab: true, museHome: true, onOpenTab: openTab),
           _ => t.page(),
         },
       ),
@@ -303,15 +322,15 @@ class _ShellState extends State<Shell> {
         onLongPress: _customize,
         child: _FloatingBar(
           child: NavigationBar(
+            height: 58,
             selectedIndex: _order.indexOf(_tab),
             onDestinationSelected: select,
             backgroundColor: Colors.transparent,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
             destinations: [
               for (final t in _order.map(tabSpec))
                 NavigationDestination(
-                  // No tooltip: labels always show, and holding the bar opens the tab picker instead.
-                  tooltip: '',
+                  tooltip: t.label,
                   icon: Icon(t.icon),
                   selectedIcon: Icon(t.selectedIcon),
                   label: t.label,

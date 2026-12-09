@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/lists/lists_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/core/backup.dart';
@@ -43,7 +44,7 @@ void main() {
       final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
       await tester.runAsync(() => setBarTabs(s, [ShellTab.todo, ShellTab.ai, ShellTab.calendar]));
       await settle(tester);
-      expect(labels(tester), ['Home', 'Lists', 'AI', 'Calendar']);
+      expect(labels(tester), ['Ember', 'Lists', 'AI', 'Today']);
 
       // Ctrl+2 is the second tab on the bar, now Lists.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -53,13 +54,13 @@ void main() {
       expect(selected(tester), 1);
       expect(find.byType(ListsPage), findsOneWidget);
 
-      // Back goes Home.
+      // Back goes Ember home.
       expect(await tester.binding.handlePopRoute(), isTrue);
       await settle(tester);
       expect(selected(tester), 0);
 
       // Wallet is off the bar: tapping Monthly spending opens the Spending sheet, and Open in Wallet opens Wallet as a page.
-      final cell = find.descendant(of: find.byType(HomePage), matching: find.textContaining(RegExp('Spent|To spend')));
+      final cell = find.descendant(of: find.byType(AiChatPage), matching: find.textContaining(RegExp('Spent|To spend')));
       await tester.ensureVisible(cell.first);
       await tester.pump();
       await tester.tap(cell.first);
@@ -85,15 +86,17 @@ void main() {
       );
       // Notes lives inside Lists now, so it has no switch of its own.
       expect(row('Notes'), findsNothing);
-      // Turn AI off.
-      await tester.tap(find.descendant(of: row('AI'), matching: find.byType(Switch)));
+      // Turn Research off and turn Lists on, then open on Lists next time.
+      await tester.tap(find.descendant(of: row('Research'), matching: find.byType(Switch)));
+      await settle(tester);
+      await tester.tap(find.descendant(of: row('Lists'), matching: find.byType(Switch)));
       await settle(tester);
       // Open on Lists next time.
       await tester.tap(find.widgetWithText(ChoiceChip, 'Lists'));
       await settle(tester);
       await tester.tapAt(const Offset(200, 60));
       await settle(tester, 800);
-      expect(labels(tester), ['Home', 'Calendar', 'Wallet', 'Lists']);
+      expect(labels(tester), ['Ember', 'Today', 'Wallet', 'Apps & Spaces', 'Lists']);
       final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
       expect(startTab(s), ShellTab.todo);
       expect(tester.takeException(), isNull);
@@ -129,10 +132,13 @@ void main() {
 
   testWidgets('Home hides the weather, Today strip and apps it is told to', (tester) async {
     phone(tester);
-    await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
-      await settle(tester);
-      expect(find.byType(AppGrid), findsOneWidget);
-      final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
+    await pumpWithDb(
+      tester,
+      (db, s) => Hub(db: db, settings: s, child: MaterialApp(home: HomePage(onOpenTab: (_) {}))),
+      (_) async {
+        await settle(tester);
+        expect(find.byType(AppGrid), findsOneWidget);
+        final s = tester.element(find.byType(HomePage)).getInheritedWidgetOfExactType<Hub>()!.settings;
       await tester.runAsync(() => setHomeShows(s, 'apps', false));
       await tester.runAsync(() => setHomeShows(s, 'today', false));
       await settle(tester);
@@ -151,7 +157,7 @@ void main() {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
       await settle(tester);
-      await tester.tap(find.descendant(of: find.byType(HomePage), matching: find.byType(CircleAvatar)).first);
+      await tester.tap(find.descendant(of: find.byType(AiChatPage), matching: find.byType(CircleAvatar)).first);
       await settle(tester, 800);
       expect(find.byType(MePage), findsOneWidget);
       await tester.tap(find.text('Largest'));
@@ -160,7 +166,7 @@ void main() {
       expect(scaler.scale(10), closeTo(12.5, 0.01));
       await tester.scrollUntilVisible(find.text('Bottom tabs'), 300);
       expect(find.text('Group apps'), findsOneWidget);
-      expect(find.text('Home, Calendar, Wallet, Lists, AI'), findsOneWidget);
+      expect(find.text('Ember, Today, Research, Wallet, Apps & Spaces'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Everything chosen is in the settings table, which a backup carries.

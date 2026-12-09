@@ -14,7 +14,9 @@ import 'package:hub/core/lock/app_lock.dart';
 import 'package:hub/core/lock/lock_screen.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/main.dart';
+import 'package:hub/shell/home_page.dart';
 import 'package:hub/shell/search_page.dart';
+import 'package:hub/shell/shell.dart';
 
 import 'widget_test.dart' show pumpWithDb;
 
@@ -346,7 +348,12 @@ void main() {
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
-      Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+      await tester.runAsync(() => setBarTabs(
+        tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings,
+        [ShellTab.calendar, ShellTab.wallet, ShellTab.todo, ShellTab.ai],
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.byTooltip(label));
       expect(nav('AI'), findsOneWidget);
       final settings = tester.element(find.byType(NavigationBar)).findAncestorWidgetOfExactType<HubApp>()!.settings;
       await tester.runAsync(() => settings.setRaw(aiEnabledKey, 'off'));
@@ -354,6 +361,9 @@ void main() {
       expect(nav('AI'), findsNothing);
       expect(find.text('Claude'), findsNothing);
 
+      // Push legacy HomePage quick-add bar to verify AI-off task creation directly.
+      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => HomePage(onOpenTab: (_) {})));
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.enterText(find.byType(TextField).last, 'water plants tomorrow');
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
