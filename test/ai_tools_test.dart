@@ -661,7 +661,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pump(const Duration(milliseconds: 50));
           await tester.enterText(find.byType(TextField).last, 'what subscriptions do I have?');
-          await tester.tap(find.byTooltip('Send'));
+          await tester.tap(find.byTooltip('Send').last);
           await settle(tester);
           expect(bodies.length, 2);
           // The agent got today at a glance and read the recurring list itself.
@@ -686,9 +686,9 @@ void main() {
           expect(AiUsage(settings).total().tokens, 6300);
 
           // History: rename it, then open it again from the list.
-          await tester.tap(find.byTooltip('New chat'));
+          await tester.tap(find.byTooltip('New chat').last);
           await tester.pump(const Duration(milliseconds: 300));
-          await tester.tap(find.byTooltip('History'));
+          await tester.tap(find.byTooltip('History').last);
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pump(const Duration(milliseconds: 400));
           expect(find.byType(ChatHistoryPage), findsOneWidget);
@@ -757,7 +757,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pump(const Duration(milliseconds: 50));
           await tester.enterText(find.byType(TextField).last, 'subscriptions?');
-          await tester.tap(find.byTooltip('Send'));
+          await tester.tap(find.byTooltip('Send').last);
           await settle(tester);
           expect(systems.single, allOf(contains('Netflix'), contains('Car insurance'), contains('Dentist')));
           expect(find.text('Rent and Netflix.'), findsOneWidget);

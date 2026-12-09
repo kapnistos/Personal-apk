@@ -113,7 +113,14 @@ class AppsPage extends StatelessWidget {
                         children: [
                           Icon(Icons.search_rounded, size: 19, color: p.muted),
                           const SizedBox(width: 10),
-                          Text('Search everything', style: TextStyle(fontSize: 15, color: p.muted)),
+                          Expanded(
+                            child: Text(
+                              'Search everything',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 15, color: p.muted),
+                            ),
+                          ),
                         ],
                       ),
                     ),

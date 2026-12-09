@@ -183,7 +183,7 @@ void main() {
             await show(find.byTooltip('Add a widget'), HomePage, -500);
             await tap(find.text('Done').first);
             await settle();
-            await tester.pageBack();
+            navigatorKey.currentState!.pop();
             await settle(600);
 
             // Spaces: open via Apps & Spaces and make one.

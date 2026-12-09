@@ -137,7 +137,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Here is your plan.'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('New chat'));
+        await tester.tap(find.byTooltip('New chat').last);
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.byType(SelectableText), findsNothing);
         expect(ChatMemory(settings).load(false), isEmpty);

@@ -373,6 +373,9 @@ void main() {
       final todos = await tester.runAsync(() => db.watchTodos().first);
       expect(todos!.map((t) => t.title), contains('water plants'));
 
+      navigatorKey.currentState!.pop();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.runAsync(() => settings.setRaw(aiEnabledKey, 'on'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(nav('AI'), findsOneWidget);

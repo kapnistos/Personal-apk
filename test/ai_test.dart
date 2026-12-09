@@ -818,7 +818,7 @@ Sure!
             await tester.pump(const Duration(milliseconds: 50));
             // Home's quick-ask field sits under the chat; type into the chat's own.
             await tester.enterText(find.byType(TextField).last, '12 euro lunch and remind me to call the landlord');
-            await tester.tap(find.byTooltip('Send'));
+            await tester.tap(find.byTooltip('Send').last);
             await settle(tester);
             expect(calls, 1);
             expect(find.text('Got it.'), findsOneWidget);
@@ -877,7 +877,7 @@ Sure!
           expect(find.text('Too late'), findsNothing);
           // The chat works again straight away, and the answer can be copied.
           await tester.enterText(find.byType(TextField).last, 'Again');
-          await tester.tap(find.byTooltip('Send'));
+          await tester.tap(find.byTooltip('Send').last);
           await tester.pump(const Duration(milliseconds: 300));
           expect(find.text('Quick answer'), findsOneWidget);
           String? copied;
