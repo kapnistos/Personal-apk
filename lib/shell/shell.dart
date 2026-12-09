@@ -1,5 +1,4 @@
 import 'dart:async' show Timer;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
@@ -160,12 +159,10 @@ class Shell extends StatefulWidget {
   const Shell({super.key});
 
   /// Whether a mobile drawer menu is attached in this ancestor scope.
-  static bool hasMenu(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<_ShellScope>() != null;
+  static bool hasMenu(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>() != null;
 
   /// Opens the mobile navigation drawer when present.
-  static void openMenu(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<_ShellScope>()?.openMenu();
+  static void openMenu(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.openMenu();
 
   @override
   State<Shell> createState() => _ShellState();
@@ -181,6 +178,7 @@ class _ShellScope extends InheritedWidget {
 
 class _ShellState extends State<Shell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+
   /// The open tab, by [ShellTab] id.
   int _tab = ShellTab.home;
   List<int> _order = [ShellTab.home, ...defaultTabs];
@@ -297,12 +295,7 @@ class _ShellState extends State<Shell> {
   Widget _rail(BuildContext context, Widget body) => Scaffold(
     body: Row(
       children: [
-        AstryxSideNav(
-          order: _order,
-          activeTab: _tab,
-          onSelect: select,
-          onCustomize: _customize,
-        ),
+        AstryxSideNav(order: _order, activeTab: _tab, onSelect: select, onCustomize: _customize),
         VerticalDivider(width: 1, color: Palette.of(context).line),
         Expanded(child: body),
       ],
@@ -390,8 +383,12 @@ const navBarMargin = 10.0;
 const navBarLift = navBarHeight + navBarMargin + 6;
 
 /// Lifts a page's floating button clear of the floating bar. Null stays null.
-Widget? aboveBar(Widget? button) =>
-    button == null ? null : Padding(padding: const EdgeInsets.only(bottom: navBarLift), child: button);
+Widget? aboveBar(Widget? button) => button == null
+    ? null
+    : Padding(
+        padding: const EdgeInsets.only(bottom: navBarLift),
+        child: button,
+      );
 
 /// The see-through glass the bottom bar is made of, and Home's ask bar with it.
 Color frostedGlass(BuildContext context) {
@@ -426,7 +423,7 @@ class _FloatingBar extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 16),
         child: Container(
           decoration: BoxDecoration(
-            color: p.surface.withValues(alpha: dark ? 0.94 : 0.96),
+            color: p.surface,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(color: chromeBorder),
             boxShadow: [
@@ -437,21 +434,20 @@ class _FloatingBar extends StatelessWidget {
               ),
             ],
           ),
+          // A solid pill, no backdrop blur: the fill is opaque, so a blur showed nothing and cost a pass on
+          // every scrolled frame.
           child: ClipRRect(
             borderRadius: BorderRadius.circular(999),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 6),
-                child: LayoutBuilder(
-                  builder: (context, box) => box.maxWidth < 312
-                      ? FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.center,
-                          child: SizedBox(width: 312, child: child),
-                        )
-                      : child,
-                ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 6),
+              child: LayoutBuilder(
+                builder: (context, box) => box.maxWidth < 312
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.center,
+                        child: SizedBox(width: 312, child: child),
+                      )
+                    : child,
               ),
             ),
           ),

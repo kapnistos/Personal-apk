@@ -5,7 +5,6 @@ import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
-import 'ai_usage.dart';
 import 'ai_widgets.dart';
 import 'chat_memory.dart';
 
@@ -16,10 +15,12 @@ class ChatPick {
   final String? id;
 }
 
-/// Every saved conversation of one mode, newest first and grouped by day. Tap to reopen; the menu
-/// renames or deletes (with Undo).
+/// Every saved Ember agent conversation, newest first and grouped by day, with chats from the old
+/// general Chat under Older chats. Tap to reopen; the menu renames or deletes (with Undo).
 class ChatHistoryPage extends StatefulWidget {
-  const ChatHistoryPage({super.key, required this.agent});
+  const ChatHistoryPage({super.key, this.agent = true});
+
+  /// Kept for older callers; the list always shows agent chats first and older plain chats after.
   final bool agent;
 
   @override
@@ -27,7 +28,6 @@ class ChatHistoryPage extends StatefulWidget {
 }
 
 class _ChatHistoryPageState extends State<ChatHistoryPage> {
-  late bool _agent = widget.agent;
   final _search = TextEditingController();
   String _query = '';
 
@@ -124,13 +124,15 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final now = DateTime.now();
-    final all = _memory.list(agent: _agent);
+    final all = _memory.list();
     final q = _query.trim().toLowerCase();
     final shown = q.isEmpty ? all : all.where((c) => '${c.name} ${c.preview}'.toLowerCase().contains(q)).toList();
+    // Agent chats first by day; the old general chats are kept, together at the end.
+    final ordered = [...shown.where((c) => c.agent), ...shown.where((c) => !c.agent)];
     final rows = <Widget>[];
     String? group;
-    for (final c in shown) {
-      final g = _group(c.updated, now);
+    for (final c in ordered) {
+      final g = c.agent ? _group(c.updated, now) : 'Older chats';
       if (g != group) {
         group = g;
         rows.add(
@@ -143,7 +145,7 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
           ),
         );
       }
-      rows.add(ChatRow(chat: c, onTap: () => Navigator.pop(context, ChatPick(_agent, c.id)), onMore: () => _menu(c)));
+      rows.add(ChatRow(chat: c, onTap: () => Navigator.pop(context, ChatPick(c.agent, c.id)), onMore: () => _menu(c)));
     }
     return Scaffold(
       body: SafeArea(
@@ -167,22 +169,12 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
                       label: 'New chat',
                       icon: Icons.edit_square,
                       filled: true,
-                      onTap: () => Navigator.pop(context, ChatPick(_agent, null)),
+                      onTap: () => Navigator.pop(context, const ChatPick(true, null)),
                     ),
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: PillToggle<bool>(
-                    options: const [(false, 'Chat'), (true, 'Ember agent')],
-                    value: _agent,
-                    onChanged: (v) => setState(() => _agent = v),
-                  ),
-                ),
-              ),
+              const SizedBox(height: 8),
               if (all.length > 5)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -211,11 +203,7 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
                         child: Padding(
                           padding: const EdgeInsets.all(32),
                           child: Text(
-                            q.isNotEmpty
-                                ? 'No chats match "$_query".'
-                                : _agent
-                                ? 'No Ember agent chats yet. They are saved here as you go.'
-                                : 'No chats yet. They are saved here as you go.',
+                            q.isNotEmpty ? 'No chats match "$_query".' : 'No chats yet. They are saved here as you go.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: p.muted, fontSize: 15, height: 1.4),
                           ),
@@ -231,7 +219,8 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
   }
 }
 
-/// One saved conversation: its name, the last line and what it used.
+/// One saved conversation: its name, the last line and how many messages. Tokens and cost are in
+/// AI settings, under Usage and cost.
 class ChatRow extends StatelessWidget {
   const ChatRow({super.key, required this.chat, required this.onTap, this.onMore});
   final ChatSummary chat;
@@ -242,11 +231,7 @@ class ChatRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final when = relativeTime(chat.updated);
-    final used = [
-      '${chat.messages} message${chat.messages == 1 ? '' : 's'}',
-      if (chat.tokens > 0) '${formatTokens(chat.tokens)} tokens',
-      if (chat.cost != null) formatUsd(chat.cost!),
-    ].join(' · ');
+    final used = '${chat.messages} message${chat.messages == 1 ? '' : 's'}';
     return Semantics(
       button: true,
       child: GestureDetector(

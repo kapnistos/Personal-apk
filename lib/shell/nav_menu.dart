@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../apps/ai/ai_chat_page.dart' show HomeChat;
+import '../apps/ai/ai_settings_sheet.dart' show showAiSettings;
 import '../apps/registry.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../core/astryx.dart';
@@ -11,7 +13,6 @@ import '../core/ember_mascot.dart';
 import '../core/mini_app.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
-import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'customize.dart';
@@ -148,16 +149,39 @@ class _NavMenuBody extends StatelessWidget {
     final p = Palette.of(context);
     final tabs = order.map(tabSpec).toList();
 
+    final homePos = order.indexOf(ShellTab.home);
+    void toHomeThen(VoidCallback? Function() action) {
+      _closeIfDrawer(context);
+      if (homePos >= 0) onSelect(homePos);
+      // The Home chat may be built only now; act on it once it is there.
+      WidgetsBinding.instance.addPostFrameCallback((_) => action()?.call());
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(context, p),
         _searchButton(context, p),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.only(bottom: 12),
             children: [
+              if (context.settings.aiEnabled) ...[
+                AstryxNavItem(
+                  icon: Icons.edit_square,
+                  label: 'New chat',
+                  collapsed: collapsed,
+                  onTap: () => toHomeThen(() => HomeChat.newChat),
+                ),
+                AstryxNavItem(
+                  icon: Icons.history_rounded,
+                  label: 'Chats',
+                  collapsed: collapsed,
+                  onTap: () => toHomeThen(() => HomeChat.history),
+                ),
+                if (!collapsed) _section(p, 'Tabs') else const SizedBox(height: 8),
+              ],
               for (final (i, t) in tabs.indexed)
                 AstryxNavItem(
                   icon: t.icon,
@@ -178,6 +202,14 @@ class _NavMenuBody extends StatelessWidget {
       ],
     );
   }
+
+  Widget _section(Palette p, String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+    child: Text(
+      title.toUpperCase(),
+      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: p.muted),
+    ),
+  );
 
   Widget _header(BuildContext context, Palette p) {
     if (collapsed) {
@@ -217,13 +249,8 @@ class _NavMenuBody extends StatelessWidget {
               ),
             ),
           ),
-          if (isDrawer)
-            IconButton(
-              tooltip: 'Close menu',
-              onPressed: () => Navigator.of(context).pop(),
-              icon: Icon(Icons.close_rounded, size: 20, color: p.muted),
-            )
-          else if (onToggleCollapse != null)
+          _SettingsButton(onTap: () => _openPage(context, const MePage())),
+          if (!isDrawer && onToggleCollapse != null)
             IconButton(
               tooltip: 'Collapse menu',
               onPressed: onToggleCollapse,
@@ -312,25 +339,6 @@ class _NavMenuBody extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: collapsed ? CrossAxisAlignment.center : CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 4, vertical: 2),
-            child: ValueListenableBuilder<String>(
-              valueListenable: SyncService.instance.status,
-              builder: (context, syncStatus, _) => ValueListenableBuilder<int>(
-                valueListenable: SyncService.instance.failures,
-                builder: (context, failures, _) {
-                  final (dotColor, label) = _syncBadge(p, syncStatus, failures);
-                  return AstryxStatusPill(
-                    label: label,
-                    dotColor: dotColor,
-                    collapsed: collapsed,
-                    onTap: () => _openPage(context, const MePage()),
-                  );
-                },
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
           AstryxNavItem(
             icon: hidden ? Icons.visibility_off_rounded : Icons.visibility_outlined,
             selectedIcon: Icons.visibility_off_rounded,
@@ -343,25 +351,20 @@ class _NavMenuBody extends StatelessWidget {
               s.setHideAmounts(!hidden);
             },
           ),
-          AstryxNavItem(
-            icon: Icons.person_outline_rounded,
-            label: 'Me & settings',
-            collapsed: collapsed,
-            onTap: () => _openPage(context, const MePage()),
-          ),
+          if (s.aiEnabled)
+            AstryxNavItem(
+              icon: Icons.auto_awesome_outlined,
+              label: 'AI settings',
+              collapsed: collapsed,
+              onTap: () {
+                _closeIfDrawer(context);
+                showAiSettings(hostContext);
+              },
+            ),
+          if (collapsed) _SettingsButton(onTap: () => _openPage(context, const MePage())),
         ],
       ),
     );
-  }
-
-  static (Color, String) _syncBadge(Palette p, String status, int failures) {
-    if (failures >= SyncService.failuresToShow) return (p.danger, 'Sync failing');
-    if (status == 'Off') return (p.muted, 'Local only');
-    if (status.startsWith('Serving')) return (p.positive, 'Server active');
-    if (status.toLowerCase().contains('fail') || status.toLowerCase().contains('error')) {
-      return (p.danger, status);
-    }
-    return (p.positive, status);
   }
 }
 
@@ -433,7 +436,12 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
                   children: [
                     const Text(
                       'Pinned menu',
-                      style: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
+                      style: TextStyle(
+                        fontFamily: display,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.4,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -457,10 +465,7 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
               ),
               if (pinnedItems.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                const Padding(
-                  padding: EdgeInsets.only(left: 4, bottom: 6),
-                  child: SectionLabel('Pinned'),
-                ),
+                const Padding(padding: EdgeInsets.only(left: 4, bottom: 6), child: SectionLabel('Pinned')),
                 Card(
                   clipBehavior: Clip.antiAlias,
                   child: ReorderableListView(
@@ -480,10 +485,7 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
                       for (final (i, (id, app)) in pinnedItems.indexed)
                         ListTile(
                           key: ValueKey('pin-$id'),
-                          leading: Icon(
-                            app.icon,
-                            color: dark ? Color.lerp(app.color, Colors.white, 0.35)! : app.color,
-                          ),
+                          leading: Icon(app.icon, color: dark ? Color.lerp(app.color, Colors.white, 0.35)! : app.color),
                           title: Text(app.title),
                           subtitle: Text(app.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
                           trailing: Row(
@@ -510,10 +512,7 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
               ],
               if (unpinnedItems.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                const Padding(
-                  padding: EdgeInsets.only(left: 4, bottom: 6),
-                  child: SectionLabel('Available'),
-                ),
+                const Padding(padding: EdgeInsets.only(left: 4, bottom: 6), child: SectionLabel('Available')),
                 Card(
                   clipBehavior: Clip.antiAlias,
                   child: Column(
@@ -522,10 +521,7 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
                       for (final (i, (id, app)) in unpinnedItems.indexed) ...[
                         if (i > 0) Divider(height: 1, color: p.line),
                         ListTile(
-                          leading: Icon(
-                            app.icon,
-                            color: dark ? Color.lerp(app.color, Colors.white, 0.35)! : app.color,
-                          ),
+                          leading: Icon(app.icon, color: dark ? Color.lerp(app.color, Colors.white, 0.35)! : app.color),
                           title: Text(app.title),
                           subtitle: Text(app.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
                           trailing: IconButton(
@@ -543,6 +539,39 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Settings, as a round chip with a gear: the way into Me, sync, privacy and everything else.
+class _SettingsButton extends StatelessWidget {
+  const _SettingsButton({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Tooltip(
+      message: 'Settings',
+      child: Semantics(
+        button: true,
+        label: 'Settings',
+        excludeSemantics: true,
+        child: Press(
+          child: Material(
+            color: p.raised,
+            shape: CircleBorder(side: BorderSide(color: p.line)),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onTap();
+              },
+              child: SizedBox(width: 40, height: 40, child: Icon(Icons.settings_outlined, size: 20, color: p.ink)),
+            ),
+          ),
+        ),
       ),
     );
   }

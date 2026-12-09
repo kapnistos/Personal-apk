@@ -118,7 +118,7 @@ void main() {
       },
       (db) async {
         await tester.runAsync(() => db.addTodo('Water the plants', due: DateTime.now()));
-        navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage()));
+        navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(agent: false)));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 50));
@@ -131,7 +131,7 @@ void main() {
         // Leave and come back: still there.
         navigatorKey.currentState!.pop();
         await tester.pump(const Duration(milliseconds: 400));
-        navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage()));
+        navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(agent: false)));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 50));
@@ -148,6 +148,14 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.byType(SelectableText), findsNWidgets(2));
         expect(ChatMemory(settings).load(false).length, 2);
+
+        // History keeps older general chats, in their own section after the agent's.
+        await tester.tap(find.byTooltip('History').last);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Older chats'), findsOneWidget);
+        expect(find.text('2 messages'), findsOneWidget);
+        expect(find.textContaining('tokens'), findsNothing);
       },
     );
   });

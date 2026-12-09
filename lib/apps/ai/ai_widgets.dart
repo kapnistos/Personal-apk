@@ -45,10 +45,7 @@ class AiPill extends StatelessWidget {
             child: Container(
               constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: ShapeDecoration(
-                color: filled ? (color ?? p.accent) : p.raised,
-                shape: const StadiumBorder(),
-              ),
+              decoration: ShapeDecoration(color: filled ? (color ?? p.accent) : p.raised, shape: const StadiumBorder()),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -84,13 +81,23 @@ class AiPill extends StatelessWidget {
 
 /// A neutral grey circle with one icon, 44 across.
 class AiRoundButton extends StatelessWidget {
-  const AiRoundButton({super.key, required this.icon, required this.tooltip, required this.onTap, this.filled = false});
+  const AiRoundButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.filled = false,
+    this.size = 44,
+  });
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
 
   /// Ink circle (the send button) instead of grey.
   final bool filled;
+
+  /// The circle's width and height.
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -107,8 +114,8 @@ class AiRoundButton extends StatelessWidget {
               duration: const Duration(milliseconds: 140),
               opacity: onTap == null ? 0.45 : 1,
               child: Container(
-                width: 44,
-                height: 44,
+                width: size,
+                height: size,
                 decoration: BoxDecoration(color: filled ? p.ink : p.raised, shape: BoxShape.circle),
                 child: Icon(icon, color: filled ? p.background : p.ink, size: 21),
               ),
@@ -202,10 +209,7 @@ class AiLabel extends StatelessWidget {
 /// A model's answer as styled text: **bold**, *italic*, `code`, headings, lists and code blocks become
 /// type instead of stray symbols. One span tree, so the whole answer stays selectable and copyable.
 TextSpan aiMarkdown(String text, {required TextStyle base, required Color codeBackground}) {
-  final mono = base.copyWith(
-    fontSize: (base.fontSize ?? 16) * 0.9,
-    fontFeatures: const [FontFeature.tabularFigures()],
-  );
+  final mono = base.copyWith(fontSize: (base.fontSize ?? 16) * 0.9, fontFeatures: const [FontFeature.tabularFigures()]);
   final spans = <InlineSpan>[];
   final lines = text.replaceAll('\r\n', '\n').split('\n');
   var inCode = false;
