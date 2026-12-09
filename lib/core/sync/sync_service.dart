@@ -104,6 +104,19 @@ class SyncService {
         status.value = 'Last device synced at ${_hm(DateTime.now())}';
         return;
       }
+      // The Ember agent (Mastra) on this laptop, for phones.
+      if (req.method == 'POST' && req.uri.path == '/agent') {
+        final raw = await _readCapped(req, 512 * 1024);
+        final (code, body) = raw == null
+            ? (
+                HttpStatus.requestEntityTooLarge,
+                <String, Object?>{'error': 'That request is too long for the agent.'},
+              )
+            : await _agent(raw);
+        res.statusCode = code;
+        res.write(jsonEncode(body));
+        return;
+      }
       // Your Claude plan through Claude Code on this laptop, for phones.
       if (req.method == 'POST' && req.uri.path == '/ai') {
         final raw = await _readCapped(req, ClaudeCodeRunner.maxPromptChars * 4 + 4096);
@@ -123,6 +136,37 @@ class SyncService {
       res.write(jsonEncode({'error': '$e'}));
     } finally {
       await res.close();
+    }
+  }
+
+  /// Hands one request to the agent service on this computer (`server/agent`), on
+  /// its own port and reachable from this computer only.
+  static Future<(int, Map<String, Object?>)> _agent(String body) async {
+    final port = int.tryParse(Platform.environment['MASTRA_PORT'] ?? '') ?? 8791;
+    final token = Platform.environment['MASTRA_TOKEN']?.trim() ?? '';
+    try {
+      final res = await http
+          .post(
+            Uri.parse('http://127.0.0.1:$port/agent'),
+            headers: {
+              'content-type': 'application/json',
+              if (token.isNotEmpty) 'authorization': 'Bearer $token',
+            },
+            body: body,
+          )
+          .timeout(const Duration(seconds: 110));
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      return (
+        res.statusCode,
+        decoded is Map ? decoded.cast<String, Object?>() : <String, Object?>{'error': 'The agent answered oddly.'},
+      );
+    } on TimeoutException {
+      return (HttpStatus.gatewayTimeout, <String, Object?>{'error': 'The agent took too long to answer.'});
+    } catch (_) {
+      return (
+        HttpStatus.badGateway,
+        <String, Object?>{'error': 'The agent is not running on this computer. Start server/agent there.'},
+      );
     }
   }
 

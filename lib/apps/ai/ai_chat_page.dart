@@ -15,6 +15,7 @@ import 'chat_history_page.dart';
 import 'chat_memory.dart';
 import 'claude_code.dart' show ClaudePlanUnavailable;
 import 'hub_agent.dart';
+import 'mastra_agent.dart';
 import 'hub_tools.dart';
 
 class _Turn {
@@ -369,7 +370,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     try {
       AiReply? reply;
       var proposed = const <AgentAction>[];
-      if (ai.canUseTools && (agent || _memory.shareContext)) {
+      if (ai.useMastra) {
+        final a = await MastraAgent.ask(context.settings, history, agent: agent);
+        reply = a.reply;
+        proposed = a.actions;
+      } else if (ai.canUseTools && (agent || _memory.shareContext)) {
         final tools = HubTools(db, currency: currency, writes: agent);
         try {
           final (system, systemTail) = await _toolSystem(agent);

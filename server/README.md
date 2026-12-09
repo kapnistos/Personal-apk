@@ -9,6 +9,7 @@ The laptop stays on and does the jobs a phone cannot do alone.
 | Sync notes, tasks, calendar and wallet between phone and PC | Ready: Me → Sync in Ember |
 | Automatic bank sync through Enable Banking | Planned |
 | Claude plan for AI (Claude Code on the laptop) | Ready: see below |
+| Ember's own agent for AI (Mastra on the laptop) | Ready: see below |
 
 ## Setup
 
@@ -32,6 +33,29 @@ device points at the laptop's Tailscale address with the sync key it shows.
 Each change carries the time it was made, and the newest edit wins. Deletions
 sync too. Mail accounts and passwords never leave the device they were added on,
 and subscribed calendars are downloaded by each device itself.
+
+## Ember's own agent for AI (Mastra on the laptop)
+
+With **AI → AI settings → Ember agent (my computer)**, Ember's agent runs on this
+laptop, built with [Mastra](https://mastra.ai), in `agent/`. It reads Ember's own
+database here with its own tools — calendar, tasks, notes, wallet, habits, spaces,
+shopping, work log, applications — and answers with a reply plus the changes it
+suggests. Each change comes back as a card you tap to add, so nothing is saved
+without you.
+
+Phones send the question to this laptop over Tailscale (`POST /agent` on port 8787,
+with the same sync key), and Ember hands it to the agent on `127.0.0.1:8791`, reachable
+from this computer only. Start it before it is used, and keep it with the laptop:
+
+```sh
+cd agent
+npm install
+cp .env.example .env      # OPENROUTER_API_KEY (or another provider) and the model
+npm start
+```
+
+`GET http://127.0.0.1:8791/health` says whether it is up. Without it, the AI tab in
+that mode says the agent is not running and nothing else changes.
 
 ## Claude plan for AI (Claude Code on the laptop)
 
