@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/format.dart';
+import '../../core/load_banner.dart' show CausedError, HttpStatusError;
 
 /// Weather data from Open-Meteo (free, no API key).
 class Forecast {
@@ -173,9 +174,13 @@ class Place {
   final double longitude;
 }
 
-class WeatherException implements Exception {
-  WeatherException(this.message);
+class WeatherException implements Exception, CausedError {
+  WeatherException(this.message, {this.cause});
   final String message;
+
+  /// The network error underneath, when there was one, so screens can name it in plain words.
+  @override
+  final Object? cause;
   @override
   String toString() => message;
 }
@@ -299,6 +304,10 @@ class WeatherService {
     if (f == null || DateTime.now().difference(f.fetchedAt).inMinutes >= 15) return null;
     return f;
   }
+
+  /// The last forecast loaded for this place, however old: shown under a "couldn't update" banner when a new
+  /// one can't be fetched.
+  Forecast? lastKnown(double lat, double lon) => _cache[_key(lat, lon)];
 
   Future<Forecast> forecast(double lat, double lon, {bool force = false}) async {
     if (!force) {
@@ -461,13 +470,13 @@ Future<String> fetchText(http.Client client, Uri uri) async {
   try {
     final res = await client.get(uri).timeout(const Duration(seconds: 12));
     if (res.statusCode != 200) {
-      throw WeatherException('Weather service answered ${res.statusCode}.');
+      throw WeatherException('Weather service answered ${res.statusCode}.', cause: HttpStatusError(res.statusCode));
     }
     return res.body;
   } on WeatherException {
     rethrow;
-  } catch (_) {
-    throw WeatherException('Could not reach the weather service. Check your connection.');
+  } catch (e) {
+    throw WeatherException('Could not reach the weather service. Check your connection.', cause: e);
   }
 }
 

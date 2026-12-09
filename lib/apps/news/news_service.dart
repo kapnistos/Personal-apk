@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import '../../core/load_banner.dart' show HttpStatusError;
 import '../../core/settings.dart';
 
 /// A news feed (RSS or Atom) and the topic it belongs to.
@@ -230,6 +231,9 @@ class NewsService {
   DateTime? fetchedAt;
   final failed = <String>[];
 
+  /// Why the last refresh got nothing at all (every feed failed), or null when at least one feed loaded.
+  Object? lastError;
+
   List<NewsSource> sources(AppSettings s) {
     final raw = s.raw('news.sources');
     if (raw == null) return defaultNewsSources;
@@ -274,15 +278,17 @@ class NewsService {
   Future<void> _refresh(AppSettings s) async {
     final enabled = sources(s).where((x) => x.on).toList();
     final failedNow = <String>[];
+    Object? firstError;
     final bodies = await Future.wait(
       enabled.map((src) async {
         try {
           final res = await http
               .get(Uri.parse(src.url), headers: {'User-Agent': 'Mozilla/5.0 (Ember news reader)'})
               .timeout(const Duration(seconds: 12));
-          if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
+          if (res.statusCode != 200) throw HttpStatusError(res.statusCode);
           return (src, utf8.decode(res.bodyBytes, allowMalformed: true));
-        } catch (_) {
+        } catch (e) {
+          firstError ??= e;
           failedNow.add(src.name);
           return null;
         }
@@ -298,7 +304,12 @@ class NewsService {
       ..clear()
       ..addAll(failedNow);
     final all = [for (final r in parsed) ...?r];
-    if (all.isEmpty && items.isNotEmpty) return; // Offline: keep what we had.
+    // Nothing came in although feeds are switched on: offline, most likely. The screen says so above the old list.
+    lastError = enabled.isNotEmpty && failedNow.length == enabled.length
+        ? firstError ?? const FormatException('No feed could be read')
+        : null;
+    // Offline: keep what we had, and its time, so the next visit tries again.
+    if (all.isEmpty && (items.isNotEmpty || lastError != null)) return;
     // The same story from two feeds shows once.
     final seen = <String>{};
     all.removeWhere((i) => !seen.add(i.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')));

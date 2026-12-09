@@ -16,6 +16,7 @@ import 'apps/wallet/wallet_page.dart';
 import 'core/automations.dart';
 import 'core/backup.dart';
 import 'core/db/database.dart';
+import 'core/db/demo_seed.dart';
 import 'core/diagnostics.dart';
 import 'core/finance/bank_link.dart';
 import 'core/lock/app_lock.dart';
@@ -34,6 +35,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // The private error log catches errors first, so a problem while starting is caught too.
   final diag = Diagnostics.instance..install();
+  // The demo build opens on a made-up life the first time; a real build does nothing here.
+  await seedDemoDatabase().catchError((Object e, StackTrace s) => diag.record(e, s, where: 'demo'));
   final db = AppDatabase();
   final settings = AppSettings(db);
   // Everything the first frame needs reads at the same time: the error log (a small file), the settings (the

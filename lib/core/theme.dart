@@ -139,8 +139,8 @@ const darkBackgroundKey = 'look.dark';
 const defaultAccent = 'clay';
 const defaultDarkBackground = 'warm';
 
-/// The serif used for page titles, big numbers and reading text: Source Serif 4, as on the study site.
-const serif = 'Source Serif';
+/// The one family in the app: Inter, for body text and titles alike.
+const display = 'Inter';
 const textSizeKey = 'look.textSize';
 
 /// How much bigger than the phone's own setting text is drawn, for the saved [textSizeKey] value.
@@ -249,9 +249,9 @@ ThemeData _build(Brightness brightness, String accent, String background) {
   );
 
   final text = base.textTheme.apply(bodyColor: p.ink, displayColor: p.ink);
-  // Titles are set in the serif at a medium weight, slightly tight, like headings on the study site.
+  // Titles are set in the display at a medium weight, slightly tight, like headings on the study site.
   TextStyle? head(TextStyle? t, double size, {double spacing = -0.3}) =>
-      t?.copyWith(fontFamily: serif, fontSize: size, fontWeight: FontWeight.w500, letterSpacing: spacing, height: 1.2);
+      t?.copyWith(fontFamily: display, fontSize: size, fontWeight: FontWeight.w500, letterSpacing: spacing, height: 1.2);
   const radius = 14.0;
   final hairline = BorderSide(color: p.line);
 
@@ -282,7 +282,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
-        fontFamily: serif,
+        fontFamily: display,
         fontSize: 26,
         fontWeight: FontWeight.w500,
         letterSpacing: -0.4,
@@ -424,7 +424,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       backgroundColor: p.background,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      titleTextStyle: TextStyle(fontFamily: serif, fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
+      titleTextStyle: TextStyle(fontFamily: display, fontSize: 22, fontWeight: FontWeight.w500, color: p.ink),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: hairline),
     ),
     popupMenuTheme: PopupMenuThemeData(

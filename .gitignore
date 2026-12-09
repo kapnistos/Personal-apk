@@ -47,3 +47,7 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 .claude/
+
+# Server agent dependencies, when installed in place
+server/agent/node_modules/
+screenshots/failures/

@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -71,6 +73,9 @@ class _CalendarPageState extends State<CalendarPage> {
   PageController _pages = PageController(initialPage: _origin);
   int _page = _origin;
 
+  /// Counts jumps, so each one builds a new pager (see [_goTo]).
+  int _jumps = 0;
+
   static DateTime shift(CalView v, DateTime base, int n) => switch (v) {
     CalView.month => DateTime(base.year, base.month + n, 1),
     CalView.week => addDays(base, 7 * n),
@@ -119,7 +124,11 @@ class _CalendarPageState extends State<CalendarPage> {
     _base = v == CalView.month ? DateTime(d.year, d.month, 1) : d;
     _anchor = _base;
     _page = _origin;
-    _pages.dispose();
+    // A fresh pager each time: when the day it starts from is the same as before (Today after a swipe), the old
+    // one would keep its scrolled place, so the title said today while the page still showed the other day.
+    _jumps++;
+    final old = _pages;
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     _pages = PageController(initialPage: _origin);
   });
 
@@ -237,10 +246,12 @@ class _CalendarPageState extends State<CalendarPage> {
           ),
           floatingActionButton: wide
               ? null
-              : FloatingActionButton(
-                  tooltip: 'New event',
-                  onPressed: () => openEventEditor(context, start: _defaultStart()),
-                  child: const Icon(Icons.add_rounded),
+              : aboveBar(
+                  FloatingActionButton(
+                    tooltip: 'New event',
+                    onPressed: () => openEventEditor(context, start: _defaultStart()),
+                    child: const Icon(Icons.add_rounded),
+                  ),
                 ),
           body: Builder(
             builder: (context) {
@@ -273,12 +284,29 @@ class _CalendarPageState extends State<CalendarPage> {
               final main = view == CalView.agenda
                   ? _Agenda(key: ValueKey(_base), start: _base, calendars: cals)
                   : PageView.builder(
-                      key: ValueKey((view, _base)),
+                      key: ValueKey((view, _base, _jumps)),
                       controller: _pages,
                       onPageChanged: _onPage,
                       itemBuilder: (context, i) => period(shift(view, _base, i - _origin)),
                     );
-              if (!wide) return main;
+              // A subscribed calendar that failed to update: its older events stay, with a line saying so on top.
+              final withBanner = ValueListenableBuilder<FeedProblem?>(
+                valueListenable: FeedSync.instance.problem,
+                builder: (context, problem, _) => Column(
+                  children: [
+                    if (problem != null)
+                      StaleBanner(
+                        what: problem.name,
+                        error: problem.error,
+                        loadedAt: problem.syncedAt,
+                        onRetry: () => _refreshFeeds(context),
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      ),
+                    Expanded(child: main),
+                  ],
+                ),
+              );
+              if (!wide) return withBanner;
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -293,7 +321,7 @@ class _CalendarPageState extends State<CalendarPage> {
                     ),
                   ),
                   VerticalDivider(width: 1, color: p.line),
-                  Expanded(child: main),
+                  Expanded(child: withBanner),
                 ],
               );
             },
@@ -1404,7 +1432,7 @@ class _AgendaState extends State<_Agenda> {
                               child: Text(
                                 '${d.day}',
                                 style: TextStyle(
-                                  fontFamily: serif,
+                                  fontFamily: display,
                                   fontSize: 21,
                                   fontWeight: FontWeight.w500,
                                   letterSpacing: -0.3,
@@ -1483,9 +1511,12 @@ class EventRow extends StatelessWidget {
   }
 }
 
-/// Pull to refresh on the calendar: fetches subscribed calendars again and says so when one fails.
+/// Pull to refresh on the calendar: fetches subscribed calendars again. A failure shows as the banner above the
+/// calendar (see [FeedSync.problem]); a calendar that never loaded still gets a short message.
 Future<void> _refreshFeeds(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
   final problem = await FeedSync.instance.syncAll(context.db);
-  if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem)));
+  if (problem != null && FeedSync.instance.problem.value == null) {
+    messenger.showSnackBar(SnackBar(content: Text(problem)));
+  }
 }

@@ -1619,7 +1619,7 @@ class _Money extends StatelessWidget {
                               child: Text(
                                 money(value, currency, signed: signed),
                                 style: TextStyle(
-                                  fontFamily: serif,
+                                  fontFamily: display,
                                   fontSize: 19,
                                   fontWeight: FontWeight.w500,
                                   color: color,
@@ -2055,7 +2055,7 @@ class _Work extends StatelessWidget {
                             child: Text(
                               value,
                               style: TextStyle(
-                                fontFamily: serif,
+                                fontFamily: display,
                                 fontSize: 20,
                                 fontWeight: FontWeight.w500,
                                 color: color,

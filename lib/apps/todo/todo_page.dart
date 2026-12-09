@@ -900,13 +900,17 @@ class _QuickAddState extends State<_QuickAdd> {
 }
 
 Future<void> editTodo(BuildContext context, Todo todo) {
+  // Read now, not in the builder: the sheet is built again (when the keyboard opens, say) after the task's row
+  // may have left the list, and looking them up through that row's old context then throws.
+  final db = context.db;
+  final settings = context.settings;
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => Hub(
-      db: context.db,
-      settings: context.settings,
+      db: db,
+      settings: settings,
       child: _TodoEditor(todo: todo),
     ),
   );
@@ -1003,11 +1007,13 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
     final now = DateTime.now();
     final base =
         _remind ?? (_due != null ? DateTime(_due!.year, _due!.month, _due!.day, 9) : now.add(const Duration(hours: 1)));
+    final last = DateTime(now.year + 5);
     final day = await showDatePicker(
       context: context,
       initialDate: base.isBefore(now) ? now : base,
       firstDate: dateOnly(now),
-      lastDate: DateTime(now.year + 5),
+      // A reminder further ahead (quick add takes "in 400 weeks") must still be inside the range, or it throws.
+      lastDate: base.isAfter(last) ? dateOnly(base) : last,
     );
     if (day == null || !mounted) return;
     final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(base));
