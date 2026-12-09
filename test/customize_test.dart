@@ -58,11 +58,13 @@ void main() {
       await settle(tester);
       expect(selected(tester), 0);
 
-      // Wallet is off the bar: the Today strip's money opens it as a page with a back button.
+      // Wallet is off the bar: tapping Monthly spending opens the Spending sheet, and Open in Wallet opens Wallet as a page.
       final cell = find.descendant(of: find.byType(HomePage), matching: find.textContaining(RegExp('Spent|To spend')));
       await tester.ensureVisible(cell.first);
       await tester.pump();
       await tester.tap(cell.first);
+      await settle(tester, 600);
+      await tester.tap(find.text('Open in Wallet'));
       await settle(tester, 800);
       expect(find.byType(WalletPage), findsOneWidget);
       expect(find.byTooltip('Back'), findsWidgets);

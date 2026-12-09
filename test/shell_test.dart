@@ -98,7 +98,7 @@ void main() {
     });
   });
 
-  testWidgets("the Today strip's money opens the Wallet tab", (tester) async {
+  testWidgets("the Monthly spending sheet opens the Wallet tab", (tester) async {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
@@ -106,6 +106,8 @@ void main() {
       await tester.ensureVisible(cell.first);
       await tester.pump();
       await tester.tap(cell.first);
+      await settle(tester, 600);
+      await tester.tap(find.text('Open in Wallet'));
       await settle(tester);
       expect(selected(tester), 2);
       // A tab, not a page pushed over Home.

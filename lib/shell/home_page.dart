@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,12 +13,14 @@ import '../apps/news/news_page.dart';
 import '../apps/news/news_service.dart';
 import '../apps/notes/notes_page.dart';
 import '../apps/registry.dart';
+import '../apps/research/research_page.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../apps/todo/todo_page.dart';
 import '../apps/wallet/insights.dart' show monthSpendPlan, spentSoFar, spendTargetKey;
 import '../apps/weather/weather_page.dart';
 import '../apps/weather/weather_service.dart';
 import '../core/db/database.dart';
+import '../core/ember_mascot.dart';
 import '../core/format.dart';
 import '../core/reminders.dart';
 import '../core/mini_app.dart';
@@ -32,7 +33,7 @@ import 'customize.dart';
 import 'dashboard.dart';
 import 'me_page.dart';
 import 'search_page.dart';
-import 'shell.dart' show Shell, ShellTab, frostedBlur, frostedEdge, frostedGlass, navBarLift;
+import 'shell.dart' show Shell, ShellTab, navBarLift;
 
 /// How tall the ask bar (and, while arranging, the Add and Done bar) at the bottom of Home is.
 const homeAskHeight = 52.0;
@@ -112,50 +113,112 @@ class _HomePageState extends State<HomePage> {
 
   Widget _topRow(BuildContext context, String name, bool hidden) {
     final p = Palette.of(context);
-    final wide = MediaQuery.sizeOf(context).width >= 720;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
+    final hasMenu = MediaQuery.sizeOf(context).width < 720 && Shell.hasMenu(context);
+    final chromeShadow = [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: dark ? 0.30 : 0.06),
+        blurRadius: 16,
+        offset: const Offset(0, 4),
+      ),
+    ];
+
+    Widget chromePill({required Widget child}) => Container(
+      height: 44,
+      decoration: BoxDecoration(
+        color: p.surface.withValues(alpha: dark ? 0.94 : 0.96),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: chromeBorder),
+        boxShadow: chromeShadow,
+      ),
+      child: child,
+    );
+
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (!wide && Shell.hasMenu(context)) ...[
-          _RoundButton(icon: Icons.menu_rounded, tooltip: 'Menu', onTap: () => Shell.openMenu(context)),
-          const SizedBox(width: 6),
-        ],
-        _RoundButton(icon: Icons.tune_rounded, tooltip: 'Edit home', onTap: _startEditing),
-        const SizedBox(width: 6),
+        chromePill(
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Tooltip(
+              message: hasMenu ? 'Menu' : 'Search',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  if (hasMenu) {
+                    Shell.openMenu(context);
+                  } else {
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage()));
+                  }
+                },
+                child: Icon(hasMenu ? Icons.drag_handle_rounded : Icons.search_rounded, size: 20, color: p.ink),
+              ),
+            ),
+          ),
+        ),
         Expanded(
-          child: Semantics(
-            button: true,
-            label: 'Search',
-            excludeSemantics: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage())),
-              child: Pressable(
-                scale: 0.98,
-                child: Container(
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: p.line),
-                  ),
-                  child: Row(
+          child: Center(
+            child: Semantics(
+              button: true,
+              label: 'Me and settings',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MePage())),
+                child: Pressable(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.search_rounded, color: p.muted, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Search',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.muted, fontSize: 15.5),
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const CircleAvatar(
+                            radius: 22,
+                            backgroundColor: Colors.transparent,
+                            child: EmberMascot(size: 44),
+                          ),
+                          Positioned(
+                            right: -2,
+                            top: -2,
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: SyncService.instance.failures,
+                              builder: (context, failures, _) => failures < SyncService.failuresToShow
+                                  ? const SizedBox.shrink()
+                                  : Semantics(
+                                      label: 'Sync is failing',
+                                      child: Container(
+                                        key: const ValueKey('sync-failing-dot'),
+                                        width: 12,
+                                        height: 12,
+                                        decoration: BoxDecoration(
+                                          color: p.accent,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: p.background, width: 2),
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Transform.translate(
+                        offset: const Offset(0, -6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: chromeBorder),
+                            boxShadow: chromeShadow,
+                          ),
+                          child: Text(
+                            'Ember',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.ink),
+                          ),
                         ),
                       ),
-                      if (wide)
-                        Text(
-                          'Ctrl K',
-                          style: TextStyle(color: p.muted, fontSize: 13, fontWeight: FontWeight.w600),
-                        ),
                     ],
                   ),
                 ),
@@ -163,60 +226,42 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
-        const SizedBox(width: 6),
-        _RoundButton(
-          icon: hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-          tooltip: hidden ? 'Show amounts' : 'Hide amounts',
-          onTap: () {
-            HapticFeedback.selectionClick();
-            context.settings.setHideAmounts(!hidden);
-          },
-        ),
-        const SizedBox(width: 6),
-        Semantics(
-          button: true,
-          label: 'Me and settings',
-          child: GestureDetector(
-            // Your profile holds every setting.
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MePage())),
-            child: Pressable(
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundColor: Color.alphaBlend(p.accent.withValues(alpha: 0.16), p.background),
-                    child: Text(
-                      name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                      style: TextStyle(fontFamily: display, color: p.accent, fontWeight: FontWeight.w600, fontSize: 19),
+        chromePill(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 42,
+                height: 42,
+                child: Tooltip(
+                  message: hidden ? 'Show amounts' : 'Hide amounts',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      context.settings.setHideAmounts(!hidden);
+                    },
+                    child: Icon(
+                      hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      size: 19,
+                      color: hidden ? p.accent : p.ink,
                     ),
                   ),
-                  // Sync with your own computer has failed a few times in a row: Me > Sync says why.
-                  Positioned(
-                    right: 0,
-                    top: 0,
-                    child: ValueListenableBuilder<int>(
-                      valueListenable: SyncService.instance.failures,
-                      builder: (context, failures, _) => failures < SyncService.failuresToShow
-                          ? const SizedBox.shrink()
-                          : Semantics(
-                              label: 'Sync is failing',
-                              child: Container(
-                                key: const ValueKey('sync-failing-dot'),
-                                width: 12,
-                                height: 12,
-                                decoration: BoxDecoration(
-                                  color: p.accent,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: p.background, width: 2),
-                                ),
-                              ),
-                            ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+              SizedBox(
+                width: 42,
+                height: 42,
+                child: Tooltip(
+                  message: 'Edit home',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: _startEditing,
+                    child: Icon(Icons.tune_rounded, size: 19, color: p.ink),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -224,7 +269,6 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _header(BuildContext context, String name, bool greet, bool hidden) {
-    final p = Palette.of(context);
     if (_editing) {
       // Add and Done sit in the bar at the bottom, so they stay in reach while you scroll.
       return Row(
@@ -249,65 +293,115 @@ class _HomePageState extends State<HomePage> {
         ],
       );
     }
-    return GestureDetector(
-      // Holding any part of Home starts arranging.
-      onLongPress: _startEditing,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return _topRow(context, name, hidden);
+  }
+
+  Widget _museStream(BuildContext context, String name, bool greet) {
+    final p = Palette.of(context);
+    final aiOn = context.settings.aiEnabled;
+    return SettingSelector<bool>(
+      select: (s) => homeShows(s, 'today'),
+      builder: (context, showToday) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _topRow(context, name, hidden),
+          const SizedBox(height: 10),
           if (greet) ...[
-            const SizedBox(height: 18),
-            // Home stays open for hours, so the date and the hello follow the clock.
             ClockBuilder(
-              builder: (context, now) => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    DateFormat('EEEE d MMMM').format(now),
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.muted),
+              builder: (context, now) => Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 330),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                    decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
+                    child: Text(
+                      name.isEmpty
+                          ? "${greeting(now)} — here's your day and finances."
+                          : "${greeting(now)}, $name — here's your day and finances.",
+                      style: TextStyle(fontSize: 15.5, height: 1.38, color: p.ink),
+                    ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    name.isEmpty ? greeting(now) : '${greeting(now)}, $name',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.headlineMedium
-                        ?.copyWith(fontSize: 32, letterSpacing: -0.6, height: 1.15),
-                  ),
-                ],
+                ),
               ),
             ),
+            const SizedBox(height: 12),
           ],
+          if (showToday) ...[
+            ClockBuilder(
+              builder: (context, now) => _MuseSummaryCard(
+                now: now,
+                onCalendar: () => widget.onOpenTab(ShellTab.calendar),
+                onTasks: () => widget.onOpenTab(ShellTab.todo),
+                onResearch: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResearchPage())),
+                onSpending: (spent, target, currency) => _showSpendingSheet(
+                  context,
+                  spentCents: spent,
+                  targetCents: target,
+                  currency: currency,
+                  onOpenWallet: () => widget.onOpenTab(ShellTab.wallet),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 330),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
+                child: Text(
+                  'Ask me to log an expense, plan your day, or open any app.',
+                  style: TextStyle(fontSize: 15, height: 1.38, color: p.ink),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _MuseActionPill(
+                icon: Icons.grid_view_rounded,
+                label: 'Apps & Spaces',
+                onTap: () => _showAppsSheet(context),
+              ),
+              GestureDetector(
+                onLongPress: _startEditing,
+                child: _MuseActionPill(
+                  icon: Icons.search_rounded,
+                  label: 'Search',
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage())),
+                ),
+              ),
+              if (aiOn)
+                _MuseActionPill(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: 'Ask Ember',
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AiChatPage(agent: true))),
+                ),
+            ],
+          ),
+          const SizedBox(height: 96),
         ],
       ),
     );
   }
 
-  /// Weather, the three numbers for today and the apps: the fixed top of Home, each part one the owner can switch
-  /// off (Me → Home). Holding it starts arranging.
+  /// Below the fold on Home: weather and apps, each toggleable in Me → Home. Holding starts arranging.
   Widget _hero(BuildContext context) => GestureDetector(
     onLongPress: _startEditing,
-    child: SettingSelector<(bool, bool, bool)>(
-      select: (s) => (homeShows(s, 'weather'), homeShows(s, 'today'), homeShows(s, 'apps')),
+    child: SettingSelector<(bool, bool)>(
+      select: (s) => (homeShows(s, 'weather'), homeShows(s, 'apps')),
       builder: (context, v) {
-        final (weather, today, apps) = v;
+        final (weather, apps) = v;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (weather || today) const SizedBox(height: 18),
             if (weather) const WeatherHero(),
-            if (today)
-              // "Next up" and "Due today" move on as the day does, not only when something changes.
-              ClockBuilder(
-                builder: (context, now) => _TodayStrip(
-                  now: now,
-                  onCalendar: () => widget.onOpenTab(ShellTab.calendar),
-                  onTasks: () => widget.onOpenTab(ShellTab.todo),
-                  onWallet: () => widget.onOpenTab(ShellTab.wallet),
-                ),
-              ),
-            if (apps) ...[const SizedBox(height: 6), const AppGrid()],
+            if (apps) ...[const SizedBox(height: 10), const AppGrid()],
           ],
         );
       },
@@ -334,12 +428,20 @@ class _HomePageState extends State<HomePage> {
                 padding: EdgeInsets.fromLTRB(16, 12, 16, askBottom + homeAskHeight + 16),
                 children: [
                   ContentWidth(
-                    maxWidth: 960,
+                    maxWidth: 680,
                     child: SettingSelector<(String, bool, bool)>(
                       select: (s) => (s.name, s.raw(homeGreetingKey) != 'off', s.hideAmounts),
                       builder: (context, v) => _header(context, v.$1, v.$2, v.$3),
                     ),
                   ),
+                  if (!_editing)
+                    ContentWidth(
+                      maxWidth: 680,
+                      child: SettingSelector<(String, bool)>(
+                        select: (s) => (s.name, s.raw(homeGreetingKey) != 'off'),
+                        builder: (context, v) => _museStream(context, v.$1, v.$2),
+                      ),
+                    ),
                   AnimatedSize(
                     duration: const Duration(milliseconds: 200),
                     curve: Curves.easeOutCubic,
@@ -472,22 +574,25 @@ class _Glass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final radius = BorderRadius.circular(height / 2);
-    return ClipRRect(
-      borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
-        child: Container(
-          height: height,
-          padding: padding,
-          decoration: BoxDecoration(
-            color: frostedGlass(context),
-            borderRadius: radius,
-            border: Border.fromBorderSide(frostedEdge(context)),
+    return Container(
+      height: height,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: p.raised,
+        borderRadius: radius,
+        border: Border.all(color: dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.25 : 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 2),
           ),
-          child: child,
-        ),
+        ],
       ),
+      child: child,
     );
   }
 }
@@ -566,7 +671,7 @@ class _QuickAsk extends StatelessWidget {
               onSubmitted: (_) => onSend(),
               style: label.copyWith(fontSize: 14, color: p.ink),
               decoration: InputDecoration(
-                hintText: ai ? 'Add a task, expense or question' : 'Add a task: "pay rent fri 9am"',
+                hintText: ai ? 'Message' : 'Add a task: "pay rent fri 9am"',
                 hintMaxLines: 1,
                 hintStyle: label.copyWith(fontSize: 14, color: p.muted, overflow: TextOverflow.ellipsis),
                 filled: false,
@@ -620,185 +725,338 @@ class _QuickAsk extends StatelessWidget {
   }
 }
 
-/// Whole currency units, the way a glance needs them: €261, not €261.40.
-String _wholeMoney(int cents, String currency) =>
-    hideMoneyAmounts ? '••••' : NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
+/// Quiet monochrome action pill below Ember's greeting bubble on Home.
+class _MuseActionPill extends StatelessWidget {
+  const _MuseActionPill({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
 
-/// Next up, due today and left to spend, in one strip. Each cell opens where the number comes from.
-class _TodayStrip extends StatelessWidget {
-  const _TodayStrip({required this.now, required this.onCalendar, required this.onTasks, required this.onWallet});
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Material(
+      color: p.surface,
+      shape: StadiumBorder(side: BorderSide(color: p.line)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: p.muted),
+              const SizedBox(width: 7),
+              Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: p.ink)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Muse-style 4-row stacked monochrome live summary card on Home.
+class _MuseSummaryCard extends StatelessWidget {
+  const _MuseSummaryCard({
+    required this.now,
+    required this.onCalendar,
+    required this.onTasks,
+    required this.onResearch,
+    required this.onSpending,
+  });
+
   final DateTime now;
   final VoidCallback onCalendar;
   final VoidCallback onTasks;
-  final VoidCallback onWallet;
+  final VoidCallback onResearch;
+  final void Function(int spentCents, int? targetCents, String currency) onSpending;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final db = context.db;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final today = dateOnly(now);
-    final tomorrow = addDays(today, 1);
+    final tomorrow = addDays(today, 2);
     final month = DateTime(now.year, now.month);
     final monthEnd = DateTime(now.year, now.month + 1);
     final currency = context.settings.currency;
     final target = int.tryParse(context.settings.raw(spendTargetKey) ?? '');
-    Widget gap() => Container(width: 1, color: p.line);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: p.line),
-        ),
-        child: ColoredBox(
-          color: p.surface,
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: WatchBuilder<List<Calendar>>(
-                    watch: () => db.watchCalendars(),
-                    builder: (context, cSnap) {
-                      final cals = {for (final c in cSnap.data ?? const <Calendar>[]) c.id: c};
-                      return WatchBuilder<List<Event>>(
-                        watch: () => db.watchEventsBetween(today, tomorrow),
-                        args: (today, tomorrow),
-                        builder: (context, snap) {
-                          final next =
-                              expand(
-                                  snap.data ?? const [],
-                                  cals,
-                                  today,
-                                  tomorrow,
-                                ).where((o) => !o.allDay && o.start.isAfter(now)).toList()
-                                ..sort((a, b) => a.start.compareTo(b.start));
-                          final o = next.firstOrNull;
-                          return _StripCell(
-                            value: o == null ? 'Free' : DateFormat.Hm().format(o.start),
-                            label: o == null ? 'Rest of day' : 'Next up',
-                            onTap: onCalendar,
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-                gap(),
-                Expanded(
-                  child: WatchBuilder<List<Todo>>(
-                    watch: () => db.watchTodos(),
-                    builder: (context, snap) => _StripCell(
-                      value: '${(snap.data ?? const <Todo>[]).where((t) => isTodayTask(t, now: now)).length}',
-                      label: 'Due today',
-                      onTap: onTasks,
-                    ),
-                  ),
-                ),
-                gap(),
-                Expanded(
-                  child: WatchBuilder<List<Entry>>(
-                    watch: () => db.watchEntries(month, monthEnd),
-                    args: (month, monthEnd),
-                    builder: (context, eSnap) => WatchBuilder<List<Subscription>>(
-                      watch: () => db.watchSubscriptions(),
-                      builder: (context, sSnap) {
-                        final entries = eSnap.data ?? const <Entry>[];
-                        // The same sums as Wallet's hero, so Home and Wallet never disagree.
-                        if (target == null || target <= 0) {
-                          return _StripCell(
-                            value: _wholeMoney(spentSoFar(entries, now), currency),
-                            label: 'Spent',
-                            onTap: onWallet,
-                          );
-                        }
-                        final plan = monthSpendPlan(
-                          target: target,
-                          monthEntries: entries,
-                          subs: sSnap.data ?? const <Subscription>[],
-                          now: now,
-                        );
-                        return _StripCell(
-                          value: _wholeMoney(plan.left.abs(), currency),
-                          label: plan.over ? 'Over target' : 'To spend',
-                          warn: plan.over,
-                          onTap: onWallet,
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
+    final div = Divider(height: 1, indent: 66, endIndent: 14, color: p.line.withValues(alpha: dark ? 0.65 : 0.9));
+
+    return Material(
+      color: p.raised,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          WatchBuilder<List<Calendar>>(
+            watch: () => db.watchCalendars(),
+            builder: (context, cSnap) {
+              final cals = {for (final c in cSnap.data ?? const <Calendar>[]) c.id: c};
+              return WatchBuilder<List<Event>>(
+                watch: () => db.watchEventsBetween(today, tomorrow),
+                args: (today, tomorrow),
+                builder: (context, snap) {
+                  final next =
+                      expand(
+                        snap.data ?? const [],
+                        cals,
+                        today,
+                        tomorrow,
+                      ).where((o) => !o.allDay && o.start.isAfter(now)).toList()
+                        ..sort((a, b) => a.start.compareTo(b.start));
+                  final o = next.firstOrNull;
+                  final sub = o == null
+                      ? 'Rest of day free · Calendar'
+                      : '${DateFormat.Hm().format(o.start)}${o.event.location.isEmpty ? '' : ' · ${o.event.location}'}';
+                  return _MuseListRow(
+                    icon: Icons.calendar_today_outlined,
+                    title: o?.event.title ?? 'Calendar',
+                    subtitle: sub,
+                    onTap: onCalendar,
+                  );
+                },
+              );
+            },
+          ),
+          div,
+          WatchBuilder<List<Entry>>(
+            watch: () => db.watchEntries(month, monthEnd),
+            args: (month, monthEnd),
+            builder: (context, eSnap) => WatchBuilder<List<Subscription>>(
+              watch: () => db.watchSubscriptions(),
+              builder: (context, sSnap) {
+                final entries = eSnap.data ?? const <Entry>[];
+                final spent = spentSoFar(entries, now);
+                String sub;
+                if (target == null || target <= 0) {
+                  sub = '${_wholeMoney(spent, currency)} · Spent';
+                } else {
+                  final plan = monthSpendPlan(
+                    target: target,
+                    monthEntries: entries,
+                    subs: sSnap.data ?? const <Subscription>[],
+                    now: now,
+                  );
+                  sub = plan.over
+                      ? '${_wholeMoney(plan.left.abs(), currency)} · Over target'
+                      : '${_wholeMoney(plan.left.abs(), currency)} · To spend';
+                }
+                return _MuseListRow(
+                  icon: Icons.account_balance_wallet_outlined,
+                  title: 'Monthly spending',
+                  subtitle: sub,
+                  onTap: () => onSpending(spent, target, currency),
+                );
+              },
             ),
           ),
-        ),
+          div,
+          WatchBuilder<List<Todo>>(
+            watch: () => db.watchTodos(),
+            builder: (context, snap) {
+              final due = (snap.data ?? const <Todo>[]).where((t) => isTodayTask(t, now: now)).toList();
+              return _MuseListRow(
+                icon: Icons.check_box_outlined,
+                title: due.isEmpty ? 'Tasks' : due.first.title,
+                subtitle: due.isEmpty ? 'Nothing due today' : '${due.length} due today',
+                onTap: onTasks,
+              );
+            },
+          ),
+          div,
+          _MuseListRow(
+            icon: Icons.biotech_outlined,
+            title: 'Research',
+            subtitle: 'Overview · Plans, tests & reading',
+            onTap: onResearch,
+          ),
+        ],
       ),
     );
   }
 }
 
-class _StripCell extends StatelessWidget {
-  const _StripCell({required this.value, required this.label, required this.onTap, this.warn = false});
-  final String value;
-  final String label;
+class _MuseListRow extends StatelessWidget {
+  const _MuseListRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
   final VoidCallback onTap;
-  final bool warn;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Semantics(
-      button: true,
-      label: '$label: $value',
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Pressable(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 15, 8, 15),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          value,
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 23,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.7,
-                            height: 1.15,
-                            color: warn ? p.danger : p.ink,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.muted, fontSize: 13.5),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right_rounded, color: p.muted.withValues(alpha: 0.7), size: 20),
-              ],
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tileFill = dark ? const Color(0xFF23272D) : const Color(0xFFE8EAEE);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: tileFill, borderRadius: BorderRadius.circular(14)),
+              alignment: Alignment.center,
+              child: Icon(icon, size: 20, color: p.ink),
             ),
-          ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 15.5, height: 1.25, fontWeight: FontWeight.w600, color: p.ink),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13.5, height: 1.25, color: p.muted),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 18, color: p.muted.withValues(alpha: 0.7)),
+          ],
         ),
       ),
     );
   }
 }
+
+/// Muse slide-up Monthly Spending sheet with Open in Wallet and quick Hide amounts toggle.
+Future<void> _showSpendingSheet(
+  BuildContext context, {
+  required int spentCents,
+  required int? targetCents,
+  required String currency,
+  required VoidCallback onOpenWallet,
+}) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: false,
+  builder: (ctx) => Builder(
+    builder: (ctx) {
+      final p = Palette.of(ctx);
+      final s = ctx.settings;
+      final hidden = s.hideAmounts;
+      final ratio = (targetCents != null && targetCents > 0) ? (spentCents / targetCents).clamp(0.0, 1.0) : null;
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: Material(
+                  color: p.raised,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => Navigator.of(ctx).pop(),
+                    child: SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: Icon(Icons.close_rounded, size: 18, color: p.ink),
+                    ),
+                  ),
+                ),
+              ),
+              Text(
+                'Monthly Spending',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.ink),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                money(spentCents, currency),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 36, fontWeight: FontWeight.w700, letterSpacing: -0.8, color: p.ink),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                targetCents != null && targetCents > 0
+                    ? 'of ${money(targetCents, currency)} budget'
+                    : 'Spent so far this month',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13.5, color: p.muted),
+              ),
+              if (ratio != null) ...[
+                const SizedBox(height: 16),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: ratio,
+                    minHeight: 6,
+                    backgroundColor: p.raised,
+                    valueColor: AlwaysStoppedAnimation<Color>(p.accent),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  onOpenWallet();
+                },
+                child: const Text('Open in Wallet'),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  s.setHideAmounts(!hidden);
+                },
+                child: Text(hidden ? 'Show amounts' : 'Hide amounts (••••)'),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  ),
+);
+
+/// Opens the existing Apps & Weather cleanly inside a Muse bottom sheet.
+Future<void> _showAppsSheet(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  builder: (ctx) => DraggableScrollableSheet(
+    expand: false,
+    initialChildSize: 0.72,
+    minChildSize: 0.45,
+    maxChildSize: 0.92,
+    builder: (ctx, scroll) => ListView(
+      controller: scroll,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: const [WeatherHero(), SizedBox(height: 12), AppGrid()],
+    ),
+  ),
+);
+
+/// Whole currency units, the way a glance needs them: €261, not €261.40.
+String _wholeMoney(int cents, String currency) =>
+    hideMoneyAmounts ? '••••' : NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
 
 /// Where each app sits on Home. Your own spaces join Life; anything new lands under More.
 const _appGroups = [
