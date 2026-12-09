@@ -743,7 +743,11 @@ Sure!
         await tester.tap(find.byTooltip('AI settings'));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(find.text('API key'));
+        // Two clear choices: the Ember agent, or your own API key.
+        expect(find.text('Ember agent'), findsOneWidget);
+        expect(find.text('Usage and cost'), findsOneWidget);
+        expect(find.text('Other ways'), findsOneWidget);
+        await tester.tap(find.text('My API key'));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Paste'));
         for (var i = 0; i < 6; i++) {
@@ -822,7 +826,8 @@ Sure!
             await settle(tester);
             expect(calls, 1);
             expect(find.text('Got it.'), findsOneWidget);
-            expect(find.text(openrouter ? '20 in, 7 out tokens' : '12 in, 5 out tokens'), findsOneWidget);
+            // Tokens and cost stay in AI settings, not under each answer.
+            expect(find.textContaining('out tokens'), findsNothing);
             expect(find.text('€12.00 on Eating out, lunch'), findsOneWidget);
             expect(await tester.runAsync(() => db.select(db.entries).get()), isEmpty);
             await tester.tap(find.text('Add').first);
@@ -841,7 +846,7 @@ Sure!
       });
     }
 
-    testWidgets('Stop drops a slow answer, and the AI tab opens on the last mode', (tester) async {
+    testWidgets('Stop drops a slow answer, and the AI tab always opens the agent', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.5;
       addTearDown(tester.view.reset);
@@ -865,8 +870,10 @@ Sure!
           await tester.pump(const Duration(milliseconds: 400));
           await tester.pump(const Duration(milliseconds: 50));
           expect(find.text('Auto · OpenRouter'), findsOneWidget);
-          expect(find.text('Ask anything'), findsWidgets);
-          await tester.tap(find.text('Plan my day'));
+          // No general chat any more: the tab opens on the agent, with no mode switch.
+          expect(find.text('Ask Ember'), findsOneWidget);
+          expect(find.text('Chat'), findsNothing);
+          await tester.tap(find.text('My subscriptions').last);
           await tester.pump(const Duration(milliseconds: 100));
           expect(find.text('Thinking…'), findsOneWidget);
           await tester.tap(find.byTooltip('Stop'));
@@ -878,7 +885,7 @@ Sure!
           // The chat works again straight away, and the answer can be copied.
           await tester.enterText(find.byType(TextField).last, 'Again');
           await tester.tap(find.byTooltip('Send').last);
-          await tester.pump(const Duration(milliseconds: 300));
+          await settle(tester);
           expect(find.text('Quick answer'), findsOneWidget);
           String? copied;
           tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -892,12 +899,10 @@ Sure!
           await tester.pump(const Duration(milliseconds: 100));
           expect(copied, 'Quick answer');
 
-          // Switch to the agent; the tab remembers it.
-          await tester.tap(find.text('Ember agent'));
+          // New chat starts the agent again.
+          await tester.tap(find.byTooltip('New chat').last);
           await tester.pump(const Duration(milliseconds: 300));
           expect(find.text('Ask Ember'), findsOneWidget);
-          final rows = await tester.runAsync(db.readSettings);
-          expect(rows![AiChatPage.modeKey], 'agent');
           await tester.pump(const Duration(seconds: 5));
         },
       );

@@ -670,7 +670,8 @@ void main() {
           expect(toolMsg['content'], contains('Netflix'));
           expect(find.text('You pay for Netflix and Rent. Here is a reminder to cancel Netflix.'), findsOneWidget);
           expect(find.text('Looked at recurring payments'), findsOneWidget);
-          expect(find.text('6200 in, 100 out tokens · \$0.0066'), findsOneWidget);
+          // Tokens and cost are kept for AI settings, but not shown under the answer.
+          expect(find.textContaining('out tokens'), findsNothing);
           expect(find.text('Cancel Netflix'), findsOneWidget);
           expect(await tester.runAsync(() => db.select(db.todos).get()), hasLength(2));
           await tester.tap(find.text('Add'));

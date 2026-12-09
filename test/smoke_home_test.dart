@@ -66,14 +66,10 @@ void main() {
             // AI settings & modes via AiPage.
             navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiPage()));
             await settle(600);
-            await tap(find.text('Ember agent'));
-            await settle();
             expect(find.text('Ask Ember'), findsOneWidget);
-            await tap(find.text('Chat'));
-            await settle();
             await tap(find.byTooltip('AI settings'));
             await settle(800);
-            await tap(find.text('API key'));
+            await tap(find.text('My API key'));
             await settle();
             expect(find.text('Paste'), findsOneWidget);
             await tap(find.text('Anthropic'));

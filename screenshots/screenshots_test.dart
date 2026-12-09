@@ -603,6 +603,7 @@ void main() {
     'investing': () => const WalletPage(initialTab: 2),
     'shopping': () => const ListsPage(initial: ListsView.shopping),
     'dashboard': null,
+    'menu': null,
     'search': () => const SearchPage(initialQuery: 'rent'),
     'lock': () => PinEntry(
       title: 'Ember is locked',
@@ -631,6 +632,7 @@ void main() {
     for (final dark in [false, true]) {
       for (final e in shots.entries) {
         if (device == 'desktop' && !['home', 'calendar', 'wallet', 'weather'].contains(e.key)) continue;
+        if (e.key == 'menu' && dark) continue;
         if (e.key == 'dashboard' && device == 'desktop') continue;
         if (dark &&
             ![
@@ -686,6 +688,13 @@ void main() {
           for (var i = 0; i < 6; i++) {
             await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
             await tester.pump(const Duration(milliseconds: 100));
+          }
+          // The side menu: open it from Home's menu button.
+          if (e.key == 'menu') {
+            await tester.tap(find.byTooltip('Menu'));
+            for (var i = 0; i < 4; i++) {
+              await tester.pump(const Duration(milliseconds: 150));
+            }
           }
           await expectLater(
             find.byWidget(app),

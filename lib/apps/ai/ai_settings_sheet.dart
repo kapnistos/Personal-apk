@@ -8,11 +8,11 @@ import 'ai_service.dart';
 import 'ai_usage.dart';
 import 'ai_usage_sheet.dart';
 import 'ai_widgets.dart';
-import 'chat_memory.dart';
 import 'claude_plan_box.dart';
 import 'mastra_agent_box.dart';
 
-/// Opens AI settings: how answers come, the key, the model.
+/// Opens AI settings: the Ember agent or your own API key (and its model), usage and cost, and
+/// other ways to answer.
 Future<void> showAiSettings(BuildContext context) {
   final settings = context.settings;
   return showModalBottomSheet<void>(
@@ -48,38 +48,22 @@ class AiSettingsSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text('AI settings', style: Theme.of(context).textTheme.titleLarge),
-                  const AiLabel('How it answers', top: 16),
+                  const AiLabel('Which AI', top: 16),
                   AiCheckRow(
-                    title: 'Claude Code (my plan)',
-                    subtitle: 'Answers in Ember on your Claude plan. No cost per question.',
-                    selected: billing == AiSettings.claudeCode,
-                    onTap: () => setBilling(AiSettings.claudeCode),
+                    title: 'Ember agent',
+                    subtitle:
+                        'Runs on your computer, next to your data. It reads everything and proposes changes you '
+                        'tap to add.',
+                    selected: billing == AiSettings.mastra,
+                    onTap: () => setBilling(AiSettings.mastra),
                   ),
                   AiCheckRow(
-                    title: 'Claude app (my plan)',
-                    subtitle: 'Opens Claude with your question. Copy the answer and come back.',
-                    selected: billing == 'plan',
-                    onTap: () => setBilling('plan'),
-                  ),
-                  AiCheckRow(
-                    title: 'API key',
+                    title: 'My API key',
                     subtitle: 'Paste a key from OpenRouter, Anthropic, OpenAI, DeepSeek or Groq. You pay per use.',
                     selected: billing == 'api',
                     onTap: () => setBilling('api'),
                   ),
-                  if (billing == AiSettings.claudeCode) ...[
-                    const AiLabel('Model'),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: PillToggle<String>(
-                        options: const [('haiku', 'Haiku'), ('sonnet', 'Sonnet'), ('opus', 'Opus')],
-                        value: ai.planAlias,
-                        onChanged: (v) => settings.setRaw(AiSettings.claudeCodeModel, v),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const ClaudePlanBox(),
-                  ],
+                  if (billing == AiSettings.mastra) ...[const SizedBox(height: 12), const MastraAgentBox()],
                   if (billing == 'api') ...[
                     const AiLabel('Your key'),
                     ApiKeyBox(settings: settings),
@@ -95,29 +79,34 @@ class AiSettingsSheet extends StatelessWidget {
                           onTap: () => settings.setRaw(AiSettings.model, m.id),
                         ),
                   ],
-                  AiCheckRow(
-                    title: 'Ember agent (my computer)',
-                    subtitle:
-                        'Your own agent, on the computer that keeps your data. It reads everything and proposes '
-                        'changes you tap to add.',
-                    selected: billing == AiSettings.mastra,
-                    onTap: () => setBilling(AiSettings.mastra),
-                  ),
-                  if (billing == AiSettings.mastra) ...[
-                    const SizedBox(height: 12),
-                    const MastraAgentBox(),
-                  ],
-                  const AiLabel('Chat'),
-                  AiCheckRow(
-                    title: 'Let Chat see my data',
-                    subtitle:
-                        'Chat can look at your calendar, wallet, tasks and notes when a question needs them. '
-                        'The Ember agent always can.',
-                    selected: ChatMemory(settings).shareContext,
-                    onTap: () => ChatMemory(settings).setShareContext(!ChatMemory(settings).shareContext),
-                  ),
-                  const AiLabel('Usage'),
+                  const AiLabel('Usage and cost'),
                   _UsageRow(settings: settings),
+                  const AiLabel('Other ways'),
+                  AiCheckRow(
+                    title: 'Claude Code (my plan)',
+                    subtitle: 'Answers in Ember on your Claude plan. No cost per question.',
+                    selected: billing == AiSettings.claudeCode,
+                    onTap: () => setBilling(AiSettings.claudeCode),
+                  ),
+                  AiCheckRow(
+                    title: 'Claude app (my plan)',
+                    subtitle: 'Opens Claude with your question. Copy the answer and come back.',
+                    selected: billing == 'plan',
+                    onTap: () => setBilling('plan'),
+                  ),
+                  if (billing == AiSettings.claudeCode) ...[
+                    const AiLabel('Model'),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: PillToggle<String>(
+                        options: const [('haiku', 'Haiku'), ('sonnet', 'Sonnet'), ('opus', 'Opus')],
+                        value: ai.planAlias,
+                        onChanged: (v) => settings.setRaw(AiSettings.claudeCodeModel, v),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const ClaudePlanBox(),
+                  ],
                   const SizedBox(height: 20),
                   Text(
                     'Coming soon: your own agents, such as Instinct, working on your data.',

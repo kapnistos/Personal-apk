@@ -15,15 +15,16 @@ import '../../shell/search_page.dart';
 import '../../shell/shell.dart' show Shell, ShellTab;
 import '../../shell/wallet_inspector.dart';
 import '../calendar/calendar_page.dart';
+import '../calendar/event_editor.dart' show openEventEditor;
 import '../claude/claude_bridge.dart';
 import '../lists/lists_page.dart';
+import '../notes/notes_page.dart' show openNote;
 import '../research/research_page.dart';
 import '../wallet/wallet_page.dart';
 import 'ai_blocks.dart';
 import 'ai_service.dart';
 import 'ai_settings_sheet.dart';
 import 'ai_usage.dart';
-import 'ai_usage_sheet.dart';
 import 'ai_widgets.dart';
 import 'chat_history_page.dart';
 import 'chat_memory.dart';
@@ -76,13 +77,6 @@ class _Turn {
       if (done[i] == null) i,
   ];
 
-  /// "597 in, 114 out tokens", and the cost when it is known.
-  String? get usage {
-    if (inputTokens == 0 && outputTokens == 0) return null;
-    final base = '$inputTokens in, $outputTokens out tokens';
-    return cost == null ? base : '$base · ${formatUsd(cost!)}';
-  }
-
   SavedTurn get saved => SavedTurn(
     role,
     text,
@@ -116,13 +110,13 @@ class _Turn {
   );
 }
 
-/// The AI tab, and the same chat when opened from elsewhere: a switch between a general chat and
-/// the Hub agent, the conversation, and a composer. Conversations are saved and listed under History;
+/// The AI tab, and the same chat when opened from elsewhere: the Ember agent, the conversation, and a
+/// composer. Which AI answers (the Ember agent on your computer or your own API key) is picked in AI settings. Conversations are saved and listed under History;
 /// the model chip opens AI settings.
 class AiChatPage extends StatefulWidget {
   const AiChatPage({
     super.key,
-    this.agent = false,
+    this.agent = true,
     this.initialText,
     this.inTab = false,
     this.museHome = false,
@@ -133,7 +127,7 @@ class AiChatPage extends StatefulWidget {
   /// Sent as the first message once the chat opens, e.g. from the quick-ask bar on Home.
   final String? initialText;
 
-  /// Shown as the AI tab: no back button, and it remembers the last mode.
+  /// Shown as the AI tab: no back button, and always the agent.
   final bool inTab;
 
   /// True when mounted as the primary Muse Chat-First home screen.
@@ -142,11 +136,17 @@ class AiChatPage extends StatefulWidget {
   /// Callback to switch shell tabs from the inline Muse summary card / inspector.
   final ValueChanged<int>? onOpenTab;
 
-  /// The mode the AI tab last showed: 'agent' or 'chat'.
+  /// The mode the AI tab last showed: 'agent' or 'chat'. No longer read: the tab always opens the agent.
   static const modeKey = 'ai.mode';
 
   @override
   State<AiChatPage> createState() => _AiChatPageState();
+}
+
+/// The chat on Home, reachable from the side menu: New chat and Chats there act on it.
+abstract final class HomeChat {
+  static VoidCallback? newChat;
+  static VoidCallback? history;
 }
 
 class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, ClaudeAnswerWatcher {
@@ -174,11 +174,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     super.didChangeDependencies();
     if (_loaded) return;
     _loaded = true;
-    if (widget.inTab) {
-      _agent = widget.museHome
-          ? context.settings.raw(AiChatPage.modeKey) != 'chat'
-          : context.settings.raw(AiChatPage.modeKey) == 'agent';
+    if (widget.museHome) {
+      HomeChat.newChat = _newChat;
+      HomeChat.history = _openHistory;
     }
+    _agent = _baseAgent;
     final first = widget.initialText?.trim() ?? '';
     // The list is updated in memory at once; the database catches up in the background.
     _memory.migrate();
@@ -190,6 +190,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 
   ChatMemory get _memory => ChatMemory(context.settings);
+
+  /// The mode new chats start in: the agent, unless a caller asked for a plain chat outside the tab.
+  bool get _baseAgent => widget.inTab || widget.agent;
 
   void _openConv(Conversation? c) {
     _conv = c;
@@ -215,10 +218,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     return _conv = Conversation(id: ChatMemory.newId(now), agent: _agent, created: now, updated: now);
   }
 
-  void _switchMode(bool agent) {
+  /// Back to the current chat of [agent]'s mode, e.g. when the Claude app answers an older plain chat.
+  void _openMode(bool agent) {
     if (agent == _agent) return;
     _stop(note: false);
-    if (widget.inTab) context.settings.setRaw(AiChatPage.modeKey, agent ? 'agent' : 'chat', quiet: true);
     setState(() {
       _agent = agent;
       _openConv(_memory.current(agent));
@@ -229,26 +232,28 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<void> _newChat() async {
     _stop(note: false);
     _memory.clear(_agent);
-    setState(() => _openConv(null));
+    setState(() {
+      _agent = _baseAgent;
+      _openConv(null);
+    });
   }
 
   Future<void> _openHistory() async {
     _stop(note: false);
     final picked = await Navigator.of(context)
-        .push<ChatPick>(MaterialPageRoute(builder: (_) => ChatHistoryPage(agent: _agent)));
+        .push<ChatPick>(MaterialPageRoute(builder: (_) => const ChatHistoryPage()));
     if (!mounted) return;
     if (picked == null) {
       // The open conversation may have been renamed or deleted there.
       setState(() => _openConv(_conv == null ? null : _memory.open(_conv!.id)));
       return;
     }
-    if (picked.agent != _agent && widget.inTab) {
-      context.settings.setRaw(AiChatPage.modeKey, picked.agent ? 'agent' : 'chat', quiet: true);
-    }
     final c = picked.id == null ? null : _memory.open(picked.id!);
-    _memory.setCurrent(picked.agent, c?.id);
+    // An older plain chat reopens as it was; a new chat is always the agent.
+    final agent = c == null ? _baseAgent : picked.agent;
+    _memory.setCurrent(agent, c?.id);
     setState(() {
-      _agent = picked.agent;
+      _agent = agent;
       _openConv(c);
     });
     _toBottom(jump: true);
@@ -318,6 +323,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   @override
   void dispose() {
+    if (HomeChat.newChat == _newChat) HomeChat.newChat = null;
+    if (HomeChat.history == _openHistory) HomeChat.history = null;
     _running?.close();
     _input.dispose();
     _scroll.dispose();
@@ -367,7 +374,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   @override
   Future<void> onClaudeAnswer(String text) async {
-    if (_answerForAgent != _agent) _switchMode(_answerForAgent);
+    if (_answerForAgent != _agent) _openMode(_answerForAgent);
     setState(() => _turns.add(_assistant(AiReply(text), agent: _answerForAgent)));
     await _save(_answerForAgent);
     _toBottom();
@@ -596,7 +603,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final hidden = settings.hideAmounts;
     final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
     final shadow = [
-      BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.30 : 0.06), blurRadius: 16, offset: const Offset(0, 4)),
+      BoxShadow(
+        color: Colors.black.withValues(alpha: dark ? 0.30 : 0.06),
+        blurRadius: 16,
+        offset: const Offset(0, 4),
+      ),
     ];
     Widget pill({required Widget child}) => Container(
       height: 44,
@@ -631,7 +642,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Flexible(child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context))),
+                  Flexible(
+                    child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
+                  ),
                   const SizedBox(width: 6),
                   AiRoundButton(
                     icon: hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
@@ -778,25 +791,16 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 SizedBox(
                   width: 42,
                   height: 42,
-                  child: PopupMenuButton<String>(
-                    tooltip: 'More',
-                    padding: EdgeInsets.zero,
-                    icon: Icon(Icons.more_horiz_rounded, size: 19, color: p.ink),
-                    onSelected: (v) {
-                      if (v == 'settings') showAiSettings(context);
-                      if (v == 'history') _openHistory();
-                      if (v == 'new') _newChat();
-                      if (v == 'mode') _switchMode(!_agent);
-                    },
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(value: 'new', child: Text('New chat')),
-                      const PopupMenuItem(value: 'history', child: Text('History')),
-                      const PopupMenuItem(value: 'settings', child: Text('AI settings')),
-                      PopupMenuItem(
-                        value: 'mode',
-                        child: Text(_agent ? 'Switch to general chat' : 'Switch to Ember agent'),
-                      ),
-                    ],
+                  child: Tooltip(
+                    message: 'New chat',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        _newChat();
+                      },
+                      child: Icon(Icons.edit_square, size: 18, color: p.ink),
+                    ),
                   ),
                 ),
               ],
@@ -871,9 +875,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                 decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
                 child: Text(
-                  _agent
-                      ? 'Want me to log an expense, plan your day, or check your research?'
-                      : 'Ask anything, or switch on Ember agent from the top menu.',
+                  _agent ? 'Want me to log an expense, plan your day, or check your research?' : 'Ask anything.',
                   style: TextStyle(fontSize: 15.5, height: 1.38, color: p.ink),
                 ),
               ),
@@ -904,9 +906,6 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final wide = width >= 840;
     final showDesktopPanel = widget.museHome && width >= 1080;
     final conv = _conv;
-    final tokens = _turns.fold(0, (a, t) => a + t.inputTokens + t.outputTokens);
-    final priced = _turns.where((t) => t.cost != null);
-    final cost = priced.isEmpty ? null : priced.fold<double>(0, (a, t) => a + t.cost!);
 
     final mainColumn = ContentWidth(
       maxWidth: 760,
@@ -953,42 +952,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final showConv = conv != null && _turns.isNotEmpty;
-                  return Row(
-                    children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: showConv ? box.maxWidth - 96 : box.maxWidth),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: PillToggle<bool>(
-                            options: const [(false, 'Chat'), (true, 'Ember agent')],
-                            value: _agent,
-                            onChanged: _switchMode,
-                          ),
-                        ),
-                      ),
-                      if (showConv) ...[
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _ConvLine(
-                            title: Conversation.autoTitle([for (final t in _turns) t.saved]),
-                            custom: conv.title,
-                            tokens: tokens,
-                            cost: cost,
-                            onTap: () => showAiUsage(context, conversation: (conv.name, tokens, cost)),
-                          ),
-                        ),
-                      ],
-                    ],
-                  );
-                },
-              ),
-            ),
+            if (conv != null && _turns.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                child: _ConvLine(title: Conversation.autoTitle([for (final t in _turns) t.saved]), custom: conv.title),
+              )
+            else
+              const SizedBox(height: 8),
           ],
           Expanded(
             child: !widget.museHome && _turns.isEmpty
@@ -1040,10 +1010,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
             padding: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottom),
             child: _Composer(
               controller: _input,
-              hint: widget.museHome ? (wide ? 'Message Ember…' : 'Message') : (_agent ? 'Ask, or add something' : 'Ask anything'),
+              hint: widget.museHome
+                  ? (wide ? 'Message Ember…' : 'Message')
+                  : (_agent ? 'Ask, or add something' : 'Ask anything'),
               busy: _busy,
               inApp: ai.inApp,
-              onAttach: widget.museHome ? _newChat : null,
+              onAttach: widget.museHome ? () => showQuickAdd(context) : null,
               onSend: _send,
               onStop: _stop,
             ),
@@ -1078,48 +1050,23 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 }
 
-/// The open conversation's name and what it has used so far; tap for usage.
+/// The open conversation's name. What it used is in AI settings, under Usage and cost.
 class _ConvLine extends StatelessWidget {
-  const _ConvLine({required this.title, required this.custom, required this.tokens, this.cost, required this.onTap});
+  const _ConvLine({required this.title, required this.custom});
   final String title;
   final String custom;
-  final int tokens;
-  final double? cost;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
     final name = custom.trim().isNotEmpty ? custom.trim() : title;
-    final used = tokens == 0 ? '' : '${formatTokens(tokens)} tokens${cost == null ? '' : ' · ${formatUsd(cost!)}'}';
     return Semantics(
-      button: true,
-      label: 'This chat: $name. $used',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-              ),
-              if (used.isNotEmpty)
-                Text(
-                  used,
-                  key: const ValueKey('ai-conv-usage'),
-                  maxLines: 1,
-                  style: TextStyle(color: p.muted, fontSize: 12),
-                ),
-            ],
-          ),
-        ),
+      label: 'This chat: $name',
+      excludeSemantics: true,
+      child: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -1252,37 +1199,47 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // The same pill as the floating tab bar under it: one surface, one hairline, one soft shadow.
     return Container(
-      padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 6, 4, 5, 4),
+      constraints: const BoxConstraints(minHeight: 50),
+      padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 4, 4, 5, 4),
       decoration: BoxDecoration(
-        color: p.raised,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: p.line),
+        color: p.surface,
+        borderRadius: BorderRadius.circular(25),
+        border: Border.all(color: dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.30 : 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (onAttach != null) ...[
             IconButton(
-              tooltip: 'New chat',
+              tooltip: 'Add',
               onPressed: onAttach,
-              icon: Icon(Icons.add_rounded, color: p.muted, size: 22),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.add_rounded, color: p.ink, size: 22),
             ),
-            const SizedBox(width: 2),
           ],
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 13),
+              padding: const EdgeInsets.symmetric(vertical: 9),
               child: TextField(
                 controller: controller,
                 minLines: 1,
                 maxLines: 5,
                 textCapitalization: TextCapitalization.sentences,
-                style: const TextStyle(fontSize: 16),
+                style: const TextStyle(fontSize: 15.5),
                 decoration: InputDecoration(
                   hintText: hint,
                   hintMaxLines: 1,
-                  hintStyle: TextStyle(color: p.muted, fontSize: 16, overflow: TextOverflow.ellipsis),
+                  hintStyle: TextStyle(color: p.muted, fontSize: 15.5, overflow: TextOverflow.ellipsis),
                   filled: false,
                   isCollapsed: true,
                   border: InputBorder.none,
@@ -1295,12 +1252,13 @@ class _Composer extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           if (busy)
-            AiRoundButton(icon: Icons.stop_rounded, tooltip: 'Stop', filled: true, onTap: onStop)
+            AiRoundButton(icon: Icons.stop_rounded, tooltip: 'Stop', filled: true, size: 40, onTap: onStop)
           else
             AiRoundButton(
               icon: inApp ? Icons.arrow_upward_rounded : Icons.north_east_rounded,
               tooltip: 'Send',
               filled: true,
+              size: 40,
               onTap: onSend,
             ),
         ],
@@ -1515,10 +1473,6 @@ class _Bubble extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (turn.usage != null)
-                    Flexible(
-                      child: Text(turn.usage!, style: TextStyle(color: p.muted, fontSize: 12)),
-                    ),
                 ],
               ),
             ),
@@ -1705,4 +1659,43 @@ class _ActionCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The plus in Home's message bar: add something straight away, without typing it to Ember.
+Future<void> showQuickAdd(BuildContext context) {
+  HapticFeedback.selectionClick();
+  Widget row(BuildContext sheet, IconData icon, String title, String subtitle, VoidCallback go) => ListTile(
+    leading: Icon(icon),
+    title: Text(title),
+    subtitle: Text(subtitle),
+    onTap: () {
+      Navigator.pop(sheet);
+      go();
+    },
+  );
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            row(sheet, Icons.check_circle_outline_rounded, 'Task', 'Add to your to-do list', () {
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListsPage(initial: ListsView.todo)));
+            }),
+            row(sheet, Icons.arrow_outward_rounded, 'Expense or income', 'Log money in or out', () {
+              editEntry(context);
+            }),
+            row(sheet, Icons.event_outlined, 'Event', 'Put something in your calendar', () {
+              final now = DateTime.now();
+              openEventEditor(context, start: DateTime(now.year, now.month, now.day, now.hour + 1));
+            }),
+            row(sheet, Icons.sticky_note_2_outlined, 'Note', 'Write something down', () => openNote(context)),
+          ],
+        ),
+      ),
+    ),
+  );
 }

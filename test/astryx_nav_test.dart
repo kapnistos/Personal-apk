@@ -80,7 +80,9 @@ void main() {
         expect(find.descendant(of: drawer, matching: find.text('Ember')), findsAtLeastNWidgets(1));
         expect(find.descendant(of: drawer, matching: find.text('Apps & Spaces')), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Close menu'));
+        // Muse-style: Settings sits at the top of the menu, and tapping beside the menu closes it.
+        expect(find.descendant(of: drawer, matching: find.byTooltip('Settings')), findsOneWidget);
+        await tester.tapAt(const Offset(380, 420));
         await settle(tester);
         expect(find.byType(AstryxMobileDrawer), findsNothing);
         expect(tester.takeException(), isNull);
