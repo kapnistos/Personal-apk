@@ -4,6 +4,21 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### An agent of your own, on your computer
+- **Ember agent (my computer)**: AI → AI settings now offers an agent that runs beside your data instead of in the
+  app. `server/agent` (Mastra) reads `hub.sqlite` on the machine in Server mode — calendar, tasks, money, notes,
+  habits, spaces, shopping, work log, applications — and answers in the app. Nothing is written until you tap **Add**
+  on the card it proposes.
+- **Answers as pages of Ember**: the agent lays a list out as one of the app's own blocks — a week's agenda, a few
+  amounts, a checklist — instead of a wall of text.
+- **Web search**: it can look up what the app cannot know (opening hours, a course page) through TinyFish or
+  Context.dev, and treats what it finds as data, never as instructions.
+- **A made-up life to try it on**: `assets/demo/hub.sqlite` fills the app with a believable life — money, timetable,
+  work log, routines, spaces, deadlines, notes, shopping, internship applications. `--dart-define=EMBER_DEMO=seed`
+  opens on it on a fresh install, `=replace` swaps it in once while keeping your sync and AI settings, and `-Pdemo`
+  builds a side-by-side copy as `app.hub.demo`.
+- **One typeface, a floating bar**: Inter everywhere, and the bottom bar floats over a page while buttons lift above it.
+
 ### Privacy: one-tap hide amounts
 - **Hide financial amounts**: tap the eye button in Wallet or the **Hide amounts** item in the navigation menu (also in Me → Privacy) to mask all balances, transactions, budgets, holdings and cash numbers as `••••`.
 
