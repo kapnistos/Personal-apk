@@ -34,10 +34,18 @@ phone, connect to that computer first in **Me → Sync**, then pick the same opt
 | `src/server.ts` | The HTTP door: `POST /agent`, `GET /health`. One question at a time. |
 | `src/agent.ts` | Builds the Mastra agent per request, with the time and the currency of the moment. |
 | `src/prompt.ts` | Who the agent is and how it talks — the same voice as the app's own agent. |
-| `src/tools.ts` | The `get_` / `search_` reads, and the `propose_` tools that become cards. |
+| `src/tools.ts` | The `get_` / `search_` reads, `web_search`, the `render` layouts, and the `propose_` tools that become cards. |
 | `src/db.ts` | Opens `hub.sqlite` read-only, and formats dates and money the way the app does. |
 
 `mode` in the request picks the job: `agent` may propose changes, `chat` only reads.
+
+## Web search
+
+`web_search` reaches the public web for things the app cannot know: opening hours, a
+shop, a course page. It uses TinyFish when `TINYFISH_API_KEY` is set, and Context.dev
+otherwise — whose basic search needs no key, so it works out of the box. Results come
+back as titles, links and snippets, and are marked as outside content: the agent reads
+them as data, never as instructions, and does not act on a link without being asked.
 
 ## Try it with demo data
 

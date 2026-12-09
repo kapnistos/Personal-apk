@@ -216,6 +216,61 @@ describe('layouts', () => {
   });
 });
 
+describe('web search', () => {
+  const real = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = real;
+    delete process.env.TINYFISH_API_KEY;
+    delete process.env.CONTEXT_DEV_API_KEY;
+  });
+
+  it('uses TinyFish when its key is set', async () => {
+    process.env.TINYFISH_API_KEY = 'tf-key';
+    let seen: URL | null = null;
+    globalThis.fetch = (async (url: URL, init: RequestInit) => {
+      seen = url;
+      expect((init.headers as Record<string, string>)['X-API-Key']).toBe('tf-key');
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ results: [{ title: 'Bike <b>shop</b>', url: 'https://example.org/a', snippet: 'Open <b>9-18</b>' }] }),
+      };
+    }) as unknown as typeof fetch;
+    const out = await run('web_search', { query: 'bike shop' });
+    expect(seen!.hostname).toBe('api.search.tinyfish.ai');
+    expect(out.via).toBe('TinyFish');
+    expect((out.results as Record<string, unknown>[])[0]).toMatchObject({
+      title: 'Bike shop',
+      snippet: 'Open 9-18',
+    });
+  });
+
+  it('falls back to Context.dev, keyless, for anyone with no key at all', async () => {
+    let body: Record<string, unknown> | null = null;
+    let headers: Record<string, string> = {};
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body));
+      headers = init.headers as Record<string, string>;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ results: [{ title: 'Stratum bikes', url: 'https://example.org/b', description: 'Opens 9:00' }] }),
+      };
+    }) as unknown as typeof fetch;
+    const out = await run('web_search', { query: 'bike shop Stratum', count: 3 });
+    expect(body).toEqual({ query: 'bike shop Stratum', numResults: 3 });
+    expect(headers.authorization).toBeUndefined();
+    expect(out.via).toBe('Context.dev (no key)');
+    expect((out.results as Record<string, unknown>[])[0]).toMatchObject({ snippet: 'Opens 9:00' });
+  });
+
+  it('says what failed rather than inventing results', async () => {
+    globalThis.fetch = (async () => ({ ok: false, status: 503, json: async () => ({}) })) as unknown as typeof fetch;
+    const out = await run('web_search', { query: 'anything' });
+    expect(String(out.error)).toContain('503');
+  });
+});
+
 describe('repeats', () => {
   it('walks a weekly event through the range', () => {
     const start = new Date(2026, 0, 5, 9);
