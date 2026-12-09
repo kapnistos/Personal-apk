@@ -619,7 +619,7 @@ class _QuickAsk extends StatelessWidget {
 
 /// Whole currency units, the way a glance needs them: €261, not €261.40.
 String _wholeMoney(int cents, String currency) =>
-    NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
+    hideMoneyAmounts ? '••••' : NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
 
 /// Next up, due today and left to spend, in one strip. Each cell opens where the number comes from.
 class _TodayStrip extends StatelessWidget {

@@ -13,6 +13,7 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'research_papers_tools.dart';
+import 'research_overview.dart';
 import 'research_schema.dart';
 import 'research_store.dart';
 import 'research_tests_page.dart';
@@ -137,6 +138,7 @@ class ResearchPage extends StatelessWidget {
                   ),
                 ),
               ),
+              if (rows.isNotEmpty) ContentWidth(child: ResearchOverview(rows: rows)),
               ContentWidth(
                 child: GroupSection(
                   title: 'Tests & library',
@@ -150,9 +152,8 @@ class ResearchPage extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         trailing: Text('${counts['tests'] ?? 0}', style: TextStyle(color: p.muted)),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const ResearchTestsPage()),
-                        ),
+                        onTap: () =>
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResearchTestsPage())),
                       ),
                     ),
                     Press(
@@ -164,9 +165,8 @@ class ResearchPage extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         trailing: Text('${counts['pdfs'] ?? 0}', style: TextStyle(color: p.muted)),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const PdfLibraryPage()),
-                        ),
+                        onTap: () =>
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PdfLibraryPage())),
                       ),
                     ),
                   ],
@@ -183,9 +183,9 @@ class ResearchPage extends StatelessWidget {
                           title: Text(s.title, style: const TextStyle(fontFamily: serif, fontSize: 17)),
                           subtitle: Text(s.sub, maxLines: 1, overflow: TextOverflow.ellipsis),
                           trailing: Text('${counts[s.id] ?? 0}', style: TextStyle(color: p.muted)),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(builder: (_) => ResearchSectionPage(section: s)),
-                          ),
+                          onTap: () =>
+                              Navigator.of(context)
+                                  .push(MaterialPageRoute(builder: (_) => ResearchSectionPage(section: s))),
                         ),
                       ),
                   ],
@@ -209,9 +209,8 @@ class ResearchPage extends StatelessWidget {
                         title: const Text('Import from Research Organizer'),
                         subtitle: const Text('Merge a v2 backup including tests & PDFs'),
                         trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const RoImportPage()),
-                        ),
+                        onTap: () =>
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RoImportPage())),
                       ),
                     ),
                     if (isWindowsResearchHost)
@@ -255,10 +254,7 @@ class _ResearchSectionPageState extends State<ResearchSectionPage> {
     final isPapers = section.id == 'papers';
 
     return Scaffold(
-      appBar: HubBar(
-        title: Text(section.title),
-        actions: [if (isPapers) const AskAiPapersButton()],
-      ),
+      appBar: HubBar(title: Text(section.title), actions: [if (isPapers) const AskAiPapersButton()]),
       floatingActionButton: isPapers && _showPdfLibrary
           ? null
           : FloatingActionButton(
@@ -762,10 +758,7 @@ class _RoImportPageState extends State<RoImportPage> {
             ContentWidth(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: FilledButton(
-                  onPressed: _busy ? null : _import,
-                  child: Text('Import ${pv.totalItems} items'),
-                ),
+                child: FilledButton(onPressed: _busy ? null : _import, child: Text('Import ${pv.totalItems} items')),
               ),
             ),
           ],

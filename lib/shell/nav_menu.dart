@@ -375,6 +375,8 @@ class _NavMenuBody extends StatelessWidget {
   }
 
   Widget _footer(BuildContext context, Palette p) {
+    final s = context.settings;
+    final hidden = s.hideAmounts;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
       child: Column(
@@ -400,6 +402,18 @@ class _NavMenuBody extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
+          AstryxNavItem(
+            icon: hidden ? Icons.visibility_off_rounded : Icons.visibility_outlined,
+            selectedIcon: Icons.visibility_off_rounded,
+            label: hidden ? 'Amounts hidden' : 'Hide amounts',
+            selected: hidden,
+            collapsed: collapsed,
+            iconColor: hidden ? p.accent : null,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              s.setHideAmounts(!hidden);
+            },
+          ),
           AstryxNavItem(
             icon: Icons.person_outline_rounded,
             label: 'Me & settings',
