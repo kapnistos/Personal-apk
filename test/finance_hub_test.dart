@@ -220,6 +220,44 @@ void main() {
       expect(await fx.rateOn('JPY', DateTime(2026, 12, 8)), isNull);
       await db.close();
     });
+
+    test('falls back to Frankfurter mirror when ecb.europa.eu TLS fails', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final fx = EcbRates(
+        db,
+        client: MockClient((req) async {
+          if (req.url.host == 'www.ecb.europa.eu') {
+            throw const HandshakeException('CERTIFICATE_VERIFY_FAILED');
+          }
+          expect(req.url.host, 'api.frankfurter.dev');
+          return http.Response(
+            jsonEncode({
+              'amount': 1.0,
+              'base': 'EUR',
+              'rates': {
+                '2026-12-07': {'USD': 1.06, 'GBP': 0.835},
+                '2026-12-08': {'USD': 1.05, 'GBP': 0.834},
+              },
+            }),
+            200,
+          );
+        }),
+      );
+      expect(await fx.refresh(), 2);
+      expect(await fx.newestDay(), '2026-12-08');
+      expect(await fx.rateOn('USD', DateTime(2026, 12, 8)), 1.05);
+
+      final single = EcbRates.parseFrankfurter(
+        jsonEncode({
+          'amount': 1.0,
+          'base': 'EUR',
+          'date': '2026-12-09',
+          'rates': {'USD': 1.07},
+        }),
+      );
+      expect(single['2026-12-09']?['USD'], 1.07);
+      await db.close();
+    });
   });
 
   group('Trading 212', () {

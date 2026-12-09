@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
@@ -15,6 +17,8 @@ class EcbRates {
   static const dailyUrl = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
   static const last90Url = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml';
   static const historyUrl = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip';
+  static const frankfurterLatestUrl = 'https://api.frankfurter.dev/v1/latest?base=EUR';
+  static String frankfurterRangeUrl(DateTime from) => 'https://api.frankfurter.dev/v1/${dayKey(from)}..?base=EUR';
 
   /// Reads an ECB XML file into {day: {currency: rate}}.
   static Map<String, Map<String, double>> parse(String body) {
@@ -34,11 +38,53 @@ class EcbRates {
     return out;
   }
 
+  /// Parses a Frankfurter JSON payload (official ECB reference rates mirror) into {day: {currency: rate}}.
+  static Map<String, Map<String, double>> parseFrankfurter(String body) {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) throw const FormatException('Invalid Frankfurter response');
+    final rawRates = decoded['rates'];
+    if (rawRates is! Map) throw const FormatException('Missing rates in Frankfurter response');
+    final out = <String, Map<String, double>>{};
+    final singleDate = decoded['date'];
+    if (singleDate is String && singleDate.isNotEmpty) {
+      final rates = <String, double>{};
+      for (final e in rawRates.entries) {
+        final v = e.value;
+        if (e.key is String && v is num && v > 0) rates[e.key as String] = v.toDouble();
+      }
+      if (rates.isNotEmpty) out[singleDate] = rates;
+      return out;
+    }
+    for (final dayEntry in rawRates.entries) {
+      final day = dayEntry.key;
+      final dayMap = dayEntry.value;
+      if (day is! String || dayMap is! Map) continue;
+      final rates = <String, double>{};
+      for (final e in dayMap.entries) {
+        final v = e.value;
+        if (e.key is String && v is num && v > 0) rates[e.key as String] = v.toDouble();
+      }
+      if (rates.isNotEmpty) out[day] = rates;
+    }
+    return out;
+  }
+
   /// Downloads the last 90 days (or only today's file when [daily]) and stores them. Returns days stored.
+  /// Falls back to Frankfurter's ECB mirror if ecb.europa.eu fails TLS verification (e.g. BoringSSL on Windows).
   Future<int> refresh({bool daily = false}) async {
-    final res = await _client.get(Uri.parse(daily ? dailyUrl : last90Url));
-    if (res.statusCode != 200) throw Exception('ECB rates: HTTP ${res.statusCode}');
-    final days = parse(res.body);
+    Map<String, Map<String, double>> days;
+    try {
+      final res = await _client.get(Uri.parse(daily ? dailyUrl : last90Url));
+      if (res.statusCode != 200) throw Exception('ECB rates: HTTP ${res.statusCode}');
+      days = parse(res.body);
+    } catch (_) {
+      final fallbackUri = daily
+          ? Uri.parse(frankfurterLatestUrl)
+          : Uri.parse(frankfurterRangeUrl(DateTime.now().subtract(const Duration(days: 90))));
+      final res = await _client.get(fallbackUri);
+      if (res.statusCode != 200) throw Exception('ECB rates fallback: HTTP ${res.statusCode}');
+      days = parseFrankfurter(res.body);
+    }
     await db.batch((b) {
       for (final MapEntry(key: day, value: rates) in days.entries) {
         for (final MapEntry(key: cur, value: rate) in rates.entries) {

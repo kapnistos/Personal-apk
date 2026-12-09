@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../apps/weather/weather_service.dart';
 import 'db/database.dart';
+import 'format.dart';
 import 'sync/sync_service.dart';
 
 enum TempUnit { celsius, fahrenheit }
 
 /// The raw key for Me → AI assistance. "off" hides every AI button, the AI tab and Home's ask bar.
 const aiEnabledKey = 'ai.enabled';
+
+/// The raw key for hiding all formatted monetary amounts across the app.
+const hideAmountsKey = 'privacy.hideAmounts';
 
 /// Whether AI help shows anywhere, for code that has no [BuildContext] (the app list). Widgets read
 /// [AppSettings.aiEnabled] instead, so they redraw when it changes.
@@ -38,11 +42,18 @@ class AppSettings extends ChangeNotifier {
   /// Whether AI help is switched on (Me → AI assistance). On unless the owner turned it off.
   bool get aiEnabled => _raw[aiEnabledKey] != 'off';
 
+  /// Whether monetary amounts across Wallet and Home are masked as `••••`.
+  bool get hideAmounts => _raw[hideAmountsKey] == 'on';
+
+  /// Persists [hideAmounts] and updates the global formatter immediately.
+  Future<void> setHideAmounts(bool value) => setRaw(hideAmountsKey, value ? 'on' : 'off');
+
   /// Saves a small value. Pass [quiet] for caches nobody needs to redraw for.
   Future<void> setRaw(String key, String value, {bool quiet = false}) async {
     if (_raw[key] == value) return;
     _raw[key] = value;
     if (key == aiEnabledKey) aiFeaturesOn = value != 'off';
+    if (key == hideAmountsKey) hideMoneyAmounts = value == 'on';
     if (!quiet) notifyListeners();
     await _db.writeSetting(key, value);
   }
@@ -51,6 +62,7 @@ class AppSettings extends ChangeNotifier {
     final s = await _db.readSettings();
     _raw = Map.of(s);
     aiFeaturesOn = s[aiEnabledKey] != 'off';
+    hideMoneyAmounts = s[hideAmountsKey] == 'on';
     themeMode = ThemeMode.values.asNameMap()[s['themeMode']] ?? ThemeMode.system;
     tempUnit = TempUnit.values.asNameMap()[s['tempUnit']] ?? TempUnit.celsius;
     currency = s['currency'] ?? 'EUR';

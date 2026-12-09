@@ -85,8 +85,9 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
   }
 
   /// Real offers first: this week's folder deals from PrijsProfeet move each item to the chain where it is on offer
-  /// cheapest. Whatever no chain has on offer goes to the AI's guess, or stays at its usual shop.
-  Future<void> _bestPrices(List<ShoppingItem> items) async {
+  /// cheapest. Whatever no chain has on offer goes to the AI's guess, or stays at its usual shop. Pull to refresh
+  /// passes [askAi] false: it updates the offers and prices only, and Ask Claude stays a tap on the message.
+  Future<void> _bestPrices(List<ShoppingItem> items, {bool askAi = true}) async {
     final open = items.where((i) => !i.done).toList();
     if (open.isEmpty || _checking) return;
     final db = context.db;
@@ -106,6 +107,12 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     if (deals == null && shelf == null) {
       // No connection to either, or both are down: the AI check still works.
       if (mounted) setState(() => _checking = false);
+      if (!askAi) {
+        messenger
+          ..removeCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('Could not reach the price sites. Check your connection.')));
+        return;
+      }
       await _askClaude(items);
       return;
     }
@@ -134,7 +141,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     });
     final priced = open.length - rest.length;
     final ai = AiSetup(settings);
-    if (rest.isNotEmpty && await ai.apiReady()) {
+    if (askAi && rest.isNotEmpty && await ai.apiReady()) {
       await _askClaude(rest, offersFound: priced);
       return;
     }
@@ -391,150 +398,155 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
               const SizedBox(width: 4),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
-            children: [
-              ContentWidth(
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-                    child: Row(
+          // Pull down to check this week's offers and prices again, the same as Best prices without the AI.
+          body: RefreshIndicator(
+            onRefresh: () => _bestPrices(items, askAi: false),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
+              children: [
+                ContentWidth(
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _input,
+                              focusNode: _focus,
+                              textCapitalization: TextCapitalization.sentences,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _add(),
+                              decoration: const InputDecoration(
+                                hintText: 'pasta, deodorant, 2x toilet paper',
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                              ),
+                            ),
+                          ),
+                          IconButton.filled(onPressed: _add, icon: const Icon(Icons.add_rounded)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ContentWidth(
+                  // Full width, so the toggle lines up with the list's left edge and Best prices sits on the right
+                  // (ContentWidth centres whatever is narrower than the page).
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _input,
-                            focusNode: _focus,
-                            textCapitalization: TextCapitalization.sentences,
-                            textInputAction: TextInputAction.done,
-                            onSubmitted: (_) => _add(),
-                            decoration: const InputDecoration(
-                              hintText: 'pasta, deodorant, 2x toilet paper',
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              filled: false,
+                        PillToggle<bool>(
+                          dense: true,
+                          options: const [(true, 'By shop'), (false, 'By aisle')],
+                          value: _byShop,
+                          onChanged: (v) => setState(() => _byShop = v),
+                        ),
+                        if (open.isNotEmpty)
+                          TextButton.icon(
+                            onPressed: _checking ? null : () => _bestPrices(items),
+                            icon: _checking
+                                ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                : const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                            label: const Text('Best prices'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                if (items.isEmpty)
+                  const EmptyState(
+                    icon: Icons.shopping_basket_outlined,
+                    title: 'Nothing to buy',
+                    message:
+                        'Type everything in one go, separated by commas. Ember puts each item under the shop '
+                        'where it is usually cheapest, and you can ask Claude to check.',
+                  ),
+                for (final k in keys)
+                  ContentWidth(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                            child: Row(
+                              children: [
+                                if (_byShop)
+                                  CircleAvatar(radius: 6, backgroundColor: storeColor(k))
+                                else
+                                  Icon(categoryIcon(k), size: 18, color: p.muted),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    k,
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.muted),
+                                  ),
+                                ),
+                                Text(
+                                  '${groups[k]!.length}',
+                                  style: TextStyle(color: p.muted, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                          GroupCard(
+                            indent: 64,
+                            children: [
+                              for (final i in groups[k]!) _ItemTile(item: i, byShop: _byShop, onEdit: () => _edit(i)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                // Both sources ask for a visible credit wherever their prices show.
+                ...() {
+                  final saved = savedOffers(context.settings);
+                  final shown = [
+                    for (final i in open)
+                      if (saved[i.name.trim().toLowerCase()] case final o? when o.store == i.store && !_ended(o)) o,
+                  ];
+                  return [
+                    for (final (on, label, site) in [
+                      (true, PrijsProfeet.credit, PrijsProfeet.site),
+                      (false, ShelfPrices.credit, ShelfPrices.site),
+                    ])
+                      if (shown.any((o) => o.onOffer == on))
+                        ContentWidth(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: () => launchUrl(Uri.parse(site), mode: LaunchMode.externalApplication),
+                              child: Text(label, style: TextStyle(color: p.muted, fontSize: 13)),
                             ),
                           ),
                         ),
-                        IconButton.filled(onPressed: _add, icon: const Icon(Icons.add_rounded)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              ContentWidth(
-                // Full width, so the toggle lines up with the list's left edge and Best prices sits on the right
-                // (ContentWidth centres whatever is narrower than the page).
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      PillToggle<bool>(
-                        dense: true,
-                        options: const [(true, 'By shop'), (false, 'By aisle')],
-                        value: _byShop,
-                        onChanged: (v) => setState(() => _byShop = v),
+                  ];
+                }(),
+                if (bought.isNotEmpty)
+                  ContentWidth(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: GroupSection(
+                        title: 'In the basket · ${bought.length}',
+                        trailing: TextButton(onPressed: db.clearBoughtShopping, child: const Text('Clear')),
+                        indent: 64,
+                        children: [for (final i in bought) _ItemTile(item: i, byShop: _byShop, onEdit: () => _edit(i))],
                       ),
-                      if (open.isNotEmpty)
-                        TextButton.icon(
-                          onPressed: _checking ? null : () => _bestPrices(items),
-                          icon: _checking
-                              ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-                          label: const Text('Best prices'),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              if (items.isEmpty)
-                const EmptyState(
-                  icon: Icons.shopping_basket_outlined,
-                  title: 'Nothing to buy',
-                  message:
-                      'Type everything in one go, separated by commas. Ember puts each item under the shop '
-                      'where it is usually cheapest, and you can ask Claude to check.',
-                ),
-              for (final k in keys)
-                ContentWidth(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-                          child: Row(
-                            children: [
-                              if (_byShop)
-                                CircleAvatar(radius: 6, backgroundColor: storeColor(k))
-                              else
-                                Icon(categoryIcon(k), size: 18, color: p.muted),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  k,
-                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.muted),
-                                ),
-                              ),
-                              Text(
-                                '${groups[k]!.length}',
-                                style: TextStyle(color: p.muted, fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ),
-                        ),
-                        GroupCard(
-                          indent: 64,
-                          children: [
-                            for (final i in groups[k]!) _ItemTile(item: i, byShop: _byShop, onEdit: () => _edit(i)),
-                          ],
-                        ),
-                      ],
                     ),
                   ),
-                ),
-              // Both sources ask for a visible credit wherever their prices show.
-              ...() {
-                final saved = savedOffers(context.settings);
-                final shown = [
-                  for (final i in open)
-                    if (saved[i.name.trim().toLowerCase()] case final o? when o.store == i.store && !_ended(o)) o,
-                ];
-                return [
-                  for (final (on, label, site) in [
-                    (true, PrijsProfeet.credit, PrijsProfeet.site),
-                    (false, ShelfPrices.credit, ShelfPrices.site),
-                  ])
-                    if (shown.any((o) => o.onOffer == on))
-                      ContentWidth(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton(
-                            onPressed: () => launchUrl(Uri.parse(site), mode: LaunchMode.externalApplication),
-                            child: Text(label, style: TextStyle(color: p.muted, fontSize: 13)),
-                          ),
-                        ),
-                      ),
-                ];
-              }(),
-              if (bought.isNotEmpty)
-                ContentWidth(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: GroupSection(
-                      title: 'In the basket · ${bought.length}',
-                      trailing: TextButton(onPressed: db.clearBoughtShopping, child: const Text('Clear')),
-                      indent: 64,
-                      children: [for (final i in bought) _ItemTile(item: i, byShop: _byShop, onEdit: () => _edit(i))],
-                    ),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         );
       },
