@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../core/format.dart';
+import '../../core/load_banner.dart' show HttpStatusError;
 import '../../core/settings.dart';
 import 'shelf_prices.dart';
 
@@ -57,9 +58,8 @@ class PrijsProfeet {
   void close() => _client.close();
 }
 
-class OfferError implements Exception {
-  const OfferError(this.status);
-  final int status;
+class OfferError extends HttpStatusError {
+  const OfferError(super.status);
   @override
   String toString() => status == 429 ? 'Too many price checks at once; try again in a minute' : 'Offers: HTTP $status';
 }
@@ -283,8 +283,15 @@ Map<String, Offer> savedOffers(AppSettings s) {
   }
 }
 
-Future<void> saveOffers(AppSettings s, Map<String, Offer> offers) =>
-    s.setRaw(offersKey, jsonEncode({for (final e in offers.entries) e.key: e.value.toJson()}));
+/// When prices were last checked, shown when a new check fails.
+const offersAtKey = 'shopping.offersAt';
+
+DateTime? offersCheckedAt(AppSettings s) => DateTime.tryParse(s.raw(offersAtKey) ?? '');
+
+Future<void> saveOffers(AppSettings s, Map<String, Offer> offers, {DateTime? now}) async {
+  await s.setRaw(offersKey, jsonEncode({for (final e in offers.entries) e.key: e.value.toJson()}));
+  await s.setRaw(offersAtKey, (now ?? DateTime.now()).toIso8601String(), quiet: true);
+}
 
 /// Asks for the offers of several items at once, a few at a time to stay well inside the free limit. Throws the first
 /// error only when every request failed (no connection, say), so one odd item never spoils the rest.
