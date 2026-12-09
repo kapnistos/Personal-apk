@@ -315,7 +315,7 @@ class _BackupPageState extends State<BackupPage> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
-      final bytes = utf8.encode(await backupJson(db));
+      final bytes = utf8.encode(await backupJson(db, withFiles: true));
       final where = await FilePicker.saveFile(
         dialogTitle: 'Export Ember data',
         fileName: backupFileName(),
