@@ -126,7 +126,8 @@ class _HoldingPageState extends State<HoldingPage> {
       padding: EdgeInsets.fromLTRB(16, 4, 16, 32 + MediaQuery.paddingOf(context).bottom),
       children: [
         ContentWidth(
-          child: Padding(
+          child: Container(
+            width: double.infinity,
             padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

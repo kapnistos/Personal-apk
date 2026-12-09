@@ -128,6 +128,7 @@ class _BarsPainter extends CustomPainter {
         text: TextSpan(
           text: labels[i],
           style: TextStyle(
+            fontFamily: 'Inter',
             fontSize: 11,
             color: i == selected ? selectedText : text,
             fontWeight: i == selected ? FontWeight.w600 : FontWeight.w400,

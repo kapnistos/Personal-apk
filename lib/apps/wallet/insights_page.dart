@@ -400,7 +400,7 @@ class _CumulativePainter extends CustomPainter {
       final t = TextPainter(
         text: TextSpan(
           text: s,
-          style: TextStyle(fontSize: 10.5, color: text),
+          style: TextStyle(fontSize: 10.5, color: text, fontFamily: 'Inter'),
         ),
         textDirection: TextDirection.ltr,
       )..layout();

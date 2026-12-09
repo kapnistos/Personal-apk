@@ -501,7 +501,10 @@ class ValueLinePainter extends CustomPainter {
     canvas.drawLine(Offset(0, py(hi)), Offset(size.width, py(hi)), gridPaint);
     canvas.drawLine(Offset(0, size.height - bottom), Offset(size.width, size.height - bottom), gridPaint);
     final tp = TextPainter(
-      text: TextSpan(text: format(hi.round()), style: label.copyWith(fontSize: 11)),
+      text: TextSpan(
+        text: format(hi.round()),
+        style: label.copyWith(fontSize: 11, fontFamily: 'Inter'),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(size.width - tp.width, py(hi) - tp.height - 1));
