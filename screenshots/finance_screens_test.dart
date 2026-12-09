@@ -6,8 +6,11 @@ import 'package:hub/apps/wallet/account_page.dart';
 import 'package:hub/apps/wallet/connections_page.dart';
 import 'package:hub/apps/wallet/holding_page.dart';
 import 'package:hub/apps/wallet/insights_page.dart';
+import 'package:hub/apps/wallet/monthly_report_page.dart';
 import 'package:hub/apps/wallet/net_worth_page.dart';
 import 'package:hub/apps/wallet/planner_page.dart';
+import 'package:hub/apps/wallet/splits_page.dart';
+import 'package:hub/apps/wallet/subscriptions_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/edition.dart';
@@ -32,6 +35,9 @@ void main() {
     'connections': () => ConnectionsPage(secrets: FinanceSecrets(keys)),
     'wallet-banner': () => const WalletPage(),
     'insights': () => const InsightsPage(),
+    'monthly-report': () => const MonthlyReportPage(),
+    'shared': () => const SplitsPage(),
+    'recurring': () => const SubscriptionsPage(),
     'planner': () => const PlannerPage(),
     'net-worth': () => const NetWorthPage(),
     'account': () => const AccountPage(accountId: 1),
