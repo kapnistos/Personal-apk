@@ -229,6 +229,25 @@ class Reminders {
     } while (_again);
   }
 
+  /// Shows an alert now, or at the end of quiet hours when it is inside them. Does nothing where
+  /// notifications are not available.
+  Future<void> showNow(int id, String title, String body, {String payload = 'wallet'}) async {
+    if (!_ready) return;
+    final db = _db;
+    final quiet = db == null ? null : AutomationSettings(await db.readSettings()).quiet;
+    final now = DateTime.now();
+    final at = afterQuietHours(now, quiet);
+    try {
+      if (at.isAfter(now)) {
+        await _schedule(id, at, title, body, payload: payload, quiet: true);
+      } else {
+        await _plugin.show(id: id, title: title, body: body, notificationDetails: _automationDetails, payload: payload);
+      }
+    } catch (e) {
+      debugPrint('Could not show alert: $e');
+    }
+  }
+
   Future<void> _schedule(
     int id,
     DateTime at,
