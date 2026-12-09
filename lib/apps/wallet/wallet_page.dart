@@ -13,6 +13,7 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../ai/ask_agent.dart';
+import 'account_page.dart';
 import 'accounts_page.dart';
 import 'analysis_page.dart';
 import 'bank_import.dart';
@@ -21,6 +22,7 @@ import 'goals_page.dart';
 import 'insights.dart';
 import 'investing_page.dart';
 import 'month_bar.dart' show pickMonth;
+import 'net_worth_page.dart';
 import 'pace_card.dart';
 import 'savings_page.dart';
 import 'transactions_page.dart';
@@ -688,6 +690,9 @@ class _AccountsList extends StatelessWidget {
                     )
                   : Column(
                       children: [
+                        // Tapping the total opens net worth over time.
+                        NetWorthRow(currency: currency),
+                        const Divider(height: 1),
                         for (var i = 0; i < accounts.length; i++) ...[
                           if (i > 0) const Divider(indent: 76),
                           StreamBuilder<List<Entry>>(
