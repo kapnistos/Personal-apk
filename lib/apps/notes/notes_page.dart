@@ -93,7 +93,9 @@ class NotesPage extends StatefulWidget {
 
 class _NotesPageState extends State<NotesPage> {
   String _query = '';
-  late Stream<List<Note>> _stream;
+  // Made once, and again only when the search changes. Not in didChangeDependencies: that runs on every settings
+  // write (this page reads its sort and view from settings), which would query the notes again each time.
+  late Stream<List<Note>> _stream = context.db.watchNotes(query: _query);
   final _search = TextEditingController();
   NoteSort? _sort;
   bool? _list;
@@ -105,12 +107,6 @@ class _NotesPageState extends State<NotesPage> {
   void dispose() {
     _search.dispose();
     super.dispose();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _stream = context.db.watchNotes(query: _query);
   }
 
   void _setQuery(String q) => setState(() {
@@ -131,7 +127,7 @@ class _NotesPageState extends State<NotesPage> {
             onPressed: () {
               final v = !listView;
               setState(() => _list = v);
-              context.settings.setRaw('notes.view', v ? 'list' : 'grid');
+              context.settings.setRaw('notes.view', v ? 'list' : 'grid', quiet: true);
             },
           ),
           PopupMenuButton<NoteSort>(
@@ -139,7 +135,7 @@ class _NotesPageState extends State<NotesPage> {
             icon: const Icon(Icons.sort_rounded),
             onSelected: (v) {
               setState(() => _sort = v);
-              context.settings.setRaw('notes.sort', v.name);
+              context.settings.setRaw('notes.sort', v.name, quiet: true);
             },
             itemBuilder: (_) => [
               for (final v in NoteSort.values)
@@ -218,26 +214,42 @@ class _NotesPageState extends State<NotesPage> {
                 return LayoutBuilder(
                   builder: (context, c) {
                     final cols = listView ? 1 : (c.maxWidth.clamp(0, 960) / 290).floor().clamp(2, 3);
-                    return ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
-                      children: [
-                        if (_query.isNotEmpty)
-                          ContentWidth(
-                            maxWidth: 960,
-                            child: _GroupLabel('${notes.length} ${notes.length == 1 ? 'note' : 'notes'} found'),
+                    // As a list, every note is its own row, built only when it scrolls into view. The grid keeps
+                    // its columns in one piece so they stay balanced.
+                    Widget notesOf(List<Note> list) => cols == 1
+                        ? SliverList.builder(
+                            itemCount: list.length,
+                            itemBuilder: (context, i) => ContentWidth(
+                              maxWidth: 960,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: NoteCard(note: list[i]),
+                              ),
+                            ),
+                          )
+                        : SliverToBoxAdapter(
+                            child: ContentWidth(
+                              maxWidth: 960,
+                              child: _Masonry(columns: cols, notes: list),
+                            ),
+                          );
+                    Widget label(Widget child) => SliverToBoxAdapter(child: ContentWidth(maxWidth: 960, child: child));
+                    return CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
+                          sliver: SliverMainAxisGroup(
+                            slivers: [
+                              if (_query.isNotEmpty)
+                                label(_GroupLabel('${notes.length} ${notes.length == 1 ? 'note' : 'notes'} found')),
+                              if (pinned.isNotEmpty) ...[
+                                label(_GroupLabel('Pinned', count: pinned.length)),
+                                notesOf(pinned),
+                                if (others.isNotEmpty) label(_GroupLabel('Others', count: others.length)),
+                              ],
+                              notesOf(others),
+                            ],
                           ),
-                        if (pinned.isNotEmpty) ...[
-                          ContentWidth(maxWidth: 960, child: _GroupLabel('Pinned', count: pinned.length)),
-                          ContentWidth(
-                            maxWidth: 960,
-                            child: _Masonry(columns: cols, notes: pinned),
-                          ),
-                          if (others.isNotEmpty)
-                            ContentWidth(maxWidth: 960, child: _GroupLabel('Others', count: others.length)),
-                        ],
-                        ContentWidth(
-                          maxWidth: 960,
-                          child: _Masonry(columns: cols, notes: others),
                         ),
                       ],
                     );
@@ -631,6 +643,10 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _changed();
   }
 
+  /// The words the page was last drawn with, so a tap that only moves the cursor doesn't redraw it.
+  late String _shownTitle = _title.text;
+  late String _shownBody = _body.text;
+
   void _changed() {
     // Controllers also report cursor and selection moves; only a change in the words needs a save.
     if (_title.text != _savedTitle || _body.text != _savedBody) {
@@ -638,6 +654,11 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _debounce?.cancel();
       _debounce = Timer(const Duration(milliseconds: 600), _save);
     }
+    // Redraw (word and checklist counts) only when the words changed. Every tap in a note moves the cursor, and
+    // redrawing the whole page for each one made long notes feel slow.
+    if (_title.text == _shownTitle && _body.text == _shownBody) return;
+    _shownTitle = _title.text;
+    _shownBody = _body.text;
     setState(() {});
   }
 
