@@ -72,7 +72,7 @@ class EcbRates {
   /// Downloads the last 90 days (or only today's file when [daily]) and stores them. Returns days stored.
   /// Falls back to Frankfurter's ECB mirror if ecb.europa.eu fails TLS verification (e.g. BoringSSL on Windows).
   Future<int> refresh({bool daily = false}) async {
-    final Map<String, Map<String, double>> days;
+    Map<String, Map<String, double>> days;
     try {
       final res = await _client.get(Uri.parse(daily ? dailyUrl : last90Url));
       if (res.statusCode != 200) throw Exception('ECB rates: HTTP ${res.statusCode}');
