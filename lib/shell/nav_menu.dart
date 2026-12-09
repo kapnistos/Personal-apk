@@ -7,6 +7,7 @@ import '../apps/registry.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../core/astryx.dart';
 import '../core/db/database.dart';
+import '../core/ember_mascot.dart';
 import '../core/mini_app.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
@@ -47,8 +48,8 @@ class AstryxSideNav extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
-        width: collapsed ? 76 : 248,
-        color: p.background,
+        width: collapsed ? 76 : 264,
+        color: p.surface,
         child: SafeArea(
           right: false,
           child: LayoutBuilder(
@@ -91,7 +92,7 @@ class AstryxMobileDrawer extends StatelessWidget {
     final width = math.min(300.0, MediaQuery.sizeOf(context).width * 0.84);
     return Drawer(
       width: width,
-      backgroundColor: p.background,
+      backgroundColor: p.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.horizontal(right: Radius.circular(18)),
@@ -250,10 +251,7 @@ class _NavMenuBody extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         child: Column(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset('assets/icon/mark.png', width: 32, height: 32),
-            ),
+            const EmberMascot(size: 34),
             const SizedBox(height: 8),
             IconButton(
               tooltip: 'Expand menu',
@@ -266,13 +264,10 @@ class _NavMenuBody extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 14, 8, 10),
+      padding: const EdgeInsets.fromLTRB(14, 16, 8, 10),
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.asset('assets/icon/mark.png', width: 28, height: 28),
-          ),
+          const EmberMascot(size: 30),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -281,9 +276,9 @@ class _NavMenuBody extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: display,
-                fontSize: 20,
-                fontWeight: FontWeight.w500,
-                letterSpacing: -0.3,
+                fontSize: 19,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.2,
                 color: p.ink,
               ),
             ),
@@ -333,19 +328,19 @@ class _NavMenuBody extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Press(
         child: Material(
           color: p.surface,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             onTap: () => _openPage(context, const SearchPage()),
             child: Container(
-              height: 38,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: p.line),
               ),
               child: Row(

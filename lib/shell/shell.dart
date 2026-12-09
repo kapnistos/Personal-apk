@@ -357,23 +357,35 @@ class _FloatingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(navBarHeight / 2);
+    final p = Palette.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: navBarMargin),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: frostedGlass(context),
-                borderRadius: radius,
-                border: Border.fromBorderSide(frostedEdge(context)),
+        child: Container(
+          decoration: BoxDecoration(
+            color: p.surface.withValues(alpha: dark ? 0.94 : 0.96),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: chromeBorder),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.34 : 0.06),
+                blurRadius: 20,
+                offset: const Offset(0, 4),
               ),
-              child: child,
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: child,
+              ),
             ),
           ),
         ),

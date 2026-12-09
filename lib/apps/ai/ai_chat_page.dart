@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/ember_mascot.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -589,17 +590,27 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                       ),
                       const SizedBox(width: 10),
                     ],
-                    Text('AI', style: Theme.of(context).textTheme.headlineMedium),
-                    const SizedBox(width: 12),
+                    const EmberMascot(size: 28),
+                    const SizedBox(width: 8),
+                    Text('Ember', style: Theme.of(context).textTheme.headlineMedium),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Align(
                         alignment: Alignment.centerRight,
                         child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    if (MediaQuery.sizeOf(context).width >= 380) ...[
+                      const SizedBox(width: 6),
+                      AiRoundButton(
+                        icon: settings.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        tooltip: settings.hideAmounts ? 'Show amounts' : 'Hide amounts',
+                        onTap: () => settings.setHideAmounts(!settings.hideAmounts),
+                      ),
+                    ],
+                    const SizedBox(width: 6),
                     AiRoundButton(icon: Icons.history_rounded, tooltip: 'History', onTap: _openHistory),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
                   ],
                 ),
@@ -874,10 +885,10 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 4, 4, 4),
+      padding: const EdgeInsets.fromLTRB(18, 4, 5, 4),
       decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(14),
+        color: p.raised,
+        borderRadius: BorderRadius.circular(999),
         border: Border.all(color: p.line),
       ),
       child: Row(
@@ -948,7 +959,7 @@ class _Empty extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppGlyph(icon: agent ? Icons.support_agent_rounded : Icons.chat_bubble_rounded, color: aiColor, size: 52),
+          Center(child: EmberMascot(size: agent ? 58 : 52, showLabel: true)),
           const SizedBox(height: 16),
           Text(agent ? 'Ask Ember' : 'Ask anything', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 6),
@@ -1052,10 +1063,21 @@ class _Bubble extends StatelessWidget {
           if (turn.text.isNotEmpty)
             Container(
               constraints: const BoxConstraints(maxWidth: 560),
-              padding: mine ? const EdgeInsets.symmetric(horizontal: 16, vertical: 11) : EdgeInsets.zero,
-              decoration: mine ? BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(14)) : null,
+              padding: note
+                  ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4)
+                  : const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              decoration: note
+                  ? null
+                  : BoxDecoration(
+                      color: mine
+                          ? (Theme.of(context).brightness == Brightness.dark
+                                ? const Color(0xFF23272D)
+                                : const Color(0xFFE8EAEE))
+                          : p.raised,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
               child: answer
-                  ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.raised))
+                  ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.surface))
                   : SelectableText(turn.text, style: style),
             ),
           if (turn.blocks.isNotEmpty)
@@ -1238,14 +1260,22 @@ class _ActionCard extends StatelessWidget {
               AiPill(label: action.verb, filled: true, color: danger ? p.danger : null, onTap: onAdd),
             ],
           );
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       constraints: const BoxConstraints(maxWidth: 560),
       margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: danger && state == null ? Color.alphaBlend(p.danger.withValues(alpha: 0.07), p.surface) : p.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: danger && state == null ? Border.all(color: p.danger.withValues(alpha: 0.35)) : null,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: danger && state == null ? p.danger.withValues(alpha: 0.35) : p.line),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.24 : 0.05),
+            blurRadius: 18,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: LayoutBuilder(
         builder: (context, box) {

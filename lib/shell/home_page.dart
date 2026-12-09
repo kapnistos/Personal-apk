@@ -110,17 +110,17 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _topRow(BuildContext context, String name) {
+  Widget _topRow(BuildContext context, String name, bool hidden) {
     final p = Palette.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 720;
     return Row(
       children: [
         if (!wide && Shell.hasMenu(context)) ...[
           _RoundButton(icon: Icons.menu_rounded, tooltip: 'Menu', onTap: () => Shell.openMenu(context)),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
         ],
         _RoundButton(icon: Icons.tune_rounded, tooltip: 'Edit home', onTap: _startEditing),
-        const SizedBox(width: 10),
+        const SizedBox(width: 6),
         Expanded(
           child: Semantics(
             button: true,
@@ -132,23 +132,23 @@ class _HomePageState extends State<HomePage> {
               child: Pressable(
                 scale: 0.98,
                 child: Container(
-                  height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     color: p.surface,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(999),
                     border: Border.all(color: p.line),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.search_rounded, color: p.muted, size: 22),
-                      const SizedBox(width: 10),
+                      Icon(Icons.search_rounded, color: p.muted, size: 20),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Search',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.muted, fontSize: 16.5),
+                          style: TextStyle(color: p.muted, fontSize: 15.5),
                         ),
                       ),
                       if (wide)
@@ -163,7 +163,16 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 6),
+        _RoundButton(
+          icon: hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+          tooltip: hidden ? 'Show amounts' : 'Hide amounts',
+          onTap: () {
+            HapticFeedback.selectionClick();
+            context.settings.setHideAmounts(!hidden);
+          },
+        ),
+        const SizedBox(width: 6),
         Semantics(
           button: true,
           label: 'Me and settings',
@@ -175,11 +184,11 @@ class _HomePageState extends State<HomePage> {
                 clipBehavior: Clip.none,
                 children: [
                   CircleAvatar(
-                    radius: 24,
+                    radius: 22,
                     backgroundColor: Color.alphaBlend(p.accent.withValues(alpha: 0.16), p.background),
                     child: Text(
                       name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                      style: TextStyle(fontFamily: display, color: p.accent, fontWeight: FontWeight.w500, fontSize: 22),
+                      style: TextStyle(fontFamily: display, color: p.accent, fontWeight: FontWeight.w600, fontSize: 19),
                     ),
                   ),
                   // Sync with your own computer has failed a few times in a row: Me > Sync says why.
@@ -214,7 +223,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _header(BuildContext context, String name, bool greet) {
+  Widget _header(BuildContext context, String name, bool greet, bool hidden) {
     final p = Palette.of(context);
     if (_editing) {
       // Add and Done sit in the bar at the bottom, so they stay in reach while you scroll.
@@ -246,7 +255,7 @@ class _HomePageState extends State<HomePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _topRow(context, name),
+          _topRow(context, name, hidden),
           if (greet) ...[
             const SizedBox(height: 18),
             // Home stays open for hours, so the date and the hello follow the clock.
@@ -326,9 +335,9 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   ContentWidth(
                     maxWidth: 960,
-                    child: SettingSelector<(String, bool)>(
-                      select: (s) => (s.name, s.raw(homeGreetingKey) != 'off'),
-                      builder: (context, v) => _header(context, v.$1, v.$2),
+                    child: SettingSelector<(String, bool, bool)>(
+                      select: (s) => (s.name, s.raw(homeGreetingKey) != 'off', s.hideAmounts),
+                      builder: (context, v) => _header(context, v.$1, v.$2, v.$3),
                     ),
                   ),
                   AnimatedSize(
@@ -436,8 +445,8 @@ class _RoundButton extends StatelessWidget {
           onTap: onTap,
           child: Pressable(
             child: Container(
-              width: 48,
-              height: 48,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 color: p.surface,
                 shape: BoxShape.circle,
