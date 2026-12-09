@@ -10,10 +10,12 @@ import '../reminders.dart';
 import 'forecast.dart'
     show BudgetAlert, budgetAlertLevel, categoryBudgetsKey, mergeCategoryBudgets, parseCategoryBudgets;
 import 'planner.dart';
+import 'subscription_insights.dart' show parseTrials, subscriptionGids, trialEndsById, trialsKey;
 import 'transfers.dart' show normalizeEntryDescription;
 
 /// Money alerts, in the spirit of a bank app's push messages: a large payment, an account running low,
-/// a bill due tomorrow, a budget at 80% or over, a recurring payment that changed its price.
+/// a bill due tomorrow, a budget at 80% or over, a recurring payment that changed its price, a free
+/// trial about to end (two days before and on the day, under the bills switch).
 ///
 /// They are worked out after each finance sync (and when the Plan ahead screen asks), kept in a short
 /// in-app list and, the first time each one appears, shown as a notification.
@@ -30,7 +32,7 @@ const moneyAlertsSeenKey = 'money.alerts.seen';
 const moneyAlertsLogMax = 100;
 const _seenMax = 600;
 
-enum MoneyAlertKind { large, low, bill, budget, change }
+enum MoneyAlertKind { large, low, bill, budget, change, trial }
 
 class MoneyAlertSettings {
   const MoneyAlertSettings({
@@ -192,6 +194,7 @@ List<MoneyAlert> evaluateMoneyAlerts({
   required DateTime now,
   String currency = 'EUR',
   List<UpcomingPayment>? upcoming,
+  Map<int, DateTime> trialEnds = const {},
 }) {
   final today = dateOnly(now);
   String m(int c) => money(c, currency);
@@ -246,6 +249,28 @@ List<MoneyAlert> evaluateMoneyAlerts({
           kind: MoneyAlertKind.bill,
           title: 'Due tomorrow',
           text: '${u.name}, ${m(u.amountCents)}${u.account.isEmpty ? '' : ' from ${u.account}'}',
+        ),
+      );
+    }
+  }
+
+  if (settings.bills && trialEnds.isNotEmpty) {
+    for (final s in subs) {
+      final end = trialEnds[s.id];
+      if (end == null || !s.active) continue;
+      final left = daysBetween(today, dateOnly(end));
+      // Checks run after each sync, not at a set hour, so "two days before" also covers the day after.
+      if (left < 0 || left > 2) continue;
+      final day = '${end.year}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}';
+      out.add(
+        MoneyAlert(
+          id: '${left == 0 ? 'trial0' : 'trial2'}:${s.id}:$day',
+          time: now,
+          kind: MoneyAlertKind.trial,
+          title: left == 0 ? 'Free trial ends today' : 'Free trial ends ${left == 1 ? 'tomorrow' : 'in 2 days'}',
+          text: left == 0
+              ? '${s.name} starts charging ${m(s.amountCents)}. Cancel today if you do not want it.'
+              : '${s.name} will charge ${m(s.amountCents)} after the trial. Cancel before then if you do not want it.',
         ),
       );
     }
@@ -385,6 +410,8 @@ Future<List<MoneyAlert>> checkMoneyAlerts(AppDatabase db, {DateTime? now, bool n
   final subs = await db.select(db.subscriptions).get();
   final budgetRows = await db.select(db.budgets).get();
   final budgets = mergeCategoryBudgets(parseCategoryBudgets(raw[categoryBudgetsKey]), budgetRows);
+  final trials = parseTrials(raw[trialsKey]);
+  final gids = trials.isEmpty ? const <int, String>{} : await subscriptionGids(db);
   final candidates = evaluateMoneyAlerts(
     settings: settings,
     accounts: accounts,
@@ -393,6 +420,7 @@ Future<List<MoneyAlert>> checkMoneyAlerts(AppDatabase db, {DateTime? now, bool n
     budgets: budgets,
     now: n,
     currency: raw['currency'] ?? 'EUR',
+    trialEnds: trialEndsById(subs, gids, trials),
   );
   final firstRun = raw[moneyAlertsSeenKey] == null;
   final update = applyAlerts(parseAlertLog(raw[moneyAlertsLogKey]), parseSeen(raw[moneyAlertsSeenKey]), candidates);

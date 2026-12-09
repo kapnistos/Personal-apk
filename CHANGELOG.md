@@ -7,6 +7,16 @@ Builds are numbered by the CI run. Notable changes, newest first.
 ### Muse-style Ember design system
 - **Clean airy palette & floating pill dock**: adopted the Ember design canvas light (`#FFFFFF` / `#F4F5F7` / `#1A63FF`) and dark (`#0E1012` / `#181B1F` / `#2A6BF2`) tokens, Inter tabular typography, `22px` cards, `28px` bottom sheets, floating `999px` pill bottom dock, and the new Ember mascot emblem across Chat and the navigation rail.
 
+### Wallet: monthly report, shared expenses, a better Recurring
+- **Monthly report** (Wallet → ⋯): what came in and went out, savings rate against last month and your usual,
+  six months of in and out, where it went, top places, budgets kept, net worth and investing, and a plain-text
+  summary to share. Hide amounts keeps it private.
+- **Shared expenses**: split any expense equally, by amount or by percentage, see who owes you and what you owe,
+  settle up in full or in part (optionally booking the money back as income). Splits sync between your devices.
+- **Recurring** now shows fixed costs per month and per year, a category chart, what renews soon, price rises,
+  items not seen in your bank lately (mark them stopped), repeating payments not kept yet, and free trials with an
+  alert two days before they end.
+
 ### Wallet: insights, plan ahead, account pages and investing performance
 - **Insights** (new quick action): this month against last month as a running line, a category donut, a calendar
   of daily spending, spending by weekday, top merchants, biggest purchases, and a "Worth a look" list of anything

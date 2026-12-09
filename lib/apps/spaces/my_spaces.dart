@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+
 import '../../shell/shell.dart' show aboveBar;
 
 import '../../core/db/database.dart';
@@ -8,6 +9,7 @@ import '../../core/mini_app.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'space_page.dart';
 
@@ -72,8 +74,8 @@ class SpacesPage extends StatelessWidget {
           label: const Text('New space'),
         ),
       ),
-      body: StreamBuilder<List<Space>>(
-        stream: context.db.watchSpaces(),
+      body: WatchBuilder<List<Space>>(
+        watch: context.db.watchSpaces,
         builder: (context, snap) {
           final spaces = (snap.data ?? const <Space>[]).where(spaceShown).toList();
           return ListView(

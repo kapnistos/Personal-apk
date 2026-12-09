@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../calendar/calendar_model.dart' show monthGridStart;
 import '../wallet/month_bar.dart';
@@ -58,8 +59,9 @@ class _WorkLogCardState extends State<WorkLogCard> {
     // The year, plus the grid's spill-over days and this week (which may cross New Year).
     final from = [yearStart, start, weekStart].reduce((a, b) => a.isBefore(b) ? a : b);
     final to = [yearEnd, addDays(start, 42), weekEnd].reduce((a, b) => a.isAfter(b) ? a : b);
-    return StreamBuilder<List<WorkDay>>(
-      stream: db.watchWorkDays(from, to),
+    return WatchBuilder<List<WorkDay>>(
+      watch: () => db.watchWorkDays(from, to),
+      args: (from, to),
       builder: (context, snap) {
         final all = snap.data ?? const <WorkDay>[];
         final byDay = {for (final d in all) d.day: d};
@@ -485,7 +487,11 @@ class _WeekRow extends StatelessWidget {
     }
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.line)),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.line),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

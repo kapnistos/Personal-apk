@@ -6,6 +6,7 @@ import '../apps/spaces/space_page.dart';
 import '../core/db/database.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
+import '../core/watch_builder.dart';
 import '../core/widgets.dart';
 import 'me_page.dart';
 import 'search_page.dart';
@@ -129,7 +130,10 @@ class AppsPage extends StatelessWidget {
                 const SizedBox(height: 20),
                 Padding(
                   padding: const EdgeInsets.only(left: 4, bottom: 8),
-                  child: Text('Apps', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted)),
+                  child: Text(
+                    'Apps',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
+                  ),
                 ),
                 Material(
                   color: p.raised,
@@ -153,10 +157,13 @@ class AppsPage extends StatelessWidget {
                 const SizedBox(height: 22),
                 Padding(
                   padding: const EdgeInsets.only(left: 4, bottom: 8),
-                  child: Text('Spaces', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted)),
+                  child: Text(
+                    'Spaces',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
+                  ),
                 ),
-                StreamBuilder<List<Space>>(
-                  stream: context.db.watchSpaces(),
+                WatchBuilder<List<Space>>(
+                  watch: context.db.watchSpaces,
                   builder: (context, snap) {
                     final spaces = (snap.data ?? const <Space>[]).where(spaceShown).toList();
                     return Material(
@@ -171,9 +178,9 @@ class AppsPage extends StatelessWidget {
                               icon: mySpaceIcon(s.icon),
                               title: s.name,
                               subtitle: builtInSpaces.contains(s.name) ? 'Built-in space' : 'Your space',
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute(builder: (_) => SpacePage(spaceId: s.id)),
-                              ),
+                              onTap: () =>
+                                  Navigator.of(context)
+                                      .push(MaterialPageRoute(builder: (_) => SpacePage(spaceId: s.id))),
                             ),
                             div,
                           ],

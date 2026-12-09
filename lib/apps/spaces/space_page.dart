@@ -2,7 +2,9 @@ import 'package:drift/drift.dart' show Value, Variable;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -13,6 +15,7 @@ import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../calendar/calendar_model.dart';
 import '../calendar/calendar_page.dart' show EventRow;
@@ -24,23 +27,36 @@ import 'space_model.dart';
 import 'work_log.dart';
 
 /// Opens a space by its fixed id (seed-job, seed-lab, seed-uni) or by name.
-class SpaceLauncher extends StatelessWidget {
+class SpaceLauncher extends StatefulWidget {
   const SpaceLauncher({super.key, required this.gid, required this.fallbackName});
   final String gid;
   final String fallbackName;
 
   @override
-  Widget build(BuildContext context) {
+  State<SpaceLauncher> createState() => _SpaceLauncherState();
+}
+
+class _SpaceLauncherState extends State<SpaceLauncher> {
+  // Looked up once, so a rebuild (theme, text size) does not query again and flash the loading bar.
+  late final Future<Space?> _space = _find();
+
+  Future<Space?> _find() async {
     final db = context.db;
+    final gid = widget.gid, fallbackName = widget.fallbackName;
+
+    final row = await db
+        .customSelect('SELECT id FROM spaces WHERE gid = ?', variables: [Variable.withString(gid)])
+        .getSingleOrNull();
+    final spaces = await db.watchSpaces().first;
+    final id = row?.read<int>('id');
+    return spaces.where((s) => s.id == id).firstOrNull ?? spaces.where((s) => s.name == fallbackName).firstOrNull;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fallbackName = widget.fallbackName;
     return FutureBuilder<Space?>(
-      future: () async {
-        final row = await db
-            .customSelect('SELECT id FROM spaces WHERE gid = ?', variables: [Variable.withString(gid)])
-            .getSingleOrNull();
-        final spaces = await db.watchSpaces().first;
-        final id = row?.read<int>('id');
-        return spaces.where((s) => s.id == id).firstOrNull ?? spaces.where((s) => s.name == fallbackName).firstOrNull;
-      }(),
+      future: _space,
       builder: (context, snap) {
         // Keep a back button while the space loads, so the page is never a dead end.
         if (snap.connectionState != ConnectionState.done) return Scaffold(appBar: HubBar(title: Text(fallbackName)));
@@ -71,8 +87,8 @@ class SpacePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final db = context.db;
-    return StreamBuilder<List<Space>>(
-      stream: db.watchSpaces(),
+    return WatchBuilder<List<Space>>(
+      watch: db.watchSpaces,
       builder: (context, snap) {
         final space = (snap.data ?? const <Space>[]).where((s) => s.id == spaceId).firstOrNull;
         if (space == null) return Scaffold(appBar: HubBar()); // Deleted elsewhere: still a way back.
@@ -314,12 +330,13 @@ class _UpcomingDates extends StatelessWidget {
     final p = Palette.of(context);
     final today = dateOnly(DateTime.now());
     final to = addDays(today, 366);
-    return StreamBuilder<List<Calendar>>(
-      stream: db.watchCalendars(),
+    return WatchBuilder<List<Calendar>>(
+      watch: db.watchCalendars,
       builder: (context, cSnap) {
         final cals = {for (final c in cSnap.data ?? const <Calendar>[]) c.id: c};
-        return StreamBuilder<List<Event>>(
-          stream: db.watchEventsBetween(today, to),
+        return WatchBuilder<List<Event>>(
+          watch: () => db.watchEventsBetween(today, to),
+          args: (today, to),
           builder: (context, snap) {
             final occ = expand(
               (snap.data ?? const []).where((e) => e.calendarId == space.calendarId).toList(),
@@ -420,12 +437,13 @@ class _MeetingsState extends State<_Meetings> {
     final now = DateTime.now();
     final today = dateOnly(now);
     final to = addDays(today, 14);
-    return StreamBuilder<List<Calendar>>(
-      stream: db.watchCalendars(),
+    return WatchBuilder<List<Calendar>>(
+      watch: db.watchCalendars,
       builder: (context, cSnap) {
         final cals = {for (final c in cSnap.data ?? const <Calendar>[]) c.id: c};
-        return StreamBuilder<List<Event>>(
-          stream: db.watchEventsBetween(today, to),
+        return WatchBuilder<List<Event>>(
+          watch: () => db.watchEventsBetween(today, to),
+          args: (today, to),
           builder: (context, snap) {
             final occ = expand(
               (snap.data ?? const []).where((e) => e.calendarId == space.calendarId).toList(),
@@ -522,8 +540,9 @@ class _PlanState extends State<_Plan> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final color = Color(widget.space.color);
-    return StreamBuilder<List<Todo>>(
-      stream: context.db.watchSpaceTodos(widget.space.id),
+    return WatchBuilder<List<Todo>>(
+      watch: () => context.db.watchSpaceTodos(widget.space.id),
+      args: widget.space.id,
       builder: (context, snap) {
         final all = snap.data ?? const <Todo>[];
         final open = all.where((t) => !t.done).toList();
@@ -616,8 +635,9 @@ class _SavedState extends State<_Saved> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final db = context.db;
-    return StreamBuilder<List<SpaceItem>>(
-      stream: db.watchSpaceItems(space.id),
+    return WatchBuilder<List<SpaceItem>>(
+      watch: () => db.watchSpaceItems(space.id),
+      args: space.id,
       builder: (context, snap) {
         final items = snap.data ?? const <SpaceItem>[];
         if (items.any((i) => i.id == widget.showItemId)) _scrollToShown();
