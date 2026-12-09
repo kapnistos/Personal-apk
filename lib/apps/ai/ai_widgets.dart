@@ -202,7 +202,10 @@ class AiLabel extends StatelessWidget {
 /// A model's answer as styled text: **bold**, *italic*, `code`, headings, lists and code blocks become
 /// type instead of stray symbols. One span tree, so the whole answer stays selectable and copyable.
 TextSpan aiMarkdown(String text, {required TextStyle base, required Color codeBackground}) {
-  final mono = base.copyWith(fontFamily: 'monospace', fontSize: (base.fontSize ?? 16) * 0.88);
+  final mono = base.copyWith(
+    fontSize: (base.fontSize ?? 16) * 0.9,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
   final spans = <InlineSpan>[];
   final lines = text.replaceAll('\r\n', '\n').split('\n');
   var inCode = false;

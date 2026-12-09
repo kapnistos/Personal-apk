@@ -3,10 +3,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+
+import '../../shell/shell.dart' show aboveBar;
+
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/db/database.dart';
+import '../../core/drafts.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
@@ -78,12 +82,14 @@ class SpacePage extends StatelessWidget {
         final color = Color(space.color);
         final words = SpaceWords.of(space.icon);
         return Scaffold(
-          floatingActionButton: FloatingActionButton(
-            tooltip: 'Add',
-            backgroundColor: color,
-            foregroundColor: Colors.white,
-            onPressed: () => _addMenu(context, space, words),
-            child: const Icon(Icons.add_rounded),
+          floatingActionButton: aboveBar(
+            FloatingActionButton(
+              tooltip: 'Add',
+              backgroundColor: color,
+              foregroundColor: Colors.white,
+              onPressed: () => _addMenu(context, space, words),
+              child: const Icon(Icons.add_rounded),
+            ),
           ),
           body: RefreshIndicator(
             onRefresh: () => _refresh(context, space),
@@ -111,7 +117,7 @@ class SpacePage extends StatelessWidget {
                         child: Press(
                           child: ListTile(
                             leading: Icon(Icons.biotech_rounded, color: color),
-                            title: const Text('Research', style: TextStyle(fontFamily: serif, fontSize: 17)),
+                            title: const Text('Research', style: TextStyle(fontFamily: display, fontSize: 17)),
                             subtitle: const Text('Plan, testing plan, results, annealing, papers, notes, next steps'),
                             trailing: const Icon(Icons.chevron_right_rounded),
                             onTap: () =>
@@ -241,7 +247,7 @@ class SpacePage extends StatelessWidget {
   }
 }
 
-/// The top of a space: a dark cover with the name in the serif, the next important date in one sentence, and a
+/// The top of a space: a dark cover with the name set large, the next important date in one sentence, and a
 /// few counts as chips. It replaces the plain title bar and carries its own back button.
 class _SpaceCover extends StatelessWidget {
   const _SpaceCover({required this.space, required this.words});
@@ -322,7 +328,7 @@ class _SpaceCover extends StatelessWidget {
                       Text(
                         space.name,
                         style: const TextStyle(
-                          fontFamily: serif,
+                          fontFamily: display,
                           fontSize: 34,
                           height: 1.1,
                           letterSpacing: -0.3,
@@ -348,7 +354,7 @@ class _SpaceCover extends StatelessWidget {
                                   TextSpan(text: ', ${DateFormat('EEE d MMM').format(next.start)}.'),
                                 ],
                               ),
-                        style: const TextStyle(fontFamily: serif, fontSize: 18, height: 1.35, color: _soft),
+                        style: const TextStyle(fontFamily: display, fontSize: 18, height: 1.35, color: _soft),
                       ),
                       const SizedBox(height: 16),
                       Wrap(
@@ -890,29 +896,165 @@ Future<void> pickSpaceFile(BuildContext context, Space space) async {
   );
 }
 
-Future<void> editSpaceItem(BuildContext context, Space space, {SpaceItem? item, required String kind}) async {
-  final db = context.db;
-  final title = TextEditingController(text: item?.title ?? '');
-  final body = TextEditingController(text: item?.body ?? '');
-  final url = TextEditingController(text: item?.url ?? '');
-  final ok = await showModalBottomSheet<bool>(
+Future<void> editSpaceItem(BuildContext context, Space space, {SpaceItem? item, required String kind}) {
+  final hub = Hub.of(context);
+  return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (sheet) => Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(sheet).bottom),
+    builder: (_) => Hub(
+      db: hub.db,
+      settings: hub.settings,
+      child: _SpaceItemSheet(space: space, item: item, kind: kind),
+    ),
+  );
+}
+
+/// A saved note or link. An existing one saves when the sheet is swiped away or the app goes to the
+/// background; a new one is kept as a draft instead, and offered back the next time one is started.
+class _SpaceItemSheet extends StatefulWidget {
+  const _SpaceItemSheet({required this.space, required this.item, required this.kind});
+  final Space space;
+  final SpaceItem? item;
+  final String kind;
+
+  @override
+  State<_SpaceItemSheet> createState() => _SpaceItemSheetState();
+}
+
+class _SpaceItemSheetState extends State<_SpaceItemSheet> with WidgetsBindingObserver {
+  static const _draft = Draft('draft.spaceItem');
+
+  late final _title = TextEditingController(text: widget.item?.title ?? '');
+  late final _body = TextEditingController(text: widget.item?.body ?? '');
+  late final _url = TextEditingController(text: widget.item?.url ?? '');
+  late AppDatabase _db;
+  late AppSettings _settings;
+
+  /// Set once Save has dealt with the item, so closing the sheet does nothing more.
+  bool _done = false;
+
+  /// What an existing item holds in the database now: as opened, or as last kept when the app went away.
+  late String _stored;
+
+  String get kind => widget.kind;
+
+  String _words() => [_title.text.trim(), _body.text.trim(), _url.text.trim()].join('|');
+
+  bool get _hasText => _title.text.trim().isNotEmpty || _body.text.trim().isNotEmpty || _url.text.trim().isNotEmpty;
+
+  /// A link needs its address and a note needs some words; anything less is not worth saving.
+  bool get _valid => switch (kind) {
+    'link' => _url.text.trim().isNotEmpty,
+    'note' => _title.text.trim().isNotEmpty || _body.text.trim().isNotEmpty,
+    _ => true,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _stored = _words();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.item == null) WidgetsBinding.instance.addPostFrameCallback((_) => _offerDraft());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _db = context.db;
+    _settings = context.settings;
+  }
+
+  /// The phone may close the app while it is in the background, so what was typed is kept as it leaves.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) _keep();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Swiped down or tapped outside: keep what was typed rather than losing it.
+    _keep();
+    _title.dispose();
+    _body.dispose();
+    _url.dispose();
+    super.dispose();
+  }
+
+  void _keep() {
+    if (_done) return;
+    if (widget.item != null) {
+      if (!_valid || _words() == _stored) return;
+      _stored = _words();
+      _write();
+    } else if (_hasText) {
+      _draft.write(_settings, {
+        'space': widget.space.id,
+        'kind': kind,
+        'title': _title.text,
+        'body': _body.text,
+        'url': _url.text,
+      });
+    }
+  }
+
+  /// Offers back a note or link started earlier in this space and never saved.
+  Future<void> _offerDraft() async {
+    final d = _draft.read(_settings);
+    if (d == null || d['space'] != widget.space.id || d['kind'] != kind || !mounted) return;
+    final restore = await askRestoreDraft(context, kind == 'link' ? 'link' : 'note');
+    if (restore == null) return;
+    // Either way it is answered: a restored draft lives in the sheet now and is kept again if it is left.
+    _draft.clear(_settings);
+    if (!restore || !mounted) return;
+    _title.text = d['title'] as String? ?? '';
+    _body.text = d['body'] as String? ?? '';
+    _url.text = d['url'] as String? ?? '';
+  }
+
+  Future<int> _write() {
+    final item = widget.item;
+    return _db.saveSpaceItem(
+      SpaceItemsCompanion(
+        id: item == null ? const Value.absent() : Value(item.id),
+        spaceId: Value(widget.space.id),
+        kind: Value(kind),
+        title: Value(_title.text.trim()),
+        body: Value(_body.text.trim()),
+        url: Value(kind == 'file' ? (item?.url ?? '') : _url.text.trim()),
+        pinned: Value(item?.pinned ?? false),
+        createdAt: item == null ? const Value.absent() : Value(item.createdAt),
+      ),
+    );
+  }
+
+  void _save() {
+    if (_valid) {
+      _done = true;
+      _write();
+      if (widget.item == null) _draft.clear(_settings);
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             item == null ? (kind == 'link' ? 'Save a link' : 'Save a note') : 'Edit',
-            style: Theme.of(sheet).textTheme.titleLarge,
+            style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 12),
           if (kind == 'link') ...[
             TextField(
-              controller: url,
+              controller: _url,
               autofocus: item == null,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(labelText: 'Link', hintText: 'https://'),
@@ -920,7 +1062,7 @@ Future<void> editSpaceItem(BuildContext context, Space space, {SpaceItem? item, 
             const SizedBox(height: 10),
           ],
           TextField(
-            controller: title,
+            controller: _title,
             autofocus: item == null && kind != 'link',
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(labelText: kind == 'link' ? 'Name (optional)' : 'Title'),
@@ -928,7 +1070,7 @@ Future<void> editSpaceItem(BuildContext context, Space space, {SpaceItem? item, 
           if (kind != 'link') ...[
             const SizedBox(height: 10),
             TextField(
-              controller: body,
+              controller: _body,
               minLines: 4,
               maxLines: 12,
               textCapitalization: TextCapitalization.sentences,
@@ -938,25 +1080,10 @@ Future<void> editSpaceItem(BuildContext context, Space space, {SpaceItem? item, 
           const SizedBox(height: 14),
           Align(
             alignment: Alignment.centerRight,
-            child: FilledButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('Save')),
+            child: FilledButton(onPressed: _save, child: const Text('Save')),
           ),
         ],
       ),
-    ),
-  );
-  if (ok != true) return;
-  if (kind == 'link' && url.text.trim().isEmpty) return;
-  if (kind == 'note' && title.text.trim().isEmpty && body.text.trim().isEmpty) return;
-  await db.saveSpaceItem(
-    SpaceItemsCompanion(
-      id: item == null ? const Value.absent() : Value(item.id),
-      spaceId: Value(space.id),
-      kind: Value(kind),
-      title: Value(title.text.trim()),
-      body: Value(body.text.trim()),
-      url: Value(kind == 'file' ? (item?.url ?? '') : url.text.trim()),
-      pinned: Value(item?.pinned ?? false),
-      createdAt: item == null ? const Value.absent() : Value(item.createdAt),
-    ),
-  );
+    );
+  }
 }

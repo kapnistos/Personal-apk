@@ -10,6 +10,7 @@ import 'ai_usage_sheet.dart';
 import 'ai_widgets.dart';
 import 'chat_memory.dart';
 import 'claude_plan_box.dart';
+import 'mastra_agent_box.dart';
 
 /// Opens AI settings: how answers come, the key, the model.
 Future<void> showAiSettings(BuildContext context) {
@@ -93,6 +94,18 @@ class AiSettingsSheet extends StatelessWidget {
                           selected: ai.model.id == m.id,
                           onTap: () => settings.setRaw(AiSettings.model, m.id),
                         ),
+                  ],
+                  AiCheckRow(
+                    title: 'Ember agent (my computer)',
+                    subtitle:
+                        'Your own agent, on the computer that keeps your data. It reads everything and proposes '
+                        'changes you tap to add.',
+                    selected: billing == AiSettings.mastra,
+                    onTap: () => setBilling(AiSettings.mastra),
+                  ),
+                  if (billing == AiSettings.mastra) ...[
+                    const SizedBox(height: 12),
+                    const MastraAgentBox(),
                   ],
                   const AiLabel('Chat'),
                   AiCheckRow(

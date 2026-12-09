@@ -346,10 +346,7 @@ void main() {
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
-      Finder nav(String label) => find.ancestor(
-        of: find.descendant(of: find.byType(NavigationBar), matching: find.text(label)),
-        matching: find.byType(NavigationDestination),
-      );
+      Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
       expect(nav('AI'), findsOneWidget);
       final settings = tester.element(find.byType(NavigationBar)).findAncestorWidgetOfExactType<HubApp>()!.settings;
       await tester.runAsync(() => settings.setRaw(aiEnabledKey, 'off'));

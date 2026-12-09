@@ -18,10 +18,7 @@ void main() {
   }
 
   int selected(WidgetTester tester) => tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
-  Finder nav(String label) => find.ancestor(
-    of: find.descendant(of: find.byType(NavigationBar), matching: find.text(label)),
-    matching: find.byType(NavigationDestination),
-  );
+  Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
 
   void phone(WidgetTester tester) {
     tester.view.physicalSize = const Size(1080, 2424);

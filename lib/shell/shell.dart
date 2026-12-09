@@ -139,10 +139,12 @@ class Shell extends StatefulWidget {
   const Shell({super.key});
 
   /// Whether a mobile drawer menu is attached in this ancestor scope.
-  static bool hasMenu(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>() != null;
+  static bool hasMenu(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_ShellScope>() != null;
 
   /// Opens the mobile navigation drawer when present.
-  static void openMenu(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.openMenu();
+  static void openMenu(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_ShellScope>()?.openMenu();
 
   @override
   State<Shell> createState() => _ShellState();
@@ -158,7 +160,6 @@ class _ShellScope extends InheritedWidget {
 
 class _ShellState extends State<Shell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
-
   /// The open tab, by [ShellTab] id.
   int _tab = ShellTab.home;
   List<int> _order = [ShellTab.home, ...defaultTabs];
@@ -271,7 +272,12 @@ class _ShellState extends State<Shell> {
   Widget _rail(BuildContext context, Widget body) => Scaffold(
     body: Row(
       children: [
-        AstryxSideNav(order: _order, activeTab: _tab, onSelect: select, onCustomize: _customize),
+        AstryxSideNav(
+          order: _order,
+          activeTab: _tab,
+          onSelect: select,
+          onCustomize: _customize,
+        ),
         VerticalDivider(width: 1, color: Palette.of(context).line),
         Expanded(child: body),
       ],
@@ -289,43 +295,45 @@ class _ShellState extends State<Shell> {
         onCustomize: _customize,
         hostContext: context,
       ),
-      // Pages run on under the bar: it floats as a pill of frosted glass, and the page fades out around it.
+      // Pages run on under the bar; it blurs what passes beneath and fades it out above its top edge.
       extendBody: true,
       body: body,
       // Holding the bar opens the tab picker.
-      bottomNavigationBar: _FloatingBar(
+      bottomNavigationBar: GestureDetector(
         onLongPress: _customize,
-        tabs: _order.length,
-        child: NavigationBar(
-          selectedIndex: _order.indexOf(_tab),
-          onDestinationSelected: select,
-          backgroundColor: Colors.transparent,
-          height: floatingBarHeight,
-          // Icons only, as in the pill: each label is still there for screen readers.
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
-          indicatorColor: Color.alphaBlend(
-            Palette.of(context).accent.withValues(alpha: 0.16),
-            Palette.of(context).background,
+        child: _FloatingBar(
+          child: NavigationBar(
+            selectedIndex: _order.indexOf(_tab),
+            onDestinationSelected: select,
+            backgroundColor: Colors.transparent,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            destinations: [
+              for (final t in _order.map(tabSpec))
+                NavigationDestination(
+                  // No tooltip: labels always show, and holding the bar opens the tab picker instead.
+                  tooltip: '',
+                  icon: Icon(t.icon),
+                  selectedIcon: Icon(t.selectedIcon),
+                  label: t.label,
+                ),
+            ],
           ),
-          indicatorShape: const StadiumBorder(),
-          destinations: [
-            for (final t in _order.map(tabSpec))
-              NavigationDestination(
-                // No tooltip: holding the bar opens the tab picker instead.
-                tooltip: '',
-                icon: Icon(t.icon),
-                selectedIcon: Icon(t.selectedIcon, color: Palette.of(context).accent),
-                label: t.label,
-              ),
-          ],
         ),
       ),
     ),
   );
 }
 
-/// How far the fog above the bottom bar reaches up into the page.
-const navFogHeight = 18.0;
+/// How tall the floating tab bar is, and how far its pill sits off the bottom edge.
+const navBarHeight = 64.0;
+const navBarMargin = 10.0;
+
+/// How far up a page's own floating button lifts, so it clears the bar the page runs under.
+const navBarLift = navBarHeight + navBarMargin + 6;
+
+/// Lifts a page's floating button clear of the floating bar. Null stays null.
+Widget? aboveBar(Widget? button) =>
+    button == null ? null : Padding(padding: const EdgeInsets.only(bottom: navBarLift), child: button);
 
 /// The see-through glass the bottom bar is made of, and Home's ask bar with it.
 Color frostedGlass(BuildContext context) {
@@ -341,77 +349,34 @@ const frostedBlur = 22.0;
 BorderSide frostedEdge(BuildContext context) =>
     BorderSide(color: Palette.of(context).line.withValues(alpha: 0.6), width: 0.5);
 
-/// How tall the floating tab pill is, and how much room each tab gets in it.
-const floatingBarHeight = 60.0;
-const floatingTabWidth = 64.0;
-
-/// The gap between the pill and the bottom of the screen (above the system bar).
-const floatingBarGap = 12.0;
-
-/// The tab bar as a floating pill of frosted glass, centred above the bottom edge. A soft fog above and around
-/// it lets scrolling content fade out instead of being cut off; taps beside the pill reach the page.
+/// The bottom bar as a rounded pane of frosted glass that floats above the page: the page runs on
+/// beneath it, blurred, and the pill's own edge is the only boundary.
 class _FloatingBar extends StatelessWidget {
-  const _FloatingBar({required this.child, required this.tabs, required this.onLongPress});
+  const _FloatingBar({required this.child});
   final Widget child;
-  final int tabs;
-  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final glass = frostedGlass(context);
-    final safe = MediaQuery.paddingOf(context).bottom;
-    final width = tabs * floatingTabWidth + 12;
-    final radius = BorderRadius.circular(floatingBarHeight / 2);
-    return SizedBox(
-      height: navFogHeight + floatingBarHeight + floatingBarGap + safe,
-      child: Stack(
-        children: [
-          // Taps pass straight through the fog to the page.
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [p.background.withValues(alpha: 0), p.background.withValues(alpha: 0.86)],
-                    stops: const [0, 0.55],
-                  ),
-                ),
+    final radius = BorderRadius.circular(navBarHeight / 2);
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: navBarMargin),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: frostedGlass(context),
+                borderRadius: radius,
+                border: Border.fromBorderSide(frostedEdge(context)),
               ),
+              child: child,
             ),
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: floatingBarGap + safe,
-            child: Center(
-              child: GestureDetector(
-                onLongPress: onLongPress,
-                child: ClipRRect(
-                  borderRadius: radius,
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: frostedBlur, sigmaY: frostedBlur),
-                    child: Container(
-                      key: const ValueKey('floating-tab-bar'),
-                      width: width,
-                      height: floatingBarHeight,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      decoration: BoxDecoration(
-                        color: glass,
-                        borderRadius: radius,
-                        border: Border.fromBorderSide(frostedEdge(context)),
-                      ),
-                      // The bar reads the safe area itself; the pill already sits above it.
-                      child: MediaQuery.removePadding(context: context, removeBottom: true, child: child),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

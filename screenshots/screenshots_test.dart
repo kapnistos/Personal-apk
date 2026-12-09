@@ -49,11 +49,6 @@ Future<void> loadFonts() async {
     inter.addFont(Future.value(ByteData.sublistView(File('assets/fonts/Inter-$w.otf').readAsBytesSync())));
   }
   await inter.load();
-  final serif = FontLoader('Source Serif');
-  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
-    serif.addFont(Future.value(ByteData.sublistView(File('assets/fonts/SourceSerif4-$w.ttf').readAsBytesSync())));
-  }
-  await serif.load();
   final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? '/opt/flutter';
   final icons = FontLoader('MaterialIcons')
     ..addFont(

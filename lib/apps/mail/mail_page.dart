@@ -1,5 +1,6 @@
 import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -81,10 +82,12 @@ class _MailPageState extends State<MailPage> {
           ),
           floatingActionButton: (accounts?.isEmpty ?? true)
               ? null
-              : FloatingActionButton.extended(
-                  onPressed: () => openCompose(context, accounts!),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Write'),
+              : aboveBar(
+                  FloatingActionButton.extended(
+                    onPressed: () => openCompose(context, accounts!),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Write'),
+                  ),
                 ),
           body: accounts == null
               ? const SizedBox.shrink()

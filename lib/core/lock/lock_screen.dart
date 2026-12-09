@@ -271,7 +271,7 @@ class _PinEntryState extends State<PinEntry> with SingleTickerProviderStateMixin
                       Text(
                         widget.title,
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontFamily: serif, fontSize: 26, fontWeight: FontWeight.w500, color: p.ink),
+                        style: TextStyle(fontFamily: display, fontSize: 26, fontWeight: FontWeight.w500, color: p.ink),
                       ),
                       const SizedBox(height: 6),
                       Text(

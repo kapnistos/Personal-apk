@@ -327,7 +327,7 @@ class _Amount extends StatelessWidget {
     final p = Palette.of(context);
     final m = RegExp(r'^(.*?)([.,]\d{2})(\D*)$').firstMatch(text);
     final style = TextStyle(
-      fontFamily: serif,
+      fontFamily: display,
       fontSize: 56,
       fontWeight: FontWeight.w400,
       letterSpacing: -1.5,
@@ -729,7 +729,7 @@ class WalletSection extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(fontFamily: serif, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4, color: p.ink),
+                  style: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4, color: p.ink),
                 ),
               ),
               ?trailing,

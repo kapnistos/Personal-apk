@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:path_provider/path_provider.dart';
 
@@ -516,10 +517,12 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
           ),
           floatingActionButton: _compareMode
               ? null
-              : FloatingActionButton(
-                  tooltip: 'New test',
-                  onPressed: () => _openEditor(null, rows),
-                  child: const Icon(Icons.add_rounded),
+              : aboveBar(
+                  FloatingActionButton(
+                    tooltip: 'New test',
+                    onPressed: () => _openEditor(null, rows),
+                    child: const Icon(Icons.add_rounded),
+                  ),
                 ),
           body: Column(
             children: [
@@ -690,7 +693,7 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
                             code.isNotEmpty && row.title != code
                                 ? '$code · ${row.title.isEmpty ? 'Untitled' : row.title}'
                                 : (row.title.isEmpty ? 'Untitled test' : row.title),
-                            style: const TextStyle(fontFamily: serif, fontSize: 16.5),
+                            style: const TextStyle(fontFamily: display, fontSize: 16.5),
                           ),
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

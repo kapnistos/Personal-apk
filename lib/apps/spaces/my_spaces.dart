@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import '../../shell/shell.dart' show aboveBar;
 
 import '../../core/db/database.dart';
 import '../../core/edition.dart';
@@ -64,10 +65,12 @@ class SpacesPage extends StatelessWidget {
     final p = Palette.of(context);
     return Scaffold(
       appBar: HubBar(title: const Text('Spaces')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => editSpace(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('New space'),
+      floatingActionButton: aboveBar(
+        FloatingActionButton.extended(
+          onPressed: () => editSpace(context),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('New space'),
+        ),
       ),
       body: StreamBuilder<List<Space>>(
         stream: context.db.watchSpaces(),

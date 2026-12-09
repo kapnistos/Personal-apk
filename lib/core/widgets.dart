@@ -98,7 +98,7 @@ class EmptyState extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 title,
-                style: const TextStyle(fontFamily: serif, fontSize: 21, fontWeight: FontWeight.w500),
+                style: const TextStyle(fontFamily: display, fontSize: 21, fontWeight: FontWeight.w500),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
@@ -164,7 +164,7 @@ class BigAmount extends StatelessWidget {
     final c = color ?? Palette.of(context).ink;
     final m = RegExp(r'^(.*?)([.,]\d{2})(\D*)$').firstMatch(text);
     final style = TextStyle(
-      fontFamily: serif,
+      fontFamily: display,
       fontSize: size,
       fontWeight: FontWeight.w500,
       letterSpacing: -size * 0.02,
