@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
@@ -10,6 +12,7 @@ import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 
 const habitColor = Color(0xFFD9822B);
@@ -106,10 +109,11 @@ class HabitsPage extends StatelessWidget {
           label: const Text('New habit'),
         ),
       ),
-      body: StreamBuilder<List<Habit>>(
-        stream: db.watchHabits(),
-        builder: (context, hSnap) => StreamBuilder<List<HabitCheck>>(
-          stream: db.watchHabitChecks(from),
+      body: WatchBuilder<List<Habit>>(
+        watch: db.watchHabits,
+        builder: (context, hSnap) => WatchBuilder<List<HabitCheck>>(
+          watch: () => db.watchHabitChecks(from),
+          args: from,
           builder: (context, cSnap) {
             final habits = hSnap.data ?? const <Habit>[];
             final byHabit = <int, Set<String>>{};
