@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import '../db/database.dart';
 import '../format.dart';
-import 'fx.dart' show dayKey;
+import 'returns.dart' show snapshotTimeWeightedReturn;
 import 'transfers.dart';
 
 /// Raw AppSettings key storing per-category monthly budgets as a JSON map of `{category: cents}`.
@@ -285,49 +285,9 @@ List<CashFlowForecastMonth> buildCashFlowForecast(
   return out;
 }
 
-/// Computes sub-period Time-Weighted Return (TWR) from [PortfolioSnapshot] history
-/// and external cash flows (`deposit` / `withdrawal`) in [InvestActivityData].
+/// Time-weighted return over the synced days, net of deposits and withdrawals. Kept for the MCP
+/// server and older callers; the one implementation lives in returns.dart.
 ///
 /// Returns `null` when fewer than 2 snapshots exist or no valid sub-period can be formed.
-double? computeTimeWeightedReturn(List<PortfolioSnapshot> snapshots, List<InvestActivityData> activities) {
-  if (snapshots.length < 2) return null;
-
-  final byDay = <String, PortfolioSnapshot>{};
-  for (final s in snapshots) {
-    byDay[s.day] = s;
-  }
-  if (byDay.length < 2) return null;
-
-  final orderedDays = byDay.keys.toList()..sort();
-  final flowsByDay = <String, int>{};
-  for (final a in activities) {
-    if (a.kind != 'deposit' && a.kind != 'withdrawal') continue;
-    final d = dayKey(a.date);
-    flowsByDay[d] = (flowsByDay[d] ?? 0) + a.amountCents;
-  }
-
-  var cumulative = 1.0;
-  var periods = 0;
-  for (var i = 1; i < orderedDays.length; i++) {
-    final prev = byDay[orderedDays[i - 1]]!;
-    final curr = byDay[orderedDays[i]]!;
-    final prevValue = prev.cashCents + prev.investedValueCents;
-    final currValue = curr.cashCents + curr.investedValueCents;
-    if (prevValue <= 0) continue;
-
-    var periodCashFlow = 0;
-    for (final entry in flowsByDay.entries) {
-      if (entry.key.compareTo(prev.day) > 0 && entry.key.compareTo(curr.day) <= 0) {
-        periodCashFlow += entry.value;
-      }
-    }
-
-    final factor = (currValue - periodCashFlow) / prevValue;
-    if (factor <= 0) continue;
-    cumulative *= factor;
-    periods++;
-  }
-
-  if (periods == 0) return null;
-  return cumulative - 1.0;
-}
+double? computeTimeWeightedReturn(List<PortfolioSnapshot> snapshots, List<InvestActivityData> activities) =>
+    snapshotTimeWeightedReturn(snapshots, activities);

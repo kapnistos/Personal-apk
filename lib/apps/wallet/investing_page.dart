@@ -5,13 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/db/database.dart';
-import '../../core/finance/forecast.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'broker_section.dart';
+import 'performance_section.dart';
 import 'savings_page.dart' show confirmDelete;
 
 const holdingKinds = {
@@ -115,7 +115,6 @@ class _InvestingTabState extends State<InvestingTab> {
     final p = Palette.of(context);
     final currency = context.settings.currency;
     final hasBroker = broker != null && !broker.isEmpty;
-    final twr = broker == null ? null : computeTimeWeightedReturn(broker.snapshots, broker.activity);
     return StreamBuilder<List<Holding>>(
       stream: context.db.watchHoldings(),
       builder: (context, snap) {
@@ -162,13 +161,6 @@ class _InvestingTabState extends State<InvestingTab> {
                                   : '${money(gain, currency, signed: true)} (${(gain / invested * 100).toStringAsFixed(1)}%) on ${money(invested, currency)} put in',
                               style: TextStyle(color: Colors.white.withValues(alpha: 0.88)),
                             ),
-                            if (twr != null) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                'Time-weighted return: ${twr >= 0 ? '+' : ''}${(twr * 100).toStringAsFixed(1)}%',
-                                style: TextStyle(color: Colors.white.withValues(alpha: 0.82), fontSize: 13),
-                              ),
-                            ],
                             if (updated != null)
                               Text(
                                 'Prices from ${relativeTime(updated)}',
@@ -253,6 +245,10 @@ class _InvestingTabState extends State<InvestingTab> {
                 ContentWidth(
                   child: BrokerSection(data: broker, currency: currency),
                 ),
+                const SizedBox(height: 12),
+                ContentWidth(
+                  child: PerformanceSection(data: broker, currency: currency),
+                ),
               ],
               const SizedBox(height: 12),
               if (holdings.isEmpty && hasBroker)
@@ -282,8 +278,11 @@ class _InvestingTabState extends State<InvestingTab> {
               const SizedBox(height: 12),
               ContentWidth(
                 child: Text(
-                  'Ember only follows what you enter. It never connects to your broker or moves money. '
-                  'Prices come from Yahoo Finance and can be delayed.',
+                  hasBroker
+                      ? 'Trading 212 is read only: Ember never places orders or moves money. Holdings you add '
+                            'yourself get prices from Yahoo Finance, which can be delayed.'
+                      : 'Ember only follows what you enter. It never moves money. '
+                            'Prices come from Yahoo Finance and can be delayed.',
                   style: TextStyle(color: p.muted, fontSize: 13.5),
                 ),
               ),
