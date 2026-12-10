@@ -10,8 +10,9 @@ class SyncEngine {
 
   static int now() => DateTime.now().millisecondsSinceEpoch;
 
+  /// Runs at every start, so it only writes when the role is another one.
   Future<void> setRole(String role) =>
-      db.customStatement('UPDATE sync_state SET role = ? WHERE id = 1', [role]);
+      db.customStatement('UPDATE sync_state SET role = ? WHERE id = 1 AND role IS NOT ?', [role, role]);
 
   Future<Map<String, int>> state() async {
     final r = await db.customSelect('SELECT last_pull, last_push FROM sync_state WHERE id = 1').getSingle();

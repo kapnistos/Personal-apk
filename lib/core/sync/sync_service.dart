@@ -6,6 +6,7 @@ import 'dart:typed_data' show BytesBuilder;
 
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:http/http.dart' as http;
 
 import '../../apps/ai/claude_code.dart';
@@ -204,7 +205,9 @@ class SyncService {
 
   void _startClient(SyncEngine engine, String url, String token) {
     status.value = 'Waiting for first sync';
-    _timer = Timer.periodic(const Duration(minutes: 2), (_) => syncNow());
+    _timer = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (!_outOfSight) syncNow();
+    });
     _changes = engine.db
         .tableUpdates(
           TableUpdateQuery.onAllTables(engine.db.allTables.where((t) => syncedTables.contains(t.actualTableName))),
@@ -216,6 +219,15 @@ class SyncService {
     _client = (engine, url, token);
     unawaited(syncNow());
   }
+
+  /// Whether this is a phone with Ember in the background, kept running by the AirPods connection, say. Asking
+  /// the server every two minutes then only costs battery: a change here still syncs, and so does coming back.
+  static bool get _outOfSight =>
+      (Platform.isAndroid || Platform.isIOS) &&
+      switch (WidgetsBinding.instance.lifecycleState) {
+        AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached => true,
+        _ => false,
+      };
 
   (SyncEngine, String, String)? _client;
 

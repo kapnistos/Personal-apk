@@ -57,8 +57,6 @@ Future<void> main() async {
     if (!personalEdition) checkImportedApps(db).catchError((_) {}),
   ]);
   runApp(HubApp(db: db, settings: settings));
-  // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
-  settings.watchOwnTransfers();
   // How long until something is on screen, for Me → Usage and errors.
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   unawaited(firstFrame.then((_) => diag.startedIn(launch.elapsed)));
@@ -72,6 +70,8 @@ Future<void> main() async {
 
 /// Work that should not delay the first frame: it starts once the first frame is drawn.
 Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
+  // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
+  settings.watchOwnTransfers();
   // Reading the time zone table takes tens of milliseconds; only reminders and calendar feeds need it.
   tzdata.initializeTimeZones();
   await settings.startSync();

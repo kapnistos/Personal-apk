@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/wallet/wallet_model.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/finance/own_transfers.dart';
+import 'package:hub/core/finance/transfers.dart' show normalizeEntryDescription;
 
 Entry _e(
   int id,
@@ -110,6 +111,14 @@ void main() {
     expect(findOwnTransfers(entries, hints: hints), {1, 2});
     expect(brandKey('ABN AMRO Bank N.V.'), 'abnamro');
     expect(brandKey('Trading 212 UK Ltd'), 'trading212');
+  });
+
+  test('descriptions compare without accents, capitals and punctuation', () {
+    expect(normalizeEntryDescription('  ABN AMRO Bank N.V. '), 'abn amro bank n v');
+    expect(normalizeEntryDescription('Top-Up by *1234'), 'top up by 1234');
+    expect(normalizeEntryDescription('ΜΕΤΑΦΟΡΆ σε ίδιο'), 'μεταφορα σε ιδιο');
+    expect(normalizeEntryDescription('Café *Zoë* €5'), 'café zoë 5');
+    expect(normalizeEntryDescription('--'), '');
   });
 
   test('an IBAN is recognised by the last four digits of an own account', () {

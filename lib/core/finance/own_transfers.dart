@@ -161,6 +161,8 @@ Set<int> findOwnTransfers(List<Entry> entries, {TransferHints hints = const Tran
   final ids = <int>{};
   final pool = <Entry>[];
   final brands = hints.institutions.values.where((b) => b.length >= 3).toSet();
+  // The same shops come back again and again, so each name is looked at once.
+  final brandOf = <String, String>{};
   for (final e in entries) {
     if (e.transferMark == TransferMark.not) continue;
     pool.add(e);
@@ -180,7 +182,7 @@ Set<int> findOwnTransfers(List<Entry> entries, {TransferHints hints = const Tran
     }
     if (who.isNotEmpty && e.account.trim().isNotEmpty) {
       final mine = _brandOf(e, hints);
-      final theirs = brandKey(who);
+      final theirs = brandOf[who] ??= brandKey(who);
       bool hit(String b) => b != mine && (b.length >= 5 ? theirs.startsWith(b) : theirs == b);
       if (theirs.length >= 3 && brands.any(hit)) ids.add(e.id);
     }

@@ -326,7 +326,9 @@ class _ShellState extends State<Shell> {
           index: _order.indexOf(_tab),
           children: [
             for (final t in _order)
-              _visited.contains(t) ? _page(t) : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
+              _visited.contains(t)
+                  ? HubWhenShown(key: ValueKey('tab-$t'), shown: t == _tab, child: _page(t))
+                  : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
           ],
         ),
       ),
