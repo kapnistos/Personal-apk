@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/lists/lists_page.dart';
 import 'package:hub/apps/notes/notes_page.dart';
+import 'package:hub/apps/shopping/shopping_page.dart';
 import 'package:hub/apps/todo/todo_page.dart';
 import 'package:hub/core/settings.dart';
 
@@ -54,6 +55,46 @@ void main() {
       (db) async {
         await tester.pump(const Duration(milliseconds: 300));
         expect(onStage(tester, NotesPage), isTrue);
+      },
+    );
+  });
+
+  testWidgets('Lists lazily mounts tabs and preserves To-do input across switches', (tester) async {
+    await pumpWithDb(
+      tester,
+      (db, s) => Hub(
+        db: db,
+        settings: s,
+        child: const MaterialApp(home: ListsPage()),
+      ),
+      (db) async {
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(TodoPage), findsOneWidget);
+        expect(find.byType(NotesPage), findsNothing);
+        expect(find.byType(ShoppingPage), findsNothing);
+
+        final todoField = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.hintText == 'Add a task',
+        );
+        await tester.enterText(todoField, 'Buy milk tomorrow!');
+        await tester.pump();
+        expect(find.byKey(const ValueKey('quick-Tomorrow')), findsOneWidget);
+        expect(find.byKey(const ValueKey('quick-Important')), findsOneWidget);
+
+        await tester.tap(find.text('Shopping').last);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(ShoppingPage), findsOneWidget);
+        expect(find.byType(NotesPage), findsNothing);
+
+        await tester.tap(find.text('Notes').last);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(NotesPage), findsOneWidget);
+
+        await tester.tap(find.text('To-do').last);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(onStage(tester, TodoPage), isTrue);
+        expect(tester.widget<TextField>(todoField).controller?.text, 'Buy milk tomorrow!');
+        expect(tester.takeException(), isNull);
       },
     );
   });

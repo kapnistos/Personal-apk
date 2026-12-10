@@ -145,111 +145,115 @@ class _TodoPageState extends State<TodoPage> {
                       onChanged: (f) => setState(() => _filter = f),
                     ),
                     Expanded(
-                      // A quick cross-fade when switching filters, so the list does not jump.
-                      child: SwapFade(
-                        scale: 1,
-                        child: KeyedSubtree(
-                          key: ValueKey((_filter, groups.isEmpty && research.isEmpty)),
-                          child: groups.isEmpty && research.isEmpty
-                              ? EmptyState(
-                                  icon: switch (_filter) {
-                                    TodoFilter.done => Icons.history_rounded,
-                                    TodoFilter.important => Icons.star_outline_rounded,
-                                    TodoFilter.today => Icons.wb_sunny_outlined,
-                                    TodoFilter.open => Icons.check_circle_outline_rounded,
-                                  },
-                                  title: switch (_filter) {
-                                    TodoFilter.done => 'Nothing completed yet',
-                                    TodoFilter.important => 'Nothing starred',
-                                    TodoFilter.today => 'Nothing left for today',
-                                    TodoFilter.open => 'All clear',
-                                  },
-                                  message: switch (_filter) {
-                                    TodoFilter.done => 'Finished tasks show up here',
-                                    TodoFilter.important =>
-                                      'Tap the star on a task, or end it with "!" when you add it.',
-                                    TodoFilter.today => 'Enjoy the rest of the day',
-                                    TodoFilter.open => 'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
-                                  },
-                                )
-                              : ContentWidth(
-                                  child: ListView(
-                                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                                    children: [
-                                      LiveColumn(
-                                        children: [
-                                          for (final (label, items) in groups)
-                                            Column(
-                                              key: ValueKey(label),
-                                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                                              children: [
-                                                Padding(
-                                                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                                  child: Row(
-                                                    children: [
-                                                      SectionLabel(label),
-                                                      const SizedBox(width: 6),
-                                                      Text(
-                                                        '${items.length}',
-                                                        style: TextStyle(
-                                                          fontSize: 13,
-                                                          color: Palette.of(context).muted,
+                      // Isolate the task list layer so typing/cursor blinks in _QuickAdd never repaint it.
+                      child: RepaintBoundary(
+                        // A quick cross-fade when switching filters, so the list does not jump.
+                        child: SwapFade(
+                          scale: 1,
+                          child: KeyedSubtree(
+                            key: ValueKey((_filter, groups.isEmpty && research.isEmpty)),
+                            child: groups.isEmpty && research.isEmpty
+                                ? EmptyState(
+                                    icon: switch (_filter) {
+                                      TodoFilter.done => Icons.history_rounded,
+                                      TodoFilter.important => Icons.star_outline_rounded,
+                                      TodoFilter.today => Icons.wb_sunny_outlined,
+                                      TodoFilter.open => Icons.check_circle_outline_rounded,
+                                    },
+                                    title: switch (_filter) {
+                                      TodoFilter.done => 'Nothing completed yet',
+                                      TodoFilter.important => 'Nothing starred',
+                                      TodoFilter.today => 'Nothing left for today',
+                                      TodoFilter.open => 'All clear',
+                                    },
+                                    message: switch (_filter) {
+                                      TodoFilter.done => 'Finished tasks show up here',
+                                      TodoFilter.important =>
+                                        'Tap the star on a task, or end it with "!" when you add it.',
+                                      TodoFilter.today => 'Enjoy the rest of the day',
+                                      TodoFilter.open =>
+                                        'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
+                                    },
+                                  )
+                                : ContentWidth(
+                                    child: ListView(
+                                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                                      children: [
+                                        LiveColumn(
+                                          children: [
+                                            for (final (label, items) in groups)
+                                              Column(
+                                                key: ValueKey(label),
+                                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                                children: [
+                                                  Padding(
+                                                    padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                                                    child: Row(
+                                                      children: [
+                                                        SectionLabel(label),
+                                                        const SizedBox(width: 6),
+                                                        Text(
+                                                          '${items.length}',
+                                                          style: TextStyle(
+                                                            fontSize: 13,
+                                                            color: Palette.of(context).muted,
+                                                          ),
                                                         ),
-                                                      ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  GroupCard(
+                                                    indent: 56,
+                                                    live: true,
+                                                    children: [
+                                                      for (final t in items)
+                                                        TodoTile(
+                                                          key: ValueKey(t.id),
+                                                          todo: t,
+                                                          space: spaces[t.spaceId],
+                                                          dayInHeader: label == 'Today' || label == 'Tomorrow',
+                                                        ),
                                                     ],
                                                   ),
-                                                ),
-                                                GroupCard(
-                                                  indent: 56,
-                                                  live: true,
-                                                  children: [
-                                                    for (final t in items)
-                                                      TodoTile(
-                                                        key: ValueKey(t.id),
-                                                        todo: t,
-                                                        space: spaces[t.spaceId],
-                                                        dayInHeader: label == 'Today' || label == 'Tomorrow',
-                                                      ),
-                                                  ],
-                                                ),
-                                              ],
-                                            ),
-                                          if (research.isNotEmpty)
-                                            Column(
-                                              key: const ValueKey('research'),
-                                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                                              children: [
-                                                Padding(
-                                                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                                  child: Row(
-                                                    children: [
-                                                      const SectionLabel('Research'),
-                                                      const SizedBox(width: 6),
-                                                      Text(
-                                                        '${research.length}',
-                                                        style: TextStyle(
-                                                          fontSize: 13,
-                                                          color: Palette.of(context).muted,
+                                                ],
+                                              ),
+                                            if (research.isNotEmpty)
+                                              Column(
+                                                key: const ValueKey('research'),
+                                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                                children: [
+                                                  Padding(
+                                                    padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                                                    child: Row(
+                                                      children: [
+                                                        const SectionLabel('Research'),
+                                                        const SizedBox(width: 6),
+                                                        Text(
+                                                          '${research.length}',
+                                                          style: TextStyle(
+                                                            fontSize: 13,
+                                                            color: Palette.of(context).muted,
+                                                          ),
                                                         ),
-                                                      ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  GroupCard(
+                                                    indent: 56,
+                                                    live: true,
+                                                    children: [
+                                                      for (final r in research)
+                                                        ResearchStepTile(key: ValueKey(r.id), row: r),
                                                     ],
                                                   ),
-                                                ),
-                                                GroupCard(
-                                                  indent: 56,
-                                                  live: true,
-                                                  children: [
-                                                    for (final r in research)
-                                                      ResearchStepTile(key: ValueKey(r.id), row: r),
-                                                  ],
-                                                ),
-                                              ],
-                                            ),
-                                        ],
-                                      ),
-                                    ],
+                                                ],
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
+                          ),
                         ),
                       ),
                     ),
@@ -827,13 +831,30 @@ class _QuickAdd extends StatefulWidget {
 class _QuickAddState extends State<_QuickAdd> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
-  QuickTask? _preview;
+  final _chips = ValueNotifier<List<(IconData, String)>>(const []);
 
   @override
   void dispose() {
     _controller.dispose();
     _focus.dispose();
+    _chips.dispose();
     super.dispose();
+  }
+
+  void _updatePreview(String raw) {
+    final next = raw.trim().isEmpty ? const <(IconData, String)>[] : quickTaskChips(parseQuickTask(raw));
+    final cur = _chips.value;
+    if (next.length == cur.length) {
+      var same = true;
+      for (var i = 0; i < next.length; i++) {
+        if (next[i] != cur[i]) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
+    _chips.value = next;
   }
 
   Future<void> _submit() async {
@@ -851,88 +872,91 @@ class _QuickAddState extends State<_QuickAdd> {
     if (q.remindAt != null) await Reminders.instance.ensurePermission();
     if (!mounted) return;
     _controller.clear();
-    setState(() => _preview = null);
+    _chips.value = const [];
     _focus.requestFocus();
   }
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final q = _preview;
-    final chips = q == null ? const <(IconData, String)>[] : quickTaskChips(q);
-    return Container(
-      color: p.background,
-      padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.paddingOf(context).bottom),
-      child: ContentWidth(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            MakeRoom(
-              alignment: Alignment.topLeft,
-              child: chips.isEmpty
-                  ? const SizedBox(width: double.infinity)
-                  : Padding(
-                      padding: const EdgeInsets.only(left: 4, bottom: 8),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final (icon, label) in chips)
-                            Container(
-                              key: ValueKey('quick-$label'),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: ShapeDecoration(color: p.raised, shape: const StadiumBorder()),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(icon, size: 14, color: p.muted),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    label,
-                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.ink),
+    return RepaintBoundary(
+      child: Container(
+        color: p.background,
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.paddingOf(context).bottom),
+        child: ContentWidth(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ValueListenableBuilder<List<(IconData, String)>>(
+                valueListenable: _chips,
+                builder: (context, chips, _) => MakeRoom(
+                  alignment: Alignment.topLeft,
+                  child: chips.isEmpty
+                      ? const SizedBox(width: double.infinity)
+                      : Padding(
+                          padding: const EdgeInsets.only(left: 4, bottom: 8),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final (icon, label) in chips)
+                                Container(
+                                  key: ValueKey('quick-$label'),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: ShapeDecoration(color: p.raised, shape: const StadiumBorder()),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(icon, size: 14, color: p.muted),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        label,
+                                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.ink),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                            ),
-                        ],
+                                ),
+                            ],
+                          ),
+                        ),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      focusNode: _focus,
+                      textCapitalization: TextCapitalization.sentences,
+                      textInputAction: TextInputAction.done,
+                      onChanged: _updatePreview,
+                      onSubmitted: (_) => _submit(),
+                      decoration: InputDecoration(
+                        hintText: 'Add a task',
+                        prefixIcon: const Icon(Icons.add_rounded),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: p.line),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: p.line),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: p.accent, width: 1.2),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                       ),
-                    ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    focusNode: _focus,
-                    textCapitalization: TextCapitalization.sentences,
-                    textInputAction: TextInputAction.done,
-                    onChanged: (v) => setState(() => _preview = v.trim().isEmpty ? null : parseQuickTask(v)),
-                    onSubmitted: (_) => _submit(),
-                    decoration: InputDecoration(
-                      hintText: 'Add a task',
-                      prefixIcon: const Icon(Icons.add_rounded),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: p.line),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: p.line),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: p.accent, width: 1.2),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                RoundButton(tooltip: 'Add', onPressed: _submit, icon: Icons.arrow_upward_rounded, filled: true),
-              ],
-            ),
-          ],
+                  const SizedBox(width: 8),
+                  RoundButton(tooltip: 'Add', onPressed: _submit, icon: Icons.arrow_upward_rounded, filled: true),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

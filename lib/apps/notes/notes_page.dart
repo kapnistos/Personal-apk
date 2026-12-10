@@ -145,10 +145,8 @@ class NotesPage extends StatefulWidget {
 }
 
 class _NotesPageState extends State<NotesPage> {
-  String _query = '';
-  // Made once, and again only when the search changes. Not in didChangeDependencies: that runs on every settings
-  // write (this page reads its sort and view from settings), which would query the notes again each time.
-  late Stream<List<Note>> _stream = context.db.watchNotes(query: _query);
+  // Opened once for all notes; typing filters in memory without re-querying SQLite on every keystroke.
+  late final Stream<List<Note>> _stream = context.db.watchNotes();
   final _search = TextEditingController();
   NoteSort? _sort;
   bool? _list;
@@ -161,11 +159,6 @@ class _NotesPageState extends State<NotesPage> {
     _search.dispose();
     super.dispose();
   }
-
-  void _setQuery(String q) => setState(() {
-    _query = q;
-    _stream = context.db.watchNotes(query: q);
-  });
 
   @override
   Widget build(BuildContext context) {
@@ -219,109 +212,125 @@ class _NotesPageState extends State<NotesPage> {
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: ContentWidth(
-              maxWidth: 960,
-              child: TextField(
-                controller: _search,
-                onChanged: _setQuery,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: 'Search notes',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: _query.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear',
-                          icon: const Icon(Icons.close_rounded),
-                          onPressed: () {
-                            _search.clear();
-                            _setQuery('');
-                          },
-                        ),
+          RepaintBoundary(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: ContentWidth(
+                maxWidth: 960,
+                child: TextField(
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Search notes',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                    suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _search,
+                      builder: (context, val, _) => val.text.isEmpty
+                          ? const SizedBox.shrink()
+                          : IconButton(
+                              tooltip: 'Clear',
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: _search.clear,
+                            ),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
           Expanded(
-            child: StreamBuilder<List<Note>>(
-              stream: _stream,
-              builder: (context, snap) {
-                if (!snap.hasData) return const SizedBox.shrink();
-                final notes = sortNotes(snap.data!, sort);
-                if (notes.isEmpty) {
-                  return _query.isEmpty
-                      ? const EmptyState(
-                          icon: Icons.sticky_note_2_outlined,
-                          title: 'No notes yet',
-                          message: 'Tap the pencil to write a note, or the list button for a checklist.',
-                        )
-                      : const EmptyState(
-                          icon: Icons.search_off_rounded,
-                          title: 'Nothing found',
-                          message: 'No note matches that search',
-                        );
-                }
-                final pinned = notes.where((n) => n.pinned).toList();
-                final others = notes.where((n) => !n.pinned).toList();
-                return LayoutBuilder(
-                  builder: (context, c) {
-                    final cols = listView ? 1 : (c.maxWidth.clamp(0, 960) / 290).floor().clamp(2, 3);
-                    // As a list, every note is its own row, built only when it scrolls into view. The grid keeps
-                    // its columns in one piece so they stay balanced.
-                    Widget notesOf(List<Note> list) => cols == 1
-                        ? SliverList.builder(
-                            itemCount: list.length,
-                            itemBuilder: (context, i) => ContentWidth(
-                              maxWidth: 960,
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: NoteCard(note: list[i]),
-                              ),
-                            ),
-                          )
-                        : SliverToBoxAdapter(
-                            child: ContentWidth(
-                              maxWidth: 960,
-                              child: Masonry(
-                                columns: cols,
-                                gap: 10,
-                                // Results change with every letter.
-                                still: _query.isNotEmpty,
-                                children: [
-                                  for (final n in list)
-                                    RepaintBoundary(
-                                      key: ValueKey(n.id),
-                                      child: NoteCard(note: n),
+            child: RepaintBoundary(
+              child: StreamBuilder<List<Note>>(
+                stream: _stream,
+                builder: (context, snap) {
+                  if (!snap.hasData) return const SizedBox.shrink();
+                  final allNotes = snap.data!;
+                  return ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _search,
+                    builder: (context, searchVal, _) {
+                      final q = searchVal.text.trim().toLowerCase();
+                      final filtered = q.isEmpty
+                          ? allNotes
+                          : allNotes
+                                .where((n) => n.title.toLowerCase().contains(q) || n.body.toLowerCase().contains(q))
+                                .toList();
+                      final notes = sortNotes(filtered, sort);
+                      if (notes.isEmpty) {
+                        return q.isEmpty
+                            ? const EmptyState(
+                                icon: Icons.sticky_note_2_outlined,
+                                title: 'No notes yet',
+                                message: 'Tap the pencil to write a note, or the list button for a checklist.',
+                              )
+                            : const EmptyState(
+                                icon: Icons.search_off_rounded,
+                                title: 'Nothing found',
+                                message: 'No note matches that search',
+                              );
+                      }
+                      final pinned = notes.where((n) => n.pinned).toList();
+                      final others = notes.where((n) => !n.pinned).toList();
+                      return LayoutBuilder(
+                        builder: (context, c) {
+                          final cols = listView ? 1 : (c.maxWidth.clamp(0, 960) / 290).floor().clamp(2, 3);
+                          // As a list, every note is its own row, built only when it scrolls into view. The grid keeps
+                          // its columns in one piece so they stay balanced.
+                          Widget notesOf(List<Note> list) => cols == 1
+                              ? SliverList.builder(
+                                  itemCount: list.length,
+                                  itemBuilder: (context, i) => ContentWidth(
+                                    maxWidth: 960,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(bottom: 10),
+                                      child: NoteCard(note: list[i]),
                                     ),
-                                ],
-                              ),
-                            ),
-                          );
-                    Widget label(Widget child) => SliverToBoxAdapter(child: ContentWidth(maxWidth: 960, child: child));
-                    return CustomScrollView(
-                      slivers: [
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
-                          sliver: SliverMainAxisGroup(
+                                  ),
+                                )
+                              : SliverToBoxAdapter(
+                                  child: ContentWidth(
+                                    maxWidth: 960,
+                                    child: Masonry(
+                                      columns: cols,
+                                      gap: 10,
+                                      // Results change with every letter.
+                                      still: q.isNotEmpty,
+                                      children: [
+                                        for (final n in list)
+                                          RepaintBoundary(
+                                            key: ValueKey(n.id),
+                                            child: NoteCard(note: n),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                          Widget label(Widget child) => SliverToBoxAdapter(child: ContentWidth(maxWidth: 960, child: child));
+                          return CustomScrollView(
                             slivers: [
-                              if (_query.isNotEmpty)
-                                label(_GroupLabel('${notes.length} ${notes.length == 1 ? 'note' : 'notes'} found')),
-                              if (pinned.isNotEmpty) ...[
-                                label(_GroupLabel('Pinned', count: pinned.length)),
-                                notesOf(pinned),
-                                if (others.isNotEmpty) label(_GroupLabel('Others', count: others.length)),
-                              ],
-                              notesOf(others),
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
+                                sliver: SliverMainAxisGroup(
+                                  slivers: [
+                                    if (q.isNotEmpty)
+                                      label(_GroupLabel('${notes.length} ${notes.length == 1 ? 'note' : 'notes'} found')),
+                                    if (pinned.isNotEmpty) ...[
+                                      label(_GroupLabel('Pinned', count: pinned.length)),
+                                      notesOf(pinned),
+                                      if (others.isNotEmpty) label(_GroupLabel('Others', count: others.length)),
+                                    ],
+                                    notesOf(others),
+                                  ],
+                                ),
+                              ),
                             ],
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                );
-              },
+                          );
+                        },
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ),
         ],

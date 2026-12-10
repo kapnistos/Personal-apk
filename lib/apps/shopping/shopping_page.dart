@@ -9,6 +9,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../ai/ai_service.dart';
 import '../ai/claude_code.dart' show ClaudePlanUnavailable;
@@ -355,8 +356,8 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
   Widget build(BuildContext context) {
     final db = context.db;
     final p = Palette.of(context);
-    return StreamBuilder<List<ShoppingItem>>(
-      stream: db.watchShopping(),
+    return WatchBuilder<List<ShoppingItem>>(
+      watch: () => db.watchShopping(),
       builder: (context, snap) {
         final items = snap.data ?? const <ShoppingItem>[];
         _items = items;
@@ -418,30 +419,32 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
               children: [
-                ContentWidth(
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _input,
-                              focusNode: _focus,
-                              textCapitalization: TextCapitalization.sentences,
-                              textInputAction: TextInputAction.done,
-                              onSubmitted: (_) => _add(),
-                              decoration: const InputDecoration(
-                                hintText: 'pasta, deodorant, 2x toilet paper',
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                filled: false,
+                RepaintBoundary(
+                  child: ContentWidth(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _input,
+                                focusNode: _focus,
+                                textCapitalization: TextCapitalization.sentences,
+                                textInputAction: TextInputAction.done,
+                                onSubmitted: (_) => _add(),
+                                decoration: const InputDecoration(
+                                  hintText: 'pasta, deodorant, 2x toilet paper',
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  filled: false,
+                                ),
                               ),
                             ),
-                          ),
-                          IconButton.filled(onPressed: _add, icon: const Icon(Icons.add_rounded)),
-                        ],
+                            IconButton.filled(onPressed: _add, icon: const Icon(Icons.add_rounded)),
+                          ],
+                        ),
                       ),
                     ),
                   ),

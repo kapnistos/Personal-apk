@@ -26,32 +26,76 @@ class ListsPage extends StatefulWidget {
 }
 
 class _ListsPageState extends State<ListsPage> {
-  ListsView? _view;
+  late final ValueNotifier<ListsView> _viewNotifier;
+  final Map<ListsView, Widget> _pages = {};
+  late final Widget _title;
+  bool _initialized = false;
 
-  ListsView get view =>
-      _view ?? widget.initial ?? ListsView.values.asNameMap()[context.settings.raw(listsViewKey)] ?? ListsView.todo;
+  ListsView get view => _viewNotifier.value;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    final initialView =
+        widget.initial ?? ListsView.values.asNameMap()[context.settings.raw(listsViewKey)] ?? ListsView.todo;
+    _viewNotifier = ValueNotifier<ListsView>(initialView);
+    _title = _ListsTitleHost(view: _viewNotifier, onChanged: _show);
+    _pages[initialView] = _buildPage(initialView);
+    _initialized = true;
+  }
+
+  @override
+  void dispose() {
+    if (_initialized) _viewNotifier.dispose();
+    super.dispose();
+  }
+
+  Widget _buildPage(ListsView v) => switch (v) {
+    ListsView.todo => TodoPage(title: _title),
+    ListsView.notes => _AboveBottomInset(child: NotesPage(title: _title)),
+    ListsView.shopping => _AboveBottomInset(child: ShoppingPage(title: _title)),
+  };
 
   void _show(ListsView v) {
     if (v == view) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.selectionClick();
-    setState(() => _view = v);
+    _viewNotifier.value = v;
+    setState(() => _pages.putIfAbsent(v, () => _buildPage(v)));
     // Quiet: only this page cares, and a loud write would redraw every open screen of the app.
     context.settings.setRaw(listsViewKey, v.name, quiet: true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final title = ListsTitle(value: view, onChanged: _show);
-    // Both stay alive, so a half-typed task or a scrolled list is still there after a look at the other side.
+    final current = view;
+    // Only visited tabs are built, and each stays alive behind RepaintBoundary + TickerMode so switching is instant.
     return IndexedStack(
-      index: view.index,
+      index: current.index,
       children: [
-        TodoPage(title: title),
-        _AboveBottomInset(child: NotesPage(title: title)),
-        _AboveBottomInset(child: ShoppingPage(title: title)),
+        for (final v in ListsView.values)
+          if (_pages[v] case final page?)
+            RepaintBoundary(
+              child: TickerMode(enabled: current == v, child: page),
+            )
+          else
+            const SizedBox.shrink(),
       ],
     );
   }
+}
+
+class _ListsTitleHost extends StatelessWidget {
+  const _ListsTitleHost({required this.view, required this.onChanged});
+  final ValueNotifier<ListsView> view;
+  final ValueChanged<ListsView> onChanged;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ListsView>(
+    valueListenable: view,
+    builder: (context, v, _) => ListsTitle(value: v, onChanged: onChanged),
+  );
 }
 
 /// "To-do  Notes  Shopping" as the page title: the open one in ink, the other quieter, either one a tap away.
@@ -88,7 +132,7 @@ class ListsTitle extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: AnimatedDefaultTextStyle(
-                    duration: Motion.reduced(context) ? Duration.zero : Motion.swap,
+                    duration: Motion.reduced(context) ? Duration.zero : const Duration(milliseconds: 120),
                     curve: Motion.out,
                     // The other half reads as a quieter tab next to the title.
                     style: v == value
