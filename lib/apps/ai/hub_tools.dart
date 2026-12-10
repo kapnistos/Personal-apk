@@ -890,7 +890,7 @@ class HubTools {
             if (e.repeat != 'none') 'repeats': describeRepeat(e.repeat, e.rule),
             if (cal != null) 'calendar': cal.name,
             if (cal != null && !cal.visible) 'hiddenCalendar': true,
-            if (cal?.icsUrl != null) 'readOnly': true,
+            if (cal?.fixed ?? false) 'readOnly': true,
           },
         ));
       }
@@ -904,7 +904,7 @@ class HubTools {
       if (out.length > limit) 'more': out.length - limit,
       'calendars': [
         for (final c in cals.values)
-          {'name': c.name, if (c.icsUrl != null) 'imported': true, if (!c.visible) 'hidden': true},
+          {'name': c.name, if (c.fixed) 'imported': true, if (!c.visible) 'hidden': true},
       ],
     };
   }

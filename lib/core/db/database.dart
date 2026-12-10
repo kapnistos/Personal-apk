@@ -306,6 +306,12 @@ class Calendars extends Table {
   /// Set for read-only calendars subscribed from an .ics link.
   TextColumn get icsUrl => text().nullable()();
   DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  /// Set for a calendar of this phone (Google, Outlook): which one it is. See phone_calendars.dart.
+  TextColumn get phone => text().nullable()();
+
+  /// Its events that were on the phone the last time, so one that is missing here is known to be deleted.
+  TextColumn get phoneKnown => text().nullable()();
 }
 
 class Events extends Table {
@@ -336,8 +342,23 @@ class Events extends Table {
   /// Its own colour instead of its calendar's.
   IntColumn get color => integer().nullable()();
 
-  /// UID from the feed for subscribed events.
+  /// UID from the feed for subscribed events, or "phone:…" for events that are also in a calendar of this phone.
   TextColumn get uid => text().nullable()();
+
+  /// What it looked like here and on the phone when they last agreed.
+  TextColumn get phoneBase => text().nullable()();
+}
+
+/// Whether an event can only be looked at: it comes from a link, or the phone says it belongs to someone else.
+extension EventSource on Event {
+  bool get fixed => uid != null && (!uid!.startsWith('phone:') || uid!.endsWith('!'));
+}
+
+extension CalendarSource on Calendar {
+  bool get onPhone => phone != null;
+
+  /// Can only be looked at: subscribed by a link, or one like holidays on the phone.
+  bool get fixed => icsUrl != null || (phone?.contains('"write":false') ?? false);
 }
 
 class Budgets extends Table {
@@ -420,7 +441,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? openDefaultDb('hub'));
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -548,6 +569,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 12) await _ensureTables(m, [madeApps, madeVersions, madeData]);
       if (from < 13) {
         await _addMissingColumns(m, events, [events.rule, events.skips, events.remindAgain, events.color]);
+      }
+      if (from < 14) {
+        await _addMissingColumns(m, calendars, [calendars.phone, calendars.phoneKnown]);
+        await _addMissingColumns(m, events, [events.phoneBase]);
       }
     },
     beforeOpen: (details) async {
@@ -995,11 +1020,10 @@ class AppDatabase extends _$AppDatabase {
   /// the id every install shares, so an event can always be saved and devices merge it. Events that were left
   /// pointing at a calendar that no longer exists move into it, so they show again instead of staying hidden.
   Future<Calendar> ownCalendar([int? preferred]) async {
-    Future<List<Calendar>> own() =>
-        (select(calendars)
-              ..where((c) => c.icsUrl.isNull())
-              ..orderBy([(c) => OrderingTerm.asc(c.id)]))
-            .get();
+    Future<List<Calendar>> own() async => [
+      for (final c in await allCalendars().get())
+        if (!c.fixed) c,
+    ];
     var list = await own();
     if (list.isEmpty) {
       // Plain steps rather than one transaction: each one is safe to run again if the app stops halfway.
@@ -1057,14 +1081,42 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Calendar>> feedCalendars() => (select(calendars)..where((c) => c.icsUrl.isNotNull())).get();
 
+  Future<void> updateCalendar(Calendar c) => update(calendars).replace(c);
+
+  Future<List<Event>> eventsOf(int calendarId) => (select(events)..where((e) => e.calendarId.equals(calendarId))).get();
+
+  Future<Event?> eventById(int id) => (select(events)..where((e) => e.id.equals(id))).getSingleOrNull();
+
+  /// Every event that is also on the phone.
+  Future<List<Event>> phoneEvents() => (select(events)..where((e) => e.uid.like('phone:%'))).get();
+
   /// Events that ring, leaving out any whose calendar is gone (it would ring for an event you can't see).
+  /// For a calendar of this phone the phone rings itself; only the alerts it does not know are left to Ember.
   Future<List<Event>> eventsWithReminders() {
     final q = select(events).join([innerJoin(calendars, calendars.id.equalsExp(events.calendarId))])
-      ..where(events.remindMinutes.isNotNull() | events.remindAgain.isNotNull());
-    return q.map((r) => r.readTable(events)).get();
+      ..where(
+        (events.remindMinutes.isNotNull() | events.remindAgain.isNotNull()) &
+            (calendars.phone.isNull() |
+                events.remindMinutes.isSmallerThanValue(0) |
+                events.remindAgain.isSmallerThanValue(0)),
+      );
+    int? own(int? minutes) => minutes != null && minutes < 0 ? minutes : null;
+    return q.map((r) {
+      final e = r.readTable(events);
+      return r.readTable(calendars).onPhone
+          ? e.copyWith(remindMinutes: Value(own(e.remindMinutes)), remindAgain: Value(own(e.remindAgain)))
+          : e;
+    }).get();
   }
 
-  Future<void> updateEvent(Event e) => update(events).replace(e);
+  /// Saves [e], but not where it came from: an Undo writes an older copy back, which knows less about the phone than
+  /// the stored one.
+  Future<void> updateEvent(Event e) => (update(events)..where((x) => x.id.equals(e.id))).write(
+    e.toCompanion(false).copyWith(uid: const Value.absent(), phoneBase: const Value.absent()),
+  );
+
+  /// Everything, for phone_calendars.dart.
+  Future<void> replaceEvent(Event e) => update(events).replace(e);
 
   Future<int> saveEvent(EventsCompanion e) => into(events).insertOnConflictUpdate(e);
 

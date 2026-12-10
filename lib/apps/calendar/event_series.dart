@@ -26,6 +26,8 @@ Future<Undo> changeOccurrence(
       final made = await db.saveEvent(
         to.copyWith(
           id: const Value.absent(),
+          uid: const Value.absent(),
+          phoneBase: const Value.absent(),
           repeat: const Value('none'),
           rule: const Value(null),
           skips: const Value(null),
@@ -47,6 +49,8 @@ Future<Undo> changeOccurrence(
       final made = await db.saveEvent(
         to.copyWith(
           id: const Value.absent(),
+          uid: const Value.absent(),
+          phoneBase: const Value.absent(),
           rule: Value(_rest(e, at, moved)),
           skips: Value(
             _shifted(

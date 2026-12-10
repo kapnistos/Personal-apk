@@ -9,6 +9,7 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'apps/calendar/calendar_page.dart';
 import 'core/brand.dart';
 import 'apps/calendar/feed_sync.dart';
+import 'apps/calendar/phone_calendars.dart';
 import 'apps/internships/internships_page.dart';
 import 'apps/habits/habits_page.dart';
 import 'apps/lists/lists_page.dart';
@@ -81,6 +82,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       SyncService.instance.syncNow();
       unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
       Reminders.instance.resync(db);
+      unawaited(PhoneCalendars.instance?.sync());
     },
     // Writes the usage counts and error log before the phone may close the app.
     onPause: () => Diagnostics.instance.flush(),
@@ -103,6 +105,9 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   if (settings.raw('auto.backup') != 'off') unawaited(autoBackup(db));
   unawaited(FeedSync.instance.syncStale(db));
   Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
+  if (const PhoneCalendarStore().here) {
+    PhoneCalendars.instance = PhoneCalendars(db)..start();
+  }
   // Apps Ember made that show outside information.
   MadeRefresh(db, settings).start();
   MadeBuilds.instance.onDone = announceMadeBuild;

@@ -3253,6 +3253,26 @@ class $CalendarsTable extends Calendars
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _phoneMeta = const VerificationMeta('phone');
+  @override
+  late final GeneratedColumn<String> phone = GeneratedColumn<String>(
+    'phone',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _phoneKnownMeta = const VerificationMeta(
+    'phoneKnown',
+  );
+  @override
+  late final GeneratedColumn<String> phoneKnown = GeneratedColumn<String>(
+    'phone_known',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3261,6 +3281,8 @@ class $CalendarsTable extends Calendars
     visible,
     icsUrl,
     syncedAt,
+    phone,
+    phoneKnown,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3311,6 +3333,18 @@ class $CalendarsTable extends Calendars
         syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta),
       );
     }
+    if (data.containsKey('phone')) {
+      context.handle(
+        _phoneMeta,
+        phone.isAcceptableOrUnknown(data['phone']!, _phoneMeta),
+      );
+    }
+    if (data.containsKey('phone_known')) {
+      context.handle(
+        _phoneKnownMeta,
+        phoneKnown.isAcceptableOrUnknown(data['phone_known']!, _phoneKnownMeta),
+      );
+    }
     return context;
   }
 
@@ -3344,6 +3378,14 @@ class $CalendarsTable extends Calendars
         DriftSqlType.dateTime,
         data['${effectivePrefix}synced_at'],
       ),
+      phone: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phone'],
+      ),
+      phoneKnown: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phone_known'],
+      ),
     );
   }
 
@@ -3362,6 +3404,12 @@ class Calendar extends DataClass implements Insertable<Calendar> {
   /// Set for read-only calendars subscribed from an .ics link.
   final String? icsUrl;
   final DateTime? syncedAt;
+
+  /// Set for a calendar of this phone (Google, Outlook): which one it is. See phone_calendars.dart.
+  final String? phone;
+
+  /// Its events that were on the phone the last time, so one that is missing here is known to be deleted.
+  final String? phoneKnown;
   const Calendar({
     required this.id,
     required this.name,
@@ -3369,6 +3417,8 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     required this.visible,
     this.icsUrl,
     this.syncedAt,
+    this.phone,
+    this.phoneKnown,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3382,6 +3432,12 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     }
     if (!nullToAbsent || syncedAt != null) {
       map['synced_at'] = Variable<DateTime>(syncedAt);
+    }
+    if (!nullToAbsent || phone != null) {
+      map['phone'] = Variable<String>(phone);
+    }
+    if (!nullToAbsent || phoneKnown != null) {
+      map['phone_known'] = Variable<String>(phoneKnown);
     }
     return map;
   }
@@ -3398,6 +3454,12 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       syncedAt: syncedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(syncedAt),
+      phone: phone == null && nullToAbsent
+          ? const Value.absent()
+          : Value(phone),
+      phoneKnown: phoneKnown == null && nullToAbsent
+          ? const Value.absent()
+          : Value(phoneKnown),
     );
   }
 
@@ -3413,6 +3475,8 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       visible: serializer.fromJson<bool>(json['visible']),
       icsUrl: serializer.fromJson<String?>(json['icsUrl']),
       syncedAt: serializer.fromJson<DateTime?>(json['syncedAt']),
+      phone: serializer.fromJson<String?>(json['phone']),
+      phoneKnown: serializer.fromJson<String?>(json['phoneKnown']),
     );
   }
   @override
@@ -3425,6 +3489,8 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       'visible': serializer.toJson<bool>(visible),
       'icsUrl': serializer.toJson<String?>(icsUrl),
       'syncedAt': serializer.toJson<DateTime?>(syncedAt),
+      'phone': serializer.toJson<String?>(phone),
+      'phoneKnown': serializer.toJson<String?>(phoneKnown),
     };
   }
 
@@ -3435,6 +3501,8 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     bool? visible,
     Value<String?> icsUrl = const Value.absent(),
     Value<DateTime?> syncedAt = const Value.absent(),
+    Value<String?> phone = const Value.absent(),
+    Value<String?> phoneKnown = const Value.absent(),
   }) => Calendar(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -3442,6 +3510,8 @@ class Calendar extends DataClass implements Insertable<Calendar> {
     visible: visible ?? this.visible,
     icsUrl: icsUrl.present ? icsUrl.value : this.icsUrl,
     syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+    phone: phone.present ? phone.value : this.phone,
+    phoneKnown: phoneKnown.present ? phoneKnown.value : this.phoneKnown,
   );
   Calendar copyWithCompanion(CalendarsCompanion data) {
     return Calendar(
@@ -3451,6 +3521,10 @@ class Calendar extends DataClass implements Insertable<Calendar> {
       visible: data.visible.present ? data.visible.value : this.visible,
       icsUrl: data.icsUrl.present ? data.icsUrl.value : this.icsUrl,
       syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      phone: data.phone.present ? data.phone.value : this.phone,
+      phoneKnown: data.phoneKnown.present
+          ? data.phoneKnown.value
+          : this.phoneKnown,
     );
   }
 
@@ -3462,13 +3536,24 @@ class Calendar extends DataClass implements Insertable<Calendar> {
           ..write('color: $color, ')
           ..write('visible: $visible, ')
           ..write('icsUrl: $icsUrl, ')
-          ..write('syncedAt: $syncedAt')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('phone: $phone, ')
+          ..write('phoneKnown: $phoneKnown')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, color, visible, icsUrl, syncedAt);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    color,
+    visible,
+    icsUrl,
+    syncedAt,
+    phone,
+    phoneKnown,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3478,7 +3563,9 @@ class Calendar extends DataClass implements Insertable<Calendar> {
           other.color == this.color &&
           other.visible == this.visible &&
           other.icsUrl == this.icsUrl &&
-          other.syncedAt == this.syncedAt);
+          other.syncedAt == this.syncedAt &&
+          other.phone == this.phone &&
+          other.phoneKnown == this.phoneKnown);
 }
 
 class CalendarsCompanion extends UpdateCompanion<Calendar> {
@@ -3488,6 +3575,8 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
   final Value<bool> visible;
   final Value<String?> icsUrl;
   final Value<DateTime?> syncedAt;
+  final Value<String?> phone;
+  final Value<String?> phoneKnown;
   const CalendarsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -3495,6 +3584,8 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     this.visible = const Value.absent(),
     this.icsUrl = const Value.absent(),
     this.syncedAt = const Value.absent(),
+    this.phone = const Value.absent(),
+    this.phoneKnown = const Value.absent(),
   });
   CalendarsCompanion.insert({
     this.id = const Value.absent(),
@@ -3503,6 +3594,8 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     this.visible = const Value.absent(),
     this.icsUrl = const Value.absent(),
     this.syncedAt = const Value.absent(),
+    this.phone = const Value.absent(),
+    this.phoneKnown = const Value.absent(),
   }) : name = Value(name),
        color = Value(color);
   static Insertable<Calendar> custom({
@@ -3512,6 +3605,8 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     Expression<bool>? visible,
     Expression<String>? icsUrl,
     Expression<DateTime>? syncedAt,
+    Expression<String>? phone,
+    Expression<String>? phoneKnown,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -3520,6 +3615,8 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
       if (visible != null) 'visible': visible,
       if (icsUrl != null) 'ics_url': icsUrl,
       if (syncedAt != null) 'synced_at': syncedAt,
+      if (phone != null) 'phone': phone,
+      if (phoneKnown != null) 'phone_known': phoneKnown,
     });
   }
 
@@ -3530,6 +3627,8 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     Value<bool>? visible,
     Value<String?>? icsUrl,
     Value<DateTime?>? syncedAt,
+    Value<String?>? phone,
+    Value<String?>? phoneKnown,
   }) {
     return CalendarsCompanion(
       id: id ?? this.id,
@@ -3538,6 +3637,8 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
       visible: visible ?? this.visible,
       icsUrl: icsUrl ?? this.icsUrl,
       syncedAt: syncedAt ?? this.syncedAt,
+      phone: phone ?? this.phone,
+      phoneKnown: phoneKnown ?? this.phoneKnown,
     );
   }
 
@@ -3562,6 +3663,12 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
     if (syncedAt.present) {
       map['synced_at'] = Variable<DateTime>(syncedAt.value);
     }
+    if (phone.present) {
+      map['phone'] = Variable<String>(phone.value);
+    }
+    if (phoneKnown.present) {
+      map['phone_known'] = Variable<String>(phoneKnown.value);
+    }
     return map;
   }
 
@@ -3573,7 +3680,9 @@ class CalendarsCompanion extends UpdateCompanion<Calendar> {
           ..write('color: $color, ')
           ..write('visible: $visible, ')
           ..write('icsUrl: $icsUrl, ')
-          ..write('syncedAt: $syncedAt')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('phone: $phone, ')
+          ..write('phoneKnown: $phoneKnown')
           ..write(')'))
         .toString();
   }
@@ -3741,6 +3850,17 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _phoneBaseMeta = const VerificationMeta(
+    'phoneBase',
+  );
+  @override
+  late final GeneratedColumn<String> phoneBase = GeneratedColumn<String>(
+    'phone_base',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3758,6 +3878,7 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
     remindAgain,
     color,
     uid,
+    phoneBase,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3872,6 +3993,12 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
         uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
       );
     }
+    if (data.containsKey('phone_base')) {
+      context.handle(
+        _phoneBaseMeta,
+        phoneBase.isAcceptableOrUnknown(data['phone_base']!, _phoneBaseMeta),
+      );
+    }
     return context;
   }
 
@@ -3941,6 +4068,10 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
         DriftSqlType.string,
         data['${effectivePrefix}uid'],
       ),
+      phoneBase: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phone_base'],
+      ),
     );
   }
 
@@ -3978,8 +4109,11 @@ class Event extends DataClass implements Insertable<Event> {
   /// Its own colour instead of its calendar's.
   final int? color;
 
-  /// UID from the feed for subscribed events.
+  /// UID from the feed for subscribed events, or "phone:…" for events that are also in a calendar of this phone.
   final String? uid;
+
+  /// What it looked like here and on the phone when they last agreed.
+  final String? phoneBase;
   const Event({
     required this.id,
     required this.calendarId,
@@ -3996,6 +4130,7 @@ class Event extends DataClass implements Insertable<Event> {
     this.remindAgain,
     this.color,
     this.uid,
+    this.phoneBase,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4027,6 +4162,9 @@ class Event extends DataClass implements Insertable<Event> {
     if (!nullToAbsent || uid != null) {
       map['uid'] = Variable<String>(uid);
     }
+    if (!nullToAbsent || phoneBase != null) {
+      map['phone_base'] = Variable<String>(phoneBase);
+    }
     return map;
   }
 
@@ -4055,6 +4193,9 @@ class Event extends DataClass implements Insertable<Event> {
           ? const Value.absent()
           : Value(color),
       uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+      phoneBase: phoneBase == null && nullToAbsent
+          ? const Value.absent()
+          : Value(phoneBase),
     );
   }
 
@@ -4079,6 +4220,7 @@ class Event extends DataClass implements Insertable<Event> {
       remindAgain: serializer.fromJson<int?>(json['remindAgain']),
       color: serializer.fromJson<int?>(json['color']),
       uid: serializer.fromJson<String?>(json['uid']),
+      phoneBase: serializer.fromJson<String?>(json['phoneBase']),
     );
   }
   @override
@@ -4100,6 +4242,7 @@ class Event extends DataClass implements Insertable<Event> {
       'remindAgain': serializer.toJson<int?>(remindAgain),
       'color': serializer.toJson<int?>(color),
       'uid': serializer.toJson<String?>(uid),
+      'phoneBase': serializer.toJson<String?>(phoneBase),
     };
   }
 
@@ -4119,6 +4262,7 @@ class Event extends DataClass implements Insertable<Event> {
     Value<int?> remindAgain = const Value.absent(),
     Value<int?> color = const Value.absent(),
     Value<String?> uid = const Value.absent(),
+    Value<String?> phoneBase = const Value.absent(),
   }) => Event(
     id: id ?? this.id,
     calendarId: calendarId ?? this.calendarId,
@@ -4137,6 +4281,7 @@ class Event extends DataClass implements Insertable<Event> {
     remindAgain: remindAgain.present ? remindAgain.value : this.remindAgain,
     color: color.present ? color.value : this.color,
     uid: uid.present ? uid.value : this.uid,
+    phoneBase: phoneBase.present ? phoneBase.value : this.phoneBase,
   );
   Event copyWithCompanion(EventsCompanion data) {
     return Event(
@@ -4161,6 +4306,7 @@ class Event extends DataClass implements Insertable<Event> {
           : this.remindAgain,
       color: data.color.present ? data.color.value : this.color,
       uid: data.uid.present ? data.uid.value : this.uid,
+      phoneBase: data.phoneBase.present ? data.phoneBase.value : this.phoneBase,
     );
   }
 
@@ -4181,7 +4327,8 @@ class Event extends DataClass implements Insertable<Event> {
           ..write('remindMinutes: $remindMinutes, ')
           ..write('remindAgain: $remindAgain, ')
           ..write('color: $color, ')
-          ..write('uid: $uid')
+          ..write('uid: $uid, ')
+          ..write('phoneBase: $phoneBase')
           ..write(')'))
         .toString();
   }
@@ -4203,6 +4350,7 @@ class Event extends DataClass implements Insertable<Event> {
     remindAgain,
     color,
     uid,
+    phoneBase,
   );
   @override
   bool operator ==(Object other) =>
@@ -4222,7 +4370,8 @@ class Event extends DataClass implements Insertable<Event> {
           other.remindMinutes == this.remindMinutes &&
           other.remindAgain == this.remindAgain &&
           other.color == this.color &&
-          other.uid == this.uid);
+          other.uid == this.uid &&
+          other.phoneBase == this.phoneBase);
 }
 
 class EventsCompanion extends UpdateCompanion<Event> {
@@ -4241,6 +4390,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
   final Value<int?> remindAgain;
   final Value<int?> color;
   final Value<String?> uid;
+  final Value<String?> phoneBase;
   const EventsCompanion({
     this.id = const Value.absent(),
     this.calendarId = const Value.absent(),
@@ -4257,6 +4407,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
     this.remindAgain = const Value.absent(),
     this.color = const Value.absent(),
     this.uid = const Value.absent(),
+    this.phoneBase = const Value.absent(),
   });
   EventsCompanion.insert({
     this.id = const Value.absent(),
@@ -4274,6 +4425,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
     this.remindAgain = const Value.absent(),
     this.color = const Value.absent(),
     this.uid = const Value.absent(),
+    this.phoneBase = const Value.absent(),
   }) : calendarId = Value(calendarId),
        title = Value(title),
        start = Value(start),
@@ -4294,6 +4446,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
     Expression<int>? remindAgain,
     Expression<int>? color,
     Expression<String>? uid,
+    Expression<String>? phoneBase,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4311,6 +4464,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
       if (remindAgain != null) 'remind_again': remindAgain,
       if (color != null) 'color': color,
       if (uid != null) 'uid': uid,
+      if (phoneBase != null) 'phone_base': phoneBase,
     });
   }
 
@@ -4330,6 +4484,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
     Value<int?>? remindAgain,
     Value<int?>? color,
     Value<String?>? uid,
+    Value<String?>? phoneBase,
   }) {
     return EventsCompanion(
       id: id ?? this.id,
@@ -4347,6 +4502,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
       remindAgain: remindAgain ?? this.remindAgain,
       color: color ?? this.color,
       uid: uid ?? this.uid,
+      phoneBase: phoneBase ?? this.phoneBase,
     );
   }
 
@@ -4398,6 +4554,9 @@ class EventsCompanion extends UpdateCompanion<Event> {
     if (uid.present) {
       map['uid'] = Variable<String>(uid.value);
     }
+    if (phoneBase.present) {
+      map['phone_base'] = Variable<String>(phoneBase.value);
+    }
     return map;
   }
 
@@ -4418,7 +4577,8 @@ class EventsCompanion extends UpdateCompanion<Event> {
           ..write('remindMinutes: $remindMinutes, ')
           ..write('remindAgain: $remindAgain, ')
           ..write('color: $color, ')
-          ..write('uid: $uid')
+          ..write('uid: $uid, ')
+          ..write('phoneBase: $phoneBase')
           ..write(')'))
         .toString();
   }
@@ -19058,6 +19218,8 @@ typedef $$CalendarsTableCreateCompanionBuilder = CalendarsCompanion Function({
   Value<bool> visible,
   Value<String?> icsUrl,
   Value<DateTime?> syncedAt,
+  Value<String?> phone,
+  Value<String?> phoneKnown,
 });
 typedef $$CalendarsTableUpdateCompanionBuilder = CalendarsCompanion Function({
   Value<int> id,
@@ -19066,6 +19228,8 @@ typedef $$CalendarsTableUpdateCompanionBuilder = CalendarsCompanion Function({
   Value<bool> visible,
   Value<String?> icsUrl,
   Value<DateTime?> syncedAt,
+  Value<String?> phone,
+  Value<String?> phoneKnown,
 });
 
 final class $$CalendarsTableReferences
@@ -19128,6 +19292,16 @@ class $$CalendarsTableFilterComposer
 
   ColumnFilters<DateTime> get syncedAt => $composableBuilder(
     column: $table.syncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phoneKnown => $composableBuilder(
+    column: $table.phoneKnown,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -19195,6 +19369,16 @@ class $$CalendarsTableOrderingComposer
     column: $table.syncedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get phoneKnown => $composableBuilder(
+    column: $table.phoneKnown,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CalendarsTableAnnotationComposer
@@ -19223,6 +19407,14 @@ class $$CalendarsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get syncedAt =>
       $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get phone =>
+      $composableBuilder(column: $table.phone, builder: (column) => column);
+
+  GeneratedColumn<String> get phoneKnown => $composableBuilder(
+    column: $table.phoneKnown,
+    builder: (column) => column,
+  );
 
   Expression<T> eventsRefs<T extends Object>(
     Expression<T> Function($$EventsTableAnnotationComposer a) f,
@@ -19284,6 +19476,8 @@ class $$CalendarsTableTableManager
                 Value<bool> visible = const Value.absent(),
                 Value<String?> icsUrl = const Value.absent(),
                 Value<DateTime?> syncedAt = const Value.absent(),
+                Value<String?> phone = const Value.absent(),
+                Value<String?> phoneKnown = const Value.absent(),
               }) => CalendarsCompanion(
                 id: id,
                 name: name,
@@ -19291,6 +19485,8 @@ class $$CalendarsTableTableManager
                 visible: visible,
                 icsUrl: icsUrl,
                 syncedAt: syncedAt,
+                phone: phone,
+                phoneKnown: phoneKnown,
               ),
           createCompanionCallback:
               ({
@@ -19300,6 +19496,8 @@ class $$CalendarsTableTableManager
                 Value<bool> visible = const Value.absent(),
                 Value<String?> icsUrl = const Value.absent(),
                 Value<DateTime?> syncedAt = const Value.absent(),
+                Value<String?> phone = const Value.absent(),
+                Value<String?> phoneKnown = const Value.absent(),
               }) => CalendarsCompanion.insert(
                 id: id,
                 name: name,
@@ -19307,6 +19505,8 @@ class $$CalendarsTableTableManager
                 visible: visible,
                 icsUrl: icsUrl,
                 syncedAt: syncedAt,
+                phone: phone,
+                phoneKnown: phoneKnown,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -19377,6 +19577,7 @@ typedef $$EventsTableCreateCompanionBuilder = EventsCompanion Function({
   Value<int?> remindAgain,
   Value<int?> color,
   Value<String?> uid,
+  Value<String?> phoneBase,
 });
 typedef $$EventsTableUpdateCompanionBuilder = EventsCompanion Function({
   Value<int> id,
@@ -19394,6 +19595,7 @@ typedef $$EventsTableUpdateCompanionBuilder = EventsCompanion Function({
   Value<int?> remindAgain,
   Value<int?> color,
   Value<String?> uid,
+  Value<String?> phoneBase,
 });
 
 final class $$EventsTableReferences
@@ -19494,6 +19696,11 @@ class $$EventsTableFilterComposer
 
   ColumnFilters<String> get uid => $composableBuilder(
     column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phoneBase => $composableBuilder(
+    column: $table.phoneBase,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -19600,6 +19807,11 @@ class $$EventsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get phoneBase => $composableBuilder(
+    column: $table.phoneBase,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$CalendarsTableOrderingComposer get calendarId {
     final $$CalendarsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -19679,6 +19891,9 @@ class $$EventsTableAnnotationComposer
   GeneratedColumn<String> get uid =>
       $composableBuilder(column: $table.uid, builder: (column) => column);
 
+  GeneratedColumn<String> get phoneBase =>
+      $composableBuilder(column: $table.phoneBase, builder: (column) => column);
+
   $$CalendarsTableAnnotationComposer get calendarId {
     final $$CalendarsTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -19746,6 +19961,7 @@ class $$EventsTableTableManager
                 Value<int?> remindAgain = const Value.absent(),
                 Value<int?> color = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
+                Value<String?> phoneBase = const Value.absent(),
               }) => EventsCompanion(
                 id: id,
                 calendarId: calendarId,
@@ -19762,6 +19978,7 @@ class $$EventsTableTableManager
                 remindAgain: remindAgain,
                 color: color,
                 uid: uid,
+                phoneBase: phoneBase,
               ),
           createCompanionCallback:
               ({
@@ -19780,6 +19997,7 @@ class $$EventsTableTableManager
                 Value<int?> remindAgain = const Value.absent(),
                 Value<int?> color = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
+                Value<String?> phoneBase = const Value.absent(),
               }) => EventsCompanion.insert(
                 id: id,
                 calendarId: calendarId,
@@ -19796,6 +20014,7 @@ class $$EventsTableTableManager
                 remindAgain: remindAgain,
                 color: color,
                 uid: uid,
+                phoneBase: phoneBase,
               ),
           withReferenceMapper: (p0) => p0
               .map(

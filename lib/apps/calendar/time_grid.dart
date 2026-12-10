@@ -140,7 +140,7 @@ class _TimeGridState extends State<TimeGrid> {
   DateTime _time(DateTime day, int minutes) => DateTime(day.year, day.month, day.day, 0, minutes);
 
   void _pick(Occurrence o, Offset global, {required bool stretch}) {
-    if (o.event.uid != null) return;
+    if (o.event.fixed) return;
     final (_, minute) = _at(global);
     HapticFeedback.mediumImpact();
     setState(() {
@@ -649,7 +649,7 @@ class _EventBlock extends StatelessWidget {
     // The lower edge makes it longer, when there is room for both.
     final edge = height < 34 ? 0.0 : math.min(16.0, height / 3);
     bool onEdge(Offset local) => local.dy > height - edge;
-    final fixed = o.event.uid != null;
+    final fixed = o.event.fixed;
     return AnimatedOpacity(
       duration: Motion.press,
       opacity: lifted

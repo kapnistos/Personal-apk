@@ -17,6 +17,8 @@ import 'calendar_model.dart';
 import 'calendar_sheets.dart';
 import 'event_series.dart';
 import 'feed_sync.dart';
+import 'phone_calendar_sheet.dart';
+import 'phone_calendars.dart';
 
 import 'package:hub/core/snack.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -419,7 +421,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
     return WatchBuilder<List<Calendar>>(
       watch: () => context.db.watchCalendars(),
       builder: (context, snap) {
-        final cals = (snap.data ?? const <Calendar>[]).where((c) => c.icsUrl == null).toList();
+        final cals = (snap.data ?? const <Calendar>[]).where((c) => !c.fixed).toList();
         final cal = cals.where((c) => c.id == _calendarId).firstOrNull ?? cals.firstOrNull;
         // The ones that fit this kind of event, plus whatever an older event already has.
         final reminders = {
@@ -857,7 +859,7 @@ Future<void> showEventDetails(BuildContext context, Occurrence o) {
         ),
       );
       Text plain(String text) => Text(text, style: const TextStyle(fontSize: 15.5, height: 1.4));
-      final readOnly = e.uid != null;
+      final readOnly = e.fixed;
       // Long notes scroll inside the sheet instead of running off the bottom.
       return ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.85),
@@ -1055,8 +1057,8 @@ Future<void> editCalendar(BuildContext context, Calendar? cal) {
               style: TextButton.styleFrom(foregroundColor: Palette.of(dialog).danger),
               onPressed: () async {
                 // New events need somewhere to go, so the last calendar of your own stays.
-                final own = (await db.watchCalendars().first).where((c) => c.icsUrl == null);
-                if (cal.icsUrl == null && own.length <= 1) {
+                final own = (await db.watchCalendars().first).where((c) => c.icsUrl == null && !c.onPhone);
+                if (cal.icsUrl == null && !cal.onPhone && own.length <= 1) {
                   if (!dialog.mounted) return;
                   await showDialog<void>(
                     context: dialog,
@@ -1075,11 +1077,18 @@ Future<void> editCalendar(BuildContext context, Calendar? cal) {
                 final ok = await showDialog<bool>(
                   context: dialog,
                   builder: (c) => AlertDialog(
-                    title: const Text('Delete calendar?'),
-                    content: Text('This deletes "${cal.name}" and all its events.'),
+                    title: Text(cal.onPhone ? 'Take it out of Ember?' : 'Delete calendar?'),
+                    content: Text(
+                      cal.onPhone
+                          ? '"${cal.name}" and its events stay on your phone.'
+                          : 'This deletes "${cal.name}" and all its events.',
+                    ),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                      FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(c, true),
+                        child: Text(cal.onPhone ? 'Remove' : 'Delete'),
+                      ),
                     ],
                   ),
                 );
@@ -1088,7 +1097,7 @@ Future<void> editCalendar(BuildContext context, Calendar? cal) {
                   if (dialog.mounted) Navigator.pop(dialog);
                 }
               },
-              child: const Text('Delete'),
+              child: Text(cal.onPhone ? 'Remove' : 'Delete'),
             ),
           TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancel')),
           FilledButton(
@@ -1248,7 +1257,14 @@ Future<void> showCalendarsSheet(BuildContext context) {
                       onChanged: (v) => db.saveCalendar(c.toCompanion(false).copyWith(visible: Value(v ?? true))),
                     ),
                     title: Text(c.name),
-                    subtitle: c.icsUrl == null
+                    subtitle: c.onPhone
+                        ? Text(
+                            PhoneCalendar.read(c.phone)!.account,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.muted, fontSize: 13),
+                          )
+                        : c.icsUrl == null
                         ? null
                         : Text(
                             c.syncedAt == null ? 'Subscribed' : 'Updated ${DateFormat.Hm().format(c.syncedAt!)}',
@@ -1267,6 +1283,8 @@ Future<void> showCalendarsSheet(BuildContext context) {
               indent: 56,
               children: [
                 action(Icons.add_rounded, 'New calendar', () => editCalendar(context, null)),
+                if (PhoneCalendars.instance != null)
+                  action(Icons.smartphone_rounded, 'Calendars on this phone', () => showPhoneCalendars(context)),
                 action(Icons.link_rounded, 'Subscribe by link', () => subscribeCalendar(context)),
                 if (cals.any((c) => c.icsUrl != null))
                   action(Icons.sync_rounded, 'Update subscribed calendars', () async {

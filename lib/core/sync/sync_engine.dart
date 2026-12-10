@@ -32,7 +32,7 @@ class SyncEngine {
   Future<Map<String, dynamic>> collect(int since) async {
     final tables = <String, List<Map<String, Object?>>>{};
     for (final t in syncedTables) {
-      final where = ['srv > ?', 'gid IS NOT NULL', if (syncLocalOnly[t] != null) 'NOT (${syncLocalOnly[t]})'].join(' AND ');
+      final where = ['srv > ?', 'gid IS NOT NULL', if (syncLocalOnly[t] != null) 'NOT (${syncLocalOnly[t]})', if (syncNotSent[t] != null) 'NOT (${syncNotSent[t]})'].join(' AND ');
       final rows = await db.customSelect('SELECT * FROM $t WHERE $where', variables: [Variable.withInt(since)]).get();
       if (rows.isEmpty) continue;
       final fks = syncForeignKeys[t] ?? const {};

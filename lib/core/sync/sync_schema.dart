@@ -75,6 +75,12 @@ const syncRequiredKeys = {
 /// Rows that stay on one device: feed calendars and their events are re-downloaded per device.
 const syncLocalOnly = {'events': 'uid IS NOT NULL'};
 
+/// Never sent to another device either: calendars of this phone, which that device has (or lacks) by itself.
+const syncNotSent = {
+  'calendars': 'phone IS NOT NULL',
+  'events': 'calendar_id IN (SELECT id FROM calendars WHERE phone IS NOT NULL)',
+};
+
 const _nowMs = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 const _newGid = 'lower(hex(randomblob(16)))';
 

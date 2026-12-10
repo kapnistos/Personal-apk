@@ -739,7 +739,7 @@ class AgentAction {
 
   /// The calendar a new or moved event goes to: the one the model named (or a space's), else the first own one.
   static Future<Calendar?> calendarNamed(AppDatabase db, String name) async {
-    var own = (await db.watchCalendars().first).where((c) => c.icsUrl == null).toList();
+    var own = (await db.watchCalendars().first).where((c) => !c.fixed).toList();
     // With no calendar of your own left, "Personal" comes back so the event still has somewhere to go.
     if (own.isEmpty) own = [await db.ownCalendar()];
     final want = name.trim().toLowerCase();
@@ -807,8 +807,8 @@ class AgentAction {
           return 'That event repeats, but not on that date. Give occurrence, a date from get_calendar.';
         }
         final cal = (await db.watchCalendars().first).where((c) => c.id == e.calendarId).firstOrNull;
-        if (cal?.icsUrl != null) {
-          return 'That event comes from the imported calendar "${cal!.name}", which is read-only in Ember.';
+        if (e.fixed || (cal?.fixed ?? false)) {
+          return 'That event is in "${cal?.name ?? 'a calendar'}", which is read-only in Ember.';
         }
         fields['target'] = e.title;
         fields['was'] = [

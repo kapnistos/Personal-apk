@@ -671,5 +671,6 @@ Future<Picked<int?>?> pickColor(BuildContext context, {required int? value, requ
 
 extension EventCopy on EventsCompanion {
   /// As a new event.
-  EventsCompanion get fresh => copyWith(id: const Value.absent());
+  EventsCompanion get fresh =>
+      copyWith(id: const Value.absent(), uid: const Value.absent(), phoneBase: const Value.absent());
 }
