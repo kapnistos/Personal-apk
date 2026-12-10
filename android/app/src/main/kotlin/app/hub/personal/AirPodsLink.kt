@@ -97,19 +97,31 @@ object AirPodsLink {
             fail(mac, "Bluetooth is off")
             return
         }
-        val s = try {
-            createSocket(adapter, adapter.getRemoteDevice(mac))
-        } catch (e: Exception) {
-            Log.w(TAG, "socket", e)
-            fail(mac, "This phone does not allow the AirPods channel (${e.javaClass.simpleName})")
-            return
+        var s: BluetoothSocket? = null
+        var connectErr: Exception? = null
+        val device = adapter.getRemoteDevice(mac)
+        for (attempt in 0..1) {
+            if (address != mac) return
+            val candidate = try {
+                createSocket(adapter, device)
+            } catch (e: Exception) {
+                Log.w(TAG, "socket", e)
+                fail(mac, "This phone does not allow the AirPods channel (${e.javaClass.simpleName})")
+                return
+            }
+            try {
+                candidate.connect()
+                s = candidate
+                break
+            } catch (e: Exception) {
+                Log.w(TAG, "connect attempt $attempt", e)
+                try { candidate.close() } catch (_: Exception) {}
+                connectErr = e
+                if (attempt == 0 && address == mac) SystemClock.sleep(1200)
+            }
         }
-        try {
-            s.connect()
-        } catch (e: Exception) {
-            Log.w(TAG, "connect", e)
-            try { s.close() } catch (_: Exception) {}
-            fail(mac, e.message ?: "Could not reach the AirPods")
+        if (s == null) {
+            fail(mac, connectErr?.message ?: "Could not reach the AirPods")
             return
         }
         synchronized(lock) {
@@ -254,21 +266,33 @@ object AirPodsLink {
     // --- Socket ------------------------------------------------------------------------------------------
 
     /**
-     * Android has no public call for a Classic L2CAP channel, so the hidden BluetoothSocket constructor is
-     * used. Its shape changed across Android versions; each known one is tried.
+     * Android has no public call for a Classic L2CAP channel with a specific PSM + UUID, so try
+     * createL2capSocket first and then hidden BluetoothSocket constructors across Android versions
+     * (with fd = -1 and Android 14/15/16 signatures included).
      */
+    @SuppressLint("DiscouragedPrivateApi", "MissingPermission")
     private fun createSocket(adapter: BluetoothAdapter, device: BluetoothDevice): BluetoothSocket {
+        for (name in listOf("createL2capSocket", "createInsecureL2capSocket")) {
+            try {
+                val m = BluetoothDevice::class.java.getMethod(name, Integer.TYPE)
+                m.isAccessible = true
+                val sock = m.invoke(device, PSM) as? BluetoothSocket
+                if (sock != null) return sock
+            } catch (_: Exception) {}
+        }
         val b = java.lang.Boolean.TYPE
         val i = Integer.TYPE
         val tries: List<Pair<Array<Class<*>>, Array<Any>>> = listOf(
+            arrayOf<Class<*>>(i, i, b, b, BluetoothDevice::class.java, i, ParcelUuid::class.java, b, b) to
+                arrayOf<Any>(TYPE_L2CAP, -1, true, true, device, PSM, AAP_UUID, false, false),
+            arrayOf<Class<*>>(i, i, b, b, BluetoothDevice::class.java, i, ParcelUuid::class.java) to
+                arrayOf<Any>(TYPE_L2CAP, -1, true, true, device, PSM, AAP_UUID),
             arrayOf<Class<*>>(BluetoothAdapter::class.java, BluetoothDevice::class.java, i, b, b, i, ParcelUuid::class.java) to
                 arrayOf<Any>(adapter, device, TYPE_L2CAP, true, true, PSM, AAP_UUID),
+            arrayOf<Class<*>>(BluetoothDevice::class.java, i, i, b, b, i, ParcelUuid::class.java) to
+                arrayOf<Any>(device, TYPE_L2CAP, -1, true, true, PSM, AAP_UUID),
             arrayOf<Class<*>>(BluetoothDevice::class.java, i, b, b, i, ParcelUuid::class.java) to
                 arrayOf<Any>(device, TYPE_L2CAP, true, true, PSM, AAP_UUID),
-            arrayOf<Class<*>>(BluetoothDevice::class.java, i, i, b, b, i, ParcelUuid::class.java) to
-                arrayOf<Any>(device, TYPE_L2CAP, 1, true, true, PSM, AAP_UUID),
-            arrayOf<Class<*>>(i, i, b, b, BluetoothDevice::class.java, i, ParcelUuid::class.java) to
-                arrayOf<Any>(TYPE_L2CAP, 1, true, true, device, PSM, AAP_UUID),
             arrayOf<Class<*>>(i, b, b, BluetoothDevice::class.java, i, ParcelUuid::class.java) to
                 arrayOf<Any>(TYPE_L2CAP, true, true, device, PSM, AAP_UUID),
         )

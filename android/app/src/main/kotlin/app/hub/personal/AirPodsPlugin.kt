@@ -3,6 +3,7 @@ package app.hub.personal
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -74,13 +75,26 @@ class AirPodsPlugin(private val activity: Activity, engine: FlutterEngine) :
         val prefs = AirPodsService.prefs(ctx)
         when (call.method) {
             "status" -> {
+                watchConnected()
                 val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter
                 val devices = mutableListOf<Map<String, Any?>>()
                 if (adapter != null && hasPermission()) {
                     try {
-                        for (d in adapter.bondedDevices) {
-                            if (!looksLikeAirPods(d)) continue
-                            devices.add(mapOf("name" to (d.name ?: "AirPods"), "address" to d.address, "connected" to (d.address in connected)))
+                        val bonded = adapter.bondedDevices
+                        var matched = bonded.filter { looksLikeAirPods(it) }
+                        if (matched.isEmpty()) {
+                            matched = bonded.filter {
+                                it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO
+                            }
+                        }
+                        for (d in matched) {
+                            devices.add(
+                                mapOf(
+                                    "name" to (d.name ?: "AirPods"),
+                                    "address" to d.address,
+                                    "connected" to isDeviceConnected(d),
+                                ),
+                            )
                         }
                     } catch (_: SecurityException) {}
                 }
@@ -141,11 +155,21 @@ class AirPodsPlugin(private val activity: Activity, engine: FlutterEngine) :
     }
 
     @SuppressLint("MissingPermission")
+    private fun isDeviceConnected(d: BluetoothDevice): Boolean {
+        if (d.address in connected) return true
+        return try {
+            BluetoothDevice::class.java.getMethod("isConnected").invoke(d) == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun looksLikeAirPods(d: BluetoothDevice): Boolean {
         val uuids = try { d.uuids } catch (_: Exception) { null }
         if (uuids?.contains(AAP_UUID) == true) return true
         val n = (d.name ?: "").lowercase()
-        return "airpods" in n || "beats" in n
+        return "airpods" in n || "beats" in n || "pods" in n
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
