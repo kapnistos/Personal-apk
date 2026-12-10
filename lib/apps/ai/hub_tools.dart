@@ -7,7 +7,7 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
-import '../../core/reminders.dart' show occurrences, occurrenceEnd;
+import '../../core/repeat.dart' show describeRepeat, occurrenceEnd, occurrences;
 import '../airpods/aap.dart' show BudPart, Ctl;
 import '../airpods/airpods_link.dart';
 import '../habits/habits_page.dart' show habitDueOn, habitStreak;
@@ -204,6 +204,15 @@ class HubTools {
 
   static const _id = {'type': 'integer', 'description': 'The id from a read tool.'};
   static const _time = {'type': 'string', 'description': 'YYYY-MM-DDTHH:MM, or YYYY-MM-DD for all day.'};
+  static const _occurrence = {
+    'type': 'string',
+    'description': 'For a repeating event: the date of the one that is meant, YYYY-MM-DD, from get_calendar.',
+  };
+  static const _which = {
+    'type': 'string',
+    'enum': ['one', 'following', 'all'],
+    'description': 'For a repeating event: only that date, that date and the ones after it, or every one.',
+  };
   static const _clock = {'type': 'string', 'description': 'HH:MM, 24 hour.'};
   static const _saved = 'The user sees a card and it is saved only when they tap it.';
 
@@ -299,7 +308,13 @@ class HubTools {
           },
           'repeat': {
             'type': 'string',
-            'enum': ['none', 'daily', 'weekly', 'biweekly', 'monthly', 'yearly'],
+            'enum': ['none', 'daily', 'weekly', 'biweekly', 'monthly', 'yearly', 'custom'],
+          },
+          'rule': {
+            'type': 'string',
+            'description':
+                'With repeat custom, an RRULE such as FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270630 or '
+                'FREQ=MONTHLY;BYDAY=-1FR. With another repeat only its end: UNTIL=20270630 or COUNT=10.',
           },
           'remind_minutes': {'type': 'integer', 'description': 'Reminder this many minutes before.'},
           'notes': {'type': 'string'},
@@ -310,7 +325,8 @@ class HubTools {
     AiTool(
       'propose_edit_event',
       'Proposes changing an event: move it to another time or day (reschedule), rename it, change the place or '
-          'calendar. Give only what changes; a new start keeps the length. A repeating event moves as a whole. '
+          'calendar. Give only what changes; a new start keeps the length. For a repeating event also give '
+          'occurrence and which; ask when it is not clear which dates are meant. '
           'Events from imported calendars cannot be changed. $_saved',
       _obj(
         {
@@ -321,14 +337,17 @@ class HubTools {
           'allDay': {'type': 'boolean'},
           'location': {'type': 'string'},
           'calendar': {'type': 'string'},
+          'occurrence': _occurrence,
+          'which': _which,
         },
         ['id'],
       ),
     ),
     AiTool(
       'propose_delete_event',
-      'Proposes deleting an event (all its repeats). Only when the user asks to delete, cancel or remove it. $_saved',
-      _obj({'id': _id}, ['id']),
+      'Proposes deleting an event. Only when the user asks to delete, cancel or remove it. For a repeating event '
+          'also give occurrence and which. $_saved',
+      _obj({'id': _id, 'occurrence': _occurrence, 'which': _which}, ['id']),
     ),
     AiTool(
       'propose_note',
@@ -788,7 +807,7 @@ class HubTools {
             'weekday': DateFormat.EEEE().format(start),
             if (e.location.isNotEmpty) 'location': e.location,
             if (e.notes.trim().isNotEmpty) 'notes': _clip(e.notes, 200),
-            if (e.repeat != 'none') 'repeats': e.repeat,
+            if (e.repeat != 'none') 'repeats': describeRepeat(e.repeat, e.rule),
             if (cal != null) 'calendar': cal.name,
             if (cal != null && !cal.visible) 'hiddenCalendar': true,
             if (cal?.icsUrl != null) 'readOnly': true,

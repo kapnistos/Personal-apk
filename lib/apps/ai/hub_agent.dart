@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 import 'package:intl/intl.dart';
 
+import '../calendar/event_series.dart';
 import '../clock/alarms.dart';
 import '../clock/clock_page.dart' show addAlarm, removeAlarm, startClockTimer, stopClockTimer;
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/repeat.dart';
 import '../../core/settings.dart';
 import '../airpods/aap.dart' show ListeningMode;
 import '../airpods/airpods_link.dart';
@@ -41,7 +43,7 @@ const phoneStyle =
 /// A short map of the app, so the model knows where things live and what it can change.
 const hubGuide = '''
 What is in Ember:
-- Calendar: several calendars (Personal, Work, Study and any the user made); imported calendars from a link are read-only. Events can be all day, repeat, and have a reminder.
+- Calendar: several calendars (Personal, Work, Study and any the user made); imported calendars from a link are read-only. Events can be all day, repeat (also on chosen weekdays, until a date), and have a reminder. One date of a repeating event can change on its own.
 - To-do: tasks with an optional due date, a star for important, repeats; some belong to a space.
 - Notes: free text notes with a title.
 - Wallet: every expense and income, accounts, recurring payments and subscriptions (Wallet > Recurring payments), a monthly spending budget (Wallet > Monthly budget), category budgets, savings goals with deposits, purchase goals (Wallet > Goals: something to buy, with a price, money put aside for it and an optional date to buy it by), and investments.
@@ -390,7 +392,8 @@ class AgentAction {
       case 'event':
         if (_has('location')) parts.add(_s('location'));
         if (_has('calendar')) parts.add(_s('calendar'));
-        if (_has('repeat') && _s('repeat') != 'none') parts.add('repeats ${_s('repeat')}');
+        final (repeat, rule) = _repeat;
+        if (repeat != 'none') parts.add(_repeats(repeat, rule));
       case 'edit_recurring':
         if (_has('name') && name != _s('target')) parts.add('Rename to $name');
         if (amount != null) parts.add(money(cents, currency));
@@ -679,6 +682,36 @@ class AgentAction {
     return own.where((c) => c.id == space?.calendarId).firstOrNull ?? own.first;
   }
 
+  static String _repeats(String repeat, String? rule) =>
+      'repeats ${describeRepeat(repeat, rule).replaceFirst('Every', 'every')}';
+
+  /// How a new event repeats, as [Event] keeps it.
+  (String, String?) get _repeat {
+    final repeat = _s('repeat').toLowerCase();
+    final rule = RepeatRule.parse(_s('rule'));
+    if (repeat == 'custom' || (repeat.isEmpty || repeat == 'none') && _s('rule').toUpperCase().contains('FREQ=')) {
+      return rule == null ? ('none', null) : ('custom', '$rule');
+    }
+    if (!const {'daily', 'weekly', 'biweekly', 'monthly', 'yearly'}.contains(repeat)) return ('none', null);
+    final end = rule?.endPart ?? '';
+    return (repeat, end.isEmpty ? null : end);
+  }
+
+  /// Which dates of a repeating event are meant. Every one, unless it says otherwise.
+  SeriesPart get _part => switch (_s('which')) {
+    'one' => SeriesPart.one,
+    'following' => SeriesPart.following,
+    _ => SeriesPart.all,
+  };
+
+  /// The start of the one that is meant: on the given date, or on the day it is moved to.
+  DateTime? _occurrenceOf(Event e) {
+    final on = date('occurrence') ?? (_part == SeriesPart.all && e.repeat != 'none' ? date('start') : null);
+    if (on == null) return null;
+    final day = dateOnly(on.toLocal());
+    return occurrences(e, day, addDays(day, 1)).where((s) => dateOnly(s) == day).firstOrNull;
+  }
+
   static String _when(Event e) => e.allDay ? HubDates.short(e.start) : HubDates.withTime(e.start);
 
   /// Checks the action against the data before it becomes a card, and notes what it changes ("was …").
@@ -698,14 +731,23 @@ class AgentAction {
       case 'edit_event' || 'delete_event':
         final e = await _findEvent(db);
         if (e == null) return 'There is no event with that id. Look it up with get_calendar first.';
+        if (e.repeat != 'none' && _part != SeriesPart.all && _occurrenceOf(e) == null) {
+          return 'That event repeats, but not on that date. Give occurrence, a date from get_calendar.';
+        }
         final cal = (await db.watchCalendars().first).where((c) => c.id == e.calendarId).firstOrNull;
         if (cal?.icsUrl != null) {
           return 'That event comes from the imported calendar "${cal!.name}", which is read-only in Ember.';
         }
         fields['target'] = e.title;
         fields['was'] = [
-          _when(e),
-          if (e.repeat != 'none') 'repeats ${e.repeat}${type == 'delete_event' ? ', every one goes' : ''}',
+          _when(e.copyWith(start: _occurrenceOf(e) ?? e.start)),
+          if (e.repeat != 'none')
+            switch (_part) {
+              SeriesPart.one => 'only this one',
+              SeriesPart.following => 'this one and the ones after',
+              SeriesPart.all =>
+                '${_repeats(e.repeat, e.rule)}, every one ${type == 'delete_event' ? 'goes' : 'changes'}',
+            },
         ].join(', ');
       case 'edit_note':
         final n = await _findNote(db);
@@ -855,7 +897,7 @@ class AgentAction {
         }
         final cal = await calendarNamed(db, _s('calendar'));
         if (cal == null) throw StateError('No calendar');
-        final repeat = _s('repeat').toLowerCase();
+        final (repeat, rule) = _repeat;
         final rowId = await db.saveEvent(
           EventsCompanion(
             calendarId: Value(cal.id),
@@ -865,9 +907,8 @@ class AgentAction {
             start: Value(allDay ? dateOnly(start) : start),
             end: Value(end),
             allDay: Value(allDay),
-            repeat: Value(
-              const {'daily', 'weekly', 'biweekly', 'monthly', 'yearly'}.contains(repeat) ? repeat : 'none',
-            ),
+            repeat: Value(repeat),
+            rule: Value(rule),
             remindMinutes: Value(_int('remind_minutes')),
           ),
         );
@@ -876,7 +917,9 @@ class AgentAction {
         final old = await _findEvent(db);
         if (old == null) throw StateError('No such event');
         final allDay = _bool('allDay') ?? (_has('start') ? _allDay : old.allDay);
-        var start = date('start') ?? old.start;
+        // Counted from the one that is meant, so the whole series moves as far as that one does.
+        final at = _occurrenceOf(old) ?? old.start;
+        var start = date('start') ?? at;
         if (allDay) start = dateOnly(start);
         var end = date('end');
         if (end == null) {
@@ -887,24 +930,22 @@ class AgentAction {
         }
         if (!end.isAfter(start)) end = allDay ? addDays(start, 1) : start.add(const Duration(hours: 1));
         final cal = _has('calendar') ? await calendarNamed(db, _s('calendar')) : null;
-        await db
-            .update(db.events)
-            .replace(
-              old.copyWith(
-                title: _has('title') ? title : old.title,
-                location: _has('location') ? _s('location') : old.location,
-                start: start,
-                end: end,
-                allDay: allDay,
-                calendarId: cal?.id ?? old.calendarId,
-              ),
-            );
-        return () => db.update(db.events).replace(old);
+        return changeOccurrence(
+          db,
+          old,
+          at,
+          movedTo(old, start, end).copyWith(
+            title: Value(_has('title') ? title : old.title),
+            location: Value(_has('location') ? _s('location') : old.location),
+            allDay: Value(allDay),
+            calendarId: Value(cal?.id ?? old.calendarId),
+          ),
+          part: _part,
+        );
       case 'delete_event':
         final old = await _findEvent(db);
         if (old == null) throw StateError('No such event');
-        await db.deleteEvent(old.id);
-        return () => db.restoreEvent(old);
+        return removeOccurrence(db, old, _occurrenceOf(old) ?? old.start, part: _part);
       case 'shopping':
         final rowId = await db.addShoppingItem(name, quantity: _s('quantity'), category: categorize(name));
         return () => db.deleteShoppingItem(rowId);

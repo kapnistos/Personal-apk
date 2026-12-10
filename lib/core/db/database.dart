@@ -318,11 +318,23 @@ class Events extends Table {
   DateTimeColumn get end => dateTime()();
   BoolColumn get allDay => boolean().withDefault(const Constant(false))();
 
-  /// none, daily, weekly, monthly, yearly
+  /// none, daily, weekly, biweekly, monthly, yearly, or custom, which [rule] then describes.
   TextColumn get repeat => text().withDefault(const Constant('none'))();
+
+  /// An RRULE for a custom repeat; for the others only when they end (UNTIL or COUNT).
+  TextColumn get rule => text().nullable()();
+
+  /// Dates taken out of the series, because they were deleted or became an event of their own.
+  TextColumn get skips => text().nullable()();
 
   /// Minutes before start; null means no reminder.
   IntColumn get remindMinutes => integer().nullable()();
+
+  /// A second reminder.
+  IntColumn get remindAgain => integer().nullable()();
+
+  /// Its own colour instead of its calendar's.
+  IntColumn get color => integer().nullable()();
 
   /// UID from the feed for subscribed events.
   TextColumn get uid => text().nullable()();
@@ -408,7 +420,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? openDefaultDb('hub'));
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -534,6 +546,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 10) await _ensureTables(m, [researchItems, researchMeta]);
       if (from < 11) await _addMissingColumns(m, entries, [entries.transferMark]);
       if (from < 12) await _ensureTables(m, [madeApps, madeVersions, madeData]);
+      if (from < 13) {
+        await _addMissingColumns(m, events, [events.rule, events.skips, events.remindAgain, events.color]);
+      }
     },
     beforeOpen: (details) async {
       // Sync triggers assume this stays off (it is SQLite's default).
@@ -753,6 +768,16 @@ class AppDatabase extends _$AppDatabase {
   Future<void> restoreNote(Note note) => into(notes).insert(note, mode: InsertMode.insertOrReplace);
 
   // To-do
+
+  /// Open tasks due in [from, to).
+  Stream<List<Todo>> watchTodosDue(DateTime from, DateTime to) =>
+      (select(todos)
+            ..where((t) => t.done.equals(false) & t.due.isBiggerOrEqualValue(from) & t.due.isSmallerThanValue(to))
+            ..orderBy([
+              (t) => OrderingTerm(expression: t.remindAt, nulls: NullsOrder.last),
+              (t) => OrderingTerm.asc(t.id),
+            ]))
+          .watch();
 
   Stream<List<Todo>> watchTodos() =>
       (select(todos)..orderBy([
@@ -1035,9 +1060,11 @@ class AppDatabase extends _$AppDatabase {
   /// Events that ring, leaving out any whose calendar is gone (it would ring for an event you can't see).
   Future<List<Event>> eventsWithReminders() {
     final q = select(events).join([innerJoin(calendars, calendars.id.equalsExp(events.calendarId))])
-      ..where(events.remindMinutes.isNotNull());
+      ..where(events.remindMinutes.isNotNull() | events.remindAgain.isNotNull());
     return q.map((r) => r.readTable(events)).get();
   }
+
+  Future<void> updateEvent(Event e) => update(events).replace(e);
 
   Future<int> saveEvent(EventsCompanion e) => into(events).insertOnConflictUpdate(e);
 

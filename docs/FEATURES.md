@@ -71,9 +71,19 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 
 <img src="../screenshots/out/phone-light-calendar.png" width="220" align="right" alt="Calendar">
 
-- Day, week, month and agenda views. Swipe sideways to move through time; the agenda keeps loading as you scroll.
-- Several calendars with colours, show or hide each. Personal, Work and Study come ready.
-- Repeating events (daily, weekly, monthly, yearly, custom), all-day events, reminders.
+- Day, 3 days, week, month, year and agenda views. Swipe sideways to move through time; the agenda keeps loading as you
+  scroll. On a phone, pull the month down to see the names of its events.
+- **Hold an event to move it**, to another time or day, or hold its lower edge to make it longer. Hold an empty place and
+  drag to draw a new one. Two fingers make the hours taller. A mouse does the same without holding.
+- **Type the time in the title** ("Lunch with Sam friday 13:00-14:00") and tap the suggestion.
+- **Repeats of any kind**: every Tuesday and Thursday, every 2 weeks, the last Friday of the month, until a date or a
+  number of times. Change or delete only one date, that one and the ones after it, or all of them, with undo.
+- Tasks with a date show on their day, to tick off there.
+- Several calendars with colours, show or hide each, and a colour of its own for an event. Two alerts per event.
+  Personal, Work and Study come ready.
+- Join an online meeting or open the place on a map from the event. A new event says what else is planned at that time.
+- **Calendar settings** (Calendars → Calendar settings): first day of the week, week numbers, tasks, and the length and
+  alert of new events.
 - Subscribe to any `.ics` link (university timetable, sports fixtures, holidays). Ember refreshes it.
 
 <br clear="right">

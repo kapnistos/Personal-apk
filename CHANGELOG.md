@@ -31,6 +31,17 @@ Builds are numbered by the CI run. Notable changes, newest first.
   account.
 - Fixed: with the other device out of reach, every sync try left a "before first sync" copy and pushed out useful ones.
 
+### A full calendar
+- **Hold an event to move it** or its lower edge to make it longer; hold an empty place and drag to draw a new one.
+- **Repeats of any kind**: on chosen weekdays, every few weeks, the last Friday of the month, until a date or a number of
+  times. Change or delete one date, that one and the ones after it, or all, and undo it.
+- **Year view**, week numbers, weeks that start on Saturday or Sunday, and a month that pulls down to show names.
+- **Type the time in the title** and tap the suggestion. A new event says what else is planned then.
+- Tasks with a date show on their day. Events can have their own colour, a second alert, a Join button for online
+  meetings and a map link.
+- The assistant can add such repeats, and change or cancel one date of a series.
+- Fixed: subscribed calendars put events like "first Monday of the month" on the wrong days.
+
 ### AirPods, without the LibrePods app (Android)
 - **AirPods** (Apps): battery of each bud and the case, which bud is in an ear, and the listening mode (Off,
   Noise cancellation, Transparency, Adaptive, with the Adaptive strength slider).

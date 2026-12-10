@@ -153,7 +153,8 @@ void main() {
       ),
     );
     await settle(t);
-    await t.tap(find.text('Haircut'));
+    // The month keeps the names ready, unseen, for when it is pulled open.
+    await t.tap(find.text('Haircut').hitTestable());
     await settle(t);
     expect(find.text('Duplicate'), findsOneWidget);
     await t.tap(find.text('Duplicate'));

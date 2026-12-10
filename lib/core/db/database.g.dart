@@ -3683,12 +3683,50 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
     requiredDuringInsert: false,
     defaultValue: const Constant('none'),
   );
+  static const VerificationMeta _ruleMeta = const VerificationMeta('rule');
+  @override
+  late final GeneratedColumn<String> rule = GeneratedColumn<String>(
+    'rule',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _skipsMeta = const VerificationMeta('skips');
+  @override
+  late final GeneratedColumn<String> skips = GeneratedColumn<String>(
+    'skips',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _remindMinutesMeta = const VerificationMeta(
     'remindMinutes',
   );
   @override
   late final GeneratedColumn<int> remindMinutes = GeneratedColumn<int>(
     'remind_minutes',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _remindAgainMeta = const VerificationMeta(
+    'remindAgain',
+  );
+  @override
+  late final GeneratedColumn<int> remindAgain = GeneratedColumn<int>(
+    'remind_again',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _colorMeta = const VerificationMeta('color');
+  @override
+  late final GeneratedColumn<int> color = GeneratedColumn<int>(
+    'color',
     aliasedName,
     true,
     type: DriftSqlType.int,
@@ -3714,7 +3752,11 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
     end,
     allDay,
     repeat,
+    rule,
+    skips,
     remindMinutes,
+    remindAgain,
+    color,
     uid,
   ];
   @override
@@ -3788,6 +3830,18 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
         repeat.isAcceptableOrUnknown(data['repeat']!, _repeatMeta),
       );
     }
+    if (data.containsKey('rule')) {
+      context.handle(
+        _ruleMeta,
+        rule.isAcceptableOrUnknown(data['rule']!, _ruleMeta),
+      );
+    }
+    if (data.containsKey('skips')) {
+      context.handle(
+        _skipsMeta,
+        skips.isAcceptableOrUnknown(data['skips']!, _skipsMeta),
+      );
+    }
     if (data.containsKey('remind_minutes')) {
       context.handle(
         _remindMinutesMeta,
@@ -3795,6 +3849,21 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
           data['remind_minutes']!,
           _remindMinutesMeta,
         ),
+      );
+    }
+    if (data.containsKey('remind_again')) {
+      context.handle(
+        _remindAgainMeta,
+        remindAgain.isAcceptableOrUnknown(
+          data['remind_again']!,
+          _remindAgainMeta,
+        ),
+      );
+    }
+    if (data.containsKey('color')) {
+      context.handle(
+        _colorMeta,
+        color.isAcceptableOrUnknown(data['color']!, _colorMeta),
       );
     }
     if (data.containsKey('uid')) {
@@ -3848,9 +3917,25 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
         DriftSqlType.string,
         data['${effectivePrefix}repeat'],
       )!,
+      rule: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}rule'],
+      ),
+      skips: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}skips'],
+      ),
       remindMinutes: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}remind_minutes'],
+      ),
+      remindAgain: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}remind_again'],
+      ),
+      color: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}color'],
       ),
       uid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -3875,11 +3960,23 @@ class Event extends DataClass implements Insertable<Event> {
   final DateTime end;
   final bool allDay;
 
-  /// none, daily, weekly, monthly, yearly
+  /// none, daily, weekly, biweekly, monthly, yearly, or custom, which [rule] then describes.
   final String repeat;
+
+  /// An RRULE for a custom repeat; for the others only when they end (UNTIL or COUNT).
+  final String? rule;
+
+  /// Dates taken out of the series, because they were deleted or became an event of their own.
+  final String? skips;
 
   /// Minutes before start; null means no reminder.
   final int? remindMinutes;
+
+  /// A second reminder.
+  final int? remindAgain;
+
+  /// Its own colour instead of its calendar's.
+  final int? color;
 
   /// UID from the feed for subscribed events.
   final String? uid;
@@ -3893,7 +3990,11 @@ class Event extends DataClass implements Insertable<Event> {
     required this.end,
     required this.allDay,
     required this.repeat,
+    this.rule,
+    this.skips,
     this.remindMinutes,
+    this.remindAgain,
+    this.color,
     this.uid,
   });
   @override
@@ -3908,8 +4009,20 @@ class Event extends DataClass implements Insertable<Event> {
     map['end'] = Variable<DateTime>(end);
     map['all_day'] = Variable<bool>(allDay);
     map['repeat'] = Variable<String>(repeat);
+    if (!nullToAbsent || rule != null) {
+      map['rule'] = Variable<String>(rule);
+    }
+    if (!nullToAbsent || skips != null) {
+      map['skips'] = Variable<String>(skips);
+    }
     if (!nullToAbsent || remindMinutes != null) {
       map['remind_minutes'] = Variable<int>(remindMinutes);
+    }
+    if (!nullToAbsent || remindAgain != null) {
+      map['remind_again'] = Variable<int>(remindAgain);
+    }
+    if (!nullToAbsent || color != null) {
+      map['color'] = Variable<int>(color);
     }
     if (!nullToAbsent || uid != null) {
       map['uid'] = Variable<String>(uid);
@@ -3928,9 +4041,19 @@ class Event extends DataClass implements Insertable<Event> {
       end: Value(end),
       allDay: Value(allDay),
       repeat: Value(repeat),
+      rule: rule == null && nullToAbsent ? const Value.absent() : Value(rule),
+      skips: skips == null && nullToAbsent
+          ? const Value.absent()
+          : Value(skips),
       remindMinutes: remindMinutes == null && nullToAbsent
           ? const Value.absent()
           : Value(remindMinutes),
+      remindAgain: remindAgain == null && nullToAbsent
+          ? const Value.absent()
+          : Value(remindAgain),
+      color: color == null && nullToAbsent
+          ? const Value.absent()
+          : Value(color),
       uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
     );
   }
@@ -3950,7 +4073,11 @@ class Event extends DataClass implements Insertable<Event> {
       end: serializer.fromJson<DateTime>(json['end']),
       allDay: serializer.fromJson<bool>(json['allDay']),
       repeat: serializer.fromJson<String>(json['repeat']),
+      rule: serializer.fromJson<String?>(json['rule']),
+      skips: serializer.fromJson<String?>(json['skips']),
       remindMinutes: serializer.fromJson<int?>(json['remindMinutes']),
+      remindAgain: serializer.fromJson<int?>(json['remindAgain']),
+      color: serializer.fromJson<int?>(json['color']),
       uid: serializer.fromJson<String?>(json['uid']),
     );
   }
@@ -3967,7 +4094,11 @@ class Event extends DataClass implements Insertable<Event> {
       'end': serializer.toJson<DateTime>(end),
       'allDay': serializer.toJson<bool>(allDay),
       'repeat': serializer.toJson<String>(repeat),
+      'rule': serializer.toJson<String?>(rule),
+      'skips': serializer.toJson<String?>(skips),
       'remindMinutes': serializer.toJson<int?>(remindMinutes),
+      'remindAgain': serializer.toJson<int?>(remindAgain),
+      'color': serializer.toJson<int?>(color),
       'uid': serializer.toJson<String?>(uid),
     };
   }
@@ -3982,7 +4113,11 @@ class Event extends DataClass implements Insertable<Event> {
     DateTime? end,
     bool? allDay,
     String? repeat,
+    Value<String?> rule = const Value.absent(),
+    Value<String?> skips = const Value.absent(),
     Value<int?> remindMinutes = const Value.absent(),
+    Value<int?> remindAgain = const Value.absent(),
+    Value<int?> color = const Value.absent(),
     Value<String?> uid = const Value.absent(),
   }) => Event(
     id: id ?? this.id,
@@ -3994,9 +4129,13 @@ class Event extends DataClass implements Insertable<Event> {
     end: end ?? this.end,
     allDay: allDay ?? this.allDay,
     repeat: repeat ?? this.repeat,
+    rule: rule.present ? rule.value : this.rule,
+    skips: skips.present ? skips.value : this.skips,
     remindMinutes: remindMinutes.present
         ? remindMinutes.value
         : this.remindMinutes,
+    remindAgain: remindAgain.present ? remindAgain.value : this.remindAgain,
+    color: color.present ? color.value : this.color,
     uid: uid.present ? uid.value : this.uid,
   );
   Event copyWithCompanion(EventsCompanion data) {
@@ -4012,9 +4151,15 @@ class Event extends DataClass implements Insertable<Event> {
       end: data.end.present ? data.end.value : this.end,
       allDay: data.allDay.present ? data.allDay.value : this.allDay,
       repeat: data.repeat.present ? data.repeat.value : this.repeat,
+      rule: data.rule.present ? data.rule.value : this.rule,
+      skips: data.skips.present ? data.skips.value : this.skips,
       remindMinutes: data.remindMinutes.present
           ? data.remindMinutes.value
           : this.remindMinutes,
+      remindAgain: data.remindAgain.present
+          ? data.remindAgain.value
+          : this.remindAgain,
+      color: data.color.present ? data.color.value : this.color,
       uid: data.uid.present ? data.uid.value : this.uid,
     );
   }
@@ -4031,7 +4176,11 @@ class Event extends DataClass implements Insertable<Event> {
           ..write('end: $end, ')
           ..write('allDay: $allDay, ')
           ..write('repeat: $repeat, ')
+          ..write('rule: $rule, ')
+          ..write('skips: $skips, ')
           ..write('remindMinutes: $remindMinutes, ')
+          ..write('remindAgain: $remindAgain, ')
+          ..write('color: $color, ')
           ..write('uid: $uid')
           ..write(')'))
         .toString();
@@ -4048,7 +4197,11 @@ class Event extends DataClass implements Insertable<Event> {
     end,
     allDay,
     repeat,
+    rule,
+    skips,
     remindMinutes,
+    remindAgain,
+    color,
     uid,
   );
   @override
@@ -4064,7 +4217,11 @@ class Event extends DataClass implements Insertable<Event> {
           other.end == this.end &&
           other.allDay == this.allDay &&
           other.repeat == this.repeat &&
+          other.rule == this.rule &&
+          other.skips == this.skips &&
           other.remindMinutes == this.remindMinutes &&
+          other.remindAgain == this.remindAgain &&
+          other.color == this.color &&
           other.uid == this.uid);
 }
 
@@ -4078,7 +4235,11 @@ class EventsCompanion extends UpdateCompanion<Event> {
   final Value<DateTime> end;
   final Value<bool> allDay;
   final Value<String> repeat;
+  final Value<String?> rule;
+  final Value<String?> skips;
   final Value<int?> remindMinutes;
+  final Value<int?> remindAgain;
+  final Value<int?> color;
   final Value<String?> uid;
   const EventsCompanion({
     this.id = const Value.absent(),
@@ -4090,7 +4251,11 @@ class EventsCompanion extends UpdateCompanion<Event> {
     this.end = const Value.absent(),
     this.allDay = const Value.absent(),
     this.repeat = const Value.absent(),
+    this.rule = const Value.absent(),
+    this.skips = const Value.absent(),
     this.remindMinutes = const Value.absent(),
+    this.remindAgain = const Value.absent(),
+    this.color = const Value.absent(),
     this.uid = const Value.absent(),
   });
   EventsCompanion.insert({
@@ -4103,7 +4268,11 @@ class EventsCompanion extends UpdateCompanion<Event> {
     required DateTime end,
     this.allDay = const Value.absent(),
     this.repeat = const Value.absent(),
+    this.rule = const Value.absent(),
+    this.skips = const Value.absent(),
     this.remindMinutes = const Value.absent(),
+    this.remindAgain = const Value.absent(),
+    this.color = const Value.absent(),
     this.uid = const Value.absent(),
   }) : calendarId = Value(calendarId),
        title = Value(title),
@@ -4119,7 +4288,11 @@ class EventsCompanion extends UpdateCompanion<Event> {
     Expression<DateTime>? end,
     Expression<bool>? allDay,
     Expression<String>? repeat,
+    Expression<String>? rule,
+    Expression<String>? skips,
     Expression<int>? remindMinutes,
+    Expression<int>? remindAgain,
+    Expression<int>? color,
     Expression<String>? uid,
   }) {
     return RawValuesInsertable({
@@ -4132,7 +4305,11 @@ class EventsCompanion extends UpdateCompanion<Event> {
       if (end != null) 'end': end,
       if (allDay != null) 'all_day': allDay,
       if (repeat != null) 'repeat': repeat,
+      if (rule != null) 'rule': rule,
+      if (skips != null) 'skips': skips,
       if (remindMinutes != null) 'remind_minutes': remindMinutes,
+      if (remindAgain != null) 'remind_again': remindAgain,
+      if (color != null) 'color': color,
       if (uid != null) 'uid': uid,
     });
   }
@@ -4147,7 +4324,11 @@ class EventsCompanion extends UpdateCompanion<Event> {
     Value<DateTime>? end,
     Value<bool>? allDay,
     Value<String>? repeat,
+    Value<String?>? rule,
+    Value<String?>? skips,
     Value<int?>? remindMinutes,
+    Value<int?>? remindAgain,
+    Value<int?>? color,
     Value<String?>? uid,
   }) {
     return EventsCompanion(
@@ -4160,7 +4341,11 @@ class EventsCompanion extends UpdateCompanion<Event> {
       end: end ?? this.end,
       allDay: allDay ?? this.allDay,
       repeat: repeat ?? this.repeat,
+      rule: rule ?? this.rule,
+      skips: skips ?? this.skips,
       remindMinutes: remindMinutes ?? this.remindMinutes,
+      remindAgain: remindAgain ?? this.remindAgain,
+      color: color ?? this.color,
       uid: uid ?? this.uid,
     );
   }
@@ -4195,8 +4380,20 @@ class EventsCompanion extends UpdateCompanion<Event> {
     if (repeat.present) {
       map['repeat'] = Variable<String>(repeat.value);
     }
+    if (rule.present) {
+      map['rule'] = Variable<String>(rule.value);
+    }
+    if (skips.present) {
+      map['skips'] = Variable<String>(skips.value);
+    }
     if (remindMinutes.present) {
       map['remind_minutes'] = Variable<int>(remindMinutes.value);
+    }
+    if (remindAgain.present) {
+      map['remind_again'] = Variable<int>(remindAgain.value);
+    }
+    if (color.present) {
+      map['color'] = Variable<int>(color.value);
     }
     if (uid.present) {
       map['uid'] = Variable<String>(uid.value);
@@ -4216,7 +4413,11 @@ class EventsCompanion extends UpdateCompanion<Event> {
           ..write('end: $end, ')
           ..write('allDay: $allDay, ')
           ..write('repeat: $repeat, ')
+          ..write('rule: $rule, ')
+          ..write('skips: $skips, ')
           ..write('remindMinutes: $remindMinutes, ')
+          ..write('remindAgain: $remindAgain, ')
+          ..write('color: $color, ')
           ..write('uid: $uid')
           ..write(')'))
         .toString();
@@ -19170,7 +19371,11 @@ typedef $$EventsTableCreateCompanionBuilder = EventsCompanion Function({
   required DateTime end,
   Value<bool> allDay,
   Value<String> repeat,
+  Value<String?> rule,
+  Value<String?> skips,
   Value<int?> remindMinutes,
+  Value<int?> remindAgain,
+  Value<int?> color,
   Value<String?> uid,
 });
 typedef $$EventsTableUpdateCompanionBuilder = EventsCompanion Function({
@@ -19183,7 +19388,11 @@ typedef $$EventsTableUpdateCompanionBuilder = EventsCompanion Function({
   Value<DateTime> end,
   Value<bool> allDay,
   Value<String> repeat,
+  Value<String?> rule,
+  Value<String?> skips,
   Value<int?> remindMinutes,
+  Value<int?> remindAgain,
+  Value<int?> color,
   Value<String?> uid,
 });
 
@@ -19258,8 +19467,28 @@ class $$EventsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get rule => $composableBuilder(
+    column: $table.rule,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get skips => $composableBuilder(
+    column: $table.skips,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get remindMinutes => $composableBuilder(
     column: $table.remindMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get remindAgain => $composableBuilder(
+    column: $table.remindAgain,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get color => $composableBuilder(
+    column: $table.color,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -19341,8 +19570,28 @@ class $$EventsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get rule => $composableBuilder(
+    column: $table.rule,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get skips => $composableBuilder(
+    column: $table.skips,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get remindMinutes => $composableBuilder(
     column: $table.remindMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get remindAgain => $composableBuilder(
+    column: $table.remindAgain,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get color => $composableBuilder(
+    column: $table.color,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -19408,10 +19657,24 @@ class $$EventsTableAnnotationComposer
   GeneratedColumn<String> get repeat =>
       $composableBuilder(column: $table.repeat, builder: (column) => column);
 
+  GeneratedColumn<String> get rule =>
+      $composableBuilder(column: $table.rule, builder: (column) => column);
+
+  GeneratedColumn<String> get skips =>
+      $composableBuilder(column: $table.skips, builder: (column) => column);
+
   GeneratedColumn<int> get remindMinutes => $composableBuilder(
     column: $table.remindMinutes,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get remindAgain => $composableBuilder(
+    column: $table.remindAgain,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get color =>
+      $composableBuilder(column: $table.color, builder: (column) => column);
 
   GeneratedColumn<String> get uid =>
       $composableBuilder(column: $table.uid, builder: (column) => column);
@@ -19477,7 +19740,11 @@ class $$EventsTableTableManager
                 Value<DateTime> end = const Value.absent(),
                 Value<bool> allDay = const Value.absent(),
                 Value<String> repeat = const Value.absent(),
+                Value<String?> rule = const Value.absent(),
+                Value<String?> skips = const Value.absent(),
                 Value<int?> remindMinutes = const Value.absent(),
+                Value<int?> remindAgain = const Value.absent(),
+                Value<int?> color = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => EventsCompanion(
                 id: id,
@@ -19489,7 +19756,11 @@ class $$EventsTableTableManager
                 end: end,
                 allDay: allDay,
                 repeat: repeat,
+                rule: rule,
+                skips: skips,
                 remindMinutes: remindMinutes,
+                remindAgain: remindAgain,
+                color: color,
                 uid: uid,
               ),
           createCompanionCallback:
@@ -19503,7 +19774,11 @@ class $$EventsTableTableManager
                 required DateTime end,
                 Value<bool> allDay = const Value.absent(),
                 Value<String> repeat = const Value.absent(),
+                Value<String?> rule = const Value.absent(),
+                Value<String?> skips = const Value.absent(),
                 Value<int?> remindMinutes = const Value.absent(),
+                Value<int?> remindAgain = const Value.absent(),
+                Value<int?> color = const Value.absent(),
                 Value<String?> uid = const Value.absent(),
               }) => EventsCompanion.insert(
                 id: id,
@@ -19515,7 +19790,11 @@ class $$EventsTableTableManager
                 end: end,
                 allDay: allDay,
                 repeat: repeat,
+                rule: rule,
+                skips: skips,
                 remindMinutes: remindMinutes,
+                remindAgain: remindAgain,
+                color: color,
                 uid: uid,
               ),
           withReferenceMapper: (p0) => p0

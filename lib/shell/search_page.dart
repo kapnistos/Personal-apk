@@ -23,6 +23,7 @@ import '../apps/registry.dart';
 import '../core/db/database.dart';
 import '../core/diagnostics.dart';
 import '../core/mini_app.dart';
+import '../core/repeat.dart';
 import '../core/reminders.dart';
 import '../core/format.dart';
 import '../core/press.dart';
@@ -491,7 +492,7 @@ class _SearchPageState extends State<SearchPage> {
                           title: Text(e.title),
                           subtitle: Text(
                             '${DateFormat('EEE d MMM y').format(e.start)}${e.allDay ? '' : ', ${DateFormat.Hm().format(e.start)}'}'
-                            '${e.repeat != 'none' ? ' · ${repeatLabels[e.repeat]}' : ''}',
+                            '${e.repeat != 'none' ? ' · ${describeRepeat(e.repeat, e.rule)}' : ''}',
                             style: TextStyle(color: p.muted),
                           ),
                           onTap: () => _open(() => _openEvent(e)),

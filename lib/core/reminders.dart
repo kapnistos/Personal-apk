@@ -12,6 +12,7 @@ import '../apps/clock/alarms.dart';
 import 'automations.dart';
 import 'db/database.dart';
 import 'format.dart';
+import 'repeat.dart';
 
 /// Schedules local notifications for to-do, calendar and internship reminders.
 ///
@@ -453,9 +454,13 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
 
   var n = 0;
   for (final e in await db.eventsWithReminders()) {
-    for (final start in occurrences(e, now, horizon)) {
+    final before = {?e.remindMinutes, ?e.remindAgain};
+    for (final (start, minutes) in [
+      for (final s in occurrences(e, now, horizon))
+        for (final m in before) (s, m),
+    ]) {
       // An all-day event's "at the start" reminder would ring at midnight; quiet hours move it to the morning.
-      final at = afterQuietHours(start.subtract(Duration(minutes: e.remindMinutes!)), quiet);
+      final at = afterQuietHours(start.subtract(Duration(minutes: minutes)), quiet);
       if (at.isBefore(now)) continue;
       final when = e.allDay ? friendlyDay(start, now: now) : '${friendlyDay(start, now: now)} ${_hm(start)}';
       out.add(
@@ -471,48 +476,6 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
       // Android allows each app about 500 pending alarms; stay well below.
       if (out.length > 400) return out;
     }
-  }
-  return out;
-}
-
-/// When the occurrence of [e] starting at [start] ends. All-day events last whole
-/// days, so one that spans a clock change still ends at midnight.
-DateTime occurrenceEnd(Event e, DateTime start) =>
-    e.allDay ? addDays(start, daysBetween(e.start, e.end)) : start.add(e.end.difference(e.start));
-
-/// Start times of [e] that fall in [from, to), expanding repeats.
-List<DateTime> occurrences(Event e, DateTime from, DateTime to) {
-  final out = <DateTime>[];
-  final length = e.end.difference(e.start);
-  // Jump close to [from] so old daily or weekly events don't need thousands of steps.
-  final gap = daysBetween(e.start, from) - length.inDays - 1;
-  var i = switch (e.repeat) {
-    'daily' when gap > 0 => gap,
-    'weekly' when gap > 0 => gap ~/ 7,
-    'biweekly' when gap > 0 => gap ~/ 14,
-    'monthly' when gap > 31 => gap ~/ 31,
-    'yearly' when gap > 366 => gap ~/ 366,
-    _ => 0,
-  };
-  DateTime nth(int n) => switch (e.repeat) {
-    'daily' => DateTime(e.start.year, e.start.month, e.start.day + n, e.start.hour, e.start.minute),
-    'weekly' => DateTime(e.start.year, e.start.month, e.start.day + 7 * n, e.start.hour, e.start.minute),
-    'biweekly' => DateTime(e.start.year, e.start.month, e.start.day + 14 * n, e.start.hour, e.start.minute),
-    'monthly' => addMonths(e.start, n),
-    'yearly' => addMonths(e.start, 12 * n),
-    _ => n == 0 ? e.start : to,
-  };
-  var start = nth(i);
-  var steps = 0;
-  while (start.isBefore(to) && steps < 1000) {
-    final end = occurrenceEnd(e, start);
-    if (end.isAfter(from) || (length == Duration.zero && !start.isBefore(from))) {
-      out.add(start);
-    }
-    i++;
-    steps++;
-    if (e.repeat == 'none') break;
-    start = nth(i);
   }
   return out;
 }

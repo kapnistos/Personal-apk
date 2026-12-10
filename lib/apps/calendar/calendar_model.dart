@@ -3,7 +3,9 @@ import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
-import '../../core/reminders.dart';
+import '../../core/repeat.dart';
+
+export '../../core/repeat.dart' show describeRepeat, repeatLabels;
 
 /// One concrete appearance of an event (repeating events have many).
 class Occurrence {
@@ -30,7 +32,7 @@ List<Occurrence> expand(List<Event> events, Map<int, Calendar> calendars, DateTi
     final cal = calendars[e.calendarId];
     if (cal == null || !cal.visible) continue;
     for (final s in occurrences(e, from, to)) {
-      out.add(Occurrence(e, s, occurrenceEnd(e, s), Color(cal.color)));
+      out.add(Occurrence(e, s, occurrenceEnd(e, s), Color(e.color ?? cal.color)));
     }
   }
   out.sort((a, b) {
@@ -41,13 +43,22 @@ List<Occurrence> expand(List<Event> events, Map<int, Calendar> calendars, DateTi
   return out;
 }
 
-/// First day shown in a month grid (weeks start on Monday).
-DateTime monthGridStart(DateTime month) {
-  final first = DateTime(month.year, month.month, 1);
-  return addDays(first, 1 - first.weekday);
-}
+/// First day shown in a month grid.
+DateTime monthGridStart(DateTime month, {int firstDay = DateTime.monday}) =>
+    weekStart(DateTime(month.year, month.month), firstDay: firstDay);
 
-DateTime weekStart(DateTime d) => addDays(dateOnly(d), 1 - d.weekday);
+DateTime weekStart(DateTime d, {int firstDay = DateTime.monday}) =>
+    addDays(dateOnly(d), -((d.weekday - firstDay + 7) % 7));
+
+/// How many weeks a month touches: four to six.
+int weeksIn(DateTime month, {int firstDay = DateTime.monday}) =>
+    (daysBetween(monthGridStart(month, firstDay: firstDay), DateTime(month.year, month.month + 1)) + 6) ~/ 7;
+
+/// The ISO number of the week [d] is in: the week with the year's first Thursday is week 1.
+int weekNumber(DateTime d) {
+  final thursday = addDays(dateOnly(d), 4 - d.weekday);
+  return daysBetween(DateTime(thursday.year), thursday) ~/ 7 + 1;
+}
 
 /// Places timed occurrences of one day side by side when they overlap.
 /// Returns (occurrence, column, columnCount).
@@ -85,15 +96,6 @@ List<(Occurrence, int, int)> layoutDay(List<Occurrence> timed) {
   flush();
   return result;
 }
-
-const repeatLabels = {
-  'none': 'Does not repeat',
-  'daily': 'Every day',
-  'weekly': 'Every week',
-  'biweekly': 'Every 2 weeks',
-  'monthly': 'Every month',
-  'yearly': 'Every year',
-};
 
 const reminderOptions = <int?, String>{
   null: 'No notification',

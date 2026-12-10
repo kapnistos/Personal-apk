@@ -12,7 +12,7 @@ import 'package:hub/apps/wallet/bank_import.dart';
 import 'package:hub/apps/weather/weather_service.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/format.dart';
-import 'package:hub/core/reminders.dart';
+import 'package:hub/core/repeat.dart';
 
 Event ev(DateTime start, Duration length, {String repeat = 'none', bool allDay = false}) => Event(
       id: 1,
