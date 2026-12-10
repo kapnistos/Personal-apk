@@ -55,6 +55,9 @@ void main() {
   });
 
   testWidgets('ResearchPage universal search, quick-add pills, and test status cycling work', (tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final db = AppDatabase(NativeDatabase.memory());
     final settings = AppSettings(db);
     await tester.runAsync(() async {
