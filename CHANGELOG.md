@@ -9,7 +9,7 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - **Notifications** (was Automations) holds everything Ember tells you by itself, with the time on a row of its own.
 - The side menu and Apps & Spaces lost the buttons that were there twice.
 - Fixed: an export held your sync key and Google Weather key in plain text. Keys are never in it now. If you shared an
-  older export with someone, choose a new sync key.
+  older export with someone, set Sync to Off and back to Server on your computer for a new key.
 
 ### Answers you can see and tap
 - **The chat draws its answers** when that says more than words: key figures, bar, line and ring charts, progress to a

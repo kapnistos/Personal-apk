@@ -10,7 +10,6 @@ import '../core/widgets.dart';
 import 'dashboard.dart' show homeDensityKey, homeGreetingKey;
 import 'home_page.dart' show pickVisibleApps;
 import 'menu_editor_page.dart';
-import 'shell.dart';
 
 /// Parts of the fixed top of Home the owner switched off: 'weather', 'today' and 'apps'.
 const homeHiddenTopKey = 'home.hiddenTop';
