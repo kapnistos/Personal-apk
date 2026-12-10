@@ -8,7 +8,7 @@ import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'settings_page.dart';
 import 'search_page.dart';
-import 'shell.dart' show aboveBar;
+import 'shell.dart' show Shell, aboveBar;
 
 const _viewKey = 'apps.view';
 
@@ -73,10 +73,21 @@ class AppsPage extends StatelessWidget {
 
     final div = Divider(height: 1, indent: 66, endIndent: 14, color: p.line.withValues(alpha: dark ? 0.65 : 0.9));
 
+    final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    final hasMenu = !canPop && Shell.hasMenu(context);
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 62,
         automaticallyImplyLeading: false,
+        leading: canPop
+            ? const BackButton()
+            : hasMenu
+            ? IconButton(
+                tooltip: 'Menu',
+                icon: const Icon(Icons.drag_handle_rounded),
+                onPressed: () => Shell.openMenu(context),
+              )
+            : null,
         title: const Text('Apps & Spaces'),
         actions: [
           IconButton(

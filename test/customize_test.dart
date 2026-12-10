@@ -47,9 +47,9 @@ void main() {
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
       final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
-      await tester.runAsync(() => setBarTabs(s, [ShellTab.todo, ShellTab.ai, ShellTab.calendar]));
+      await tester.runAsync(() => setBarTabs(s, [ShellTab.todo, ShellTab.research, ShellTab.calendar]));
       await settle(tester);
-      expect(labels(tester), ['Ember', 'Lists', 'AI', 'Today']);
+      expect(labels(tester), ['Ember', 'Lists', 'Research', 'Today']);
 
       // Ctrl+2 is the second tab on the bar, now Lists.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);

@@ -29,8 +29,7 @@ class MenuChoice {
 /// Everything the owner can put in the menu or on the bar: the tabs, every app, and their own spaces.
 List<MenuChoice> menuChoices(AppSettings s, List<Space> spaces, {List<MiniApp> made = const []}) => [
   for (final t in tabSpecs.skip(1))
-    if (s.aiEnabled || t.tab != ShellTab.ai)
-      MenuChoice(id: t.id, title: t.label, icon: t.icon, tab: t.tab, page: (_) => t.page()),
+    MenuChoice(id: t.id, title: t.label, icon: t.icon, tab: t.tab, page: (_) => t.page()),
   for (final a in barApps())
     MenuChoice(id: 'app:${a.id}', title: a.title, icon: a.icon, tab: appTab(a.id), page: a.builder),
   for (final a in customSpaceApps(spaces)) MenuChoice(id: a.id, title: a.title, icon: a.icon, page: a.builder),
@@ -46,7 +45,7 @@ List<String> sideMenuIds(AppSettings s) {
     final v = id.trim();
     // Notes had its own tab once; it lives in Lists now.
     final n = v == 'notes' ? 'todo' : v;
-    if (n.isNotEmpty && n != 'home' && !out.contains(n)) out.add(n);
+    if (n.isNotEmpty && n != 'home' && n != 'ai' && !out.contains(n)) out.add(n);
   }
 
   if (raw != null) {
@@ -73,7 +72,5 @@ Future<void> setBarIds(AppSettings s, List<String> ids) {
     final t = id.startsWith('app:') ? appTab(id.substring(4)) : byId[id];
     if (t != null && !tabs.contains(t) && tabs.length < maxExtraTabs) tabs.add(t);
   }
-  // A hidden AI tab (AI help switched off) keeps its place for when it comes back.
-  if (!s.aiEnabled && barTabs(s).contains(ShellTab.ai) && !tabs.contains(ShellTab.ai)) tabs.add(ShellTab.ai);
   return setBarTabs(s, tabs);
 }

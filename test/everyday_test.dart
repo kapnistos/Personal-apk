@@ -342,20 +342,17 @@ void main() {
     });
   });
 
-  testWidgets('AI off: the AI tab leaves the bar and Home\'s bar adds tasks', (tester) async {
+  testWidgets('legacy ai tab setting is dropped cleanly and AI off leaves Home quick-add working', (tester) async {
     addTearDown(() => aiFeaturesOn = true);
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
-      await tester.runAsync(() => setBarTabs(
-        tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings,
-        [ShellTab.calendar, ShellTab.wallet, ShellTab.todo, ShellTab.ai],
-      ));
+      final settings = tester.element(find.byType(NavigationBar)).findAncestorWidgetOfExactType<HubApp>()!.settings;
+      await tester.runAsync(() => settings.setRaw(tabsKey, 'calendar,wallet,todo,ai'));
       await tester.pump(const Duration(milliseconds: 300));
       Finder nav(String label) => find.descendant(of: find.byType(NavigationBar), matching: find.byTooltip(label));
-      expect(nav('AI'), findsOneWidget);
-      final settings = tester.element(find.byType(NavigationBar)).findAncestorWidgetOfExactType<HubApp>()!.settings;
+      expect(nav('AI'), findsNothing);
       await tester.runAsync(() => settings.setRaw(aiEnabledKey, 'off'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(nav('AI'), findsNothing);
@@ -378,7 +375,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.runAsync(() => settings.setRaw(aiEnabledKey, 'on'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(nav('AI'), findsOneWidget);
+      expect(nav('AI'), findsNothing);
     });
   });
 }

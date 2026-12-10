@@ -11,5 +11,8 @@ class AiPage extends StatelessWidget {
   const AiPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const AiChatPage(inTab: true);
+  Widget build(BuildContext context) {
+    final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    return AiChatPage(inTab: !canPop);
+  }
 }

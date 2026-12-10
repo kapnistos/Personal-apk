@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/ai/ai_chat_page.dart';
+import 'package:hub/apps/ai/ai_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/main.dart';
+import 'package:hub/shell/apps_page.dart';
 import 'package:hub/shell/nav_menu.dart';
+import 'package:hub/shell/shell.dart';
 
 import 'widget_test.dart' show pumpWithDb;
 
@@ -108,6 +111,31 @@ void main() {
       expect(selected(tester), 3);
       // A tab, not a page pushed over Home.
       expect(find.byTooltip('Back'), findsNothing);
+    });
+  });
+
+  testWidgets('Menu button stays visible across mobile tabs and pushed pages have Back', (tester) async {
+    phone(tester);
+    await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
+      await settle(tester);
+      for (final tab in ['Ember', 'Today', 'Research', 'Wallet', 'Apps & Spaces']) {
+        await tester.tap(nav(tab));
+        await settle(tester);
+        expect(find.byTooltip('Menu'), findsWidgets, reason: 'Menu missing on $tab');
+      }
+
+      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AppsPage()));
+      await settle(tester, 600);
+      expect(find.byTooltip('Back'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await settle(tester, 600);
+
+      navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiPage()));
+      await settle(tester, 600);
+      expect(find.byTooltip('Back'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await settle(tester, 600);
+      expect(tester.takeException(), isNull);
     });
   });
 }

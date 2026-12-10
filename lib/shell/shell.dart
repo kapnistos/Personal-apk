@@ -8,7 +8,6 @@ import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter/services.dart';
 
 import '../apps/ai/ai_chat_page.dart';
-import '../apps/ai/ai_page.dart';
 import '../apps/calendar/calendar_page.dart';
 import '../apps/lists/lists_page.dart';
 import '../apps/research/research_page.dart';
@@ -35,7 +34,6 @@ abstract final class ShellTab {
 
   /// Lists: To-do and Notes together.
   static const todo = 3;
-  static const ai = 4;
 
   /// Research, ported from Research Organizer.
   static const research = 5;
@@ -91,7 +89,6 @@ final tabSpecs = <TabSpec>[
     'Lists',
     () => const ListsPage(),
   ),
-  TabSpec(ShellTab.ai, 'ai', Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'AI', () => const AiPage()),
   TabSpec(
     ShellTab.research,
     'research',
@@ -175,17 +172,8 @@ List<int> barTabs(AppSettings s) {
   return out.isEmpty ? defaultTabs : out;
 }
 
-/// The tabs the bar shows after Home. With AI help switched off (Settings → Privacy → AI help) the AI tab leaves the
-/// bar but stays in [barTabs], so it comes back in its place when AI is switched on again.
-List<int> shownTabs(AppSettings s) {
-  final tabs = barTabs(s);
-  return s.aiEnabled
-      ? tabs
-      : [
-          for (final t in tabs)
-            if (t != ShellTab.ai) t,
-        ];
-}
+/// The tabs the bar shows after Home.
+List<int> shownTabs(AppSettings s) => barTabs(s);
 
 Future<void> setBarTabs(AppSettings s, List<int> tabs) =>
     s.setRaw(tabsKey, [for (final t in tabs) tabSpec(t).id].join(','));

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'live_column.dart';
 import 'motion.dart';
 import 'theme.dart';
+import '../shell/shell.dart' show Shell;
 
 /// Shrinks its child to [scale] while a finger is down, over 160 ms. Purely visual: it never takes the tap,
 /// so it can wrap anything that already handles taps (a ListTile, an InkWell, a button).
@@ -145,10 +146,19 @@ class HubBar extends StatelessWidget implements PreferredSizeWidget {
     final p = Palette.of(context);
     final route = ModalRoute.of(context);
     final canPop = automaticallyImplyLeading && (route?.impliesAppBarDismissal ?? false);
+    final pushed = leading != null || canPop;
+    final hasMenu = leading == null && !canPop && Shell.hasMenu(context);
     final lead =
         leading ??
-        (canPop ? (route is PageRoute && route.fullscreenDialog ? const CloseButton() : const BackButton()) : null);
-    final pushed = lead != null;
+        (canPop
+            ? (route is PageRoute && route.fullscreenDialog ? const CloseButton() : const BackButton())
+            : hasMenu
+            ? IconButton(
+                tooltip: 'Menu',
+                icon: const Icon(Icons.drag_handle_rounded),
+                onPressed: () => Shell.openMenu(context),
+              )
+            : null);
     // Plain icons, no filled discs behind them: quieter, and closer to a page than to a widget kit.
     final buttonStyle = IconButton.styleFrom(
       backgroundColor: Colors.transparent,
@@ -165,17 +175,17 @@ class HubBar extends StatelessWidget implements PreferredSizeWidget {
         toolbarHeight: height,
         backgroundColor: backgroundColor,
         automaticallyImplyLeading: false,
-        leadingWidth: pushed ? 64 : null,
-        leading: pushed
-            ? Center(
+        leadingWidth: pushed ? 64 : (hasMenu ? 56 : null),
+        leading: lead == null
+            ? null
+            : Center(
                 child: Padding(
                   padding: const EdgeInsets.only(left: 8),
                   child: Press(child: lead),
                 ),
-              )
-            : null,
+              ),
         centerTitle: centerTitle ?? pushed,
-        titleSpacing: titleSpacing ?? (pushed ? 8 : 20),
+        titleSpacing: titleSpacing ?? (pushed ? 8 : (hasMenu ? 4 : 20)),
         title: title == null
             ? null
             : DefaultTextStyle.merge(

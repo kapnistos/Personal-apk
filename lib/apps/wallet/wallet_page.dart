@@ -6,7 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../shell/shell.dart' show aboveBar;
+import '../../shell/shell.dart' show Shell, aboveBar;
 
 import 'package:intl/intl.dart';
 
@@ -97,6 +97,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
       ),
     };
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    final hasMenu = !canPop && Shell.hasMenu(context);
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 68,
@@ -106,9 +107,19 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
         leading: canPop
             ? Center(
                 child: _RoundButton(
+                  size: 40,
                   icon: Icons.arrow_back_rounded,
                   tooltip: 'Back',
                   onTap: () => Navigator.of(context).maybePop(),
+                ),
+              )
+            : hasMenu
+            ? Center(
+                child: _RoundButton(
+                  size: 40,
+                  icon: Icons.drag_handle_rounded,
+                  tooltip: 'Menu',
+                  onTap: () => Shell.openMenu(context),
                 ),
               )
             : null,
