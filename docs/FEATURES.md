@@ -241,6 +241,22 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - **Usage**: tokens per message and per conversation, totals for today, this month and all time per model, and cost
   for OpenRouter models (from OpenRouter's reported cost or its price list). Open it from AI settings.
 
+## Connections
+
+Me > Connections, or the side menu. Everything Ember is linked to: other apps, banks and the broker, mail, the AI and
+your devices.
+
+- **Add an app**: pick one from the list (Todoist, TickTick, Notion, Linear, ClickUp, monday.com, Airtable, Jira and
+  Confluence, Dropbox, Granola, Canva, Kiwi.com, Zapier, Stripe, Vercel, Supabase, Sentry, Cloudflare Docs, Hugging
+  Face, DeepWiki), or connect any MCP server by its https link.
+- **Signing in** happens on the app's own page in the browser (OAuth with PKCE). The keys live only in the device's
+  secure storage: never in settings, backups or sync. Disconnect deletes them and tells the app to forget them too.
+- **What Ember may do** is yours to set for each thing an app offers: Allowed, Ask first or Off. Looking things up is
+  allowed at first; anything that changes or sends something becomes a card in the chat, with everything that will be
+  sent on it, and runs only after your tap. "Connected apps" under What Ember may change switches all of those off.
+- What an app answers is handed to the AI as information, marked as someone else's words and not as instructions.
+- Needs an AI key: the Claude plan has no way to reach other apps from Ember yet.
+
 ## Apps Ember makes for you
 
 Describe an app and Ember writes it: a tracker, a planner, a calculator, a quiz, a small game. Ask in the chat, tap

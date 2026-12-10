@@ -13,6 +13,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Tap or drag on a chart to read a value. Copy also copies what was drawn, and hidden amounts stay hidden in it.
 - Works with every AI you can pick, your Claude plan included, and is saved with the chat.
 
+### Connections
+- **Connect your other apps to Ember**: Todoist, TickTick, Notion, Linear, Dropbox, Granola, Canva, flights with
+  Kiwi.com and more, or any app that gives you an MCP link. You sign in on the app's own page; Ember never sees the
+  password, and the key stays in this device's secure storage.
+- **Then just ask**: "what is in my Notion about the trip", "flights to Athens in March", "put this in Todoist".
+- **Ember looks things up by itself and asks before it changes anything**: a card shows exactly what will be sent.
+  For each thing an app can do you choose Allowed, Ask first or Off.
+- Connectors is now called Connections. This works when Ember runs on an AI key, not yet on your Claude plan.
+
 ### Apps Ember makes for you
 - **Describe an app and Ember builds it**: a gym log, a word game, a budget view, a packing list. Ask in the chat
   ("make me an app to track my workouts"), or tap New app in Apps. It is a real app with its own screens, data and
