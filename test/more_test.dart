@@ -149,12 +149,32 @@ void main() {
         expect(find.byType(SelectableText), findsNWidgets(2));
         expect(ChatMemory(settings).load(false).length, 2);
 
+        // Deleted from the side menu while it is open: the page lets it go instead of saving it back.
+        final openId = ChatMemory(settings).list(agent: false).single.id;
+        await tester.runAsync(() => ChatMemory(settings).delete(openId));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(SelectableText), findsNothing);
+        expect(ChatMemory(settings).has(openId), isFalse);
+        await tester.runAsync(
+          () => ChatMemory(settings).restore(
+            Conversation(
+              id: openId,
+              agent: false,
+              created: DateTime(2026, 12, 1),
+              updated: DateTime(2026, 12, 1),
+              turns: const [SavedTurn('user', 'Plan my day'), SavedTurn('assistant', 'Here is your plan.')],
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
         // History keeps older general chats, in their own section after the agent's.
         await tester.tap(find.byTooltip('History').last);
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Older chats'), findsOneWidget);
-        expect(find.text('2 messages'), findsOneWidget);
+        expect(find.text('2 messages'), findsWidgets);
         expect(find.textContaining('tokens'), findsNothing);
       },
     );
