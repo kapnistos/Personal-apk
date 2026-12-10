@@ -225,6 +225,21 @@ void main() {
     expect(phone.rows.values.where((r) => r['status'] == 2), isEmpty);
   });
 
+  test('a deleted date that is put back shows once', () async {
+    phone.put({'title': 'Gym', 'start': ms(11, 18), 'duration': 'PT1H', 'rule': 'FREQ=WEEKLY'});
+    await sync.add(phone.all.single);
+    for (final day in [18, 25]) {
+      await removeOccurrence(db, await event('Gym'), DateTime(2026, 12, day, 18), part: SeriesPart.one);
+      await sync.sync();
+    }
+    await db.updateEvent((await event('Gym')).copyWith(skips: const Value('20261218T1800')));
+    await sync.sync();
+    final from = DateTime(2026, 12, 11), to = DateTime(2027, 1, 2);
+    final days = [for (final e in await events()) ...occurrences(e, from, to)].map((d) => d.day);
+    expect(days, unorderedEquals([11, 25, 1]));
+    await quiet();
+  });
+
   test(
     'a date that was changed on the phone stands by itself, and deleting it does not bring the old one back',
     () async {

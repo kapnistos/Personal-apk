@@ -233,7 +233,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
   ({String title, DateTime start, DateTime? end, bool allDay, String repeat})? _found;
 
   void _typed() {
-    final found = widget.event == null ? whenInTitle(_title.text) : null;
+    final found = widget.event == null ? whenInTitle(_title.text, on: _start) : null;
     if (_dirty != _wasDirty || found != _found) {
       setState(() {
         _wasDirty = _dirty;
@@ -658,7 +658,12 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
 }
 
 /// Finds a day and a time in what was typed as a title. Null when there is none, so nothing is ever changed unasked.
-({String title, DateTime start, DateTime? end, bool allDay, String repeat})? whenInTitle(String text, {DateTime? now}) {
+/// A time without a day is on the day [on]; on today it is the next time the clock says so.
+({String title, DateTime start, DateTime? end, bool allDay, String repeat})? whenInTitle(
+  String text, {
+  DateTime? now,
+  DateTime? on,
+}) {
   final time = r'\d{1,2}(?:[:.]\d{2})?\s?(?:am|pm)?';
   // "13:00-14:00" or "from 1pm to 3pm": the first time is read with the rest, the second is the end.
   final range = RegExp('\\b($time)\\s?(?:-|–|to|until)\\s?($time)\\b', caseSensitive: false).firstMatch(text);
@@ -675,7 +680,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
     final before = text.substring(0, range.start).replaceFirst(RegExp(r'\bfrom\s*$', caseSensitive: false), '');
     line = '$before${from.replaceAll(' ', '')}${text.substring(range.end)}';
   }
-  final q = parseQuickTask(line, now: now);
+  final q = parseQuickTask(line, now: now, on: on == null || dateOnly(on) == dateOnly(now ?? DateTime.now()) ? null : on);
   if (q.due == null) return null;
   final at = q.remindAt;
   DateTime? end;

@@ -687,7 +687,8 @@ int? _weekday(String w) {
 
 /// Understands trailing words like "tomorrow", "fri 18:00", "at 9am", "every week" and "!", and also
 /// "next friday", "next week", "in 3 days", "in 2 weeks", "on the 15th" and "every other week".
-QuickTask parseQuickTask(String input, {DateTime? now}) {
+/// [on] is the day that is meant when none is named.
+QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
   final clock = now ?? DateTime.now();
   final today = dateOnly(clock);
   final words = input.trim().split(RegExp(r'\s+'));
@@ -790,14 +791,14 @@ QuickTask parseQuickTask(String input, {DateTime? now}) {
   if (day == null && time == null && repeat == 'none' && !important) return QuickTask(input.trim());
   DateTime? remind;
   if (time != null) {
-    final d = day ?? today;
+    final d = day ?? on ?? today;
     remind = DateTime(d.year, d.month, d.day, time.$1, time.$2);
     // "18:00" alone, when it's already later than that, means tomorrow.
-    if (day == null && remind.isBefore(clock)) remind = addDays(remind, 1);
+    if (day == null && on == null && remind.isBefore(clock)) remind = addDays(remind, 1);
     day ??= dateOnly(remind);
   }
   // A repeating task needs a date to repeat from.
-  if (repeat != 'none') day ??= today;
+  if (repeat != 'none') day ??= on ?? today;
   return QuickTask(words.join(' '), due: day, remindAt: remind, repeat: repeat, important: important);
 }
 
