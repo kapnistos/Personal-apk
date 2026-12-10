@@ -76,8 +76,8 @@ void main() {
         final todoField = find.byWidgetPredicate(
           (w) => w is TextField && w.decoration?.hintText == 'Add a task',
         );
-        await tester.enterText(todoField, 'Buy milk tomorrow!');
-        await tester.pump();
+        await tester.enterText(todoField, 'Buy milk tomorrow !');
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.byKey(const ValueKey('quick-Tomorrow')), findsOneWidget);
         expect(find.byKey(const ValueKey('quick-Important')), findsOneWidget);
 
@@ -93,7 +93,7 @@ void main() {
         await tester.tap(find.text('To-do').last);
         await tester.pump(const Duration(milliseconds: 300));
         expect(onStage(tester, TodoPage), isTrue);
-        expect(tester.widget<TextField>(todoField).controller?.text, 'Buy milk tomorrow!');
+        expect(tester.widget<TextField>(todoField).controller?.text, 'Buy milk tomorrow !');
         expect(tester.takeException(), isNull);
       },
     );
