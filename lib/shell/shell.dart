@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter/services.dart';
 
 import '../apps/ai/ai_chat_page.dart';
@@ -233,6 +234,9 @@ class _ShellState extends State<Shell> {
   Offset? _barDown;
   bool _barHeld = false;
 
+  /// The open tab was picked from the keyboard, so the bar shows it without moving.
+  bool _byKey = false;
+
   // Tabs are built the first time they are opened, then kept alive, so start-up only pays for Home.
   final _visited = <int>{ShellTab.home};
 
@@ -283,12 +287,13 @@ class _ShellState extends State<Shell> {
   }
 
   /// Opens a tab by position on the bar (taps, Ctrl+1 to Ctrl+N).
-  void select(int position) {
+  void select(int position, {bool byKey = false}) {
     if (position < 0 || position >= _order.length) return;
-    _show(_order[position]);
+    _show(_order[position], byKey: byKey);
   }
 
-  void _show(int tab) {
+  void _show(int tab, {bool byKey = false}) {
+    _byKey = byKey;
     if (tab != _tab) Diagnostics.instance.opened('tab:${tabSpec(tab).id}');
     setState(() {
       _tab = tab;
@@ -315,10 +320,11 @@ class _ShellState extends State<Shell> {
     final body = CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
-            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage())),
+            Navigator.of(context).push(InstantRoute(builder: (_) => const SearchPage())),
         // Ctrl+1, Ctrl+2 and on jump to the tabs in their order on the bar.
         for (var i = 0; i < _order.length; i++)
-          SingleActivator(LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + i), control: true): () => select(i),
+          SingleActivator(LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + i), control: true): () =>
+              select(i, byKey: true),
       },
       child: Focus(
         autofocus: true,
@@ -402,9 +408,17 @@ class _ShellState extends State<Shell> {
         child: _FloatingBar(
           tabs: _order.length,
           selected: _order.indexOf(_tab),
-          child: NavigationBar(
+          jump: _byKey,
+          onSlide: () {
+            if (_barHeld) return false;
+            _barHold?.cancel();
+            _barHold = null;
+            return true;
+          },
+          onSelect: select,
+          builder: (lit) => NavigationBar(
             height: navBarHeight - 2,
-            selectedIndex: _order.indexOf(_tab),
+            selectedIndex: lit,
             onDestinationSelected: (i) {
               if (_barHeld) {
                 _barHeld = false;
@@ -466,14 +480,131 @@ BorderSide frostedEdge(BuildContext context) =>
 
 /// The bottom bar as a rounded pane of frosted glass that floats above the page: the page runs on
 /// beneath it, blurred, and the pill's own edge is the only boundary.
-class _FloatingBar extends StatelessWidget {
-  const _FloatingBar({required this.tabs, required this.selected, required this.child});
+///
+/// A finger that slides along it takes the mark with it, as on an iPhone; the page changes when the finger lets go.
+class _FloatingBar extends StatefulWidget {
+  const _FloatingBar({
+    required this.tabs,
+    required this.selected,
+    required this.jump,
+    required this.onSlide,
+    required this.onSelect,
+    required this.builder,
+  });
   final int tabs;
   final int selected;
-  final Widget child;
+
+  /// The tab was picked from the keyboard: the mark is there at once.
+  final bool jump;
+
+  /// A finger starts to slide. False when the bar is already being held.
+  final bool Function() onSlide;
+  final ValueChanged<int> onSelect;
+
+  /// Builds the tabs, with the one at this position lit.
+  final Widget Function(int lit) builder;
+
+  @override
+  State<_FloatingBar> createState() => _FloatingBarState();
+}
+
+class _FloatingBarState extends State<_FloatingBar> with SingleTickerProviderStateMixin {
+  /// How far the mark is from where it belongs, in tabs. It only ever springs to nothing, so a move can be caught,
+  /// turned round or let go at any point and goes on from there at the speed it has.
+  late final _off = AnimationController.unbounded(vsync: this, value: 0);
+
+  /// Where the mark belongs while no finger has it.
+  late int _home = widget.selected;
+
+  /// Where the finger is, in tabs, while it slides.
+  double? _finger;
+  int? _lit;
+  bool _lost = false;
+
+  double get _at => _resist((_finger ?? _home) + _off.value);
+
+  /// Past the ends the mark gives a little and no more.
+  double _resist(double x) {
+    final end = widget.tabs - 1.0;
+    final over = x < 0 ? -x : math.max(0.0, x - end);
+    final give = 0.1 * over / (over + 0.4);
+    return x < 0 ? -give : math.min(x, end) + give;
+  }
+
+  /// Where a finger at [dx] is, with a tab [tab] wide.
+  double _tabAt(double dx, double tab) {
+    final x = dx / tab - 0.5;
+    return Directionality.of(context) == TextDirection.rtl ? widget.tabs - 1 - x : x;
+  }
+
+  /// The mark now belongs at [to] and goes there from [from], starting at [speed] tabs a second.
+  void _settle(double from, double to, double speed, {bool jump = false}) {
+    if (jump || Motion.reduced(context)) {
+      _off.value = 0;
+    } else {
+      _off.animateWith(SpringSimulation(Motion.spring, from - to, 0, speed, snapToEnd: true));
+    }
+  }
+
+  @override
+  void didUpdateWidget(_FloatingBar old) {
+    super.didUpdateWidget(old);
+    if (_finger != null || widget.selected == _home) return;
+    final from = _at, speed = _off.velocity;
+    _home = widget.selected;
+    _settle(from, _home.toDouble(), speed, jump: widget.jump);
+  }
+
+  @override
+  void dispose() {
+    _off.dispose();
+    super.dispose();
+  }
+
+  void _start(DragStartDetails d, double tab) {
+    if (!widget.onSlide()) return;
+    final from = _at, speed = _off.velocity;
+    _lost = false;
+    setState(() => _finger = _tabAt(d.localPosition.dx, tab));
+    // It catches up with a finger that came down on another tab.
+    _settle(from, _finger!, speed);
+    _light();
+  }
+
+  void _move(DragUpdateDetails d, double tab) {
+    if (_finger == null) return;
+    setState(() => _finger = _tabAt(d.localPosition.dx, tab));
+    _light();
+  }
+
+  void _light() {
+    final lit = _finger!.round().clamp(0, widget.tabs - 1);
+    if (lit == (_lit ?? widget.selected)) return;
+    HapticFeedback.selectionClick();
+    setState(() => _lit = lit);
+  }
+
+  void _end(DragEndDetails d, double tab) {
+    if (_finger == null) return;
+    final from = _at;
+    var speed = (d.primaryVelocity ?? 0) / tab;
+    if (Directionality.of(context) == TextDirection.rtl) speed = -speed;
+    // The tab it would come to rest on. A swipe the phone took for itself (back, home) picks nothing.
+    final to = _lost ? widget.selected : (from + speed * 0.08).round().clamp(0, widget.tabs - 1);
+    if (!_lost && to != (_lit ?? widget.selected)) HapticFeedback.selectionClick();
+    setState(() {
+      _home = to;
+      _finger = _lit = null;
+    });
+    _settle(from, to.toDouble(), _lost ? 0 : speed);
+    if (to != widget.selected) widget.onSelect(to);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final fill = Theme.of(context).navigationBarTheme.indicatorColor ?? p.raised;
+    final way = Directionality.of(context) == TextDirection.rtl ? -1 : 1;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: navBarMargin),
@@ -483,30 +614,58 @@ class _FloatingBar extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, box) {
             const inset = 4.0;
-            final tab = math.min(navBarTab, (box.maxWidth - 2 * 16 - 2 * inset) / tabs);
+            final tab = math.min(navBarTab, (box.maxWidth - 2 * 16 - 2 * inset) / widget.tabs);
             return Glass(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: inset),
                 child: SizedBox(
-                  width: tab * tabs,
-                  child: Stack(
-                    children: [
-                      AnimatedPositionedDirectional(
-                        duration: Motion.reduced(context) ? Duration.zero : Motion.move,
-                        curve: Motion.out,
-                        start: tab * selected,
-                        width: tab,
-                        top: inset,
-                        bottom: inset,
-                        child: DecoratedBox(
-                          decoration: ShapeDecoration(
-                            color: Theme.of(context).navigationBarTheme.indicatorColor,
-                            shape: const StadiumBorder(),
+                  width: tab * widget.tabs,
+                  child: Listener(
+                    onPointerCancel: (_) => _lost = true,
+                    child: GestureDetector(
+                      excludeFromSemantics: true,
+                      onHorizontalDragStart: (d) => _start(d, tab),
+                      onHorizontalDragUpdate: (d) => _move(d, tab),
+                      onHorizontalDragEnd: (d) => _end(d, tab),
+                      child: Stack(
+                        children: [
+                          PositionedDirectional(
+                            start: 0,
+                            width: tab,
+                            top: inset,
+                            bottom: inset,
+                            child: AnimatedBuilder(
+                              animation: _off,
+                              builder: (context, mark) =>
+                                  Transform.translate(offset: Offset(_at * tab * way, 0), child: mark),
+                              // Lifted off the glass while a finger has it.
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween(end: _finger == null ? 0 : 1),
+                                duration: Motion.press,
+                                curve: Motion.out,
+                                builder: (context, up, _) => Transform.scale(
+                                  scale: Motion.reduced(context) ? 1 : 1 + 0.06 * up,
+                                  child: RepaintBoundary(
+                                    child: DecoratedBox(
+                                      key: const ValueKey('bar-mark'),
+                                      decoration: ShapeDecoration(
+                                        color: Color.lerp(
+                                          fill,
+                                          Color.alphaBlend(p.ink.withValues(alpha: 0.1), fill),
+                                          up,
+                                        ),
+                                        shape: const StadiumBorder(),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          RepaintBoundary(child: widget.builder(_lit ?? widget.selected)),
+                        ],
                       ),
-                      child,
-                    ],
+                    ),
                   ),
                 ),
               ),

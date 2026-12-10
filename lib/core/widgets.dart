@@ -277,7 +277,8 @@ class ColorDots extends StatelessWidget {
               child: GestureDetector(
                 onTap: () => onSelected(i),
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                  duration: Motion.press,
+                  curve: Motion.out,
                   width: 40,
                   height: 40,
                   padding: const EdgeInsets.all(3),
@@ -345,7 +346,8 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
       label: 'Loading',
       child: AnimatedOpacity(
         opacity: _shown ? 1 : 0,
-        duration: const Duration(milliseconds: 200),
+        duration: Motion.swap,
+        curve: Motion.out,
         child: FadeTransition(
           opacity: Tween(begin: 1.0, end: 0.55).animate(CurvedAnimation(parent: _pulse, curve: Curves.easeInOut)),
           child: Padding(
@@ -409,7 +411,7 @@ class PillToggle<T> extends StatelessWidget {
     final p = Palette.of(context);
     final n = options.length;
     final index = options.indexWhere((o) => o.$1 == value);
-    const duration = Duration(milliseconds: 200);
+    final way = Directionality.of(context) == TextDirection.rtl ? -1 : 1;
     return IntrinsicWidth(
       child: Container(
         padding: const EdgeInsets.all(3),
@@ -418,13 +420,13 @@ class PillToggle<T> extends StatelessWidget {
           children: [
             if (index >= 0)
               Positioned.fill(
-                child: AnimatedAlign(
-                  duration: duration,
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment(n == 1 ? 0 : -1 + 2 * index / (n - 1), 0),
-                  child: FractionallySizedBox(
-                    widthFactor: 1 / n,
-                    heightFactor: 1,
+                child: FractionallySizedBox(
+                  alignment: AlignmentDirectional.centerStart,
+                  widthFactor: 1 / n,
+                  heightFactor: 1,
+                  child: Glide(
+                    to: index.toDouble(),
+                    builder: (_, at, mark) => FractionalTranslation(translation: Offset(at * way, 0), child: mark),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: p.surface,
@@ -455,7 +457,8 @@ class PillToggle<T> extends StatelessWidget {
                             padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 16, vertical: 6),
                             child: Center(
                               child: AnimatedDefaultTextStyle(
-                                duration: duration,
+                                duration: Motion.swap,
+                                curve: Motion.out,
                                 style: TextStyle(
                                   fontFamily: 'Inter',
                                   fontSize: dense ? 14 : 14.5,

@@ -69,6 +69,19 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - With Ember in the background, a phone no longer asks your computer for changes every two minutes. It still sends what
   changed, and syncs as soon as you come back.
 
+### Motion
+- **Slide along the bottom bar**: the mark follows your finger, and letting go opens the tab it is on. A tap and holding
+  the bar work as before.
+- **One motion everywhere**: pages, sheets, tabs and switches use the same few curves, start at once and settle softly.
+  Pages open in about two thirds of the time, and one that is closed halfway goes back from where it is.
+- **Sheets** can be caught while they move, and a flick sends them off at the speed of your finger.
+- **Lists make room**: a new task, habit, alarm, shopping item or payment opens up, a removed one closes behind it, and
+  a ticked one shows its tick first. Notes in the grid slide to their new places.
+- A space you let go of lands at the speed of your finger, and a swipe back you change your mind about springs back.
+- Shortcuts on the keyboard (Ctrl+K, Ctrl+1 and on) switch without any animation.
+- With less motion set on your device, fades stay and movement goes.
+- The show and hide amounts button left the chat. It stays in Wallet, on the home dashboard and in Privacy.
+
 ### AirPods, without the LibrePods app (Android)
 - **AirPods** (Apps): battery of each bud and the case, which bud is in an ear, and the listening mode (Off,
   Noise cancellation, Transparency, Adaptive, with the Adaptive strength slider).

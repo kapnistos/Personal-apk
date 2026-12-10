@@ -5,6 +5,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:drift/drift.dart' show TableInfo;
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -14,6 +15,7 @@ import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -195,7 +197,7 @@ class _SpacesGridState extends State<SpacesGrid> with SingleTickerProviderStateM
   /// The order on screen, and while a card is held, the order it would leave.
   List<String> _ids = const [];
   _Held? _held;
-  late final _landing = AnimationController(vsync: this, duration: Motion.swap);
+  late final _landing = AnimationController(vsync: this);
 
   @override
   void initState() {
@@ -280,25 +282,30 @@ class _SpacesGridState extends State<SpacesGrid> with SingleTickerProviderStateM
     );
   }
 
-  Future<void> _drop({bool cancelled = false}) async {
+  /// Lands the card where it belongs, at the speed the finger had.
+  Future<void> _drop({bool cancelled = false, Offset speed = Offset.zero}) async {
     final h = _held;
     if (h == null || h.dropped) return;
     h.dropped = true;
     h.scroller?.stopAutoScroll();
     if (h.moved) unawaited(saveSpaceOrder(context.settingsOnce, _ids));
-    final from = h.at.value;
+    final from = h.at.value, home = _rectOf(h.id) ?? from;
+    final x = SpringSimulation(Motion.spring, from.left - home.left, 0, speed.dx);
+    final y = SpringSimulation(Motion.spring, from.top - home.top, 0, speed.dy);
     void follow() {
-      final to = _rectOf(h.id);
-      if (to != null) h.at.value = Rect.lerp(from, to, Motion.out.transform(_landing.value))!;
+      // Its place can still be moving too.
+      final to = _rectOf(h.id) ?? home;
+      final seconds = (_landing.lastElapsedDuration ?? Duration.zero).inMicroseconds / Duration.microsecondsPerSecond;
+      h.at.value = _landing.isCompleted ? to : to.shift(Offset(x.x(seconds), y.x(seconds)));
     }
 
-    _landing.addListener(follow);
-    if (Motion.reduced(context)) {
-      _landing.value = 1;
-    } else {
+    if (!Motion.reduced(context)) {
+      // Long enough for the spring to come to rest; a card that never left its place only has to settle.
+      _landing.duration = h.moved ? const Duration(milliseconds: 420) : Motion.press;
+      _landing.addListener(follow);
       await _landing.forward(from: 0).orCancel.catchError((_) {});
+      _landing.removeListener(follow);
     }
-    _landing.removeListener(follow);
     h.leave();
     if (!mounted) return;
     setState(() => _held = null);
@@ -417,7 +424,7 @@ class _Lifted extends StatelessWidget {
       animation: landing,
       child: child,
       builder: (context, child) {
-        final t = up * (1 - landing.value);
+        final t = up * (1 - Motion.out.transform(landing.value));
         return Transform.scale(
           scale: Motion.reduced(context) ? 1 : lerpDouble(1, 1.04, t),
           child: DecoratedBox(
@@ -445,7 +452,7 @@ class _Card extends StatelessWidget {
   final bool pinned;
   final ValueChanged<Offset>? onLift;
   final ValueChanged<Offset>? onDrag;
-  final void Function({bool cancelled})? onDrop;
+  final void Function({bool cancelled, Offset speed})? onDrop;
   final ValueChanged<int>? onStep;
 
   void _open(BuildContext context) => openFromCard<void>(
@@ -545,7 +552,7 @@ class _Card extends StatelessWidget {
               onTap: () => _open(context),
               onLongPressStart: (d) => onLift?.call(d.globalPosition),
               onLongPressMoveUpdate: (d) => onDrag?.call(d.globalPosition),
-              onLongPressEnd: (_) => onDrop?.call(),
+              onLongPressEnd: (d) => onDrop?.call(speed: d.velocity.pixelsPerSecond),
               onLongPressCancel: () => onDrop?.call(cancelled: true),
               onSecondaryTapDown: (d) => finger = d.globalPosition,
               onSecondaryTap: () => menu(context, card, finger ?? _middle(context)),
@@ -578,10 +585,7 @@ class _Card extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      AnimatedSize(
-                        duration: Motion.reduced(context) ? Duration.zero : Motion.move,
-                        curve: Motion.out,
-                        alignment: Alignment.topCenter,
+                      MakeRoom(
                         child: SwapFade(alignment: Alignment.topCenter, child: preview),
                       ),
                       const SizedBox(height: 12),
@@ -661,7 +665,7 @@ class _Cover extends StatelessWidget {
 /// Asks what to add: an app Ember builds, or a space.
 Future<void> addToSpaces(BuildContext context) async {
   if (!context.settingsOnce.aiEnabled) return editSpace(context);
-  final choice = await showModalBottomSheet<String>(
+  final choice = await showSheet<String>(
     context: context,
     builder: (ctx) => SafeArea(
       child: Padding(

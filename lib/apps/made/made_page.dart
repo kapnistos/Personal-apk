@@ -13,6 +13,7 @@ import '../../core/mini_app.dart';
 import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/snack.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
@@ -222,7 +223,7 @@ Future<String?> _askText(
   String text = '',
 }) async {
   final c = TextEditingController(text: text);
-  return showModalBottomSheet<String>(
+  return showSheet<String>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => SingleChildScrollView(
@@ -539,7 +540,7 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
     final app = await db.madeApp(widget.uid);
     if (!mounted || app == null) return false;
     final detail = action.detailIn(settings.currency);
-    final yes = await showModalBottomSheet<bool>(
+    final yes = await showSheet<bool>(
       context: context,
       builder: (ctx) {
         final p = Palette.of(ctx);
@@ -715,7 +716,7 @@ Future<void> showMadeNeeds(BuildContext context, MadeApp app) async {
     for (final n in needs)
       if (app.grantedIds.contains(n.id) || !app.deniedIds.contains(n.id)) n.id,
   };
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showSheet<bool>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
@@ -781,7 +782,7 @@ Future<void> showMadeNeeds(BuildContext context, MadeApp app) async {
 /// Every version kept, newest first. Going back keeps the data and the newer versions.
 Future<void> showMadeVersions(BuildContext context, MadeApp app) {
   final db = context.db;
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => DraggableScrollableSheet(
@@ -835,7 +836,7 @@ Future<void> editMadeApp(BuildContext context, MadeApp app) async {
   final name = TextEditingController(text: app.name);
   var icon = app.icon, color = app.color;
   final colors = {app.color, ...mySpaceColors};
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showSheet<bool>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
@@ -917,7 +918,7 @@ Future<void> editMadeApp(BuildContext context, MadeApp app) async {
 Future<void> showMadeSchedule(BuildContext context, MadeApp app) async {
   final db = context.db;
   var s = app.schedule;
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showSheet<bool>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(

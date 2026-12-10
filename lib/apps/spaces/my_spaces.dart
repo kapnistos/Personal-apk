@@ -8,6 +8,7 @@ import '../../core/edition.dart';
 import '../../core/mini_app.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'space_page.dart';
@@ -85,7 +86,7 @@ Future<void> editSpace(BuildContext context, {Space? space}) async {
   final name = TextEditingController(text: space?.name ?? '');
   var icon = space?.icon ?? 'folder';
   var color = space?.color ?? mySpaceColors.first;
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showSheet<bool>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/motion.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
@@ -40,7 +41,8 @@ class AiPill extends StatelessWidget {
         onTap: enabled ? onTap : null,
         child: Pressable(
           child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 140),
+            duration: Motion.press,
+            curve: Motion.out,
             opacity: enabled || busy ? 1 : 0.45,
             child: Container(
               constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
@@ -111,7 +113,8 @@ class AiRoundButton extends StatelessWidget {
           onTap: onTap,
           child: Pressable(
             child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 140),
+              duration: Motion.press,
+              curve: Motion.out,
               opacity: onTap == null ? 0.45 : 1,
               child: Container(
                 width: size,
@@ -170,7 +173,8 @@ class AiCheckRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   AnimatedContainer(
-                    duration: const Duration(milliseconds: 140),
+                    duration: Motion.press,
+                    curve: Motion.out,
                     width: 24,
                     height: 24,
                     decoration: BoxDecoration(

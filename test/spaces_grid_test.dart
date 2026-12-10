@@ -167,7 +167,13 @@ void main() {
       await finger.moveBy(const Offset(-16, 0));
       await tester.pump(const Duration(milliseconds: 30));
     }
+    // Let go, it lands from where it is: no jump on the first frame.
+    final held = tester.getTopLeft(find.text('Gym log').last).dx;
     await finger.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.text('Gym log'), findsNWidgets(2), reason: 'the lifted one is still on its way');
+    expect(tester.getTopLeft(find.text('Gym log').last).dx, closeTo(held, 12));
     await settle(tester, 40);
     expect(pinnedSpaces(settings), ['made:gym', 'space:$travel']);
     expect(at('Gym log').dx, lessThan(at('Travel').dx));

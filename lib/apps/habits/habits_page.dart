@@ -8,9 +8,11 @@ import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -172,11 +174,14 @@ class HabitsPage extends StatelessWidget {
                             child: Stack(
                               alignment: Alignment.center,
                               children: [
-                                CircularProgressIndicator(
-                                  value: dueToday.isEmpty ? 1 : doneToday / dueToday.length,
-                                  strokeWidth: 6,
-                                  color: habitColor,
-                                  backgroundColor: p.raised,
+                                Glide(
+                                  to: dueToday.isEmpty ? 1 : doneToday / dueToday.length,
+                                  builder: (context, v, _) => CircularProgressIndicator(
+                                    value: v,
+                                    strokeWidth: 6,
+                                    color: habitColor,
+                                    backgroundColor: p.raised,
+                                  ),
                                 ),
                                 Text('$doneToday/${dueToday.length}', style: numeralStyle(16)),
                               ],
@@ -211,7 +216,10 @@ class HabitsPage extends StatelessWidget {
                 ContentWidth(
                   child: GroupCard(
                     indent: 72,
-                    children: [for (final h in habits) HabitCard(habit: h, done: byHabit[h.id] ?? const {})],
+                    live: true,
+                    children: [
+                      for (final h in habits) HabitCard(key: ValueKey(h.id), habit: h, done: byHabit[h.id] ?? const {}),
+                    ],
                   ),
                 ),
                 Padding(
@@ -266,7 +274,8 @@ class HabitCard extends StatelessWidget {
             Text(DateFormat('E').format(d).substring(0, 1), style: TextStyle(fontSize: 11.5, color: p.muted)),
             const SizedBox(height: 4),
             AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: Motion.swap,
+              curve: Motion.out,
               width: 28,
               height: 28,
               decoration: BoxDecoration(
@@ -274,7 +283,11 @@ class HabitCard extends StatelessWidget {
                 color: isDone ? c : (due ? p.raised : Colors.transparent),
                 border: d == today && !isDone ? Border.all(color: c, width: 1.6) : null,
               ),
-              child: isDone ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+              child: SwapFade(
+                child: isDone
+                    ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                    : const SizedBox.square(dimension: 16),
+              ),
             ),
           ],
         ),
@@ -299,13 +312,17 @@ class HabitCard extends StatelessWidget {
                     },
                     child: Press(
                       child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
+                        duration: Motion.swap,
+                        curve: Motion.out,
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(color: todayDone ? c : p.raised, shape: BoxShape.circle),
-                        child: Icon(
-                          todayDone ? Icons.check_rounded : habitIcons[habit.icon] ?? Icons.check_rounded,
-                          color: todayDone ? Colors.white : c,
+                        child: SwapFade(
+                          child: Icon(
+                            key: ValueKey(todayDone),
+                            todayDone ? Icons.check_rounded : habitIcons[habit.icon] ?? Icons.check_rounded,
+                            color: todayDone ? Colors.white : c,
+                          ),
                         ),
                       ),
                     ),
@@ -371,7 +388,7 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
   var color = habit?.color ?? habitColors.first;
   var days = (habit?.days ?? '1111111').split('');
   var remind = habit?.remindAt ?? '';
-  final result = await showModalBottomSheet<String>(
+  final result = await showSheet<String>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -526,7 +543,7 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
 /// A month-by-month view of one habit where any past day can be ticked.
 Future<void> showHabitHistory(BuildContext context, Habit habit) {
   HapticFeedback.selectionClick();
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

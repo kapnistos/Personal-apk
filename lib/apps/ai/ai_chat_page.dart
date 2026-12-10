@@ -10,6 +10,7 @@ import '../../core/glass.dart';
 import '../../core/diagnostics.dart';
 import '../../core/motion.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/sync/sync_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -380,7 +381,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (jump) {
       _scroll.jumpTo(end);
     } else {
-      _scroll.animateTo(end, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+      _scroll.animateTo(end, duration: Motion.swap, curve: Motion.out);
     }
   });
 
@@ -734,19 +735,18 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (mounted) ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
   }
 
-  Widget _museHeader(BuildContext context, AppSettings settings, AiSetup ai, bool wide, bool showDesktopPanel) {
+  Widget _museHeader(BuildContext context, bool wide, bool showDesktopPanel) {
     final p = Palette.of(context);
-    final hidden = settings.hideAmounts;
     // The header's fade has hidden the page behind these already.
     Widget pill({required Widget child}) => SizedBox(height: 44, child: Glass(blur: false, child: child));
 
     if (wide) {
-      // Same as the phone: the menu holds everything else, so only the eye and New chat sit up here.
+      // Same as the phone: the menu holds everything else, so only New chat sits up here.
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: Row(
           children: [
-            const SizedBox(width: 94),
+            const SizedBox(width: 44),
             Expanded(
               child: Center(
                 child: Tooltip(
@@ -763,12 +763,6 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 ),
               ),
             ),
-            AiRoundButton(
-              icon: hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-              tooltip: hidden ? 'Show amounts' : 'Hide amounts',
-              onTap: () => settings.setHideAmounts(!hidden),
-            ),
-            const SizedBox(width: 6),
             AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
             if (showDesktopPanel && !_showInspector) ...[
               const SizedBox(width: 6),
@@ -875,44 +869,20 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
             ),
           ),
           pill(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 42,
-                  height: 42,
-                  child: Tooltip(
-                    message: hidden ? 'Show amounts' : 'Hide amounts',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        settings.setHideAmounts(!hidden);
-                      },
-                      child: Icon(
-                        hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                        size: 19,
-                        color: hidden ? p.accent : p.ink,
-                      ),
-                    ),
-                  ),
+            child: SizedBox(
+              width: 42,
+              height: 42,
+              child: Tooltip(
+                message: 'New chat',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    _newChat();
+                  },
+                  child: Icon(Icons.edit_square, size: 18, color: p.ink),
                 ),
-                SizedBox(
-                  width: 42,
-                  height: 42,
-                  child: Tooltip(
-                    message: 'New chat',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        _newChat();
-                      },
-                      child: Icon(Icons.edit_square, size: 18, color: p.ink),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ],
@@ -1072,14 +1042,6 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                       child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
                     ),
                   ),
-                  if (width >= 520) ...[
-                    const SizedBox(width: 6),
-                    AiRoundButton(
-                      icon: settings.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                      tooltip: settings.hideAmounts ? 'Show amounts' : 'Hide amounts',
-                      onTap: () => settings.setHideAmounts(!settings.hideAmounts),
-                    ),
-                  ],
                   const SizedBox(width: 6),
                   AiRoundButton(icon: Icons.history_rounded, tooltip: 'History', onTap: _openHistory),
                   const SizedBox(width: 6),
@@ -1215,7 +1177,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 top: topInset,
                 left: 0,
                 right: 0,
-                child: ContentWidth(maxWidth: 760, child: _museHeader(context, settings, ai, wide, showDesktopPanel)),
+                child: ContentWidth(maxWidth: 760, child: _museHeader(context, wide, showDesktopPanel)),
               ),
               Positioned(left: 0, right: 0, bottom: 0, child: ContentWidth(maxWidth: 600, child: composer)),
             ],
@@ -1284,22 +1246,9 @@ class _DayDivider extends StatelessWidget {
 }
 
 /// A soft pulsing dot and what the model is doing.
-class _Thinking extends StatefulWidget {
+class _Thinking extends StatelessWidget {
   const _Thinking({required this.label});
   final String label;
-
-  @override
-  State<_Thinking> createState() => _ThinkingState();
-}
-
-class _ThinkingState extends State<_Thinking> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1308,8 +1257,7 @@ class _ThinkingState extends State<_Thinking> with SingleTickerProviderStateMixi
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
-          FadeTransition(
-            opacity: Tween<double>(begin: 0.3, end: 1).animate(_c),
+          Breathe(
             child: Container(
               width: 10,
               height: 10,
@@ -1318,11 +1266,12 @@ class _ThinkingState extends State<_Thinking> with SingleTickerProviderStateMixi
           ),
           const SizedBox(width: 10),
           Flexible(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
+            child: SwapFade(
+              scale: 1,
+              alignment: Alignment.centerLeft,
               child: Text(
-                widget.label,
-                key: ValueKey(widget.label),
+                label,
+                key: ValueKey(label),
                 style: TextStyle(color: p.muted),
               ),
             ),
@@ -1878,7 +1827,8 @@ class _ActionCard extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final glyph = AnimatedOpacity(
-            duration: const Duration(milliseconds: 200),
+            duration: Motion.swap,
+            curve: Motion.out,
             opacity: state == null ? 1 : 0.55,
             child: AppGlyph(icon: icon(action.type), color: tint, size: 40),
           );
@@ -1931,7 +1881,7 @@ Future<void> showQuickAdd(BuildContext context) {
       go();
     },
   );
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

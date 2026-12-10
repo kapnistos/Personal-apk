@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'motion.dart';
+
 /// Palette: warm paper (or warm charcoal) ground, flat cards drawn with a hairline, one quiet clay accent.
 /// Taken from the owner's study site, so Hub reads like something written rather than generated.
 class Palette extends ThemeExtension<Palette> {
@@ -461,10 +463,10 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     ),
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
-        // The page follows the finger on a swipe back, and shows what is behind it.
-        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
-        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
-        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+        // On Android the page also follows the finger on a swipe back, and shows what is behind it.
+        TargetPlatform.android: FluidPageTransitionsBuilder(),
+        TargetPlatform.windows: FluidPageTransitionsBuilder(),
+        TargetPlatform.linux: FluidPageTransitionsBuilder(),
       },
     ),
   );

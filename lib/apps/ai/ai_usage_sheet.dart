@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'ai_service.dart';
@@ -11,7 +12,7 @@ import 'ai_widgets.dart';
 /// [conversation] (name, tokens, cost) when one is open.
 Future<void> showAiUsage(BuildContext context, {(String, int, double?)? conversation}) {
   final settings = context.settings;
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,

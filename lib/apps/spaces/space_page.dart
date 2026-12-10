@@ -11,9 +11,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/db/database.dart';
 import '../../core/drafts.dart';
 import '../../core/format.dart';
+import '../../core/live_column.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -218,7 +221,7 @@ class SpacePage extends StatelessWidget {
   );
 
   static void _addMenu(BuildContext context, Space space, SpaceWords words) {
-    showModalBottomSheet(
+    showSheet(
       context: context,
       showDragHandle: true,
       // Six rows with large text are taller than a sheet on a small phone, so they scroll.
@@ -613,7 +616,10 @@ class _PlanState extends State<_Plan> {
                   ],
                 ),
               ),
-            for (final t in open.take(8)) TodoTile(todo: t, dense: true),
+            LiveColumn(
+              key: ValueKey(snap.hasData),
+              children: [for (final t in open.take(8)) TodoTile(key: ValueKey(t.id), todo: t, dense: true)],
+            ),
             if (open.length > 8)
               Padding(
                 padding: const EdgeInsets.only(left: 8),
@@ -661,7 +667,7 @@ class _SavedState extends State<_Saved> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final c = _shown.currentContext;
       if (c != null && c.mounted) {
-        Scrollable.ensureVisible(c, alignment: 0.3, duration: const Duration(milliseconds: 300));
+        Scrollable.ensureVisible(c, alignment: 0.3, duration: Motion.move, curve: Motion.out);
       }
     });
   }
@@ -681,57 +687,62 @@ class _SavedState extends State<_Saved> {
           onAdd: () => SpacePage._addMenu(context, space, SpaceWords.of(space.icon)),
           empty: 'Keep important notes, links (course pages, portals, papers) and files here.',
           children: [
-            for (final i in items)
-              Dismissible(
-                key: ValueKey(i.id),
-                direction: DismissDirection.endToStart,
-                background: Container(
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.only(right: 20),
-                  color: p.danger,
-                  child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
-                ),
-                onDismissed: (_) {
-                  db.deleteSpaceItem(i.id);
-                  showUndo(context, 'Removed', () => db.restoreSpaceItem(i));
-                },
-                child: Press(
-                  child: ListTile(
-                    key: i.id == widget.showItemId ? _shown : null,
-                    // The item Search opened stands out in the space's colour.
-                    tileColor: i.id == widget.showItemId ? Color(space.color).withValues(alpha: 0.12) : null,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                    leading: Icon(switch (i.kind) {
-                      'link' => Icons.link_rounded,
-                      'file' => Icons.insert_drive_file_outlined,
-                      _ => Icons.notes_rounded,
-                    }, color: Color(space.color)),
-                    title: Text(
-                      i.title.isEmpty ? (i.kind == 'link' ? i.url : 'Note') : i.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      i.kind == 'note'
-                          ? i.body.replaceAll('\n', ' ')
-                          : (i.kind == 'link' ? Uri.tryParse(i.url)?.host ?? i.url : i.url),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.muted),
-                    ),
-                    trailing: IconButton(
-                      tooltip: i.pinned ? 'Unpin' : 'Pin',
-                      icon: Icon(
-                        i.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                        size: 18,
-                        color: i.pinned ? Color(space.color) : p.muted,
+            if (items.isNotEmpty)
+              LiveColumn(
+                children: [
+                  for (final i in items)
+                    Dismissible(
+                      key: ValueKey(i.id),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 20),
+                        color: p.danger,
+                        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
                       ),
-                      onPressed: () => db.saveSpaceItem(i.toCompanion(false).copyWith(pinned: Value(!i.pinned))),
+                      onDismissed: (_) {
+                        db.deleteSpaceItem(i.id);
+                        showUndo(context, 'Removed', () => db.restoreSpaceItem(i));
+                      },
+                      child: Press(
+                        child: ListTile(
+                          key: i.id == widget.showItemId ? _shown : null,
+                          // The item Search opened stands out in the space's colour.
+                          tileColor: i.id == widget.showItemId ? Color(space.color).withValues(alpha: 0.12) : null,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                          leading: Icon(switch (i.kind) {
+                            'link' => Icons.link_rounded,
+                            'file' => Icons.insert_drive_file_outlined,
+                            _ => Icons.notes_rounded,
+                          }, color: Color(space.color)),
+                          title: Text(
+                            i.title.isEmpty ? (i.kind == 'link' ? i.url : 'Note') : i.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            i.kind == 'note'
+                                ? i.body.replaceAll('\n', ' ')
+                                : (i.kind == 'link' ? Uri.tryParse(i.url)?.host ?? i.url : i.url),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.muted),
+                          ),
+                          trailing: IconButton(
+                            tooltip: i.pinned ? 'Unpin' : 'Pin',
+                            icon: Icon(
+                              i.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                              size: 18,
+                              color: i.pinned ? Color(space.color) : p.muted,
+                            ),
+                            onPressed: () => db.saveSpaceItem(i.toCompanion(false).copyWith(pinned: Value(!i.pinned))),
+                          ),
+                          onTap: () => _open(context, i),
+                          onLongPress: () => editSpaceItem(context, space, item: i, kind: i.kind),
+                        ),
+                      ),
                     ),
-                    onTap: () => _open(context, i),
-                    onLongPress: () => editSpaceItem(context, space, item: i, kind: i.kind),
-                  ),
-                ),
+                ],
               ),
           ],
         );
@@ -776,7 +787,7 @@ Future<void> pickSpaceFile(BuildContext context, Space space) async {
 
 Future<void> editSpaceItem(BuildContext context, Space space, {SpaceItem? item, required String kind}) {
   final hub = Hub.of(context);
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

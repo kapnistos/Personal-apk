@@ -8,8 +8,10 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/load_banner.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'rain_chart.dart';
@@ -520,7 +522,7 @@ class _Details extends StatelessWidget {
 }
 
 Future<void> showCityManager(BuildContext context) {
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     builder: (_) => Hub(db: context.db, settings: context.settings, child: const _CityManager()),
@@ -641,8 +643,7 @@ class _CityManagerState extends State<_CityManager> {
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
                 child: Text(_error!, style: TextStyle(color: p.danger)),
               ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 180),
+            MakeRoom(
               child: _removed == null
                   ? const SizedBox(width: double.infinity)
                   : Padding(
@@ -914,7 +915,7 @@ Future<void> useMyLocation(BuildContext context) async {
 void showLocationPicker(BuildContext context) {
   final db = context.db;
   final settings = context.settings;
-  showModalBottomSheet(
+  showSheet(
     context: context,
     showDragHandle: true,
     builder: (sheet) => Hub(

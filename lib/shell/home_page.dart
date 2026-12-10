@@ -24,9 +24,12 @@ import '../apps/weather/weather_service.dart';
 import '../core/db/database.dart';
 import '../core/ember_mascot.dart';
 import '../core/format.dart';
+import '../core/live_column.dart';
 import '../core/reminders.dart';
 import '../core/mini_app.dart';
+import '../core/motion.dart';
 import '../core/settings.dart';
+import '../core/sheet.dart';
 import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/watch_builder.dart';
@@ -451,10 +454,7 @@ class _HomePageState extends State<HomePage> {
                           builder: (context, v) => _museStream(context, v.$1, v.$2),
                         ),
                       ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
+                    MakeRoom(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -711,8 +711,8 @@ class _QuickAsk extends StatelessWidget {
                         height: 40,
                         child: Center(
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            curve: Curves.easeOutCubic,
+                            duration: Motion.press,
+                            curve: Motion.out,
                             width: 34,
                             height: 34,
                             decoration: BoxDecoration(
@@ -957,7 +957,7 @@ Future<void> showMuseSpendingSheet(
   required int? targetCents,
   required String currency,
   required VoidCallback onOpenWallet,
-}) => showModalBottomSheet<void>(
+}) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: false,
@@ -1043,7 +1043,7 @@ Future<void> showMuseSpendingSheet(
 );
 
 /// Opens the existing Apps & Weather cleanly inside a Muse bottom sheet.
-Future<void> _showAppsSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<void> _showAppsSheet(BuildContext context) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   builder: (ctx) => DraggableScrollableSheet(
@@ -1758,7 +1758,13 @@ class _TodayCardState extends State<TodayCard> with WidgetsBindingObserver {
                                       Navigator.of(context)
                                           .push(MaterialPageRoute(builder: (_) => const CalendarPage())),
                                 ),
-                              for (final t in todos.take(maxTodos)) TodoTile(todo: t, dense: true),
+                              LiveColumn(
+                                key: ValueKey(tSnap.hasData),
+                                children: [
+                                  for (final t in todos.take(maxTodos))
+                                    TodoTile(key: ValueKey(t.id), todo: t, dense: true),
+                                ],
+                              ),
                               if (hiddenTodos > 0)
                                 _More(
                                   '$hiddenTodos more ${hiddenTodos == 1 ? 'task' : 'tasks'}',
@@ -1951,7 +1957,7 @@ Future<void> pickVisibleApps(BuildContext context) async {
   if (!context.mounted) return;
   final apps = orderedApps(settings, [...miniApps, ...customSpaceApps(spaces), ...made]);
   final hidden = hiddenApps(settings);
-  await showModalBottomSheet<void>(
+  await showSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(

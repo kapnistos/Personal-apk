@@ -27,7 +27,10 @@ import '../apps/wallet/wallet_page.dart';
 import '../core/edition.dart';
 import '../core/db/database.dart';
 import '../core/format.dart';
+import '../core/live_column.dart';
+import '../core/motion.dart';
 import '../core/settings.dart';
+import '../core/sheet.dart';
 import '../core/theme.dart';
 import '../core/watch_builder.dart';
 import '../core/widgets.dart';
@@ -449,7 +452,7 @@ class DashboardState extends State<Dashboard> {
   }
 
   Future<void> addWidget() async {
-    final kind = await showModalBottomSheet<DashKind>(
+    final kind = await showSheet<DashKind>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -481,7 +484,7 @@ class DashboardState extends State<Dashboard> {
 
   Future<void> _customise(DashItem item) async {
     if (!widget.editing) widget.onEditing(true);
-    await showModalBottomSheet<void>(
+    await showSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -822,7 +825,8 @@ class DashboardState extends State<Dashboard> {
         ),
         childWhenDragging: Opacity(opacity: 0.25, child: IgnorePointer(child: editingBody)),
         child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 150),
+          duration: Motion.press,
+          curve: Motion.out,
           opacity: dragging ? 0.25 : 1,
           child: editingBody,
         ),
@@ -875,7 +879,8 @@ class _AddButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
+      duration: Motion.press,
+      curve: Motion.out,
       decoration: BoxDecoration(
         color: p.accent.withValues(alpha: highlight ? 0.24 : 0.12),
         borderRadius: BorderRadius.circular(14),
@@ -1539,7 +1544,10 @@ class _Tasks extends StatelessWidget {
           moreLabel: 'All',
           children: [
             if (open.isEmpty) const _Muted('Nothing open. Nice.'),
-            for (final t in open.take(max)) TodoTile(todo: t, dense: true),
+            LiveColumn(
+              key: ValueKey(snap.hasData),
+              children: [for (final t in open.take(max)) TodoTile(key: ValueKey(t.id), todo: t, dense: true)],
+            ),
           ],
         );
       },

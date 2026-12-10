@@ -9,6 +9,7 @@ import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/repeat.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/snack.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -117,7 +118,7 @@ Future<Picked<T>?> choose<T>(
   required List<(T, String)> options,
   required T value,
   Widget Function(T)? leading,
-}) => showModalBottomSheet<Picked<T>>(
+}) => showSheet<Picked<T>>(
   context: context,
   isScrollControlled: true,
   builder: (sheet) => CalendarSheet(
@@ -140,7 +141,7 @@ Future<Picked<T>?> choose<T>(
 
 /// Asks which dates of a repeating event a change is for. Null when the owner backs out.
 Future<SeriesPart?> askPart(BuildContext context, {required String title, bool one = true, bool danger = false}) =>
-    showModalBottomSheet<SeriesPart>(
+    showSheet<SeriesPart>(
       context: context,
       isScrollControlled: true,
       builder: (sheet) {
@@ -223,7 +224,7 @@ Future<bool> deleteOccurrence(BuildContext context, Occurrence o) async {
 
 /// Picks how [start]'s event repeats. The answer is the repeat and its rule, as [Event] keeps them.
 Future<(String, String?)?> pickRepeat(BuildContext context, DateTime start, String repeat, String? rule) =>
-    showModalBottomSheet<(String, String?)>(
+    showSheet<(String, String?)>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _RepeatSheet(start: start, repeat: repeat, rule: rule),
@@ -532,7 +533,7 @@ extension CalendarPrefs on AppSettings {
 }
 
 Future<void> showCalendarOptions(BuildContext context) =>
-    showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (sheet) => const _Options());
+    showSheet<void>(context: context, isScrollControlled: true, builder: (sheet) => const _Options());
 
 class _Options extends StatelessWidget {
   const _Options();

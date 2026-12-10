@@ -11,6 +11,7 @@ import '../../core/finance/planner.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import 'insights.dart' show WalletSection;
 import 'subscriptions_page.dart' show editRecurring;
@@ -721,7 +722,7 @@ Future<void> editKeepAside(BuildContext context, int current) async {
 
 /// Switches and thresholds for the money alerts.
 Future<void> showAlertSettings(BuildContext context) =>
-    showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => const _AlertSettingsSheet());
+    showSheet(context: context, isScrollControlled: true, builder: (_) => const _AlertSettingsSheet());
 
 class _AlertSettingsSheet extends StatefulWidget {
   const _AlertSettingsSheet();

@@ -10,6 +10,7 @@ import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/repeat.dart' show occurrenceEnd;
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../todo/todo_page.dart' show parseQuickTask;
@@ -839,7 +840,7 @@ Uri _mapOf(String place) => Uri.https('www.google.com', '/maps/search/', {'api':
 
 Future<void> showEventDetails(BuildContext context, Occurrence o) {
   final db = context.db;
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     builder: (sheet) {
@@ -1229,7 +1230,7 @@ Future<void> subscribeCalendar(BuildContext context) {
 /// Calendar list for phones: show/hide, edit, add, subscribe, refresh.
 Future<void> showCalendarsSheet(BuildContext context) {
   final db = context.db;
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     builder: (sheet) => WatchBuilder<List<Calendar>>(

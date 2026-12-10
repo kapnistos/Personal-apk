@@ -14,6 +14,7 @@ import '../../core/finance/transfers.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'wallet_logic.dart';
@@ -371,7 +372,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   Future<void> _openQuickSheet(BuildContext context, Entry entry) async {
-    await showModalBottomSheet<void>(
+    await showSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => Hub(

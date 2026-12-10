@@ -5,9 +5,12 @@ import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/live_column.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -143,10 +146,8 @@ class _TodoPageState extends State<TodoPage> {
                     ),
                     Expanded(
                       // A quick cross-fade when switching filters, so the list does not jump.
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 180),
-                        switchInCurve: Curves.easeOut,
-                        switchOutCurve: Curves.easeIn,
+                      child: SwapFade(
+                        scale: 1,
                         child: KeyedSubtree(
                           key: ValueKey((_filter, groups.isEmpty && research.isEmpty)),
                           child: groups.isEmpty && research.isEmpty
@@ -175,51 +176,77 @@ class _TodoPageState extends State<TodoPage> {
                                   child: ListView(
                                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                                     children: [
-                                      for (final (label, items) in groups) ...[
-                                        Padding(
-                                          padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                          child: Row(
-                                            children: [
-                                              SectionLabel(label),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                '${items.length}',
-                                                style: TextStyle(fontSize: 13, color: Palette.of(context).muted),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        GroupCard(
-                                          indent: 56,
-                                          children: [
-                                            for (final t in items)
-                                              TodoTile(
-                                                todo: t,
-                                                space: spaces[t.spaceId],
-                                                dayInHeader: label == 'Today' || label == 'Tomorrow',
-                                              ),
-                                          ],
-                                        ),
-                                      ],
-                                      if (research.isNotEmpty) ...[
-                                        Padding(
-                                          padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                          child: Row(
-                                            children: [
-                                              const SectionLabel('Research'),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                '${research.length}',
-                                                style: TextStyle(fontSize: 13, color: Palette.of(context).muted),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        GroupCard(
-                                          indent: 56,
-                                          children: [for (final r in research) ResearchStepTile(row: r)],
-                                        ),
-                                      ],
+                                      LiveColumn(
+                                        children: [
+                                          for (final (label, items) in groups)
+                                            Column(
+                                              key: ValueKey(label),
+                                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                                              children: [
+                                                Padding(
+                                                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                                                  child: Row(
+                                                    children: [
+                                                      SectionLabel(label),
+                                                      const SizedBox(width: 6),
+                                                      Text(
+                                                        '${items.length}',
+                                                        style: TextStyle(
+                                                          fontSize: 13,
+                                                          color: Palette.of(context).muted,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                GroupCard(
+                                                  indent: 56,
+                                                  live: true,
+                                                  children: [
+                                                    for (final t in items)
+                                                      TodoTile(
+                                                        key: ValueKey(t.id),
+                                                        todo: t,
+                                                        space: spaces[t.spaceId],
+                                                        dayInHeader: label == 'Today' || label == 'Tomorrow',
+                                                      ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          if (research.isNotEmpty)
+                                            Column(
+                                              key: const ValueKey('research'),
+                                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                                              children: [
+                                                Padding(
+                                                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                                                  child: Row(
+                                                    children: [
+                                                      const SectionLabel('Research'),
+                                                      const SizedBox(width: 6),
+                                                      Text(
+                                                        '${research.length}',
+                                                        style: TextStyle(
+                                                          fontSize: 13,
+                                                          color: Palette.of(context).muted,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                GroupCard(
+                                                  indent: 56,
+                                                  live: true,
+                                                  children: [
+                                                    for (final r in research)
+                                                      ResearchStepTile(key: ValueKey(r.id), row: r),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                        ],
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -356,7 +383,7 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
   final today = dateOnly(DateTime.now());
   final nextMonday = addDays(today, 8 - today.weekday);
   HapticFeedback.selectionClick();
-  final action = await showModalBottomSheet<String>(
+  final action = await showSheet<String>(
     context: context,
     showDragHandle: true,
     builder: (context) {
@@ -522,7 +549,7 @@ class TodoTile extends StatelessWidget {
     final spans = <InlineSpan>[
       for (var i = 0; i < parts.length; i++) ...[if (i > 0) const TextSpan(text: '  ·  '), ...parts[i]],
     ];
-    final tile = Material(
+    Widget tile(bool done, VoidCallback ask) => Material(
       color: Colors.transparent,
       child: Press(
         child: InkWell(
@@ -533,10 +560,13 @@ class TodoTile extends StatelessWidget {
             child: Row(
               children: [
                 Checkbox(
-                  value: todo.done,
+                  value: done,
                   shape: const CircleBorder(),
                   activeColor: TileColors.todo,
-                  onChanged: (_) => toggleTodoDone(context, todo),
+                  onChanged: (_) {
+                    ask();
+                    toggleTodoDone(context, todo);
+                  },
                 ),
                 Expanded(
                   child: Column(
@@ -548,8 +578,8 @@ class TodoTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 15,
-                          decoration: todo.done ? TextDecoration.lineThrough : null,
-                          color: todo.done ? p.muted : p.ink,
+                          decoration: done ? TextDecoration.lineThrough : null,
+                          color: done ? p.muted : p.ink,
                         ),
                       ),
                       if (spans.isNotEmpty)
@@ -580,7 +610,13 @@ class TodoTile extends StatelessWidget {
         ),
       ),
     );
-    if (dense) return tile;
+    return Ticked(
+      value: todo.done,
+      builder: (context, done, ask) => dense ? tile(done, ask) : _swipes(context, p, db, ask, tile(done, ask)),
+    );
+  }
+
+  Widget _swipes(BuildContext context, Palette p, AppDatabase db, VoidCallback ask, Widget tile) {
     return Dismissible(
       key: ValueKey(todo.id),
       background: Container(
@@ -597,6 +633,7 @@ class TodoTile extends StatelessWidget {
       ),
       confirmDismiss: (dir) async {
         if (dir == DismissDirection.startToEnd) {
+          ask();
           await toggleTodoDone(context, todo);
           return false;
         }
@@ -830,9 +867,7 @@ class _QuickAddState extends State<_QuickAdd> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AnimatedSize(
-              duration: const Duration(milliseconds: 160),
-              curve: Curves.easeOut,
+            MakeRoom(
               alignment: Alignment.topLeft,
               child: chips.isEmpty
                   ? const SizedBox(width: double.infinity)
@@ -908,7 +943,7 @@ Future<void> editTodo(BuildContext context, Todo todo) {
   // may have left the list, and looking them up through that row's old context then throws.
   final db = context.db;
   final settings = context.settings;
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

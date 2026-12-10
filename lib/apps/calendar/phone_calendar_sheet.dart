@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/db/database.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import 'calendar_sheets.dart';
@@ -10,7 +11,7 @@ import 'phone_calendars.dart';
 
 /// Which of the phone's own calendars (Google, Outlook) show in Ember.
 Future<void> showPhoneCalendars(BuildContext context) =>
-    showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const _PhoneCalendarSheet());
+    showSheet<void>(context: context, isScrollControlled: true, builder: (_) => const _PhoneCalendarSheet());
 
 class _PhoneCalendarSheet extends StatefulWidget {
   const _PhoneCalendarSheet();
