@@ -22,6 +22,7 @@ import '../notes/notes_page.dart' show openNote;
 import '../research/research_page.dart';
 import '../wallet/wallet_page.dart';
 import 'ai_blocks.dart';
+import 'agent_activity.dart';
 import 'ai_service.dart';
 import 'ai_settings_sheet.dart';
 import 'ai_usage.dart';
@@ -435,6 +436,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final db = context.db;
     final currency = context.settings.currency;
     final usage = AiUsage(context.settings);
+    final blocked = blockedAgentAreas(context.settingsOnce);
     try {
       AiReply? reply;
       var proposed = const <AgentAction>[];
@@ -442,10 +444,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (ai.useMastra) {
         final a = await MastraAgent.ask(context.settings, history, agent: agent);
         reply = a.reply;
-        proposed = a.actions;
+        proposed = [
+          for (final x in a.actions)
+            if (!blocked.contains(agentAreaOf(x.type))) x,
+        ];
         blocks = a.blocks;
       } else if (ai.canUseTools && (agent || _memory.shareContext)) {
-        final tools = HubTools(db, currency: currency, writes: agent);
+        final tools = HubTools(db, currency: currency, writes: agent, blocked: blocked);
         try {
           final (system, systemTail) = await _toolSystem(agent);
           reply = await ai.ask(
@@ -522,7 +527,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<bool> _apply(_Turn t, int i) async {
     final a = t.actions[i];
     try {
-      final undo = await a.apply(context.db, settings: context.settings);
+      final settings = context.settingsOnce;
+      final undo = await a.apply(context.db, settings: settings);
+      await recordAgentAction(settings, a);
       t.undo[i] = undo;
       t.done[i] = 'added';
       return true;

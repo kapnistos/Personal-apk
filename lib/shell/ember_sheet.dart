@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../apps/ai/ai_chat_page.dart' show HomeChat;
 import '../apps/ai/ai_settings_sheet.dart' show showAiSettings;
+import '../apps/ai/agent_activity.dart' show readAgentActivity;
 import '../apps/ai/chat_memory.dart';
 import '../core/ember_mascot.dart';
 import '../core/format.dart';
@@ -12,6 +13,7 @@ import '../core/settings.dart';
 import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
+import 'agent_panels.dart';
 import 'automations_page.dart';
 import 'connectors_page.dart';
 import 'me_page.dart';
@@ -262,7 +264,7 @@ class _EmberSheetState extends State<EmberSheet> {
 
   Widget _body(BuildContext context, AppSettings s, Palette p) => switch (_tab) {
     0 => _activity(context, s, p),
-    1 => const PrivacySection(),
+    1 => const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [AgentPermissions(), PrivacySection()]),
     2 => const SyncSection(),
     3 => GroupSection(
       title: 'Routines',
@@ -314,7 +316,7 @@ class _EmberSheetState extends State<EmberSheet> {
 
   Widget _activity(BuildContext context, AppSettings s, Palette p) {
     final chats = ChatMemory(s).list().take(12).toList();
-    if (chats.isEmpty) {
+    if (chats.isEmpty && readAgentActivity(s).isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 32),
         child: Text(
@@ -328,7 +330,10 @@ class _EmberSheetState extends State<EmberSheet> {
     String when(DateTime d) =>
         dateOnly(d) == dateOnly(now) ? DateFormat.Hm().format(d) : DateFormat.MMMd().add_Hm().format(d);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const AgentDoneList(),
+        if (chats.isNotEmpty) const GroupLabel('Chats', padding: EdgeInsets.fromLTRB(4, 4, 4, 6)),
         for (final c in chats)
           Press(
             child: InkWell(
