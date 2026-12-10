@@ -24,7 +24,7 @@ void main() {
       await tester.tap(find.byTooltip('Menu'));
       await settle(tester);
       final drawer = find.byType(AstryxMobileDrawer);
-      for (final t in ['TABS', 'MORE', 'Connections', 'Create a space', 'Search']) {
+      for (final t in ['Tabs', 'More', 'Connections', 'New space', 'Search']) {
         expect(
           find.descendant(of: drawer, matching: find.text(t)),
           findsOneWidget,

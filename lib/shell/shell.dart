@@ -26,7 +26,7 @@ import 'menu_layout.dart';
 import 'nav_menu.dart';
 import 'search_page.dart';
 
-/// The bottom tabs, by a fixed id that does not change when the owner reorders them (Me → Bottom tabs).
+/// The bottom tabs, by a fixed id that does not change when the owner reorders them (Settings → Menu and bar).
 /// Home's shortcuts open them through [HomePage.onOpenTab]; a tab that is not on the bar opens as a page.
 abstract final class ShellTab {
   static const home = 0;
@@ -175,7 +175,7 @@ List<int> barTabs(AppSettings s) {
   return out.isEmpty ? defaultTabs : out;
 }
 
-/// The tabs the bar shows after Home. With AI help switched off (Me → AI assistance) the AI tab leaves the
+/// The tabs the bar shows after Home. With AI help switched off (Settings → Privacy → AI help) the AI tab leaves the
 /// bar but stays in [barTabs], so it comes back in its place when AI is switched on again.
 List<int> shownTabs(AppSettings s) {
   final tabs = barTabs(s);

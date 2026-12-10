@@ -6,7 +6,7 @@ import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
-import 'me_page.dart';
+import 'settings_page.dart';
 import 'search_page.dart';
 import 'shell.dart' show aboveBar;
 
@@ -80,14 +80,9 @@ class AppsPage extends StatelessWidget {
         title: const Text('Apps & Spaces'),
         actions: [
           IconButton(
-            tooltip: 'Search',
-            icon: const Icon(Icons.search_rounded),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage())),
-          ),
-          IconButton(
-            tooltip: 'Me & settings',
-            icon: const Icon(Icons.person_outline_rounded),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MePage())),
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage())),
           ),
           const SizedBox(width: 8),
         ],
@@ -130,7 +125,7 @@ class AppsPage extends StatelessWidget {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Search everything',
+                              'Search',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 15, color: p.muted),

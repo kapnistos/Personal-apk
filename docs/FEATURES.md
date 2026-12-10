@@ -343,7 +343,7 @@ Tap the search field on Home, or press **Ctrl+K** anywhere on a PC.
 
 <img src="../screenshots/out/phone-light-lock.png" width="240" align="right" alt="The lock screen">
 
-Me → Privacy:
+Settings → Privacy:
 
 - **App lock** (off until you turn it on): a 4 to 8 digit PIN, plus fingerprint, face or Windows Hello where the
   device has it. Choose when it locks again: right away, or after 1, 5 or 15 minutes in the background. After
@@ -358,7 +358,7 @@ Me → Privacy:
 
 ## Notifications
 
-To-do, calendar and internship reminders, plus the automations (Me → Notifications → Automations). **Quiet
+To-do, calendar and internship reminders, plus the automations (Settings → Notifications). **Quiet
 hours** (22:00 to 07:00 unless you change them) hold bill, balance, overdue and weekly alerts and calendar
 reminders until the morning, so an all-day event no longer rings at midnight. Reminders you set on a task for a
 time of your choosing, and your briefing and habit times, still come when you asked.

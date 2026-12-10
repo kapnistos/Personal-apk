@@ -24,7 +24,7 @@ String biometricsName() {
   return 'fingerprint or face';
 }
 
-/// Me → Privacy: the app lock and the AI switch.
+/// Settings → Privacy: the app lock and the AI switch.
 class PrivacySection extends StatelessWidget {
   const PrivacySection({super.key, this.lock});
   final AppLock? lock;
@@ -118,15 +118,6 @@ class PrivacySection extends StatelessWidget {
             value: s.aiEnabled,
             onChanged: (on) => s.setRaw(aiEnabledKey, on ? 'on' : 'off'),
           ),
-          Press(
-            child: ListTile(
-              leading: const RowIcon(Icons.insights_outlined),
-              title: const Text('Usage and errors'),
-              subtitle: Text('Kept on this device only', style: TextStyle(color: p.muted)),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiagnosticsPage())),
-            ),
-          ),
         ],
       ),
     );
@@ -153,15 +144,18 @@ String placeName(String id) {
 /// Settings pages Search can jump to, by usage key: (title, words people may type).
 const goToPages = <String, (String, String)>{
   'appearance': ('Appearance', 'theme dark light mode colour color accent text size font'),
-  'automations': ('Automations', 'notifications briefing morning evening bills low balance weekly review quiet hours'),
+  'automations': (
+    'Notifications',
+    'notifications briefing morning evening bills low balance weekly review quiet hours',
+  ),
   'privacy': ('Privacy and app lock', 'pin lock fingerprint face windows hello security ai help'),
-  'tabs': ('Bottom tabs', 'navigation bar tabs start tab'),
-  'backup': ('Import and export', 'backup restore export import data file move'),
+  'tabs': ('Menu and bar', 'navigation bar tabs start tab'),
+  'backup': ('Backup and export', 'backup restore export import data file move'),
   'sync': ('Sync with your computer', 'sync server laptop phone pc devices'),
   'usage': ('Usage and errors', 'diagnostics crash errors log stats analytics startup speed'),
 };
 
-/// Me → Privacy → Usage and errors: what the app counts and the errors it ran into, all on this device.
+/// Settings → About → Usage and errors: what the app counts and the errors it ran into, all on this device.
 class DiagnosticsPage extends StatelessWidget {
   const DiagnosticsPage({super.key, this.diagnostics});
   final Diagnostics? diagnostics;

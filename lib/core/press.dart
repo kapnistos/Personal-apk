@@ -362,7 +362,8 @@ TextStyle numeralStyle(double size, {Color? color}) => TextStyle(
   fontFeatures: const [FontFeature.tabularFigures()],
 );
 
-/// A muted label with its rows in one rounded card below it. Pass [children] to split rows with thin lines.
+/// A muted label with its rows in one rounded card below it. Pass [children] to split rows with thin lines. An empty
+/// [title] leaves the label out.
 class GroupSection extends StatelessWidget {
   const GroupSection({
     super.key,
@@ -370,6 +371,7 @@ class GroupSection extends StatelessWidget {
     this.child,
     this.children,
     this.trailing,
+    this.note,
     this.indent = 68,
     this.live = false,
   });
@@ -377,6 +379,9 @@ class GroupSection extends StatelessWidget {
   final Widget? child;
   final List<Widget>? children;
   final Widget? trailing;
+
+  /// A quiet line under the card that says what the rows do.
+  final String? note;
   final double indent;
 
   /// As in [GroupCard].
@@ -388,31 +393,29 @@ class GroupSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(4, 4, trailing == null ? 4 : 0, 8),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: trailing == null ? 0 : 44),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.muted),
+        if (title.isNotEmpty || trailing != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(4, 4, trailing == null ? 4 : 0, 8),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: trailing == null ? 0 : 44),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.muted),
+                    ),
                   ),
-                ),
-                ?trailing,
-              ],
+                  ?trailing,
+                ],
+              ),
             ),
           ),
-        ),
-        if (children != null)
-          GroupCard(indent: indent, live: live, children: children!)
-        else
-          Material(
-            color: p.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            clipBehavior: Clip.antiAlias,
-            child: child,
+        GroupCard(indent: indent, live: live, children: children ?? [?child]),
+        if (note case final n?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Text(n, style: TextStyle(fontSize: 13.5, height: 1.4, color: p.muted)),
           ),
       ],
     );

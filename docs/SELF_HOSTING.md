@@ -7,7 +7,7 @@ always-on computer of yours does the work. The included script sets up a Windows
 
 | Job | How |
 | --- | --- |
-| Sync notes, tasks, calendar, wallet, spaces and more | Ember runs as the sync server (Me → Sync → Server) |
+| Sync notes, tasks, calendar, wallet, spaces and more | Ember runs as the sync server (Settings → Sync → Server) |
 | Private network between your devices | Tailscale |
 | Proton Mail on the phone | Proton Mail Bridge on the laptop, reachable only over Tailscale |
 
@@ -25,8 +25,8 @@ always-on computer of yours does the work. The included script sets up a Windows
    `winget`, forwards the Bridge ports to the Tailscale address only, opens Ember's sync port (8787) to
    Tailscale devices, and starts Ember with Windows.
 
-4. In Ember on the laptop: Me → Sync → **Server**. It shows its address and a sync key.
-5. On the phone: Me → Sync → **Connect**, enter the laptop's Tailscale address and the key.
+4. In Ember on the laptop: Settings → Sync → **Server**. It shows its address and a sync key.
+5. On the phone: Settings → Sync → **Connect**, enter the laptop's Tailscale address and the key.
 
 ## Safety
 

@@ -15,15 +15,15 @@ import '../core/widgets.dart';
 
 import 'package:hub/core/snack.dart';
 
-/// Things Hub does on its own: briefings, alerts, reviews, backups.
-class AutomationsPage extends StatefulWidget {
-  const AutomationsPage({super.key});
+/// What Ember tells you by itself, and when: summaries, alerts and quiet hours.
+class NotificationsPage extends StatefulWidget {
+  const NotificationsPage({super.key});
 
   @override
-  State<AutomationsPage> createState() => _AutomationsPageState();
+  State<NotificationsPage> createState() => _NotificationsPageState();
 }
 
-class _AutomationsPageState extends State<AutomationsPage> {
+class _NotificationsPageState extends State<NotificationsPage> {
   List<PlannedNote>? _upcoming;
 
   @override
@@ -98,166 +98,173 @@ class _AutomationsPageState extends State<AutomationsPage> {
     final evening = s.raw('auto.evening') ?? 'off';
     final threshold = a.lowBalanceCents;
 
-    Widget toggle(String key, bool on, IconData icon, String title, String subtitle, {VoidCallback? onTap}) =>
+    Widget toggle(String key, bool on, IconData icon, String title, String subtitle, {String yes = 'on'}) =>
         SwitchListTile(
-          secondary: Icon(icon, color: on ? p.accent : p.muted),
+          key: ValueKey(key),
+          secondary: RowIcon(icon),
           title: Text(title),
-          subtitle: GestureDetector(
-            onTap: onTap,
-            child: Text(subtitle, style: TextStyle(color: onTap != null && on ? p.accent : p.muted)),
-          ),
+          subtitle: Text(subtitle),
           value: on,
-          onChanged: (v) => _set(key, v ? 'on' : 'off'),
+          onChanged: (v) => _set(key, v ? yes : 'off'),
         );
+    // What a switch is set to, on a row of its own below it.
+    Widget detail(String key, String title, String value, VoidCallback onTap) => Press(
+      key: ValueKey('$key.set'),
+      child: ListTile(
+        contentPadding: const EdgeInsets.only(left: 68, right: 16),
+        title: Text(title),
+        trailing: Text(value, style: TextStyle(fontSize: 16, color: p.accent)),
+        onTap: onTap,
+      ),
+    );
 
     return Scaffold(
-      appBar: HubBar(title: const Text('Automations')),
+      appBar: HubBar(title: const Text('Notifications')),
       body: ListenableBuilder(
         listenable: s,
         builder: (context, _) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
           children: [
-            ContentWidth(
-              child: Text(
-                'Ember works these out from your own data and shows them as notifications. Nothing leaves your phone.',
-                style: TextStyle(color: p.muted),
-              ),
-            ),
-            const SizedBox(height: 12),
-            ContentWidth(
-              child: Card(
-                child: Column(
-                  children: [
-                    SwitchListTile(
-                      secondary: Icon(Icons.wb_twilight_rounded, color: a.briefing != null ? p.accent : p.muted),
-                      title: const Text('Morning briefing'),
-                      subtitle: GestureDetector(
-                        onTap: a.briefing == null ? null : () => _pickTime('auto.briefing', briefing),
-                        child: Text(
-                          a.briefing == null
-                              ? 'Events, tasks, bills, deadlines and habits for the day'
-                              : 'Every day at $briefing · tap to change',
-                          style: TextStyle(color: a.briefing == null ? p.muted : p.accent),
-                        ),
-                      ),
-                      value: a.briefing != null,
-                      onChanged: (v) => _set('auto.briefing', v ? '07:30' : 'off'),
+            for (final (i, group) in [
+              GroupSection(
+                title: '',
+                note: Reminders.instance.supported
+                    ? 'Ember works everything here out on this device, from your own data.'
+                    : 'This device cannot show notifications from Ember.',
+                children: [
+                  Press(
+                    child: ListTile(
+                      leading: const RowIcon(Icons.notifications_active_outlined),
+                      title: const Text('Allow notifications'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      enabled: Reminders.instance.supported,
+                      onTap: () async {
+                        final db = context.db;
+                        await Reminders.instance.requestPermission();
+                        await Reminders.instance.resync(db);
+                      },
                     ),
-                    SwitchListTile(
-                      secondary: Icon(Icons.nightlight_outlined, color: a.evening != null ? p.accent : p.muted),
-                      title: const Text('End of day summary'),
-                      subtitle: GestureDetector(
-                        onTap: a.evening == null ? null : () => _pickTime('auto.evening', evening),
-                        child: Text(
-                          a.evening == null
-                              ? 'What you got done and spent, and what tomorrow holds'
-                              : 'Every day at $evening · tap to change',
-                          style: TextStyle(color: a.evening == null ? p.muted : p.accent),
-                        ),
-                      ),
-                      value: a.evening != null,
-                      onChanged: (v) => _set('auto.evening', v ? '21:00' : 'off'),
-                    ),
-                    toggle(
-                      'auto.bills',
-                      a.bills,
-                      Icons.receipt_long_outlined,
-                      'Bill reminders',
-                      'The evening before a recurring payment leaves',
-                    ),
-                    SwitchListTile(
-                      secondary: Icon(Icons.trending_down_rounded, color: threshold != null ? p.accent : p.muted),
-                      title: const Text('Low balance warning'),
-                      subtitle: GestureDetector(
-                        onTap: threshold == null ? null : () => _editThreshold(threshold),
-                        child: Text(
-                          threshold == null
-                              ? 'Two days before a card would drop too low'
-                              : 'When a card would drop under ${money(threshold, s.currency)} · tap to change',
-                          style: TextStyle(color: threshold == null ? p.muted : p.accent),
-                        ),
-                      ),
-                      value: threshold != null,
-                      onChanged: (v) => _set('auto.lowBalance', v ? '10000' : 'off'),
-                    ),
-                    toggle(
-                      'auto.weekly',
-                      a.weekly,
-                      Icons.event_note_outlined,
-                      'Weekly review',
-                      'Sunday 19:00: the week ahead and what this week cost',
-                    ),
-                    toggle(
-                      'auto.overdue',
-                      a.overdue,
-                      Icons.assignment_late_outlined,
-                      'Overdue nudge',
-                      '20:00 when tasks are past their date',
-                    ),
-                    toggle(
-                      'auto.habits',
-                      a.habits,
-                      Icons.local_fire_department_outlined,
-                      'Habit reminders',
-                      'At each habit\'s time, only if not done yet',
-                    ),
-                    SwitchListTile(
-                      secondary: Icon(Icons.bedtime_outlined, color: a.quiet != null ? p.accent : p.muted),
-                      title: const Text('Quiet hours'),
-                      subtitle: GestureDetector(
-                        onTap: a.quiet == null ? null : _pickQuiet,
-                        child: Text(
-                          a.quiet == null
-                              ? 'Alerts can come at any hour'
-                              : '${_quietLabel(a.quiet!)}: alerts wait until morning. Your own task reminders '
-                                    'and briefing times still ring · tap to change',
-                          style: TextStyle(color: a.quiet == null ? p.muted : p.accent),
-                        ),
-                      ),
-                      value: a.quiet != null,
-                      onChanged: (v) => _set('auto.quiet', v ? defaultQuietHours : 'off'),
-                    ),
-                    toggle(
-                      'auto.backup',
-                      a.backup,
-                      Icons.backup_outlined,
-                      'Daily backup',
-                      'A copy of everything, kept for two weeks',
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            ContentWidth(
-              child: GroupSection(
-                title: 'Coming up',
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Column(
-                    children: [
-                      if (_upcoming == null) const LinearProgressIndicator(minHeight: 2),
-                      if (_upcoming?.isEmpty ?? false)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                          child: Text('Nothing planned for the next week.', style: TextStyle(color: p.muted)),
-                        ),
-                      for (final n in (_upcoming ?? const <PlannedNote>[]).take(12))
-                        ListTile(
-                          dense: true,
-                          title: Text(n.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis),
-                          trailing: Text(
-                            '${friendlyDay(n.at)}\n${n.at.hour.toString().padLeft(2, '0')}:${n.at.minute.toString().padLeft(2, '0')}',
-                            textAlign: TextAlign.end,
-                            style: TextStyle(color: p.muted, fontSize: 12.5),
-                          ),
-                        ),
-                    ],
                   ),
-                ),
+                ],
               ),
-            ),
+              GroupSection(
+                title: 'Summaries',
+                live: true,
+                children: [
+                  toggle(
+                    'auto.briefing',
+                    a.briefing != null,
+                    Icons.wb_twilight_rounded,
+                    'Morning briefing',
+                    'Events, tasks, bills and habits for the day',
+                    yes: '07:30',
+                  ),
+                  if (a.briefing != null)
+                    detail('auto.briefing', 'Time', briefing, () => _pickTime('auto.briefing', briefing)),
+                  toggle(
+                    'auto.evening',
+                    a.evening != null,
+                    Icons.nightlight_outlined,
+                    'End of day',
+                    'What you got done and spent, and what tomorrow holds',
+                    yes: '21:00',
+                  ),
+                  if (a.evening != null)
+                    detail('auto.evening', 'Time', evening, () => _pickTime('auto.evening', evening)),
+                  toggle(
+                    'auto.weekly',
+                    a.weekly,
+                    Icons.event_note_outlined,
+                    'Weekly review',
+                    'Sunday at 19:00: the week ahead and what this one cost',
+                  ),
+                ],
+              ),
+              GroupSection(
+                title: 'Alerts',
+                live: true,
+                children: [
+                  toggle(
+                    'auto.bills',
+                    a.bills,
+                    Icons.receipt_long_outlined,
+                    'Bills',
+                    'The evening before a recurring payment leaves',
+                  ),
+                  toggle(
+                    'auto.lowBalance',
+                    threshold != null,
+                    Icons.trending_down_rounded,
+                    'Low balance',
+                    'Two days before a card would drop too low',
+                    yes: '10000',
+                  ),
+                  if (threshold != null)
+                    detail(
+                      'auto.lowBalance',
+                      'Warn me under',
+                      money(threshold, s.currency),
+                      () => _editThreshold(threshold),
+                    ),
+                  toggle(
+                    'auto.overdue',
+                    a.overdue,
+                    Icons.assignment_late_outlined,
+                    'Overdue tasks',
+                    'At 20:00, when something is past its date',
+                  ),
+                  toggle(
+                    'auto.habits',
+                    a.habits,
+                    Icons.local_fire_department_outlined,
+                    'Habits',
+                    'At each habit\'s own time, if it is not done yet',
+                  ),
+                ],
+              ),
+              GroupSection(
+                title: 'Quiet hours',
+                live: true,
+                note:
+                    'Alerts wait until quiet hours end. Task reminders and summaries still come at the time you chose.',
+                children: [
+                  SwitchListTile(
+                    key: const ValueKey('auto.quiet'),
+                    secondary: const RowIcon(Icons.bedtime_outlined),
+                    title: const Text('Quiet hours'),
+                    value: a.quiet != null,
+                    onChanged: (v) => _set('auto.quiet', v ? defaultQuietHours : 'off'),
+                  ),
+                  if (a.quiet != null) detail('auto.quiet', 'Hours', _quietLabel(a.quiet!), _pickQuiet),
+                ],
+              ),
+              GroupSection(
+                title: 'Coming up',
+                indent: 16,
+                children: [
+                  if (_upcoming == null) const LinearProgressIndicator(minHeight: 2),
+                  if (_upcoming?.isEmpty ?? false)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text('Nothing in the next week', style: TextStyle(color: p.muted)),
+                    ),
+                  for (final n in (_upcoming ?? const <PlannedNote>[]).take(12))
+                    ListTile(
+                      title: Text(n.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      trailing: Text(
+                        '${friendlyDay(n.at)}\n${_hm((n.at.hour, n.at.minute))}',
+                        textAlign: TextAlign.end,
+                        style: TextStyle(color: p.muted, fontSize: 12.5),
+                      ),
+                    ),
+                ],
+              ),
+            ].indexed)
+              Padding(
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 22),
+                child: ContentWidth(child: group),
+              ),
           ],
         ),
       ),
@@ -386,50 +393,58 @@ class _BackupPageState extends State<BackupPage> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Scaffold(
-      appBar: HubBar(title: const Text('Import and export')),
+      appBar: HubBar(title: const Text('Backup and export')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
         children: [
           if (_busy) const LinearProgressIndicator(minHeight: 2),
           ContentWidth(
-            child: Text(
-              'Export puts all your data in one file: notes, tasks, events, money, spaces, habits and settings. '
-              'Keep it somewhere safe (Google Drive, Downloads, your PC), or import it on another phone, '
-              'iPhone or PC. API keys are never included.',
-              style: TextStyle(color: p.muted),
-            ),
-          ),
-          const SizedBox(height: 14),
-          ContentWidth(
-            child: Row(
+            child: GroupSection(
+              title: '',
+              note:
+                  'One file with all your notes, tasks, events, money, spaces, habits and settings, to keep somewhere '
+                  'safe or to move to another device. Keys and passwords are never in it.',
               children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : _save,
-                    icon: const Icon(Icons.upload_rounded, size: 18),
-                    label: const Text('Export all data'),
+                Press(
+                  child: ListTile(
+                    leading: const RowIcon(Icons.upload_rounded),
+                    title: const Text('Export everything'),
+                    enabled: !_busy,
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _save,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : _pick,
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('Import'),
+                Press(
+                  child: ListTile(
+                    leading: const RowIcon(Icons.download_rounded),
+                    title: const Text('Import a file'),
+                    enabled: !_busy,
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _pick,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 22),
           ContentWidth(
             child: GroupSection(
-              title: 'Daily copies on this device',
+              title: 'Daily copies',
+              note: 'Kept on this device for two weeks.',
               children: [
+                SwitchListTile(
+                  secondary: const RowIcon(Icons.backup_outlined),
+                  title: const Text('Copy every day'),
+                  value: context.settings.raw('auto.backup') != 'off',
+                  onChanged: (v) async {
+                    await context.settings.setRaw('auto.backup', v ? 'on' : 'off');
+                    if (mounted) setState(() {});
+                  },
+                ),
                 if (_auto.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Text('The first one is made today.', style: TextStyle(color: p.muted)),
+                    padding: const EdgeInsets.all(16),
+                    child: Text('The first one is made today', style: TextStyle(color: p.muted)),
                   ),
                 for (final f in _auto)
                   ListTile(

@@ -32,7 +32,8 @@ import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'automations_page.dart';
 import 'customize.dart';
-import 'me_page.dart';
+import 'menu_editor_page.dart';
+import 'settings_page.dart';
 import 'privacy_page.dart';
 
 import 'package:hub/core/snack.dart';
@@ -72,10 +73,14 @@ List<GoTo> goToPlaces({Diagnostics? usage, List<MiniApp> made = const []}) {
       GoTo('app:${a.id}', a.title, a.subtitle, a.icon, '', a.open, color: a.color),
   ];
   Widget pageFor(String key) => switch (key) {
-    'automations' => const AutomationsPage(),
+    'automations' => const NotificationsPage(),
     'backup' => const BackupPage(),
+    'appearance' => const AppearancePage(),
+    'privacy' => const PrivacyPage(),
+    'sync' => const SyncPage(),
+    'tabs' => const MenuEditorPage(initial: MenuPlace.bar),
     'usage' => const DiagnosticsPage(),
-    _ => const MePage(),
+    _ => const SettingsPage(),
   };
   final pages = [
     for (final e in goToPages.entries)

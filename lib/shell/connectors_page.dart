@@ -7,7 +7,7 @@ import '../apps/wallet/connections_page.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/widgets.dart';
-import 'me_page.dart' show SyncSection;
+import 'settings_page.dart' show SyncPage;
 
 /// Everything Ember is linked to, in one list: other apps, banks and the broker, mailboxes, the AI and your
 /// other devices. Each row opens the page where that link already lives.
@@ -54,7 +54,7 @@ class ConnectorsPage extends StatelessWidget {
                   Icons.devices_outlined,
                   'Your devices',
                   'Sync between your phone and laptop',
-                  () => push(const _DevicesPage()),
+                  () => push(const SyncPage()),
                 ),
               ],
             ),
@@ -63,17 +63,4 @@ class ConnectorsPage extends StatelessWidget {
       ),
     );
   }
-}
-
-class _DevicesPage extends StatelessWidget {
-  const _DevicesPage();
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: HubBar(title: const Text('Your devices')),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-      children: const [ContentWidth(child: SyncSection())],
-    ),
-  );
 }

@@ -80,7 +80,7 @@ const lockAfterChoices = {0: 'Right away', 1: '1 min', 5: '5 min', 15: '15 min'}
 
 /// The optional app lock: a PIN, plus fingerprint, face or Windows Hello when the device has it.
 ///
-/// Off until the owner sets a PIN in Me → Privacy. When on, the app opens locked and locks again after it has
+/// Off until the owner sets a PIN in Settings → Privacy. When on, the app opens locked and locks again after it has
 /// been in the background for [lockAfterMinutes]. Other parts of the app can ask for the owner with [confirm]
 /// before showing something private (Finance does).
 class AppLock extends ChangeNotifier {

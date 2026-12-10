@@ -19,7 +19,7 @@ import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/watch_builder.dart';
 import 'connectors_page.dart';
-import 'me_page.dart';
+import 'settings_page.dart';
 import 'menu_editor_page.dart';
 import 'menu_layout.dart';
 import 'search_page.dart';
@@ -223,31 +223,13 @@ class _NavMenuBody extends StatelessWidget {
               ),
               AstryxNavItem(
                 icon: Icons.add_box_outlined,
-                label: 'Create a space',
+                label: 'New space',
                 collapsed: collapsed,
                 onTap: () {
                   _closeIfDrawer(context);
                   editSpace(hostContext);
                 },
               ),
-              AstryxNavItem(
-                icon: Icons.tune_rounded,
-                label: 'Edit menu and bar',
-                collapsed: collapsed,
-                onTap: () {
-                  _closeIfDrawer(context);
-                  openMenuEditor(hostContext);
-                },
-              ),
-              if (!collapsed)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 6, 22, 4),
-                  child: Text(
-                    'Make Ember yours. Pin any app here or on the bar, reorder them, or add a space for anything '
-                    'you care about.',
-                    style: TextStyle(fontSize: 13.5, height: 1.35, color: p.muted),
-                  ),
-                ),
               if (chats != null && !collapsed) ...[
                 _divider(p),
                 _section(p, 'Chats'),
@@ -287,8 +269,8 @@ class _NavMenuBody extends StatelessWidget {
 
   Widget _section(Palette p, String title, {Widget? action}) {
     final text = Text(
-      title.toUpperCase(),
-      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: p.muted),
+      title,
+      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.muted),
     );
     if (action == null) return Padding(padding: const EdgeInsets.fromLTRB(22, 6, 20, 6), child: text);
     return Padding(
@@ -378,7 +360,7 @@ class _NavMenuBody extends StatelessWidget {
     final settings = _RoundButton(
       icon: Icons.settings_outlined,
       tooltip: 'Settings',
-      onTap: () => _openPage(context, const MePage()),
+      onTap: () => _openPage(context, const SettingsPage()),
     );
     final chat = _RoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: newChat);
     if (collapsed) {

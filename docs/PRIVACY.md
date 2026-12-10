@@ -32,7 +32,7 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 - Optional API keys stay in the local settings.
 - The app lock's PIN is stored salted and hashed (SHA-256) in the system's secure storage, never in backups or
   sync, so each device has its own.
-- The error log and usage counts (Me → Privacy → Usage and errors) are one small file in the app's private
+- The error log and usage counts (Settings → About → Usage and errors) are one small file in the app's private
   folder. Ember has no analytics or crash reporting service: nothing in that file is sent anywhere.
 
 ## Apps Ember makes

@@ -15,7 +15,7 @@ import 'package:hub/main.dart';
 import 'package:hub/shell/customize.dart';
 import 'package:hub/shell/home_page.dart';
 import 'package:hub/apps/clock/clock_page.dart';
-import 'package:hub/shell/me_page.dart';
+import 'package:hub/shell/settings_page.dart';
 import 'package:hub/shell/menu_editor_page.dart';
 import 'package:hub/shell/menu_layout.dart';
 import 'package:hub/shell/shell.dart';
@@ -175,14 +175,20 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('All settings'));
       await settle(tester, 800);
-      expect(find.byType(MePage), findsOneWidget);
+      expect(find.byType(SettingsPage), findsOneWidget);
+      await tester.tap(find.text('Appearance'));
+      await settle(tester, 800);
       await tester.tap(find.text('Largest'));
       await settle(tester);
-      final scaler = MediaQuery.textScalerOf(tester.element(find.byType(MePage)));
+      final scaler = MediaQuery.textScalerOf(tester.element(find.byType(AppearancePage)));
       expect(scaler.scale(10), closeTo(12.5, 0.01));
-      await tester.scrollUntilVisible(find.text('Bottom tabs'), 300);
+      await tester.pageBack();
+      await settle(tester, 800);
+      await tester.tap(find.descendant(of: find.byType(SettingsPage), matching: find.text('Home')));
+      await settle(tester, 800);
       expect(find.text('Group apps'), findsOneWidget);
-      expect(find.text('Ember, Today, Research, Wallet, Apps & Spaces'), findsOneWidget);
+      await tester.pageBack();
+      await settle(tester, 800);
       expect(tester.takeException(), isNull);
 
       // Everything chosen is in the settings table, which a backup carries.

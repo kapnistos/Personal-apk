@@ -43,7 +43,7 @@ import 'package:hub/core/settings.dart';
 import 'package:hub/core/theme.dart';
 import 'package:hub/main.dart';
 import 'package:hub/shell/ember_sheet.dart';
-import 'package:hub/shell/me_page.dart';
+import 'package:hub/shell/settings_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 Future<void> loadFonts() async {
@@ -591,7 +591,7 @@ void main() {
     'wallet': () => const WalletPage(),
     'subscriptions': () => const SubscriptionsPage(),
     'claude': () => const ClaudePage(),
-    'me': () => const MePage(),
+    'me': () => const SettingsPage(),
     'ai': () => const AiPage(),
     'chat': () => const _WithAiSettings(),
     'mail': () => const MailPage(),

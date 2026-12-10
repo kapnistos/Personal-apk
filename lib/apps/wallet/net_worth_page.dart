@@ -580,7 +580,7 @@ class _NetWorthRowState extends State<NetWorthRow> {
                   ),
                 ),
                 if (total != null)
-                  Flexible(
+                  Expanded(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerRight,

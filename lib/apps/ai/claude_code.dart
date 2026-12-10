@@ -314,7 +314,7 @@ class ClaudePlan {
 
   static const setupHelp =
       'To use your Claude plan, install Claude Code on this computer and run `claude` once to sign in. '
-      'On a phone, connect to the laptop in Me → Sync and keep Ember running there in Server mode.';
+      'On a phone, connect to the laptop in Settings → Sync and keep Ember running there in Server mode.';
 
   static Future<AiReply> ask(
     AppSettings settings,
@@ -397,7 +397,7 @@ class ClaudePlan {
     }
     if (res.statusCode == 401) {
       throw const ClaudePlanUnavailable(
-        'The laptop refused the sync key. Check it in Me → Sync.',
+        'The laptop refused the sync key. Check it in Settings → Sync.',
         note: 'The laptop refused the sync key, opened the Claude app',
       );
     }

@@ -17,7 +17,8 @@ import '../core/widgets.dart';
 import 'agent_panels.dart';
 import 'automations_page.dart';
 import 'connectors_page.dart';
-import 'me_page.dart';
+import 'settings_page.dart';
+import 'sync_section.dart';
 import 'privacy_page.dart';
 
 /// Opens Ember's own page from the mascot on Home: full screen on a phone, a tall card on a laptop.
@@ -270,17 +271,17 @@ class _EmberSheetState extends State<EmberSheet> {
     1 => const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [AgentPermissions(), PrivacySection()]),
     2 => const SyncSection(),
     3 => GroupSection(
-      title: 'Routines',
+      title: 'Every day',
       children: [
         _link(
-          Icons.auto_mode_rounded,
-          'Automations',
+          Icons.notifications_none_rounded,
+          'Notifications',
           'Morning briefing, end of day, bills, low balance',
-          () => _push(const AutomationsPage()),
+          () => _push(const NotificationsPage()),
         ),
         _link(
           Icons.import_export_rounded,
-          'Import and export',
+          'Backup and export',
           'All your data in one file',
           () => _push(const BackupPage()),
         ),
@@ -301,7 +302,7 @@ class _EmberSheetState extends State<EmberSheet> {
           Icons.settings_outlined,
           'All settings',
           'Appearance, units, notifications, about',
-          () => _push(const MePage()),
+          () => _push(const SettingsPage()),
         ),
       ],
     ),

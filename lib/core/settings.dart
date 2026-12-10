@@ -8,7 +8,7 @@ import 'sync/sync_service.dart';
 
 enum TempUnit { celsius, fahrenheit }
 
-/// The raw key for Me → AI assistance. "off" hides every AI button, the AI tab and Home's ask bar.
+/// The raw key for Settings → Privacy → AI help. "off" hides every AI button, the AI tab and Home's ask bar.
 const aiEnabledKey = 'ai.enabled';
 
 /// The raw key for hiding all formatted monetary amounts across the app.
@@ -43,7 +43,7 @@ class AppSettings extends ChangeNotifier {
   /// Small values other parts of the app keep (news topics, vacation days, flags).
   String? raw(String key) => _raw[key];
 
-  /// Whether AI help is switched on (Me → AI assistance). On unless the owner turned it off.
+  /// Whether AI help is switched on (Settings → Privacy → AI help). On unless the owner turned it off.
   bool get aiEnabled => _raw[aiEnabledKey] != 'off';
 
   /// Whether monetary amounts across Wallet and Home are masked as `••••`.

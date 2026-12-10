@@ -36,7 +36,7 @@ import '../core/watch_builder.dart';
 import '../core/widgets.dart';
 import 'customize.dart';
 import 'dashboard.dart';
-import 'me_page.dart';
+import 'settings_page.dart';
 import 'search_page.dart';
 import 'shell.dart' show Shell, ShellTab, navBarLift;
 
@@ -174,7 +174,7 @@ class _HomePageState extends State<HomePage> {
               label: 'Me and settings',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MePage())),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage())),
                 child: Pressable(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -399,7 +399,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// Below the fold on Home: weather and apps, each toggleable in Me → Home. Holding starts arranging.
+  /// Below the fold on Home: weather and apps, each toggleable in Settings → Home. Holding starts arranging.
   Widget _hero(BuildContext context) => GestureDetector(
     onLongPress: _startEditing,
     child: SettingSelector<(bool, bool)>(

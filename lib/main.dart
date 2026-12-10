@@ -57,7 +57,7 @@ Future<void> main() async {
     if (!personalEdition) checkImportedApps(db).catchError((_) {}),
   ]);
   runApp(HubApp(db: db, settings: settings));
-  // How long until something is on screen, for Me → Usage and errors.
+  // How long until something is on screen, for Settings → About → Usage and errors.
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   unawaited(firstFrame.then((_) => diag.startedIn(launch.elapsed)));
   // The rest waits until Home is on screen. If no frame comes (the app was started out of sight), it goes ahead
@@ -101,7 +101,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       }
     });
   } catch (_) {}
-  // A copy of everything, once a day, kept for two weeks (Me → Backup).
+  // A copy of everything, once a day, kept for two weeks (Settings → Backup and export).
   if (settings.raw('auto.backup') != 'off') unawaited(autoBackup(db));
   unawaited(FeedSync.instance.syncStale(db));
   Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
@@ -235,8 +235,8 @@ class _HubAppState extends State<HubApp> {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         supportedLocales: const [Locale('en', 'GB'), Locale('en', 'US'), Locale('nl'), Locale('el')],
         locale: const Locale('en', 'GB'),
-        // Me → Appearance → Text size draws all text a step larger than the phone's own setting.
-        // Me → Privacy → App lock covers everything with the PIN screen while locked.
+        // Settings → Appearance → Text size draws all text a step larger than the phone's own setting.
+        // Settings → Privacy → App lock covers everything with the PIN screen while locked.
         // Escape closes the page on top, as its back button does.
         builder: (context, child) {
           final gated = LockGate(child: EscapeToClose(child: child!));

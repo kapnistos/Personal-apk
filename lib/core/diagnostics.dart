@@ -36,7 +36,7 @@ class LoggedError {
 }
 
 /// The app's private error log and usage counts. Everything stays in one small file on this device: nothing is
-/// sent anywhere, it's not in backups and it doesn't sync. Me → Usage and errors shows it, and Search uses the
+/// sent anywhere, it's not in backups and it doesn't sync. Settings → About → Usage and errors shows it, and Search uses the
 /// counts to put the places you use most first.
 class Diagnostics extends ChangeNotifier {
   Diagnostics({Future<File?> Function()? file, DateTime Function()? clock})
@@ -62,7 +62,7 @@ class Diagnostics extends ChangeNotifier {
   /// Milliseconds from launch to the first frame, newest last.
   final startups = <int>[];
 
-  /// The owner can stop the usage counts (Me → Usage and errors). Errors are always kept.
+  /// The owner can stop the usage counts (Settings → About → Usage and errors). Errors are always kept.
   bool countUsage = true;
 
   static Future<File?> _defaultFile() async {
