@@ -1232,7 +1232,6 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                   )
                 : ListView.builder(
                     controller: _scroll,
-                    cacheExtent: 600,
                     padding: widget.museHome
                         ? EdgeInsets.fromLTRB(20, topInset + (wide ? 72 : 92), 20, bottomInset + 80)
                         : const EdgeInsets.fromLTRB(16, 8, 16, 16),
