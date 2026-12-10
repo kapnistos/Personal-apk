@@ -5,7 +5,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -16,7 +18,6 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
-import '../ai/ask_agent.dart';
 import 'account_page.dart';
 import 'accounts_page.dart';
 import 'analysis_page.dart';
@@ -147,7 +148,6 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'year') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YearPage()));
               if (v == 'export') exportEntries(context);
               if (v == 'budget') editSpendTarget(context);
-              if (v == 'ai') openAgentWith(context, AgentPrompts.explainMonth);
               if (v == 'planner') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage()));
               if (v == 'splits') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SplitsPage()));
             },
@@ -159,7 +159,6 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               const PopupMenuItem(value: 'analysis', child: Text('Analysis and budgets')),
               const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
               const PopupMenuItem(value: 'splits', child: Text('Shared expenses')),
-              if (context.settings.aiEnabled) const PopupMenuItem(value: 'ai', child: Text('Explain my month')),
               const PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
               const PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
               const PopupMenuItem(value: 'year', child: Text('Year overview and taxes')),

@@ -11,7 +11,6 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
-import '../ai/ask_agent.dart';
 import '../research/research_steps.dart';
 import '../research/research_store.dart';
 import '../spaces/space_model.dart';
@@ -59,7 +58,6 @@ class _TodoPageState extends State<TodoPage> {
       appBar: HubBar(
         title: widget.title ?? const Text('To-do'),
         actions: [
-          const AskAgentButton(label: 'Prioritise', prompt: AgentPrompts.prioritise),
           PopupMenuButton<TodoSort>(
             tooltip: 'Sort',
             icon: const Icon(Icons.sort_rounded),

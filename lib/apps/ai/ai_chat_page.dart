@@ -485,7 +485,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (!mounted || gen != _gen) return;
       await usage.record(reply.model ?? ai.modelId, reply.inputTokens, reply.outputTokens, reply.cost);
       if (!mounted || gen != _gen) return;
-      setState(() => _turns.add(_assistant(reply!, agent: agent, proposed: proposed, blocks: blocks)));
+      setState(() {
+        // An answer came through, so earlier "could not reach the agent" errors are out of date: drop them.
+        _turns.removeWhere((t) => t.error);
+        _turns.add(_assistant(reply!, agent: agent, proposed: proposed, blocks: blocks));
+      });
     } on ClaudePlanUnavailable catch (e) {
       // Claude Code could not be reached: ask in the Claude app instead.
       if (mounted && gen == _gen) await _handOff(text, agent, why: e.note);
@@ -936,7 +940,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final bottomInset = bottom;
 
     // Home keeps the bar a little narrower and more centred than a full-width field.
-    final side = widget.museHome ? (width >= 520 ? 28.0 : 22.0) : 16.0;
+    final side = widget.museHome ? (width >= 520 ? 32.0 : 26.0) : 16.0;
     final composer = Padding(
       padding: EdgeInsets.fromLTRB(side, 4, side, 10 + bottom),
       child: _Composer(
@@ -1023,7 +1027,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 : ListView.builder(
                     controller: _scroll,
                     padding: widget.museHome
-                        ? EdgeInsets.fromLTRB(20, topInset + (wide ? 64 : 80), 20, bottomInset + 80)
+                        ? EdgeInsets.fromLTRB(20, topInset + (wide ? 72 : 92), 20, bottomInset + 80)
                         : const EdgeInsets.fromLTRB(16, 8, 16, 16),
                     itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
                     itemBuilder: (context, idx) {
@@ -1069,16 +1073,29 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 top: 0,
                 left: 0,
                 right: 0,
+                // Nearly solid behind the buttons and the mascot, then a short fade, so messages scrolling up
+                // slip away under the header instead of showing through the buttons.
                 child: IgnorePointer(
-                  child: Container(
-                    height: topInset + (wide ? 56 : 64),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [p.background.withValues(alpha: 0.92), p.background.withValues(alpha: 0)],
-                      ),
-                    ),
+                  child: Builder(
+                    builder: (context) {
+                      final solid = topInset + (wide ? 60.0 : 76.0);
+                      final height = solid + 28;
+                      return Container(
+                        height: height,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0, solid / height, 1],
+                            colors: [
+                              p.background,
+                              p.background.withValues(alpha: 0.94),
+                              p.background.withValues(alpha: 0),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -1105,7 +1122,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 right: 0,
                 child: ContentWidth(maxWidth: 760, child: _museHeader(context, settings, ai, wide, showDesktopPanel)),
               ),
-              Positioned(left: 0, right: 0, bottom: 0, child: ContentWidth(maxWidth: 640, child: composer)),
+              Positioned(left: 0, right: 0, bottom: 0, child: ContentWidth(maxWidth: 600, child: composer)),
             ],
           );
 
@@ -1290,13 +1307,13 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     // The same glass as the floating tab bar under it: the chat shows through, softly blurred.
-    final button = compact ? 36.0 : 40.0;
-    final font = compact ? 15.0 : 15.5;
+    final button = compact ? 34.0 : 40.0;
+    final font = compact ? 14.5 : 15.5;
     return Glass(
-      radius: compact ? 22 : 25,
+      radius: compact ? 21 : 25,
       child: Container(
-        constraints: BoxConstraints(minHeight: compact ? 44 : 50),
-        padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 4, 4, 5, 4),
+        constraints: BoxConstraints(minHeight: compact ? 42 : 50),
+        padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 2, 3, 4, 3),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -1305,7 +1322,7 @@ class _Composer extends StatelessWidget {
                 tooltip: 'Add',
                 onPressed: onAttach,
                 visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.add_rounded, color: p.ink, size: compact ? 20 : 22),
+                icon: Icon(Icons.add_rounded, color: p.ink, size: compact ? 19 : 22),
               ),
             ],
             Expanded(

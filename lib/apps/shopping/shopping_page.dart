@@ -457,11 +457,11 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                         ),
                         if (open.isNotEmpty)
                           TextButton.icon(
-                            onPressed: _checking ? null : () => _bestPrices(items),
+                            onPressed: _checking ? null : () => _bestPrices(items, askAi: false),
                             icon: _checking
                                 ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                                : const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-                            label: const Text('Best prices'),
+                                : const Icon(Icons.sell_outlined, size: 18),
+                            label: const Text('Check prices'),
                           ),
                       ],
                     ),
@@ -680,8 +680,7 @@ class _ShopRulesPageState extends State<ShopRulesPage> {
           ContentWidth(
             child: Text(
               'New items go to the shop set here for their kind, unless you moved that item before. '
-              '"Best prices" checks current offers with the AI you chose: in the Claude app on your plan, '
-              'or right here on your API key.',
+              '"Check prices" looks up this week\'s shelf prices and offers. To ask Ember about it, use the main chat.',
               style: TextStyle(color: p.muted),
             ),
           ),
