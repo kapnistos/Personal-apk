@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
+import '../airpods/aap.dart' show ListeningMode;
+import '../airpods/airpods_link.dart';
 import '../shopping/shopping_model.dart';
 import '../spaces/space_model.dart' show allWorkStatuses, workStatusLabels;
 import '../spaces/work_hours.dart' show DayTimes, formatHours;
@@ -163,6 +165,16 @@ class AgentAction {
     'work_day',
     'space_date',
     'habit',
+    'airpods',
+  };
+
+  /// The listening mode an 'airpods' action asks for.
+  ListeningMode? get listeningMode => switch (_s('mode').toLowerCase().replaceAll(' ', '_')) {
+    'off' => ListeningMode.off,
+    'noise_cancellation' || 'anc' || 'noise_cancelling' => ListeningMode.noiseCancellation,
+    'transparency' => ListeningMode.transparency,
+    'adaptive' => ListeningMode.adaptive,
+    _ => null,
   };
 
   String _s(String k) => (fields[k] ?? '').toString().trim();
@@ -258,6 +270,7 @@ class AgentAction {
     'work_day' => date('date') != null && allWorkStatuses.contains(_status),
     'space_date' => _has('space') && title.isNotEmpty && date('date') != null,
     'habit' => id != null || name.isNotEmpty,
+    'airpods' => listeningMode != null,
     _ => false,
   };
 
@@ -302,6 +315,7 @@ class AgentAction {
       }(),
       'space_date' => '$title, ${_has('time') ? HubDates.withTime(_spaceStart) : HubDates.short(date('date')!)}',
       'habit' => '${name.isNotEmpty ? name : _s('target')}, ${_habitDayWords()}',
+      'airpods' => listeningMode?.label ?? '',
       _ => type,
     };
   }
@@ -445,6 +459,7 @@ class AgentAction {
     'work_day' => 'Job hours',
     'space_date' => 'Important date',
     'habit' => 'Habit',
+    'airpods' => 'AirPods',
     _ => type,
   };
 
@@ -454,6 +469,7 @@ class AgentAction {
     'delete_task' || 'delete_event' => 'Delete',
     'edit_note' || 'edit_task' || 'edit_event' || 'edit_recurring' || 'budget_target' => 'Save',
     'work_day' => 'Log',
+    'airpods' => 'Switch',
     _ => 'Add',
   };
 
@@ -463,6 +479,7 @@ class AgentAction {
     'Delete' => 'Deleted',
     'Save' => 'Saved',
     'Log' => 'Logged',
+    'Switch' => 'Switched',
     _ => 'Added',
   };
 
@@ -470,6 +487,7 @@ class AgentAction {
   String get doneMessage => switch (type) {
     'complete' => 'Marked done',
     'habit' => 'Habit ticked',
+    'airpods' => 'AirPods switched',
     'delete_task' => 'Task deleted',
     'delete_event' => 'Event deleted',
     'edit_note' => 'Note saved',
@@ -871,6 +889,12 @@ class AgentAction {
         final already = (await db.habitChecksSince(day)).any((c) => c.habitId == h.id && c.day == key);
         await db.setHabitDone(h.id, day, true);
         return already ? () async {} : () => db.setHabitDone(h.id, day, false);
+      case 'airpods':
+        final pods = AirPodsController.instance;
+        if (!pods.connected) throw StateError('The AirPods are not connected');
+        final before = pods.mode;
+        if (!await pods.setMode(listeningMode!)) throw StateError('The AirPods did not take it');
+        return before == null ? () async {} : () async => pods.setMode(before);
     }
     throw StateError('Unknown action $type');
   }

@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/reminders.dart' show occurrences, occurrenceEnd;
+import '../airpods/aap.dart' show BudPart, Ctl;
+import '../airpods/airpods_link.dart';
 import '../habits/habits_page.dart' show habitDueOn, habitStreak;
 import '../spaces/work_hours.dart' show WorkSchedule;
 import '../wallet/pace.dart';
@@ -114,6 +116,11 @@ class HubTools {
           'plus recent moves.',
     ),
     const AiTool('get_investments', 'Investments: each holding with units, value, invested and gain.'),
+    const AiTool(
+      'get_airpods',
+      'The AirPods connected to this phone: battery of each bud and the case, listening mode, whether each bud '
+          'is in an ear, and the settings they report.',
+    ),
     AiTool(
       'search_notes',
       'Notes, newest first, with their text. Without a query, the most recent ones.',
@@ -436,6 +443,19 @@ class HubTools {
       ),
     ),
     AiTool(
+      'propose_airpods_mode',
+      'Proposes switching the AirPods listening mode, for example to noise cancellation on a train. $_saved',
+      _obj(
+        {
+          'mode': {
+            'type': 'string',
+            'enum': ['off', 'noise_cancellation', 'transparency', 'adaptive'],
+          },
+        },
+        ['mode'],
+      ),
+    ),
+    AiTool(
       'propose_habit_done',
       'Proposes ticking a habit off for a day. $_saved',
       _obj(
@@ -467,9 +487,39 @@ class HubTools {
     'get_work_log' => 'work log',
     'get_applications' => 'applications',
     'get_weather' => 'weather',
+    'get_airpods' => 'AirPods',
     'search_hub' => 'search',
     _ => tool.startsWith('propose_') ? '' : tool,
   };
+
+  /// AirPods state; swapped in tests.
+  AirPodsController Function() airPodsSource = () => AirPodsController.instance;
+
+  Map<String, Object?> airPods() {
+    final c = airPodsSource();
+    if (!c.supported) return {'available': false, 'why': 'AirPods controls only work in Ember on Android.'};
+    if (!c.connected) return {'connected': false, 'name': c.name};
+    String? b(BudPart p) {
+      final l = c.battery[p];
+      return l == null ? null : '${l.percent}%${l.charging ? ' charging' : ''}';
+    }
+
+    return {
+      'connected': true,
+      'name': c.name,
+      'battery': {
+        'left': ?b(BudPart.left),
+        'right': ?b(BudPart.right),
+        'case': ?b(BudPart.caseBox),
+        'headset': ?b(BudPart.headset),
+      },
+      'mode': ?c.mode?.label,
+      'left_bud': c.left.label,
+      'right_bud': c.right.label,
+      if (c.has(Ctl.conversation)) 'conversation_awareness': c.isOn(Ctl.conversation),
+      'summary': c.summary(),
+    };
+  }
 
   /// Runs one tool and returns JSON for the model.
   Future<String> run(String name, Map<String, dynamic> args) async {
@@ -543,6 +593,8 @@ class HubTools {
         return weatherFor(s('city'));
       case 'search_hub':
         return search(s('query') ?? '');
+      case 'get_airpods':
+        return airPods();
     }
     if (name.startsWith('propose_') && writes) return await _propose(name.substring(8), a);
     return {'error': 'There is no tool called $name.'};
@@ -554,6 +606,7 @@ class HubTools {
     'savings_deposit': 'saving',
     'work_hours': 'work_day',
     'habit_done': 'habit',
+    'airpods_mode': 'airpods',
   };
 
   Future<Map<String, Object?>> _propose(String what, Map<String, dynamic> a) async {

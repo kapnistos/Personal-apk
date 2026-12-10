@@ -1528,6 +1528,7 @@ class _ActionCard extends StatelessWidget {
     'work_day' => Icons.schedule_rounded,
     'space_date' => Icons.flag_outlined,
     'habit' => Icons.local_fire_department_outlined,
+    'airpods' => Icons.headphones_rounded,
     _ => Icons.add_rounded,
   };
 

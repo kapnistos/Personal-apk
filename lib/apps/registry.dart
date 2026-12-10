@@ -4,6 +4,8 @@ import '../core/edition.dart';
 import '../core/mini_app.dart';
 import '../core/settings.dart' show aiFeaturesOn;
 import '../core/theme.dart';
+import 'airpods/airpods_link.dart';
+import 'airpods/airpods_page.dart';
 import 'calendar/calendar_page.dart';
 import 'claude/claude_page.dart';
 import 'habits/habits_page.dart';
@@ -22,6 +24,8 @@ import 'weather/weather_page.dart';
 List<MiniApp> get miniApps => _allApps
     .where((a) => personalEdition || !personalOnlyApps.contains(a.id) || (a.id == 'internships' && hasInternshipData))
     .where((a) => aiFeaturesOn || a.id != 'claude')
+    // Only Android can open the AirPods control channel.
+    .where((a) => a.id != 'airpods' || AirPodsController.instance.supported)
     .toList();
 
 final _allApps = <MiniApp>[
@@ -136,6 +140,14 @@ final _allApps = <MiniApp>[
     icon: Icons.mail_rounded,
     color: TileColors.mail,
     builder: (_) => const MailPage(),
+  ),
+  MiniApp(
+    id: 'airpods',
+    title: 'AirPods',
+    subtitle: 'Battery, noise control, ear detection',
+    icon: Icons.headphones_rounded,
+    color: airPodsColor,
+    builder: (_) => const AirPodsPage(),
   ),
   MiniApp(
     id: 'claude',
