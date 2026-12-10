@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../shell/shell.dart' show aboveBar;
 
@@ -343,12 +344,13 @@ class _CurvePainter extends CustomPainter {
       tp.paint(canvas, Offset((x - tp.width / 2).clamp(left, size.width - tp.width), size.height - bottom + 6));
     }
 
-    // Curves
+    // Curves (min-max bucket downsampling preserves peaks/valleys at 60fps).
     for (final s in series) {
+      final raw = [(for (var i = 0; i < s.curve.length; i++) (s.curve.x[i], s.curve.y[i]))];
+      final pts = downsampleCurvePoints(raw, maxPoints: math.max(300, plotW.round() * 3));
       final path = Path();
-      final step = math.max(1, (s.curve.length / math.max(200, plotW.round())).floor());
-      for (var i = 0; i < s.curve.length; i += step) {
-        final pt = Offset(mapX(s.curve.x[i]), mapY(s.curve.y[i]));
+      for (var i = 0; i < pts.length; i++) {
+        final pt = Offset(mapX(pts[i].$1), mapY(pts[i].$2));
         if (i == 0) {
           path.moveTo(pt.dx, pt.dy);
         } else {
@@ -410,6 +412,48 @@ class _CurvePainter extends CustomPainter {
       old.ink != ink;
 }
 
+/// Preserves endpoints and per-bucket Y extrema (min and max) so yield peaks and
+/// softening valleys remain sharp while large CSV curves stay 60fps.
+List<(double, double)> downsampleCurvePoints(List<(double, double)> pts, {int maxPoints = 1200}) {
+  if (pts.length <= maxPoints || maxPoints < 4) return pts;
+  final buckets = ((maxPoints - 2) / 2).floor().clamp(1, pts.length - 2);
+  final out = <(double, double)>[pts.first];
+  final innerCount = pts.length - 2;
+  for (var b = 0; b < buckets; b++) {
+    final start = 1 + (b * innerCount) ~/ buckets;
+    final end = 1 + ((b + 1) * innerCount) ~/ buckets;
+    if (start >= end) continue;
+    var minIdx = start;
+    var maxIdx = start;
+    var minY = pts[start].$2;
+    var maxY = minY;
+    for (var i = start + 1; i < end; i++) {
+      final y = pts[i].$2;
+      if (y < minY) {
+        minY = y;
+        minIdx = i;
+      }
+      if (y > maxY) {
+        maxY = y;
+        maxIdx = i;
+      }
+    }
+    if (minIdx == maxIdx) {
+      out.add(pts[minIdx]);
+    } else if (minIdx < maxIdx) {
+      out.add(pts[minIdx]);
+      out.add(pts[maxIdx]);
+    } else {
+      out.add(pts[maxIdx]);
+      out.add(pts[minIdx]);
+    }
+  }
+  out.add(pts.last);
+  return out;
+}
+
+enum _TestSort { newest, code, title, status }
+
 /// Tests list & comparison view stored in `research_items` (`section: 'tests'`).
 class ResearchTestsPage extends StatefulWidget {
   const ResearchTestsPage({super.key});
@@ -423,6 +467,7 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
   final _search = TextEditingController();
   String _statusFilter = '';
   String _typeFilter = '';
+  _TestSort _sort = _TestSort.newest;
   List<Map<String, dynamic>> _types = const [];
   List<Map<String, dynamic>> _machines = const [];
 
@@ -538,11 +583,20 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
     );
   }
 
+  Future<void> _cycleStatus(BuildContext context, ResearchItem row, Map<String, dynamic> fields) async {
+    const cycle = ['Planned', 'Running', 'Done'];
+    final cur = '${fields['status'] ?? 'Planned'}';
+    final next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+    HapticFeedback.selectionClick();
+    await context.db.saveResearch('tests', {...fields, 'status': next}, id: row.id);
+  }
+
   Widget _buildTestsList(BuildContext context, List<ResearchItem> rows, Palette p) {
     final q = _search.text.trim().toLowerCase();
+    final fieldsById = <int, Map<String, dynamic>>{for (final r in rows) r.id: researchFields(r)};
     final filtered =
         rows.where((r) {
-          final m = researchFields(r);
+          final m = fieldsById[r.id]!;
           final st = '${m['status'] ?? 'Planned'}';
           final ty = '${m['specimenType'] ?? m['type'] ?? ''}';
           if (_statusFilter.isNotEmpty && st != _statusFilter) return false;
@@ -559,11 +613,22 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
           ].join(' ').toLowerCase();
           return hay.contains(q);
         }).toList()..sort((a, b) {
-          final am = researchFields(a);
-          final bm = researchFields(b);
-          final dc = '${bm['date'] ?? ''}'.compareTo('${am['date'] ?? ''}');
-          if (dc != 0) return dc;
-          return '${bm['code'] ?? b.title}'.compareTo('${am['code'] ?? a.title}');
+          final am = fieldsById[a.id]!;
+          final bm = fieldsById[b.id]!;
+          switch (_sort) {
+            case _TestSort.newest:
+              final dc = '${bm['date'] ?? ''}'.compareTo('${am['date'] ?? ''}');
+              if (dc != 0) return dc;
+              return '${bm['code'] ?? b.title}'.compareTo('${am['code'] ?? a.title}');
+            case _TestSort.code:
+              return '${am['code'] ?? a.title}'.toLowerCase().compareTo('${bm['code'] ?? b.title}'.toLowerCase());
+            case _TestSort.title:
+              return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+            case _TestSort.status:
+              final sc = '${am['status'] ?? 'Planned'}'.compareTo('${bm['status'] ?? 'Planned'}');
+              if (sc != 0) return sc;
+              return '${bm['date'] ?? ''}'.compareTo('${am['date'] ?? ''}');
+          }
         });
 
     return Column(
@@ -574,21 +639,40 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(
-                  controller: _search,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Search code, title, specimen, notes',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    isDense: true,
-                    suffixIcon: _search.text.isNotEmpty
-                        ? IconButton(
-                            tooltip: 'Clear',
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => setState(() => _search.clear()),
-                          )
-                        : null,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _search,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          hintText: 'Search code, title, specimen, notes',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          isDense: true,
+                          suffixIcon: _search.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: 'Clear',
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: () => setState(() => _search.clear()),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    PopupMenuButton<_TestSort>(
+                      tooltip: 'Sort tests',
+                      initialValue: _sort,
+                      onSelected: (v) => setState(() => _sort = v),
+                      icon: const Icon(Icons.sort_rounded),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: _TestSort.newest, child: Text('Newest first')),
+                        PopupMenuItem(value: _TestSort.code, child: Text('By code')),
+                        PopupMenuItem(value: _TestSort.title, child: Text('By title')),
+                        PopupMenuItem(value: _TestSort.status, child: Text('By status')),
+                      ],
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 SingleChildScrollView(
@@ -649,7 +733,7 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
                   separatorBuilder: (_, _) => ContentWidth(child: Divider(height: 1, color: p.line)),
                   itemBuilder: (context, i) {
                     final row = filtered[i];
-                    final m = researchFields(row);
+                    final m = fieldsById[row.id]!;
                     final code = '${m['code'] ?? ''}'.trim();
                     final status = '${m['status'] ?? 'Planned'}';
                     final typeLabel = _typeName('${m['specimenType'] ?? m['type'] ?? ''}');
@@ -694,15 +778,28 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
                                 ),
                             ],
                           ),
-                          trailing: Text(
-                            status,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: status == 'Done'
-                                  ? p.positive
-                                  : status == 'Failed'
-                                  ? p.danger
-                                  : p.muted,
+                          trailing: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => _cycleStatus(context, row, m),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: p.raised,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: p.line),
+                              ),
+                              child: Text(
+                                status,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: status == 'Done'
+                                      ? p.positive
+                                      : status == 'Failed'
+                                      ? p.danger
+                                      : p.muted,
+                                ),
+                              ),
                             ),
                           ),
                           onTap: () => _openEditor(row, rows),

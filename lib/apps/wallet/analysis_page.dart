@@ -17,6 +17,7 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'accounts_page.dart' show AccountState;
 import 'insights.dart' show WalletSection, paceAmber;
+import 'own_transfers_page.dart';
 import 'transactions_page.dart';
 import 'wallet_model.dart';
 
@@ -68,8 +69,9 @@ class _AnalysisPageState extends State<AnalysisPage> {
         stream: db.watchEntries(historyStart, windowEnd),
         builder: (context, entrySnap) {
           final allEntries = entrySnap.data ?? const <Entry>[];
+          final leaveOut = settings.leaveOutOwnTransfers;
           final transfers = detectTransfers(allEntries);
-          final skip = ownTransferIds(allEntries);
+          final skip = ownTransferIds(allEntries, enabled: leaveOut);
 
           final thisEntries = allEntries.where((e) => !e.date.isBefore(_month) && e.date.isBefore(nextMonth)).toList();
           final prevEntries = allEntries.where((e) => !e.date.isBefore(prevMonth) && e.date.isBefore(_month)).toList();
@@ -124,6 +126,11 @@ class _AnalysisPageState extends State<AnalysisPage> {
                                 child: _NetCashFlowCard(
                                   cur: cur,
                                   transferCount: monthTransfers.length,
+                                  leaveOutOwnTransfers: leaveOut,
+                                  onToggleLeaveOut: settings.setLeaveOutOwnTransfers,
+                                  onOpenOwnTransfers: () => Navigator.of(
+                                    context,
+                                  ).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
                                   currency: currency,
                                 ),
                               ),
@@ -311,14 +318,10 @@ class _AnalysisPageState extends State<AnalysisPage> {
     final db = context.db;
     final messenger = ScaffoldMessenger.of(context);
     await db.transaction(() async {
-      await db.updateEntry(
-        pair.outgoing.copyWith(kind: EntryKind.transfer, category: 'Transfer', categoryLocked: true),
-      );
-      await db.updateEntry(
-        pair.incoming.copyWith(kind: EntryKind.transfer, category: 'Transfer', categoryLocked: true),
-      );
+      await setTransferMark(db, pair.outgoing, true);
+      await setTransferMark(db, pair.incoming, true);
     });
-    messenger.showOnly(const SnackBar(persist: false, content: Text('Marked both entries as Transfer')));
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Marked both as own transfers')));
   }
 
   Future<void> _deleteRule(BuildContext context, CategoryRule rule) async {
@@ -371,10 +374,20 @@ class _AdjustedSummary {
 }
 
 class _NetCashFlowCard extends StatelessWidget {
-  const _NetCashFlowCard({required this.cur, required this.transferCount, required this.currency});
+  const _NetCashFlowCard({
+    required this.cur,
+    required this.transferCount,
+    required this.leaveOutOwnTransfers,
+    required this.onToggleLeaveOut,
+    required this.onOpenOwnTransfers,
+    required this.currency,
+  });
 
   final _AdjustedSummary cur;
   final int transferCount;
+  final bool leaveOutOwnTransfers;
+  final ValueChanged<bool> onToggleLeaveOut;
+  final VoidCallback onOpenOwnTransfers;
   final String currency;
 
   @override
@@ -387,7 +400,24 @@ class _NetCashFlowCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SectionLabel('Net cash flow (transfer-adjusted)'),
+            Row(
+              children: [
+                Expanded(
+                  child: SectionLabel(leaveOutOwnTransfers ? 'Net cash flow (transfer-adjusted)' : 'Net cash flow'),
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => onToggleLeaveOut(!leaveOutOwnTransfers),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    child: Text(
+                      leaveOutOwnTransfers ? 'Own transfers off' : 'Own transfers on',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.accent),
+                    ),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 6),
             BigAmount(money(cur.net, currency, signed: true), size: 36, color: cur.net >= 0 ? p.positive : p.danger),
             const SizedBox(height: 12),
@@ -433,11 +463,28 @@ class _NetCashFlowCard extends StatelessWidget {
                   ),
               ],
             ),
-            if (transferCount > 0) ...[
+            if (transferCount > 0 || !leaveOutOwnTransfers) ...[
               const SizedBox(height: 10),
-              Text(
-                '$transferCount own-account ${transferCount == 1 ? 'transfer' : 'transfers'} excluded from totals.',
-                style: TextStyle(color: p.muted, fontSize: 12.5),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: onOpenOwnTransfers,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          transferCount > 0
+                              ? '$transferCount own-account ${transferCount == 1 ? 'transfer' : 'transfers'} '
+                                    '${leaveOutOwnTransfers ? 'left out of totals.' : 'counted in totals.'}'
+                              : 'Own-account transfers are currently counted in totals.',
+                          style: TextStyle(color: p.muted, fontSize: 12.5),
+                        ),
+                      ),
+                      Text('Manage', style: TextStyle(color: p.accent, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
               ),
             ],
           ],

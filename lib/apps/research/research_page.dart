@@ -28,8 +28,44 @@ import 'package:hub/core/snack.dart';
 
 /// Research: tests with raw curves, PDF library, and the eight organizer sections
 /// ported from Research Organizer.
-class ResearchPage extends StatelessWidget {
+class ResearchPage extends StatefulWidget {
   const ResearchPage({super.key});
+
+  @override
+  State<ResearchPage> createState() => _ResearchPageState();
+}
+
+class _ResearchPageState extends State<ResearchPage> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  String _sectionLabel(String id) => switch (id) {
+    'tests' => 'Tests',
+    'pdfs' => 'PDF library',
+    _ => researchSection(id)?.title ?? id,
+  };
+
+  void _openItem(BuildContext context, ResearchItem row, List<ResearchItem> allRows) {
+    if (row.section == 'tests') {
+      final tests = [
+        for (final r in allRows)
+          if (r.section == 'tests') r,
+      ];
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => TestEditorPage(row: row, allTests: tests)));
+      return;
+    }
+    if (row.section == 'pdfs') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PdfLibraryPage()));
+      return;
+    }
+    final sec = researchSection(row.section);
+    if (sec != null) openResearchEditor(context, sec, row: row);
+  }
 
   Future<void> _exportRo(BuildContext context) async {
     final db = context.db;
@@ -130,9 +166,112 @@ class ResearchPage extends StatelessWidget {
             for (final r in rows)
               if (r.section == 'next') researchFields(r),
           ].where((m) => !isDoneItem(m)).length;
+          final query = _search.text.trim().toLowerCase();
+          final matches = <(ResearchItem, Map<String, dynamic>)>[
+            if (query.isNotEmpty)
+              for (final r in rows)
+                if ([
+                  r.title,
+                  _sectionLabel(r.section),
+                  ...researchFields(r).values.where((v) => v is String || v is num),
+                ].join(' ').toLowerCase().contains(query))
+                  (r, researchFields(r)),
+          ];
+          final testRows = [
+            for (final r in rows)
+              if (r.section == 'tests') r,
+          ];
           return ListView(
             padding: EdgeInsets.fromLTRB(16, 4, 16, 40 + MediaQuery.paddingOf(context).bottom),
             children: [
+              ContentWidth(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 2, 0, 10),
+                  child: TextField(
+                    controller: _search,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      hintText: 'Search tests, papers, notes, plan…',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      isDense: true,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(999)),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(999),
+                        borderSide: BorderSide(color: p.line),
+                      ),
+                      suffixIcon: query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () => setState(() => _search.clear()),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+              ContentWidth(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    children: [
+                      ActionChip(
+                        avatar: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('Test'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => TestEditorPage(allTests: testRows)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      for (final (id, label) in [('next', 'Next step'), ('papers', 'Paper'), ('notes', 'Note')]) ...[
+                        ActionChip(
+                          avatar: const Icon(Icons.add_rounded, size: 17),
+                          label: Text(label),
+                          onPressed: () {
+                            final sec = researchSection(id);
+                            if (sec != null) openResearchEditor(context, sec);
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              if (query.isNotEmpty) ...[
+                ContentWidth(
+                  child: GroupSection(
+                    title: 'Results (${matches.length})',
+                    children: [
+                      if (matches.isEmpty)
+                        ListTile(
+                          title: Text('No matches for "$query"', style: TextStyle(color: p.muted)),
+                        )
+                      else
+                        for (final (r, f) in matches.take(25))
+                          Press(
+                            child: ListTile(
+                              title: Text(r.title.isEmpty ? 'Untitled' : r.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: Text(
+                                [
+                                  _sectionLabel(r.section),
+                                  if ('${f['status'] ?? ''}'.isNotEmpty) '${f['status']}',
+                                  if ('${f['code'] ?? ''}'.isNotEmpty) '${f['code']}',
+                                ].join(' · '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.muted),
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                              onTap: () => _openItem(context, r, rows),
+                            ),
+                          ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               ContentWidth(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),

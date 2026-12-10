@@ -2,11 +2,16 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/wallet/analysis_page.dart';
+import 'package:hub/apps/wallet/transactions_page.dart';
 import 'package:hub/apps/wallet/wallet_model.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/finance/own_transfers.dart';
 import 'package:hub/core/finance/transfers.dart' show normalizeEntryDescription;
+import 'package:hub/core/settings.dart';
+import 'package:hub/core/theme.dart';
 
 Entry _e(
   int id,
@@ -176,5 +181,87 @@ void main() {
     expect(rows.every((e) => e.transferMark == null), isTrue);
     await db.close();
     dir.deleteSync(recursive: true);
+  });
+
+  testWidgets('TransactionsPage & AnalysisPage toggle own transfers on and off live', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(() => excludeOwnTransfers = true);
+    final db = AppDatabase(NativeDatabase.memory());
+    final settings = AppSettings(db);
+    await tester.runAsync(() async {
+      await settings.load();
+      final now = DateTime.now();
+      final day = DateTime(now.year, now.month, 10);
+      await db.saveAccount(AccountsCompanion.insert(name: 'ABN AMRO'));
+      await db.saveAccount(AccountsCompanion.insert(name: 'Revolut'));
+      await db.addEntry(
+        EntriesCompanion.insert(
+          amountCents: 25000,
+          kind: EntryKind.expense,
+          category: 'Other',
+          account: const Value('ABN AMRO'),
+          note: const Value('Transfer to Revolut'),
+          date: day,
+        ),
+      );
+      await db.addEntry(
+        EntriesCompanion.insert(
+          amountCents: 25000,
+          kind: EntryKind.income,
+          category: 'Other',
+          account: const Value('Revolut'),
+          note: const Value('Top-Up from ABN'),
+          date: day,
+        ),
+      );
+      await refreshOwnTransfers(db);
+    });
+
+    await tester.pumpWidget(
+      Hub(
+        db: db,
+        settings: settings,
+        child: MaterialApp(theme: buildTheme(Brightness.light), home: const TransactionsPage()),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Excluded by default: Expense filter hides the outgoing own transfer.
+    expect(find.text('Own transfers left out'), findsOneWidget);
+    await tester.tap(find.text('Expense'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Transfer to Revolut'), findsNothing);
+
+    // Turning leaving them out OFF counts them under Expense and updates chip label.
+    await tester.tap(find.text('Own transfers left out'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(settings.leaveOutOwnTransfers, isFalse);
+    expect(find.text('Own transfers counted'), findsOneWidget);
+    expect(find.text('Transfer to Revolut'), findsOneWidget);
+
+    // AnalysisPage reflects the on/off state and allows toggling back on.
+    await tester.pumpWidget(
+      Hub(
+        db: db,
+        settings: settings,
+        child: MaterialApp(theme: buildTheme(Brightness.light), home: const AnalysisPage()),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('counted in totals.'), findsOneWidget);
+    await tester.tap(find.text('Own transfers on'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(settings.leaveOutOwnTransfers, isTrue);
+    expect(find.textContaining('left out of totals.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 15));
+    await tester.runAsync(db.close);
   });
 }

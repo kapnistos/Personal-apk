@@ -4,9 +4,10 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/press.dart';
 import '../../core/theme.dart';
-import 'research_page.dart' show openResearchEditor;
+import 'research_page.dart' show ResearchSectionPage, openResearchEditor;
 import 'research_schema.dart';
 import 'research_store.dart';
+import 'research_tests_page.dart' show ResearchTestsPage;
 
 /// The Research home's overview: where the plan stands, how testing is going,
 /// what is due, and the reading list, drawn from the rows themselves.
@@ -124,6 +125,12 @@ class ResearchOverview extends StatelessWidget {
         if (phases.isNotEmpty) ...[
           _Panel(
             title: 'Research plan',
+            onTap: () {
+              final sec = researchSection('plan');
+              if (sec != null) {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => ResearchSectionPage(section: sec)));
+              }
+            },
             child: Column(
               children: [
                 for (final ph in phases)
@@ -137,6 +144,7 @@ class ResearchOverview extends StatelessWidget {
           _Panel(
             title: 'Tests per month',
             caption: 'Last 12 months. Darker part: done.',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ResearchTestsPage())),
             child: _MonthColumns(months: months),
           ),
           const SizedBox(height: 16),
@@ -145,10 +153,24 @@ class ResearchOverview extends StatelessWidget {
           _Panel(
             title: 'Testing plan',
             caption: 'Specimens tested out of planned',
+            onTap: () {
+              final sec = researchSection('testplan');
+              if (sec != null) {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => ResearchSectionPage(section: sec)));
+              }
+            },
             child: Column(
               children: [
                 for (final (r, done, qty) in testing.take(6))
-                  _BarRow(label: r.title, value: done / qty, trailing: '$done/$qty'),
+                  _BarRow(
+                    label: r.title,
+                    value: done / qty,
+                    trailing: '$done/$qty',
+                    onTap: () {
+                      final sec = researchSection('testplan');
+                      if (sec != null) openResearchEditor(context, sec, row: r);
+                    },
+                  ),
               ],
             ),
           ),
@@ -157,6 +179,12 @@ class ResearchOverview extends StatelessWidget {
         if (anyPapers) ...[
           _Panel(
             title: 'Reading list',
+            onTap: () {
+              final sec = researchSection('papers');
+              if (sec != null) {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => ResearchSectionPage(section: sec)));
+              }
+            },
             child: _ReadingBar(counts: reading),
           ),
           const SizedBox(height: 16),
@@ -167,51 +195,67 @@ class ResearchOverview extends StatelessWidget {
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({required this.title, required this.child, this.caption});
+  const _Panel({required this.title, required this.child, this.caption, this.onTap});
   final String title;
   final String? caption;
   final Widget child;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: p.surface,
-        border: Border.all(color: p.line),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: TextStyle(fontFamily: display, fontSize: 17, color: p.ink),
+    return Material(
+      color: p.raised,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(
+            border: Border.all(color: p.line),
+            borderRadius: BorderRadius.circular(22),
           ),
-          if (caption != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(caption!, style: TextStyle(fontSize: 12.5, color: p.muted)),
-            ),
-          const SizedBox(height: 12),
-          child,
-        ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(fontFamily: display, fontSize: 17, color: p.ink),
+                    ),
+                  ),
+                  if (onTap != null) Icon(Icons.chevron_right_rounded, size: 18, color: p.muted),
+                ],
+              ),
+              if (caption != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(caption!, style: TextStyle(fontSize: 12.5, color: p.muted)),
+                ),
+              const SizedBox(height: 12),
+              child,
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
 class _BarRow extends StatelessWidget {
-  const _BarRow({required this.label, required this.value, required this.trailing});
+  const _BarRow({required this.label, required this.value, required this.trailing, this.onTap});
   final String label;
   final double value;
   final String trailing;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Padding(
+    final body = Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Semantics(
         label: '$label, $trailing',
@@ -243,7 +287,7 @@ class _BarRow extends StatelessWidget {
                 height: 5,
                 child: Stack(
                   children: [
-                    Positioned.fill(child: ColoredBox(color: p.raised)),
+                    Positioned.fill(child: ColoredBox(color: p.surface)),
                     Positioned.fill(
                       child: FractionallySizedBox(
                         alignment: Alignment.centerLeft,
@@ -260,6 +304,8 @@ class _BarRow extends StatelessWidget {
         ),
       ),
     );
+    if (onTap == null) return body;
+    return InkWell(borderRadius: BorderRadius.circular(8), onTap: onTap, child: body);
   }
 }
 

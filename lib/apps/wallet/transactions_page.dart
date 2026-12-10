@@ -108,7 +108,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final db = context.db;
-    final currency = context.settings.currency;
+    final settings = context.settings;
+    final currency = settings.currency;
+    final leaveOut = settings.leaveOutOwnTransfers;
 
     return StreamBuilder<List<Entry>>(
       stream: (db.select(
@@ -118,7 +120,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
         final all = entrySnap.data ?? const <Entry>[];
         final dedup = dedupEntries(all);
         final ownIds = findOwnTransfers(all, hints: currentTransferHints);
-        final skipIds = ownTransferIds(all);
+        final skipIds = ownTransferIds(all, enabled: leaveOut);
 
         return StreamBuilder<List<Account>>(
           stream: db.watchAccounts(),
@@ -142,10 +144,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
               if (_account != null && e.account.trim().toLowerCase() != _account!.toLowerCase()) continue;
               if (_category != null && e.category.trim().toLowerCase() != _category!.toLowerCase()) continue;
               final isTransfer = ownIds.contains(e.id);
+              final excluded = skipIds.contains(e.id);
               final dirOk = switch (_direction) {
                 TxDirectionFilter.all => true,
-                TxDirectionFilter.expense => !isTransfer && e.kind.sign < 0,
-                TxDirectionFilter.income => !isTransfer && e.kind == EntryKind.income,
+                TxDirectionFilter.expense => !excluded && e.kind.sign < 0,
+                TxDirectionFilter.income => !excluded && e.kind == EntryKind.income,
                 TxDirectionFilter.transfer => isTransfer,
               };
               if (!dirOk) continue;
@@ -180,6 +183,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
               appBar: HubBar(
                 title: const Text('Transactions'),
                 actions: [
+                  IconButton(
+                    tooltip: 'Own transfers',
+                    icon: const Icon(Icons.swap_horiz_rounded),
+                    onPressed: () =>
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
+                  ),
                   IconButton(
                     tooltip: 'Export filtered CSV',
                     icon: const Icon(Icons.download_rounded),
@@ -244,6 +253,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                     onSelected: (on) => setState(() => _source = on ? s : TxSourceFilter.all),
                                   ),
                                 ),
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: FilterChip(
+                                label: Text(leaveOut ? 'Own transfers left out' : 'Own transfers counted'),
+                                selected: leaveOut,
+                                onSelected: (on) => context.settingsOnce.setLeaveOutOwnTransfers(on),
+                              ),
+                            ),
                             if (dedup.duplicates.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(right: 8),

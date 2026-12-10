@@ -5,15 +5,29 @@ import 'package:drift/drift.dart';
 import '../../core/db/database.dart';
 import 'research_schema.dart';
 
+const _fieldsCacheLimit = 512;
+final _fieldsCache = <String, Map<String, dynamic>>{};
+
+/// Clears the in-memory decoded fields cache (primarily for tests).
+void clearResearchFieldsCache() => _fieldsCache.clear();
+
 /// A research row as Research Organizer sees it: its fields plus title.
+/// Cached by row id, update timestamp, payload size, and title hash to avoid repeated JSON decoding.
 Map<String, dynamic> researchFields(ResearchItem r) {
-  Map<String, dynamic> data;
-  try {
-    data = (jsonDecode(r.data) as Map).cast<String, dynamic>();
-  } catch (_) {
-    data = {};
+  final key = '${r.id}:${r.updatedAt.microsecondsSinceEpoch}:${r.data.length}:${r.title.hashCode}';
+  var cached = _fieldsCache[key];
+  if (cached == null) {
+    Map<String, dynamic> data;
+    try {
+      data = (jsonDecode(r.data) as Map).cast<String, dynamic>();
+    } catch (_) {
+      data = {};
+    }
+    cached = <String, dynamic>{...data, 'title': r.title};
+    if (_fieldsCache.length >= _fieldsCacheLimit) _fieldsCache.clear();
+    _fieldsCache[key] = cached;
   }
-  return {...data, 'title': r.title};
+  return Map<String, dynamic>.of(cached);
 }
 
 /// Meta keys.

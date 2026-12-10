@@ -214,7 +214,9 @@ class _OwnTransferTileState extends State<OwnTransferTile> {
     final s = context.settings;
     final on = isOwnTransfer(_current);
     final auto = _mark == null || _mark == TransferMark.iban;
-    final detail = on
+    final detail = widget.entry.kind == EntryKind.transfer
+        ? 'Edit entry kind from Transfer to Expense or Income to count it'
+        : on
         ? (s.leaveOutOwnTransfers ? 'Left out of income and spending' : 'Counted, since leaving them out is off')
         : 'Counts as ${widget.entry.kind.sign > 0 ? 'income' : 'spending'}';
     return Column(

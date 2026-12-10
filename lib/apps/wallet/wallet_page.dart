@@ -893,11 +893,48 @@ class _InOut extends StatelessWidget {
         ],
       ),
     );
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(child: stat('Money in', money(summary.income, currency), p.positive)),
-        const SizedBox(width: 12),
-        Expanded(child: stat('Money out', money(summary.out, currency), p.ink)),
+        Row(
+          children: [
+            Expanded(child: stat('Money in', money(summary.income, currency), p.positive)),
+            const SizedBox(width: 12),
+            Expanded(child: stat('Money out', money(summary.out, currency), p.ink)),
+          ],
+        ),
+        if (summary.ownTransfers > 0 || !context.settings.leaveOutOwnTransfers) ...[
+          const SizedBox(height: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: p.line),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.swap_horiz_rounded, size: 17, color: p.muted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      context.settings.leaveOutOwnTransfers
+                          ? '${money(summary.ownTransfers, currency)} in own transfers left out'
+                          : 'Own transfers counted in totals',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: p.muted),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, size: 18, color: p.muted),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -913,6 +950,7 @@ class _Trend extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final leaveOut = context.settings.leaveOutOwnTransfers;
     final first = DateTime(month.year, month.month - 5);
     final end = DateTime(month.year, month.month + 1);
     return WatchBuilder<List<Entry>>(
@@ -922,7 +960,7 @@ class _Trend extends StatelessWidget {
         final months = [for (var i = 0; i < 6; i++) DateTime(first.year, first.month + i)];
         final out = {for (final m in months) m: 0};
         final entries = snap.data ?? const <Entry>[];
-        final skip = ownTransferIds(entries);
+        final skip = ownTransferIds(entries, enabled: leaveOut);
         for (final e in entries) {
           if (e.kind.sign >= 0 || skip.contains(e.id)) continue;
           final k = DateTime(e.date.year, e.date.month);
