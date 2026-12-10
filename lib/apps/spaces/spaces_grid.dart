@@ -14,6 +14,7 @@ import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -661,7 +662,7 @@ class _Cover extends StatelessWidget {
 /// Asks what to add: an app Ember builds, or a space.
 Future<void> addToSpaces(BuildContext context) async {
   if (!context.settingsOnce.aiEnabled) return editSpace(context);
-  final choice = await showModalBottomSheet<String>(
+  final choice = await showSheet<String>(
     context: context,
     builder: (ctx) => SafeArea(
       child: Padding(

@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../ai/ai_service.dart';
@@ -266,7 +267,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     final name = TextEditingController(text: item.name);
     final qty = TextEditingController(text: item.quantity);
     var store = item.store;
-    final result = await showModalBottomSheet<String>(
+    final result = await showSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

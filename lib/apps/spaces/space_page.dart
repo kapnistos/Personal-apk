@@ -14,6 +14,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -218,7 +219,7 @@ class SpacePage extends StatelessWidget {
   );
 
   static void _addMenu(BuildContext context, Space space, SpaceWords words) {
-    showModalBottomSheet(
+    showSheet(
       context: context,
       showDragHandle: true,
       // Six rows with large text are taller than a sheet on a small phone, so they scroll.
@@ -776,7 +777,7 @@ Future<void> pickSpaceFile(BuildContext context, Space space) async {
 
 Future<void> editSpaceItem(BuildContext context, Space space, {SpaceItem? item, required String kind}) {
   final hub = Hub.of(context);
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

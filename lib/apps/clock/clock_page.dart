@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
@@ -233,7 +234,7 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
   var minutes = alarm?.minutes ?? 7 * 60;
   var days = alarm?.days ?? 0;
   final label = TextEditingController(text: alarm?.label ?? '');
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showSheet<bool>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
@@ -594,7 +595,7 @@ class _TimerViewState extends State<_TimerView> {
 
 Future<Duration?> _pickDuration(BuildContext context, Duration start) async {
   var h = start.inHours, m = start.inMinutes % 60, sec = start.inSeconds % 60;
-  return showModalBottomSheet<Duration>(
+  return showSheet<Duration>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheet) {

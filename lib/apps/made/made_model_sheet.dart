@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../ai/ai_service.dart';
@@ -30,7 +31,7 @@ class MadeModelRow extends StatelessWidget {
       button: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => showModalBottomSheet<void>(
+        onTap: () => showSheet<void>(
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
@@ -221,7 +222,7 @@ class _MadeModelSheetState extends State<MadeModelSheet> {
                     title: other ? AiSetup(_s).openRouterName(own) : 'Another model',
                     subtitle: other ? 'Through OpenRouter. Tap to change' : 'Any model on OpenRouter',
                     selected: other,
-                    onTap: () => showModalBottomSheet<void>(
+                    onTap: () => showSheet<void>(
                       context: context,
                       isScrollControlled: true,
                       useSafeArea: true,

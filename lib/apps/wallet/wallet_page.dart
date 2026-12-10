@@ -16,6 +16,7 @@ import '../../core/finance/own_transfers.dart';
 import '../../core/finance/splits_store.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -1489,7 +1490,7 @@ class _SwipeToDelete extends StatelessWidget {
 }
 
 Future<void> editEntry(BuildContext context, {Entry? entry, String? account}) {
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     builder: (_) => _EntryEditor(entry: entry, account: account),
@@ -1765,7 +1766,7 @@ void showBankHelp(BuildContext context) {
       ],
     ),
   );
-  showModalBottomSheet(
+  showSheet(
     context: context,
     isScrollControlled: true,
     builder: (_) => SafeArea(

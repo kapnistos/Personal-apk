@@ -6,6 +6,7 @@ import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'insights.dart';
@@ -330,7 +331,7 @@ Future<void> moveMoney(BuildContext context, SavingsGoal goal, {required bool de
 void showGoal(BuildContext context, SavingsGoal goal) {
   final db = context.db;
   final currency = context.settings.currency;
-  showModalBottomSheet(
+  showSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -384,7 +385,7 @@ void showGoal(BuildContext context, SavingsGoal goal) {
 }
 
 Future<void> editGoal(BuildContext context, {SavingsGoal? goal}) {
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../core/press.dart';
 import '../core/settings.dart';
+import '../core/sheet.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'dashboard.dart' show homeDensityKey, homeGreetingKey;
@@ -138,7 +139,7 @@ class _Spacing extends StatelessWidget {
 }
 
 /// What Home shows, as a sheet over Home's edit mode.
-Future<void> showHomeTopSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<void> showHomeTopSheet(BuildContext context) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   builder: (ctx) => SafeArea(

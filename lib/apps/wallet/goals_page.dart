@@ -9,6 +9,7 @@ import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'insights.dart';
@@ -468,7 +469,7 @@ void showPurchaseGoal(BuildContext context, SavingsGoal goal) {
   final settings = context.settings;
   // Actions run on the page, so their snack bars and dialogs outlive the sheet.
   final page = context;
-  showModalBottomSheet(
+  showSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -688,7 +689,7 @@ class _GoalSheet extends StatelessWidget {
   }
 }
 
-Future<void> editPurchaseGoal(BuildContext context, {SavingsGoal? goal}) => showModalBottomSheet(
+Future<void> editPurchaseGoal(BuildContext context, {SavingsGoal? goal}) => showSheet(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,

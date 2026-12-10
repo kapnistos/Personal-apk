@@ -9,6 +9,7 @@ import '../../core/glass.dart';
 import '../../core/diagnostics.dart';
 import '../../core/motion.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/sync/sync_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -1800,7 +1801,7 @@ Future<void> showQuickAdd(BuildContext context) {
       go();
     },
   );
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

@@ -8,6 +8,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -356,7 +357,7 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
   final today = dateOnly(DateTime.now());
   final nextMonday = addDays(today, 8 - today.weekday);
   HapticFeedback.selectionClick();
-  final action = await showModalBottomSheet<String>(
+  final action = await showSheet<String>(
     context: context,
     showDragHandle: true,
     builder: (context) {
@@ -908,7 +909,7 @@ Future<void> editTodo(BuildContext context, Todo todo) {
   // may have left the list, and looking them up through that row's old context then throws.
   final db = context.db;
   final settings = context.settings;
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

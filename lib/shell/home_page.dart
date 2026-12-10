@@ -27,6 +27,7 @@ import '../core/format.dart';
 import '../core/reminders.dart';
 import '../core/mini_app.dart';
 import '../core/settings.dart';
+import '../core/sheet.dart';
 import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/watch_builder.dart';
@@ -957,7 +958,7 @@ Future<void> showMuseSpendingSheet(
   required int? targetCents,
   required String currency,
   required VoidCallback onOpenWallet,
-}) => showModalBottomSheet<void>(
+}) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: false,
@@ -1043,7 +1044,7 @@ Future<void> showMuseSpendingSheet(
 );
 
 /// Opens the existing Apps & Weather cleanly inside a Muse bottom sheet.
-Future<void> _showAppsSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<void> _showAppsSheet(BuildContext context) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   builder: (ctx) => DraggableScrollableSheet(
@@ -1951,7 +1952,7 @@ Future<void> pickVisibleApps(BuildContext context) async {
   if (!context.mounted) return;
   final apps = orderedApps(settings, [...miniApps, ...customSpaceApps(spaces), ...made]);
   final hidden = hiddenApps(settings);
-  await showModalBottomSheet<void>(
+  await showSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(

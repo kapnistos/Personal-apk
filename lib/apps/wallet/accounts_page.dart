@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'savings_page.dart' show confirmDelete;
@@ -251,7 +252,7 @@ Future<void> assignRecurring(BuildContext context, Account a, List<Subscription>
     for (final s in subs)
       if (_onAccount(s.account, a)) s.id,
   };
-  final ok = await showModalBottomSheet<bool>(
+  final ok = await showSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

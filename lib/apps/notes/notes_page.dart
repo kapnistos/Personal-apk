@@ -10,6 +10,7 @@ import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../claude/claude_bridge.dart';
@@ -509,7 +510,7 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
   final db = context.db;
   final messenger = ScaffoldMessenger.maybeOf(context);
   HapticFeedback.selectionClick();
-  final action = await showModalBottomSheet<String>(
+  final action = await showSheet<String>(
     context: context,
     showDragHandle: true,
     builder: (context) {

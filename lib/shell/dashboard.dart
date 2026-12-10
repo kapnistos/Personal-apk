@@ -28,6 +28,7 @@ import '../core/edition.dart';
 import '../core/db/database.dart';
 import '../core/format.dart';
 import '../core/settings.dart';
+import '../core/sheet.dart';
 import '../core/theme.dart';
 import '../core/watch_builder.dart';
 import '../core/widgets.dart';
@@ -449,7 +450,7 @@ class DashboardState extends State<Dashboard> {
   }
 
   Future<void> addWidget() async {
-    final kind = await showModalBottomSheet<DashKind>(
+    final kind = await showSheet<DashKind>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -481,7 +482,7 @@ class DashboardState extends State<Dashboard> {
 
   Future<void> _customise(DashItem item) async {
     if (!widget.editing) widget.onEditing(true);
-    await showModalBottomSheet<void>(
+    await showSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

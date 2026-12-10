@@ -10,6 +10,7 @@ import '../../core/format.dart';
 import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'rain_chart.dart';
@@ -520,7 +521,7 @@ class _Details extends StatelessWidget {
 }
 
 Future<void> showCityManager(BuildContext context) {
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     builder: (_) => Hub(db: context.db, settings: context.settings, child: const _CityManager()),
@@ -914,7 +915,7 @@ Future<void> useMyLocation(BuildContext context) async {
 void showLocationPicker(BuildContext context) {
   final db = context.db;
   final settings = context.settings;
-  showModalBottomSheet(
+  showSheet(
     context: context,
     showDragHandle: true,
     builder: (sheet) => Hub(

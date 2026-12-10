@@ -10,6 +10,7 @@ import '../../core/finance/subscription_insights.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
@@ -337,7 +338,7 @@ String _on(DateTime d) {
 }
 
 /// Opens the editor filled in from a repeating payment found in the bank history.
-Future<void> _addFound(BuildContext context, DetectedRecurring d) => showModalBottomSheet(
+Future<void> _addFound(BuildContext context, DetectedRecurring d) => showSheet(
   context: context,
   isScrollControlled: true,
   builder: (_) => _SubscriptionEditor(found: d),
@@ -691,7 +692,7 @@ class _ItemTile extends StatelessWidget {
 }
 
 /// Opens the editor for a recurring item, or for a new one when [sub] is null.
-Future<void> editRecurring(BuildContext context, Subscription? sub) => showModalBottomSheet(
+Future<void> editRecurring(BuildContext context, Subscription? sub) => showSheet(
   context: context,
   isScrollControlled: true,
   builder: (_) => _SubscriptionEditor(sub: sub),

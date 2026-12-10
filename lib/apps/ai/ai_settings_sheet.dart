@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../made/made_model_sheet.dart';
@@ -16,7 +17,7 @@ import 'mastra_agent_box.dart';
 /// other ways to answer.
 Future<void> showAiSettings(BuildContext context) {
   final settings = context.settings;
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -403,7 +404,7 @@ class _OpenRouterModelRow extends StatelessWidget {
       button: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => showModalBottomSheet<void>(
+        onTap: () => showSheet<void>(
           context: context,
           isScrollControlled: true,
           useSafeArea: true,

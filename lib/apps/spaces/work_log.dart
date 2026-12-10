@@ -5,6 +5,7 @@ import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -191,7 +192,7 @@ class _WorkLogCardState extends State<WorkLogCard> {
 
   Future<void> _editDay(BuildContext context, DateTime day, WorkDay? entry, double base) async {
     final db = context.db;
-    final result = await showModalBottomSheet<_DayResult>(
+    final result = await showSheet<_DayResult>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -203,7 +204,7 @@ class _WorkLogCardState extends State<WorkLogCard> {
 
   Future<void> _editSettings(BuildContext context, WorkSchedule schedule, int allowance) async {
     final settings = context.settings;
-    final result = await showModalBottomSheet<(WorkSchedule, int)>(
+    final result = await showSheet<(WorkSchedule, int)>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

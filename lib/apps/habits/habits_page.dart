@@ -11,6 +11,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
@@ -371,7 +372,7 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
   var color = habit?.color ?? habitColors.first;
   var days = (habit?.days ?? '1111111').split('');
   var remind = habit?.remindAt ?? '';
-  final result = await showModalBottomSheet<String>(
+  final result = await showSheet<String>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -526,7 +527,7 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
 /// A month-by-month view of one habit where any past day can be ticked.
 Future<void> showHabitHistory(BuildContext context, Habit habit) {
   HapticFeedback.selectionClick();
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
