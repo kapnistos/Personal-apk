@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 
 import '../../core/press.dart';
@@ -99,12 +98,7 @@ class _AlarmsView extends StatelessWidget {
           return EmptyState(
             icon: Icons.alarm_rounded,
             title: 'No alarms',
-            message: 'Set one for the morning, or ask the assistant: "wake me at 7".',
-            action: FilledButton.icon(
-              onPressed: () => editAlarm(context),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('New alarm'),
-            ),
+            message: 'Set one for the morning with New alarm, or ask Ember: "wake me at 7".',
           );
         }
         DateTime? next;
@@ -661,8 +655,17 @@ class _StopwatchView extends StatefulWidget {
 }
 
 /// Kept in settings (quietly) so it keeps running while the app is closed.
-class _StopwatchViewState extends State<_StopwatchView> with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker((_) => setState(() {}));
+class _StopwatchViewState extends State<_StopwatchView> {
+  // Ten redraws a second is all tenths need; a per-frame ticker would redraw 60 to 120 times.
+  Timer? _ticker;
+
+  void _startTicking() {
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   int? _startedAt;
   int _before = 0;
   List<int> _laps = [];
@@ -681,12 +684,12 @@ class _StopwatchViewState extends State<_StopwatchView> with SingleTickerProvide
         ];
       }
     } catch (_) {}
-    if (_startedAt != null) _ticker.start();
+    if (_startedAt != null) _startTicking();
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _ticker?.cancel();
     super.dispose();
   }
 
@@ -738,10 +741,10 @@ class _StopwatchViewState extends State<_StopwatchView> with SingleTickerProvide
                   if (running) {
                     _before = elapsed;
                     _startedAt = null;
-                    _ticker.stop();
+                    _ticker?.cancel();
                   } else {
                     _startedAt = DateTime.now().millisecondsSinceEpoch;
-                    _ticker.start();
+                    _startTicking();
                   }
                 });
                 _persist();

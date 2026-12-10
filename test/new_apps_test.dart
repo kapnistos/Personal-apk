@@ -48,7 +48,7 @@ void main() {
       final db = await pumpPage(t, c, () => const ClockPage(), demo: false);
       await settle(t);
       expect(find.text('No alarms'), findsOneWidget);
-      await t.tap(find.widgetWithText(FilledButton, 'New alarm'));
+      await t.tap(find.text('New alarm'));
       await settle(t);
       await t.tap(find.text('Weekdays'));
       await t.pump();

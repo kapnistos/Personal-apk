@@ -904,9 +904,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final topInset = MediaQuery.paddingOf(context).top;
     final bottomInset = bottom;
 
+    // Home keeps the bar a little narrower and more centred than a full-width field.
+    final side = widget.museHome ? (width >= 520 ? 28.0 : 22.0) : 16.0;
     final composer = Padding(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottom),
+      padding: EdgeInsets.fromLTRB(side, 4, side, 10 + bottom),
       child: _Composer(
+        compact: widget.museHome,
         controller: _input,
         hint: widget.museHome
             ? (wide ? 'Message Ember…' : 'Message')
@@ -920,7 +923,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     );
 
     final mainColumn = ContentWidth(
-      maxWidth: 760,
+      maxWidth: widget.museHome ? 680 : 760,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -989,7 +992,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 : ListView.builder(
                     controller: _scroll,
                     padding: widget.museHome
-                        ? EdgeInsets.fromLTRB(16, topInset + (wide ? 64 : 80), 16, bottomInset + 86)
+                        ? EdgeInsets.fromLTRB(20, topInset + (wide ? 64 : 80), 20, bottomInset + 80)
                         : const EdgeInsets.fromLTRB(16, 8, 16, 16),
                     itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
                     itemBuilder: (context, idx) {
@@ -1071,7 +1074,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 right: 0,
                 child: ContentWidth(maxWidth: 760, child: _museHeader(context, settings, ai, wide, showDesktopPanel)),
               ),
-              Positioned(left: 0, right: 0, bottom: 0, child: ContentWidth(maxWidth: 760, child: composer)),
+              Positioned(left: 0, right: 0, bottom: 0, child: ContentWidth(maxWidth: 640, child: composer)),
             ],
           );
 
@@ -1239,7 +1242,11 @@ class _Composer extends StatelessWidget {
     required this.onSend,
     required this.onStop,
     this.onAttach,
+    this.compact = false,
   });
+
+  /// Home's slimmer bar.
+  final bool compact;
   final TextEditingController controller;
   final String hint;
   final bool busy;
@@ -1252,10 +1259,12 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     // The same glass as the floating tab bar under it: the chat shows through, softly blurred.
+    final button = compact ? 36.0 : 40.0;
+    final font = compact ? 15.0 : 15.5;
     return Glass(
-      radius: 25,
+      radius: compact ? 22 : 25,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 50),
+        constraints: BoxConstraints(minHeight: compact ? 44 : 50),
         padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 4, 4, 5, 4),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -1265,22 +1274,22 @@ class _Composer extends StatelessWidget {
                 tooltip: 'Add',
                 onPressed: onAttach,
                 visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.add_rounded, color: p.ink, size: 22),
+                icon: Icon(Icons.add_rounded, color: p.ink, size: compact ? 20 : 22),
               ),
             ],
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 9),
+                padding: EdgeInsets.symmetric(vertical: compact ? 7 : 9),
                 child: TextField(
                   controller: controller,
                   minLines: 1,
                   maxLines: 5,
                   textCapitalization: TextCapitalization.sentences,
-                  style: const TextStyle(fontSize: 15.5),
+                  style: TextStyle(fontSize: font),
                   decoration: InputDecoration(
                     hintText: hint,
                     hintMaxLines: 1,
-                    hintStyle: TextStyle(color: p.muted, fontSize: 15.5, overflow: TextOverflow.ellipsis),
+                    hintStyle: TextStyle(color: p.muted, fontSize: font, overflow: TextOverflow.ellipsis),
                     filled: false,
                     isCollapsed: true,
                     border: InputBorder.none,
@@ -1293,13 +1302,13 @@ class _Composer extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             if (busy)
-              AiRoundButton(icon: Icons.stop_rounded, tooltip: 'Stop', filled: true, size: 40, onTap: onStop)
+              AiRoundButton(icon: Icons.stop_rounded, tooltip: 'Stop', filled: true, size: button, onTap: onStop)
             else
               AiRoundButton(
                 icon: inApp ? Icons.arrow_upward_rounded : Icons.north_east_rounded,
                 tooltip: 'Send',
                 filled: true,
-                size: 40,
+                size: button,
                 onTap: onSend,
               ),
           ],
