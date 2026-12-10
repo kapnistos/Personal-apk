@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
@@ -903,7 +904,8 @@ class _PurchaseEditorState extends State<_PurchaseEditor> {
                         _iconPicked = true;
                       }),
                       child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
+                        duration: Motion.press,
+                        curve: Motion.out,
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(

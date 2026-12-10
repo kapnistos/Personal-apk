@@ -8,6 +8,7 @@ import '../apps/ai/agent_activity.dart' show readAgentActivity;
 import '../apps/ai/chat_memory.dart';
 import '../core/ember_mascot.dart';
 import '../core/format.dart';
+import '../core/motion.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/sync/sync_service.dart';
@@ -164,8 +165,9 @@ class _EmberSheetState extends State<EmberSheet> {
                   maxWidth: 560,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 160),
+                    child: SwapFade(
+                      scale: 1,
+                      alignment: Alignment.topCenter,
                       child: KeyedSubtree(key: ValueKey(_tab), child: _body(context, s, p)),
                     ),
                   ),
@@ -245,7 +247,8 @@ class _EmberSheetState extends State<EmberSheet> {
                       setState(() => _tab = i);
                     },
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
+                      duration: Motion.press,
+                      curve: Motion.out,
                       height: 42,
                       decoration: BoxDecoration(
                         color: i == _tab ? selectedFill : Colors.transparent,

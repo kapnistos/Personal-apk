@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
@@ -438,7 +439,8 @@ class _ModePicker extends StatelessWidget {
                     onChanged(m);
                   },
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
+                    duration: Motion.swap,
+                    curve: Motion.out,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     decoration: BoxDecoration(
                       color: m == value ? p.ink : p.surface,

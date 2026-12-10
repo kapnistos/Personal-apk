@@ -13,6 +13,7 @@ import '../core/db/database.dart';
 import '../core/diagnostics.dart';
 import '../core/ember_mascot.dart';
 import '../core/mini_app.dart';
+import '../core/motion.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
@@ -50,8 +51,8 @@ class AstryxSideNav extends StatelessWidget {
 
     return RepaintBoundary(
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
+        duration: Motion.reduced(context) ? Duration.zero : Motion.swap,
+        curve: Motion.out,
         width: collapsed ? 76 : 264,
         color: p.surface,
         child: SafeArea(

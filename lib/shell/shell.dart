@@ -320,7 +320,7 @@ class _ShellState extends State<Shell> {
     final body = CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
-            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage())),
+            Navigator.of(context).push(InstantRoute(builder: (_) => const SearchPage())),
         // Ctrl+1, Ctrl+2 and on jump to the tabs in their order on the bar.
         for (var i = 0; i < _order.length; i++)
           SingleActivator(LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + i), control: true): () =>

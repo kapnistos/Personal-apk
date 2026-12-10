@@ -464,6 +464,16 @@ class CardRoute<T> extends PageRoute<T> {
   }
 }
 
+/// A page opened from the keyboard, which is simply there: a shortcut is used too often to wait for.
+class InstantRoute<T> extends MaterialPageRoute<T> {
+  InstantRoute({required super.builder});
+
+  @override
+  Duration get transitionDuration => Duration.zero;
+  @override
+  Duration get reverseTransitionDuration => Duration.zero;
+}
+
 /// How an ordinary page opens on Android and the desktop: it comes in from the side a short way while it fades in, and
 /// leaves the same way. Android's own takes half as long again and starts slowly.
 class FluidPageTransitionsBuilder extends PageTransitionsBuilder {

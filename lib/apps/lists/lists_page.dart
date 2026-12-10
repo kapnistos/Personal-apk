@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../notes/notes_page.dart';
@@ -87,7 +88,8 @@ class ListsTitle extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 160),
+                    duration: Motion.reduced(context) ? Duration.zero : Motion.swap,
+                    curve: Motion.out,
                     // The other half reads as a quieter tab next to the title.
                     style: v == value
                         ? base.copyWith(color: p.ink)

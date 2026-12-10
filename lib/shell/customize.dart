@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/motion.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/sheet.dart';
@@ -67,10 +68,7 @@ class HomeTopOptions extends StatelessWidget {
             value: homeShows(s, id),
             onChanged: (v) => setHomeShows(s, id, v),
           ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
+        MakeRoom(
           child: apps
               ? Column(
                   mainAxisSize: MainAxisSize.min,

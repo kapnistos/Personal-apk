@@ -369,7 +369,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (jump) {
       _scroll.jumpTo(end);
     } else {
-      _scroll.animateTo(end, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+      _scroll.animateTo(end, duration: Motion.swap, curve: Motion.out);
     }
   });
 
@@ -1180,22 +1180,9 @@ class _DayDivider extends StatelessWidget {
 }
 
 /// A soft pulsing dot and what the model is doing.
-class _Thinking extends StatefulWidget {
+class _Thinking extends StatelessWidget {
   const _Thinking({required this.label});
   final String label;
-
-  @override
-  State<_Thinking> createState() => _ThinkingState();
-}
-
-class _ThinkingState extends State<_Thinking> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1204,8 +1191,7 @@ class _ThinkingState extends State<_Thinking> with SingleTickerProviderStateMixi
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
-          FadeTransition(
-            opacity: Tween<double>(begin: 0.3, end: 1).animate(_c),
+          Breathe(
             child: Container(
               width: 10,
               height: 10,
@@ -1214,11 +1200,12 @@ class _ThinkingState extends State<_Thinking> with SingleTickerProviderStateMixi
           ),
           const SizedBox(width: 10),
           Flexible(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
+            child: SwapFade(
+              scale: 1,
+              alignment: Alignment.centerLeft,
               child: Text(
-                widget.label,
-                key: ValueKey(widget.label),
+                label,
+                key: ValueKey(label),
                 style: TextStyle(color: p.muted),
               ),
             ),
@@ -1748,7 +1735,8 @@ class _ActionCard extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final glyph = AnimatedOpacity(
-            duration: const Duration(milliseconds: 200),
+            duration: Motion.swap,
+            curve: Motion.out,
             opacity: state == null ? 1 : 0.55,
             child: AppGlyph(icon: icon(action.type), color: tint, size: 40),
           );
