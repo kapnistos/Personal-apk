@@ -4,6 +4,19 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### AirPods, without the LibrePods app (Android)
+- **AirPods** (Apps): battery of each bud and the case, which bud is in an ear, and the listening mode (Off,
+  Noise cancellation, Transparency, Adaptive, with the Adaptive strength slider).
+- Conversation awareness, personalised volume, pause when you fall asleep, ear detection, Off mode, noise
+  cancellation with one AirPod, swipe for volume, case sounds, microphone side, press speed, hold duration and which
+  modes press and hold cycles through. Only what your AirPods report is shown. Rename from the ⋯ menu.
+- **Pause when you take one out** and play again when it goes back in.
+- **Stay connected**: keeps that working while Ember is closed, with one quiet notification that shows the battery,
+  and reconnects when the AirPods come back.
+- The AI can read the AirPods and propose a mode switch ("noise cancellation on, I'm on the train").
+- Built on the protocol the LibrePods project documented. Windows has no way to open this channel, so the tile only
+  shows on Android.
+
 ### Muse-style Ember design system
 - **Clean airy palette & floating pill dock**: adopted the Ember design canvas light (`#FFFFFF` / `#F4F5F7` / `#1A63FF`) and dark (`#0E1012` / `#181B1F` / `#2A6BF2`) tokens, Inter tabular typography, `22px` cards, `28px` bottom sheets, floating `999px` pill bottom dock, and the new Ember mascot emblem across Chat and the navigation rail.
 

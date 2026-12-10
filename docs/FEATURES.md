@@ -227,6 +227,32 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - **Usage**: tokens per message and per conversation, totals for today, this month and all time per model, and cost
   for OpenRouter models (from OpenRouter's reported cost or its price list). Open it from AI settings.
 
+## AirPods (Android)
+
+Controls AirPods from Ember, so the separate LibrePods app is not needed. Open **AirPods** in Apps and pick your
+paired AirPods once; Ember reconnects to them by itself after that.
+
+- Battery of the left and right bud and the case, charging, and whether each bud is in an ear, out or in the case.
+- Listening mode: Off, Noise cancellation, Transparency, Adaptive (with how much noise Adaptive lets through).
+- Conversation awareness, personalised volume, pause when you fall asleep, automatic ear detection, allow Off,
+  noise cancellation with one AirPod, swipe for volume, case sounds, microphone side, press speed and press and hold
+  duration, and which modes press and hold switches between. A setting only appears once the AirPods report it.
+- Pause when you take one out, play again when you put it back.
+- Stay connected keeps that working while Ember is closed, with a quiet notification showing the battery.
+- The AI can read the battery and mode, and propose switching the mode.
+
+Limits, honestly:
+- Android only. Windows gives apps no way to open the AirPods control channel (Bluetooth Classic L2CAP).
+- On Android 16 and older, some phones block this channel unless they are rooted with the LibrePods Xposed module
+  (Android 17 and newer, Pixels on Android 16 March 2026 or later, and Oppo, OnePlus and Realme on Android 16 work
+  without root). Ember tells you when the channel is refused.
+- Only one app can hold the channel: close or uninstall LibrePods.
+- Hearing aid, transparency customisation, head gestures, spatial audio and heart rate are not in Ember.
+
+The protocol comes from the LibrePods project's documentation (github.com/kavishdevar/librepods). Ember's code is
+its own: the Android side (android/.../AirPodsLink.kt) only opens the channel and moves bytes, and the messages are
+read in lib/apps/airpods/aap.dart.
+
 ## Claude
 
 - Opens a new chat in the Claude app (or claude.ai) with your prompt filled in and copied.

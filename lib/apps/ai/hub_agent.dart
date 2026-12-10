@@ -9,6 +9,8 @@ import '../clock/clock_page.dart' show addAlarm, removeAlarm, startClockTimer, s
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
+import '../airpods/aap.dart' show ListeningMode;
+import '../airpods/airpods_link.dart';
 import '../shopping/shopping_model.dart';
 import '../spaces/space_model.dart' show allWorkStatuses, workStatusLabels;
 import '../spaces/work_hours.dart' show DayTimes, formatHours;
@@ -168,6 +170,16 @@ class AgentAction {
     'habit',
     'alarm',
     'timer',
+    'airpods',
+  };
+
+  /// The listening mode an 'airpods' action asks for.
+  ListeningMode? get listeningMode => switch (_s('mode').toLowerCase().replaceAll(' ', '_')) {
+    'off' => ListeningMode.off,
+    'noise_cancellation' || 'anc' || 'noise_cancelling' => ListeningMode.noiseCancellation,
+    'transparency' => ListeningMode.transparency,
+    'adaptive' => ListeningMode.adaptive,
+    _ => null,
   };
 
   String _s(String k) => (fields[k] ?? '').toString().trim();
@@ -265,6 +277,7 @@ class AgentAction {
     'habit' => id != null || name.isNotEmpty,
     'alarm' => _clock('time') != null,
     'timer' => (_int('minutes') ?? 0) > 0 || (_int('seconds') ?? 0) > 0,
+    'airpods' => listeningMode != null,
     _ => false,
   };
 
@@ -311,6 +324,7 @@ class AgentAction {
       'habit' => '${name.isNotEmpty ? name : _s('target')}, ${_habitDayWords()}',
       'alarm' => '${_alarm.time}${_alarm.label.isEmpty ? '' : ', ${_alarm.label}'}',
       'timer' => '${clockText(_timerLength)}${_s('label').isEmpty ? '' : ', ${_s('label')}'}',
+      'airpods' => listeningMode?.label ?? '',
       _ => type,
     };
   }
@@ -476,6 +490,7 @@ class AgentAction {
     'habit' => 'Habit',
     'alarm' => 'Alarm',
     'timer' => 'Timer',
+    'airpods' => 'AirPods',
     _ => type,
   };
 
@@ -487,6 +502,7 @@ class AgentAction {
     'work_day' => 'Log',
     'alarm' => 'Set',
     'timer' => 'Start',
+    'airpods' => 'Switch',
     _ => 'Add',
   };
 
@@ -498,6 +514,7 @@ class AgentAction {
     'Log' => 'Logged',
     'Set' => 'Set',
     'Start' => 'Started',
+    'Switch' => 'Switched',
     _ => 'Added',
   };
 
@@ -505,6 +522,7 @@ class AgentAction {
   String get doneMessage => switch (type) {
     'complete' => 'Marked done',
     'habit' => 'Habit ticked',
+    'airpods' => 'AirPods switched',
     'delete_task' => 'Task deleted',
     'delete_event' => 'Event deleted',
     'edit_note' => 'Note saved',
@@ -916,6 +934,12 @@ class AgentAction {
         final already = (await db.habitChecksSince(day)).any((c) => c.habitId == h.id && c.day == key);
         await db.setHabitDone(h.id, day, true);
         return already ? () async {} : () => db.setHabitDone(h.id, day, false);
+      case 'airpods':
+        final pods = AirPodsController.instance;
+        if (!pods.connected) throw StateError('The AirPods are not connected');
+        final before = pods.mode;
+        if (!await pods.setMode(listeningMode!)) throw StateError('The AirPods did not take it');
+        return before == null ? () async {} : () async => pods.setMode(before);
     }
     throw StateError('Unknown action $type');
   }
