@@ -141,7 +141,7 @@ class NetWorthView {
 
   static Stream<NetWorthView> watch(AppDatabase db) => db
       .customSelect(
-        'SELECT 1',
+        "SELECT 'net worth'",
         readsFrom: {db.accounts, db.entries, db.balanceSnapshots, db.savingsMoves, db.savingsGoals, db.holdings},
       )
       .watch()
@@ -535,15 +535,18 @@ class _NetWorthRowState extends State<NetWorthRow> {
     // Only today's total is needed here, so no history is worked out.
     _stream ??= db
         .customSelect(
-          'SELECT 1',
+          "SELECT 'net worth today'",
           readsFrom: {db.accounts, db.entries, db.balanceSnapshots, db.savingsMoves, db.savingsGoals, db.holdings},
         )
         .watch()
         .asyncMap((_) async {
           final goals = await db.select(db.savingsGoals).get();
+          final accounts = await db.select(db.accounts).get();
+          // A balance already holds what came before it, so only entries after the oldest one add to it.
+          final since = [for (final a in accounts) ?a.balanceAt]..sort();
           final (assets, owed) = NetWorthView.partsOf(
-            accounts: await db.select(db.accounts).get(),
-            entries: await db.select(db.entries).get(),
+            accounts: accounts,
+            entries: since.isEmpty ? const [] : await db.entriesFrom(since.first),
             snapshots: await db.select(db.balanceSnapshots).get(),
             moves: await db.select(db.savingsMoves).get(),
             bought: {
@@ -577,7 +580,7 @@ class _NetWorthRowState extends State<NetWorthRow> {
                   ),
                 ),
                 if (total != null)
-                  Flexible(
+                  Expanded(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerRight,

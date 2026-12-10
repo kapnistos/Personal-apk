@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/motion.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
+import '../core/sheet.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'dashboard.dart' show homeDensityKey, homeGreetingKey;
 import 'home_page.dart' show pickVisibleApps;
 import 'menu_editor_page.dart';
-import 'shell.dart';
 
 /// Parts of the fixed top of Home the owner switched off: 'weather', 'today' and 'apps'.
 const homeHiddenTopKey = 'home.hiddenTop';
@@ -37,7 +38,7 @@ Future<void> setHomeShows(AppSettings s, String part, bool show) {
 /// Whether Home's apps sit under group headings.
 bool homeGroupsApps(AppSettings s) => s.raw(homeAppGroupsKey) != 'off';
 
-/// The switches for what Home shows above your widgets. Used in Me and from Home's edit mode.
+/// The switches for what Home shows above your widgets. Used in Settings and from Home's edit mode.
 class HomeTopOptions extends StatelessWidget {
   const HomeTopOptions({super.key});
 
@@ -45,6 +46,7 @@ class HomeTopOptions extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.settings;
     final apps = homeShows(s, 'apps');
+    final line = Divider(height: 1, thickness: 0.6, indent: 68, color: Palette.of(context).line);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -57,7 +59,8 @@ class HomeTopOptions extends StatelessWidget {
           value: s.raw(homeGreetingKey) != 'off',
           onChanged: (v) => s.setRaw(homeGreetingKey, v ? 'on' : 'off'),
         ),
-        for (final (id, title, subtitle, icon) in homeTopParts)
+        for (final (id, title, subtitle, icon) in homeTopParts) ...[
+          line,
           _switch(
             context,
             icon: icon,
@@ -66,15 +69,14 @@ class HomeTopOptions extends StatelessWidget {
             value: homeShows(s, id),
             onChanged: (v) => setHomeShows(s, id, v),
           ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
+        ],
+        MakeRoom(
           child: apps
               ? Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    line,
                     _switch(
                       context,
                       icon: Icons.segment_rounded,
@@ -83,6 +85,7 @@ class HomeTopOptions extends StatelessWidget {
                       value: homeGroupsApps(s),
                       onChanged: (v) => s.setRaw(homeAppGroupsKey, v ? 'on' : 'off'),
                     ),
+                    line,
                     Press(
                       child: ListTile(
                         leading: const RowIcon(Icons.swap_vert_rounded),
@@ -96,6 +99,7 @@ class HomeTopOptions extends StatelessWidget {
                 )
               : const SizedBox(width: double.infinity),
         ),
+        line,
         _Spacing(settings: s),
       ],
     );
@@ -138,7 +142,7 @@ class _Spacing extends StatelessWidget {
 }
 
 /// What Home shows, as a sheet over Home's edit mode.
-Future<void> showHomeTopSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<void> showHomeTopSheet(BuildContext context) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   builder: (ctx) => SafeArea(
@@ -170,10 +174,6 @@ Widget _sheetTitle(BuildContext context, String title, String subtitle) {
     ),
   );
 }
-
-/// A short line naming the tabs on the bar, for the row in Me.
-String tabsSummary(AppSettings s) =>
-    [tabSpec(ShellTab.home).label, for (final t in shownTabs(s)) tabSpec(t).label].join(', ');
 
 /// Choose the bottom tabs, put them in order and pick the one Ember opens on (the bar side of the editor).
 Future<void> showTabsSheet(BuildContext context) => openMenuEditor(context, initial: MenuPlace.bar);

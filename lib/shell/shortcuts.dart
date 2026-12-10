@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/sheet.dart';
+
 /// A link on the home screen that jumps straight into another app or site.
 class Shortcut {
   const Shortcut(this.name, this.url, this.color, {this.appUrl, this.label});
@@ -128,7 +130,7 @@ class ShortcutGlyph extends StatelessWidget {
 
 /// Lets the person pick from the catalogue or add any link.
 Future<List<Shortcut>?> pickShortcuts(BuildContext context, List<Shortcut> current) {
-  return showModalBottomSheet<List<Shortcut>>(
+  return showSheet<List<Shortcut>>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

@@ -12,7 +12,7 @@ import 'package:hub/apps/wallet/bank_import.dart';
 import 'package:hub/apps/weather/weather_service.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/format.dart';
-import 'package:hub/core/reminders.dart';
+import 'package:hub/core/repeat.dart';
 
 Event ev(DateTime start, Duration length, {String repeat = 'none', bool allDay = false}) => Event(
       id: 1,
@@ -295,11 +295,25 @@ void main() {
     final s = AccountState(a, await db.watchAccountEntries('ABN AMRO').first, await db.watchSubscriptions().first,
         now: DateTime(2026, 10, 29));
     expect(s.balance, 100000 - 2000 + 89900);
+    // Wallet reads only the entries that still count, with the same outcome.
+    final from = AccountState.needsFrom(a, now: DateTime(2026, 10, 29));
+    final few = await db.watchAccountEntries('ABN AMRO', from: from).first;
+    final t = AccountState(a, few, const [], now: DateTime(2026, 10, 29));
+    expect((t.balance, t.monthIn, t.monthOut), (s.balance, s.monthIn, s.monthOut));
     expect(s.monthIn, 89900);
     expect(s.monthOut, 7000);
     expect(s.recurring.single.name, 'Rent');
     expect(s.monthly, -98000);
     await db.close();
+  });
+
+  test('account entries are read from the start of the month, or from an older balance', () {
+    final now = DateTime(2026, 10, 29);
+    Account on(DateTime? at) => Account(
+        id: 1, name: 'A', number: '', color: 0, balanceCents: 0, balanceAt: at, position: 0, provider: 'manual', currency: 'EUR', kind: 'bank');
+    expect(AccountState.needsFrom(on(null), now: now), DateTime(2026, 10));
+    expect(AccountState.needsFrom(on(DateTime(2026, 10, 20)), now: now), DateTime(2026, 10));
+    expect(AccountState.needsFrom(on(DateTime(2026, 8, 3)), now: now), DateTime(2026, 8, 3));
   });
 
   test('subscriptions book once per period and never twice', () async {

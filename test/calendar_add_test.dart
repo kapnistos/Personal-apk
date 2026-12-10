@@ -10,7 +10,7 @@ import 'package:hub/apps/calendar/calendar_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/edition.dart';
 import 'package:hub/core/format.dart';
-import 'package:hub/core/reminders.dart';
+import 'package:hub/core/repeat.dart';
 
 import 'flows_test.dart' show done, pumpPage, settle;
 

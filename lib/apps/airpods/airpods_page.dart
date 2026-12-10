@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/motion.dart';
 import '../../core/press.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'aap.dart';
@@ -67,7 +69,7 @@ class _AirPodsPageState extends State<AirPodsPage> with WidgetsBindingObserver {
   }
 
   Future<void> _deviceSheet(BuildContext context) async {
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (context) => SafeArea(
@@ -437,7 +439,8 @@ class _ModePicker extends StatelessWidget {
                     onChanged(m);
                   },
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
+                    duration: Motion.swap,
+                    curve: Motion.out,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     decoration: BoxDecoration(
                       color: m == value ? p.ink : p.surface,
@@ -559,7 +562,7 @@ class _Choice extends StatelessWidget {
       title: Text(title),
       trailing: Text(label, style: TextStyle(color: Palette.of(context).muted, fontSize: 14.5)),
       onTap: () async {
-        final v = await showModalBottomSheet<int>(
+        final v = await showSheet<int>(
           context: context,
           showDragHandle: true,
           builder: (context) => SafeArea(

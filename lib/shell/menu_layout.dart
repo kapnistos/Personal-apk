@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../core/astryx.dart' show pinnedMenuIds;
 import '../core/db/database.dart';
+import '../core/mini_app.dart';
 import '../core/settings.dart';
 import 'shell.dart';
 
 /// What the side menu lists under Ember, in order, separately from the bottom bar. Ids are a tab's id
-/// ('calendar', 'wallet'…), `app:ID` for a mini-app or `space:ID` for one of your spaces.
+/// ('calendar', 'wallet'…), `app:ID` for a mini-app, `space:ID` for one of your spaces or `made:UID` for an app
+/// Ember made.
 const sideMenuKey = 'shell.menu';
 
 /// One thing that can go in the side menu or on the bar.
@@ -25,13 +27,14 @@ class MenuChoice {
 }
 
 /// Everything the owner can put in the menu or on the bar: the tabs, every app, and their own spaces.
-List<MenuChoice> menuChoices(AppSettings s, List<Space> spaces) => [
+List<MenuChoice> menuChoices(AppSettings s, List<Space> spaces, {List<MiniApp> made = const []}) => [
   for (final t in tabSpecs.skip(1))
     if (s.aiEnabled || t.tab != ShellTab.ai)
       MenuChoice(id: t.id, title: t.label, icon: t.icon, tab: t.tab, page: (_) => t.page()),
   for (final a in barApps())
     MenuChoice(id: 'app:${a.id}', title: a.title, icon: a.icon, tab: appTab(a.id), page: a.builder),
   for (final a in customSpaceApps(spaces)) MenuChoice(id: a.id, title: a.title, icon: a.icon, page: a.builder),
+  for (final a in made) MenuChoice(id: a.id, title: a.title, icon: a.icon, page: a.builder),
 ];
 
 /// The side menu's entries. Until the owner edits it, it starts as the bar's tabs plus the apps pinned in

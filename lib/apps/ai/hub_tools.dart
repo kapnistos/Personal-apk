@@ -7,10 +7,14 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
-import '../../core/reminders.dart' show occurrences, occurrenceEnd;
+import '../../core/repeat.dart' show describeRepeat, occurrenceEnd, occurrences;
 import '../airpods/aap.dart' show BudPart, Ctl;
 import '../airpods/airpods_link.dart';
+import '../connect/connections.dart';
+import '../connect/mcp_client.dart';
 import '../habits/habits_page.dart' show habitDueOn, habitStreak;
+import '../made/made_builder.dart';
+import '../made/made_model.dart';
 import '../spaces/work_hours.dart' show WorkSchedule;
 import '../wallet/pace.dart';
 import '../wallet/wallet_model.dart';
@@ -33,6 +37,8 @@ class HubTools {
     this.weather,
     this.writes = true,
     this.blocked = const {},
+    this.numbers = false,
+    this.connected,
   }) : clock = clock ?? DateTime.now;
 
   final AppDatabase db;
@@ -46,10 +52,20 @@ class HubTools {
   /// Parts of the app the owner said the assistant may not change (see agent_activity.dart).
   final Set<String> blocked;
 
+  /// The apps the owner connected, when they may be used here.
+  final Connections? connected;
+  late final _apps = [
+    for (final c in connected?.all ?? const <Connection>[])
+      if (!c.signedOut && c.usable.isNotEmpty) c,
+  ];
+
   /// What the model proposed during this answer, in order.
   final proposals = <AgentAction>[];
 
-  String _m(int cents) => money(cents, currency);
+  /// Amounts as plain numbers (12.5) for made apps, which add them up, instead of "€12.50" for a model.
+  final bool numbers;
+
+  Object _m(int cents) => numbers ? cents / 100 : money(cents, currency);
   static final _day = DateFormat('yyyy-MM-dd');
   static final _dayTime = DateFormat("yyyy-MM-dd'T'HH:mm");
   static String day(DateTime d) => _day.format(d);
@@ -167,6 +183,22 @@ class HubTools {
         'city': {'type': 'string', 'description': 'A saved city name. Default the first one.'},
       }),
     ),
+    const AiTool(
+      'get_apps',
+      'The small apps the user had Ember make: name, what each does, and the lists it keeps with their fields.',
+    ),
+    AiTool(
+      'get_app_data',
+      'What one of those apps saved. With list, the records of that list, newest first; without, its other values.',
+      _obj(
+        {
+          'app': {'type': 'string', 'description': 'The app name or id from get_apps.'},
+          'list': {'type': 'string', 'description': 'A list name from get_apps.'},
+          'limit': {'type': 'integer', 'description': 'Most records, default 50.'},
+        },
+        ['app'],
+      ),
+    ),
     AiTool(
       'search_hub',
       'Searches everything at once: notes, tasks, events (a year back and ahead), wallet entries (two years), '
@@ -182,6 +214,15 @@ class HubTools {
 
   static const _id = {'type': 'integer', 'description': 'The id from a read tool.'};
   static const _time = {'type': 'string', 'description': 'YYYY-MM-DDTHH:MM, or YYYY-MM-DD for all day.'};
+  static const _occurrence = {
+    'type': 'string',
+    'description': 'For a repeating event: the date of the one that is meant, YYYY-MM-DD, from get_calendar.',
+  };
+  static const _which = {
+    'type': 'string',
+    'enum': ['one', 'following', 'all'],
+    'description': 'For a repeating event: only that date, that date and the ones after it, or every one.',
+  };
   static const _clock = {'type': 'string', 'description': 'HH:MM, 24 hour.'};
   static const _saved = 'The user sees a card and it is saved only when they tap it.';
 
@@ -277,7 +318,13 @@ class HubTools {
           },
           'repeat': {
             'type': 'string',
-            'enum': ['none', 'daily', 'weekly', 'biweekly', 'monthly', 'yearly'],
+            'enum': ['none', 'daily', 'weekly', 'biweekly', 'monthly', 'yearly', 'custom'],
+          },
+          'rule': {
+            'type': 'string',
+            'description':
+                'With repeat custom, an RRULE such as FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270630 or '
+                'FREQ=MONTHLY;BYDAY=-1FR. With another repeat only its end: UNTIL=20270630 or COUNT=10.',
           },
           'remind_minutes': {'type': 'integer', 'description': 'Reminder this many minutes before.'},
           'notes': {'type': 'string'},
@@ -288,7 +335,8 @@ class HubTools {
     AiTool(
       'propose_edit_event',
       'Proposes changing an event: move it to another time or day (reschedule), rename it, change the place or '
-          'calendar. Give only what changes; a new start keeps the length. A repeating event moves as a whole. '
+          'calendar. Give only what changes; a new start keeps the length. For a repeating event also give '
+          'occurrence and which; ask when it is not clear which dates are meant. '
           'Events from imported calendars cannot be changed. $_saved',
       _obj(
         {
@@ -299,14 +347,17 @@ class HubTools {
           'allDay': {'type': 'boolean'},
           'location': {'type': 'string'},
           'calendar': {'type': 'string'},
+          'occurrence': _occurrence,
+          'which': _which,
         },
         ['id'],
       ),
     ),
     AiTool(
       'propose_delete_event',
-      'Proposes deleting an event (all its repeats). Only when the user asks to delete, cancel or remove it. $_saved',
-      _obj({'id': _id}, ['id']),
+      'Proposes deleting an event. Only when the user asks to delete, cancel or remove it. For a repeating event '
+          'also give occurrence and which. $_saved',
+      _obj({'id': _id, 'occurrence': _occurrence, 'which': _which}, ['id']),
     ),
     AiTool(
       'propose_note',
@@ -495,6 +546,48 @@ class HubTools {
       ),
     ),
     AiTool(
+      'propose_app',
+      'Proposes making a new app for the user: a tracker, tool, planner, quiz or game that lives in Ember. A builder '
+          'writes it from your description alone, which takes a few minutes after they tap Build. $_saved',
+      _obj(
+        {
+          'name': {'type': 'string', 'description': 'Short, at most 20 characters.'},
+          'what': {
+            'type': 'string',
+            'description':
+                'Everything the builder needs: what the app shows, what can be added, edited and deleted, how things '
+                'are worked out, which parts of Ember or which websites it uses, and every wish the user had.',
+          },
+        },
+        ['name', 'what'],
+      ),
+    ),
+    AiTool(
+      'propose_edit_app',
+      'Proposes changing an app Ember made: add a feature, change how it looks, fix something. What the user saved in '
+          'it stays. $_saved',
+      _obj(
+        {
+          'app': {'type': 'string', 'description': 'The app name or id from get_apps.'},
+          'change': {'type': 'string', 'description': 'What should be different, in full.'},
+        },
+        ['app', 'change'],
+      ),
+    ),
+    AiTool(
+      'propose_app_record',
+      'Proposes adding one record to a list an app keeps, such as a set in a gym log. Read get_apps first and give '
+          'the same fields its records have. $_saved',
+      _obj(
+        {
+          'app': {'type': 'string', 'description': 'The app name or id from get_apps.'},
+          'list': {'type': 'string', 'description': 'The list name from get_apps.'},
+          'values': {'type': 'object', 'description': 'The fields, without id and createdAt.'},
+        },
+        ['app', 'list', 'values'],
+      ),
+    ),
+    AiTool(
       'propose_habit_done',
       'Proposes ticking a habit off for a day. $_saved',
       _obj(
@@ -512,7 +605,48 @@ class HubTools {
     if (writes)
       for (final t in writeTools)
         if (!blocked.contains(agentAreaOf(_typeOfTool(t.name)))) t,
+    if (_apps.isNotEmpty) ...appTools,
   ];
+
+  static final appTools = [
+    AiTool(
+      McpForAgent.look,
+      'How to use an app the user connected: what an action does and the exact input it takes. Call it before '
+      '${McpForAgent.use}, with only the actions you need.',
+      _obj(
+        {
+          'app': {'type': 'string', 'description': 'The id of the connected app.'},
+          'actions': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': 'Names of actions from the list of connected apps.',
+          },
+        },
+        ['app', 'actions'],
+      ),
+    ),
+    AiTool(
+      McpForAgent.use,
+      'Does one thing in an app the user connected. Looking things up runs at once. Anything that changes or sends '
+      'something becomes a card that runs only when the user taps it. Send the app only what it needs for this.',
+      _obj(
+        {
+          'app': {'type': 'string'},
+          'action': {'type': 'string'},
+          'input': {'type': 'object', 'description': 'As ${McpForAgent.look} describes it.'},
+        },
+        ['app', 'action'],
+      ),
+    ),
+  ];
+
+  /// What is going on, for the line shown while the model works.
+  String doing(String tool, Map<String, dynamic> args) {
+    if (tool == McpForAgent.look || tool == McpForAgent.use) {
+      return _apps.where((c) => c.id == '${args['app']}').firstOrNull?.name ?? '';
+    }
+    return labelFor(tool);
+  }
 
   static String _typeOfTool(String name) {
     final what = name.startsWith('propose_') ? name.substring(8) : name;
@@ -523,6 +657,7 @@ class HubTools {
   static String labelFor(String tool) => switch (tool) {
     'get_calendar' => 'calendar',
     'get_tasks' => 'tasks',
+    McpForAgent.use => 'connected apps',
     'get_transactions' => 'transactions',
     'get_money_summary' => 'spending',
     'get_recurring' => 'recurring payments',
@@ -537,6 +672,7 @@ class HubTools {
     'get_applications' => 'applications',
     'get_weather' => 'weather',
     'get_airpods' => 'AirPods',
+    'get_apps' || 'get_app_data' => 'your apps',
     'search_hub' => 'search',
     _ => tool.startsWith('propose_') ? '' : tool,
   };
@@ -632,6 +768,10 @@ class HubTools {
         return shopping();
       case 'get_spaces':
         return spaces();
+      case 'get_apps':
+        return apps();
+      case 'get_app_data':
+        return appData(s('app') ?? '', list: s('list'), limit: ((a['limit'] as num?)?.toInt() ?? 50).clamp(1, 300));
       case 'get_work_log':
         final from = _parseDay(s('from')) ?? DateTime(today.year, today.month);
         final to = _parseDay(s('to')) ?? DateTime(today.year, today.month + 1, 0);
@@ -645,8 +785,36 @@ class HubTools {
       case 'get_airpods':
         return airPods();
     }
+    if (_apps.isNotEmpty && (name == McpForAgent.look || name == McpForAgent.use)) return await _connected(name, a);
     if (name.startsWith('propose_') && writes) return await _propose(name.substring(8), a);
     return {'error': 'There is no tool called $name.'};
+  }
+
+  Future<Map<String, Object?>> _connected(String tool, Map<String, dynamic> a) async {
+    final c = _apps.where((c) => c.id == '${a['app']}').firstOrNull;
+    if (c == null) return {'error': 'The connected apps are: ${_apps.map((c) => c.id).join(', ')}'};
+    if (tool == McpForAgent.look) {
+      final names = a['actions'];
+      return McpForAgent.details(c, [for (final n in names is List ? names : const []) '$n']);
+    }
+    final t = c.tool('${a['action']}');
+    if (t == null || c.useOf(t) == McpUse.off) return McpForAgent.details(c, const ['-']);
+    final input = a['input'] is Map ? (a['input'] as Map).cast<String, Object?>() : const <String, Object?>{};
+    if (c.useOf(t) == McpUse.ask) {
+      if (!writes) return {'error': 'This is only possible with Ember agent, where the user confirms it.'};
+      return _propose('connected_app', {
+        'app': c.id,
+        'action': t.name,
+        'input': input,
+        'app_name': c.name,
+        'what': t.label,
+      });
+    }
+    try {
+      return McpForAgent.answer(c, await connected!.run(c, t.name, input));
+    } on McpException catch (e) {
+      return {'from': c.name, 'error': e.message};
+    }
   }
 
   /// The card type each propose_ tool makes.
@@ -719,10 +887,10 @@ class HubTools {
             'weekday': DateFormat.EEEE().format(start),
             if (e.location.isNotEmpty) 'location': e.location,
             if (e.notes.trim().isNotEmpty) 'notes': _clip(e.notes, 200),
-            if (e.repeat != 'none') 'repeats': e.repeat,
+            if (e.repeat != 'none') 'repeats': describeRepeat(e.repeat, e.rule),
             if (cal != null) 'calendar': cal.name,
             if (cal != null && !cal.visible) 'hiddenCalendar': true,
-            if (cal?.icsUrl != null) 'readOnly': true,
+            if (cal?.fixed ?? false) 'readOnly': true,
           },
         ));
       }
@@ -736,7 +904,7 @@ class HubTools {
       if (out.length > limit) 'more': out.length - limit,
       'calendars': [
         for (final c in cals.values)
-          {'name': c.name, if (c.icsUrl != null) 'imported': true, if (!c.visible) 'hidden': true},
+          {'name': c.name, if (c.fixed) 'imported': true, if (!c.visible) 'hidden': true},
       ],
     };
   }
@@ -1158,6 +1326,54 @@ class HubTools {
     };
   }
 
+  // Apps Ember made
+
+  Future<Map<String, Object?>> apps() async => {
+    'apps': [
+      for (final a in await db.watchMadeApps().first)
+        {
+          'id': a.uid,
+          'name': a.name,
+          if (a.description.isNotEmpty) 'about': a.description,
+          if (!a.built) 'state': (MadeBuilds.instance.job(a.uid)?.running ?? false) ? 'being built' : 'not finished',
+          'lists': {
+            for (final MapEntry(:key, :value) in madeLists(await db.madeValues(a.uid)).entries)
+              key: {
+                'records': value.length,
+                'example': {
+                  for (final f in value.last.entries)
+                    if (f.key != 'id' && f.key != 'createdAt')
+                      f.key: f.value is String ? _clip('${f.value}', 60) : f.value,
+                },
+              },
+          },
+        },
+    ],
+  };
+
+  Future<Map<String, Object?>> appData(String app, {String? list, int limit = 50}) async {
+    final all = await db.watchMadeApps().first, want = app.toLowerCase();
+    final a =
+        all.where((a) => a.uid == app || a.name.toLowerCase() == want).firstOrNull ??
+        all.where((a) => want.isNotEmpty && a.name.toLowerCase().contains(want)).firstOrNull;
+    if (a == null) return {'error': 'No app has that name. Read get_apps for the names.'};
+    final data = await db.madeValues(a.uid);
+    final lists = madeLists(data);
+    if (list == null) {
+      return {
+        'app': a.name,
+        'lists': {for (final l in lists.entries) l.key: l.value.length},
+        'values': {
+          for (final v in data.entries)
+            if (!v.key.contains('/')) v.key: v.value is String ? _clip('${v.value}', 500) : v.value,
+        },
+      };
+    }
+    final rows = lists[list];
+    if (rows == null) return {'error': 'That list does not exist. Its lists: ${lists.keys.join(', ')}.'};
+    return {'app': a.name, 'list': list, 'total': rows.length, 'records': rows.reversed.take(limit).toList()};
+  }
+
   // Weather
 
   Future<Map<String, Object?>> weatherFor(String? city) async {
@@ -1266,6 +1482,7 @@ class HubTools {
       'Spaces': spaces(),
       'Work log this month': workLog(DateTime(today.year, today.month), DateTime(today.year, today.month + 1)),
       'Applications': applications(),
+      'Apps Ember made for the user': apps(),
     };
     final out = StringBuffer();
     for (final e in parts.entries) {

@@ -8,6 +8,7 @@ import '../apps/ai/agent_activity.dart' show readAgentActivity;
 import '../apps/ai/chat_memory.dart';
 import '../core/ember_mascot.dart';
 import '../core/format.dart';
+import '../core/motion.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/sync/sync_service.dart';
@@ -16,7 +17,8 @@ import '../core/widgets.dart';
 import 'agent_panels.dart';
 import 'automations_page.dart';
 import 'connectors_page.dart';
-import 'me_page.dart';
+import 'settings_page.dart';
+import 'sync_section.dart';
 import 'privacy_page.dart';
 
 /// Opens Ember's own page from the mascot on Home: full screen on a phone, a tall card on a laptop.
@@ -164,8 +166,9 @@ class _EmberSheetState extends State<EmberSheet> {
                   maxWidth: 560,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 160),
+                    child: SwapFade(
+                      scale: 1,
+                      alignment: Alignment.topCenter,
                       child: KeyedSubtree(key: ValueKey(_tab), child: _body(context, s, p)),
                     ),
                   ),
@@ -245,7 +248,8 @@ class _EmberSheetState extends State<EmberSheet> {
                       setState(() => _tab = i);
                     },
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
+                      duration: Motion.press,
+                      curve: Motion.out,
                       height: 42,
                       decoration: BoxDecoration(
                         color: i == _tab ? selectedFill : Colors.transparent,
@@ -267,17 +271,17 @@ class _EmberSheetState extends State<EmberSheet> {
     1 => const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [AgentPermissions(), PrivacySection()]),
     2 => const SyncSection(),
     3 => GroupSection(
-      title: 'Routines',
+      title: 'Every day',
       children: [
         _link(
-          Icons.auto_mode_rounded,
-          'Automations',
+          Icons.notifications_none_rounded,
+          'Notifications',
           'Morning briefing, end of day, bills, low balance',
-          () => _push(const AutomationsPage()),
+          () => _push(const NotificationsPage()),
         ),
         _link(
           Icons.import_export_rounded,
-          'Import and export',
+          'Backup and export',
           'All your data in one file',
           () => _push(const BackupPage()),
         ),
@@ -293,12 +297,12 @@ class _EmberSheetState extends State<EmberSheet> {
             'Which AI Ember uses, usage and cost',
             () => showAiSettings(context),
           ),
-        _link(Icons.power_outlined, 'Connectors', 'Banks, mail and AI', () => _push(const ConnectorsPage())),
+        _link(Icons.power_outlined, 'Connections', 'Apps, banks, mail and AI', () => _push(const ConnectorsPage())),
         _link(
           Icons.settings_outlined,
           'All settings',
           'Appearance, units, notifications, about',
-          () => _push(const MePage()),
+          () => _push(const SettingsPage()),
         ),
       ],
     ),

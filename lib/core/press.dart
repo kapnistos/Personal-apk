@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'live_column.dart';
+import 'motion.dart';
 import 'theme.dart';
 
-/// Shrinks its child to 0.95 while a finger is down, over 140 ms. Purely visual: it never takes the tap,
+/// Shrinks its child to [scale] while a finger is down, over 160 ms. Purely visual: it never takes the tap,
 /// so it can wrap anything that already handles taps (a ListTile, an InkWell, a button).
 class Press extends StatefulWidget {
-  const Press({super.key, required this.child, this.enabled = true});
+  const Press({super.key, required this.child, this.enabled = true, this.scale = 0.95});
   final Widget child;
   final bool enabled;
+
+  /// Nearer to 1 for something large: the same factor moves its edges further.
+  final double scale;
 
   @override
   State<Press> createState() => _PressState();
@@ -37,13 +42,38 @@ class _PressState extends State<Press> {
       onPointerUp: (_) => _set(false),
       onPointerCancel: (_) => _set(false),
       child: AnimatedScale(
-        scale: _down ? 0.95 : 1,
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOut,
+        scale: _down ? widget.scale : 1,
+        duration: Motion.press,
+        curve: Motion.out,
         child: widget.child,
       ),
     );
   }
+}
+
+/// Shows a tick as soon as it is asked for, before the saved item comes back. The builder gets what to show and what to
+/// call when the owner ticks it.
+class Ticked extends StatefulWidget {
+  const Ticked({super.key, required this.value, required this.builder});
+  final bool value;
+  final Widget Function(BuildContext context, bool shown, VoidCallback ask) builder;
+
+  @override
+  State<Ticked> createState() => _TickedState();
+}
+
+class _TickedState extends State<Ticked> {
+  bool? _asked;
+
+  @override
+  void didUpdateWidget(Ticked old) {
+    super.didUpdateWidget(old);
+    _asked = null;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _asked ?? widget.value, () => setState(() => _asked = !widget.value));
 }
 
 /// A 44 px round icon button on the raised surface, as in the page headers.
@@ -150,7 +180,12 @@ class HubBar extends StatelessWidget implements PreferredSizeWidget {
             ? null
             : DefaultTextStyle.merge(
                 style: pushed
-                    ? const TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.2)
+                    ? const TextStyle(
+                        fontFamily: display,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.2,
+                      )
                     : const TextStyle(
                         fontFamily: display,
                         fontSize: 30,
@@ -221,7 +256,8 @@ class PillTabs<T> extends StatelessWidget {
                           onChanged(v);
                         },
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
+                          duration: Motion.press,
+                          curve: Motion.out,
                           constraints: const BoxConstraints(minHeight: 44),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
@@ -253,8 +289,11 @@ class PillTabs<T> extends StatelessWidget {
 
 /// Rows grouped in one rounded card, split by thin lines.
 class GroupCard extends StatelessWidget {
-  const GroupCard({super.key, required this.children, this.indent = 16, this.color});
+  const GroupCard({super.key, required this.children, this.indent = 16, this.color, this.live = false});
   final List<Widget> children;
+
+  /// Rows come and go in view. Each then needs a key.
+  final bool live;
 
   /// Where the dividers start, so they line up with the row text after a leading circle.
   final double indent;
@@ -263,6 +302,7 @@ class GroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final line = Divider(height: 1, thickness: 0.6, indent: indent, color: p.line);
     return Material(
       color: color ?? p.surface,
       shape: RoundedRectangleBorder(
@@ -270,15 +310,19 @@ class GroupCard extends StatelessWidget {
         side: BorderSide(color: p.line),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, c) in children.indexed) ...[
-            if (i > 0) Divider(height: 1, thickness: 0.6, indent: indent, color: p.line),
-            c,
-          ],
-        ],
-      ),
+      child: live
+          ? LiveColumn(
+              children: [
+                for (final (i, c) in children.indexed)
+                  Column(key: c.key, crossAxisAlignment: CrossAxisAlignment.stretch, children: [if (i > 0) line, c]),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, c) in children.indexed) ...[if (i > 0) line, c],
+              ],
+            ),
     );
   }
 }
@@ -318,14 +362,30 @@ TextStyle numeralStyle(double size, {Color? color}) => TextStyle(
   fontFeatures: const [FontFeature.tabularFigures()],
 );
 
-/// A muted label with its rows in one rounded card below it. Pass [children] to split rows with thin lines.
+/// A muted label with its rows in one rounded card below it. Pass [children] to split rows with thin lines. An empty
+/// [title] leaves the label out.
 class GroupSection extends StatelessWidget {
-  const GroupSection({super.key, required this.title, this.child, this.children, this.trailing, this.indent = 68});
+  const GroupSection({
+    super.key,
+    required this.title,
+    this.child,
+    this.children,
+    this.trailing,
+    this.note,
+    this.indent = 68,
+    this.live = false,
+  });
   final String title;
   final Widget? child;
   final List<Widget>? children;
   final Widget? trailing;
+
+  /// A quiet line under the card that says what the rows do.
+  final String? note;
   final double indent;
+
+  /// As in [GroupCard].
+  final bool live;
 
   @override
   Widget build(BuildContext context) {
@@ -333,31 +393,29 @@ class GroupSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(4, 4, trailing == null ? 4 : 0, 8),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: trailing == null ? 0 : 44),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.muted),
+        if (title.isNotEmpty || trailing != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(4, 4, trailing == null ? 4 : 0, 8),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: trailing == null ? 0 : 44),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.muted),
+                    ),
                   ),
-                ),
-                ?trailing,
-              ],
+                  ?trailing,
+                ],
+              ),
             ),
           ),
-        ),
-        if (children != null)
-          GroupCard(indent: indent, children: children!)
-        else
-          Material(
-            color: p.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            clipBehavior: Clip.antiAlias,
-            child: child,
+        GroupCard(indent: indent, live: live, children: children ?? [?child]),
+        if (note case final n?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Text(n, style: TextStyle(fontSize: 13.5, height: 1.4, color: p.muted)),
           ),
       ],
     );

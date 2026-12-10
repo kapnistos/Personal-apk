@@ -16,7 +16,8 @@ import 'package:hub/core/edition.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/core/theme.dart';
 import 'package:hub/main.dart';
-import 'package:hub/shell/me_page.dart';
+import 'package:hub/shell/automations_page.dart';
+import 'package:hub/shell/settings_page.dart';
 
 import '../screenshots/screenshots_test.dart' show loadFonts, seed;
 
@@ -33,7 +34,15 @@ void main() {
     'savings': () => const WalletPage(initialTab: 1),
     'investing': () => const WalletPage(initialTab: 2),
     'subscriptions': () => const SubscriptionsPage(),
-    'me': () => const MePage(),
+    'settings': () => const SettingsPage(),
+    'appearance': () => const AppearancePage(),
+    'home settings': () => const HomeSettingsPage(),
+    'sync': () => const SyncPage(),
+    'privacy': () => const PrivacyPage(),
+    'units': () => const UnitsPage(),
+    'about': () => const AboutPage(),
+    'notifications': () => const NotificationsPage(),
+    'backup': () => const BackupPage(),
     'university': () => const SpacePage(spaceId: 2),
     'job': () => const SpaceLauncher(gid: 'seed-job', fallbackName: 'Job'),
     'news': () => const NewsPage(),
@@ -65,7 +74,8 @@ void main() {
               ),
             );
       await tester.pumpWidget(app);
-      for (var i = 0; i < 6; i++) {
+      // Notifications works out a week ahead, one question to the database after the other.
+      for (var i = 0; i < (e.key == 'notifications' ? 60 : 6); i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
         await tester.pump(const Duration(milliseconds: 100));
       }

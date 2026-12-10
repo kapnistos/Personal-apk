@@ -8,6 +8,7 @@ import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'broker_section.dart';
@@ -193,7 +194,7 @@ class _InvestingTabState extends State<InvestingTab> {
                   child: GroupSection(
                     title: 'Spread',
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                      padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -351,7 +352,7 @@ String formatUnits(double u) =>
     u == u.roundToDouble() ? u.toStringAsFixed(0) : u.toStringAsFixed(4).replaceFirst(RegExp(r'0+$'), '');
 
 Future<void> editHolding(BuildContext context, {Holding? holding}) {
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

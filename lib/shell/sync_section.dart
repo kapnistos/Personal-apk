@@ -1,0 +1,194 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/press.dart';
+import '../core/settings.dart';
+import '../core/sync/sync_service.dart';
+import '../core/theme.dart';
+import '../core/widgets.dart';
+
+/// Keeps devices the same through the owner's own computer: off, this is that computer, or connect to it.
+class SyncSection extends StatefulWidget {
+  const SyncSection({super.key, this.title = 'Sync'});
+  final String title;
+
+  @override
+  State<SyncSection> createState() => _SyncSectionState();
+}
+
+class _SyncSectionState extends State<SyncSection> {
+  final _url = TextEditingController();
+  final _token = TextEditingController();
+  bool _filled = false;
+  String? _error;
+  bool _busy = false;
+  bool _pendingClient = false;
+  List<String> _ips = [];
+
+  @override
+  void initState() {
+    super.initState();
+    SyncService.localAddresses().then((a) {
+      if (mounted) setState(() => _ips = a);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_filled) return;
+    _filled = true;
+    final s = context.settings;
+    _url.text = s.syncUrl;
+    if (s.syncMode == 'client') _token.text = s.syncToken;
+  }
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _token.dispose();
+    super.dispose();
+  }
+
+  Future<void> _setMode(String mode) async {
+    final s = context.settings;
+    setState(() {
+      _error = null;
+      _pendingClient = false;
+    });
+    if (mode == 'server') {
+      await s.setSync(
+        mode: 'server',
+        token: s.syncToken.isEmpty || s.syncMode != 'server' ? SyncService.newToken() : s.syncToken,
+      );
+    } else if (mode == 'off') {
+      await s.setSync(mode: 'off');
+    } else {
+      // Show the form; the current mode stays until Connect succeeds.
+      setState(() => _pendingClient = true);
+    }
+  }
+
+  Future<void> _connect() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await SyncService.test(_url.text, _token.text);
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _busy = false;
+        _error = err;
+      });
+      return;
+    }
+    await context.settings.setSync(mode: 'client', url: _url.text, token: _token.text);
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _pendingClient = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.settings;
+    final p = Palette.of(context);
+    final mode = _pendingClient ? 'client' : s.syncMode;
+    return GroupSection(
+      title: widget.title,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PillToggle<String>(
+              options: const [('off', 'Off'), ('server', 'Server'), ('client', 'Connect')],
+              value: mode,
+              onChanged: _setMode,
+            ),
+            const SizedBox(height: 12),
+            if (mode == 'off')
+              Text(
+                'Sync keeps notes, tasks, calendars and the wallet the same on all your devices, '
+                'through your own always-on laptop. Nothing goes to a cloud.',
+                style: TextStyle(color: p.muted, height: 1.45),
+              ),
+            if (mode == 'server') ...[
+              Text(
+                'Keep Ember open on this laptop. On your phone, choose "Connect" and enter:',
+                style: TextStyle(color: p.muted, height: 1.45),
+              ),
+              const SizedBox(height: 10),
+              _copyRow(context, 'Address', _ips.firstOrNull ?? 'this computer\'s IP'),
+              _copyRow(context, 'Sync key', s.syncToken),
+              if (_ips.length > 1)
+                Text('Other addresses: ${_ips.skip(1).join(', ')}', style: TextStyle(color: p.muted, fontSize: 13)),
+            ],
+            if (mode == 'client') ...[
+              TextField(
+                controller: _url,
+                decoration: const InputDecoration(hintText: 'Server address, e.g. 100.101.102.103'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _token,
+                decoration: const InputDecoration(hintText: 'Sync key'),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  FilledButton(
+                    onPressed: _busy ? null : _connect,
+                    child: Text(_busy ? 'Checking…' : (s.syncMode == 'client' && !_pendingClient ? 'Save' : 'Connect')),
+                  ),
+                  const SizedBox(width: 10),
+                  if (s.syncMode == 'client')
+                    OutlinedButton(onPressed: SyncService.instance.syncNow, child: const Text('Sync now')),
+                ],
+              ),
+            ],
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(_error!, style: TextStyle(color: p.danger)),
+              ),
+            if (s.syncMode != 'off')
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: ValueListenableBuilder<String>(
+                  valueListenable: SyncService.instance.status,
+                  builder: (context, v, _) => Text(v, style: TextStyle(color: p.muted, fontSize: 13.5)),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _copyRow(BuildContext context, String label, String value) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(label, style: TextStyle(color: p.muted)),
+          ),
+          Expanded(
+            child: SelectableText(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+          IconButton(
+            tooltip: 'Copy',
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            onPressed: () => Clipboard.setData(ClipboardData(text: value)),
+          ),
+        ],
+      ),
+    );
+  }
+}

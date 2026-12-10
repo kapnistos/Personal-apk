@@ -10,8 +10,9 @@ class SyncEngine {
 
   static int now() => DateTime.now().millisecondsSinceEpoch;
 
+  /// Runs at every start, so it only writes when the role is another one.
   Future<void> setRole(String role) =>
-      db.customStatement('UPDATE sync_state SET role = ? WHERE id = 1', [role]);
+      db.customStatement('UPDATE sync_state SET role = ? WHERE id = 1 AND role IS NOT ?', [role, role]);
 
   Future<Map<String, int>> state() async {
     final r = await db.customSelect('SELECT last_pull, last_push FROM sync_state WHERE id = 1').getSingle();
@@ -32,7 +33,7 @@ class SyncEngine {
   Future<Map<String, dynamic>> collect(int since) async {
     final tables = <String, List<Map<String, Object?>>>{};
     for (final t in syncedTables) {
-      final where = ['srv > ?', 'gid IS NOT NULL', if (syncLocalOnly[t] != null) 'NOT (${syncLocalOnly[t]})'].join(' AND ');
+      final where = ['srv > ?', 'gid IS NOT NULL', if (syncLocalOnly[t] != null) 'NOT (${syncLocalOnly[t]})', if (syncNotSent[t] != null) 'NOT (${syncNotSent[t]})'].join(' AND ');
       final rows = await db.customSelect('SELECT * FROM $t WHERE $where', variables: [Variable.withInt(since)]).get();
       if (rows.isEmpty) continue;
       final fks = syncForeignKeys[t] ?? const {};

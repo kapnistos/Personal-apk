@@ -8,8 +8,10 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/load_banner.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'rain_chart.dart';
@@ -88,7 +90,7 @@ class _WeatherPageState extends State<WeatherPage> {
               ? EmptyState(
                   icon: Icons.location_city_rounded,
                   title: 'No cities yet',
-                  message: 'Add a city to see its forecast.',
+                  message: 'Add a city to see its forecast',
                   action: FilledButton.icon(
                     onPressed: () => showCityManager(context),
                     icon: const Icon(Icons.add_rounded),
@@ -520,7 +522,7 @@ class _Details extends StatelessWidget {
 }
 
 Future<void> showCityManager(BuildContext context) {
-  return showModalBottomSheet(
+  return showSheet(
     context: context,
     isScrollControlled: true,
     builder: (_) => Hub(db: context.db, settings: context.settings, child: const _CityManager()),
@@ -641,8 +643,7 @@ class _CityManagerState extends State<_CityManager> {
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
                 child: Text(_error!, style: TextStyle(color: p.danger)),
               ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 180),
+            MakeRoom(
               child: _removed == null
                   ? const SizedBox(width: double.infinity)
                   : Padding(
@@ -786,7 +787,7 @@ class RainNowcastCardState extends State<RainNowcastCard> {
       return GroupSection(
         title: 'Rain, next hours',
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
           child: Row(
             children: [
               Expanded(
@@ -823,7 +824,7 @@ class RainNowcastCardState extends State<RainNowcastCard> {
     return GroupSection(
       title: 'Rain, next hours',
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -914,7 +915,7 @@ Future<void> useMyLocation(BuildContext context) async {
 void showLocationPicker(BuildContext context) {
   final db = context.db;
   final settings = context.settings;
-  showModalBottomSheet(
+  showSheet(
     context: context,
     showDragHandle: true,
     builder: (sheet) => Hub(
@@ -1005,7 +1006,7 @@ class WeatherSourcesCard extends StatelessWidget {
     return GroupSection(
       title: 'Where the forecast comes from',
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

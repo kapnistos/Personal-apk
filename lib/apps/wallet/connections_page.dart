@@ -14,6 +14,7 @@ import '../../core/finance/trading212.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
@@ -418,7 +419,7 @@ Future<void> linkBank(BuildContext context, FinanceSecrets secrets, {FinConnecti
   if (reconnect != null) {
     bank = BankInstitution(name: reconnect.institution, country: reconnect.country);
   } else {
-    bank = await showModalBottomSheet<BankInstitution>(
+    bank = await showSheet<BankInstitution>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -685,8 +686,8 @@ class _SyncLog extends StatelessWidget {
           title: 'Sync log',
           child: runs.isEmpty
               ? Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                  child: Text('Nothing synced yet.', style: TextStyle(color: p.muted)),
+                  padding: const EdgeInsets.all(16),
+                  child: Text('Nothing synced yet', style: TextStyle(color: p.muted)),
                 )
               : Column(
                   children: [

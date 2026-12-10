@@ -14,6 +14,7 @@ enum AiProvider {
   openai('OpenAI'),
   deepseek('DeepSeek'),
   llama('Llama'),
+  meta('Meta'),
 
   /// One key for many companies' models, through an OpenAI-style API.
   openrouter('OpenRouter');
@@ -69,6 +70,13 @@ const aiModels = [
     'llama-3.3-70b-versatile',
   ),
   AiModel(
+    'meta.ember',
+    AiProvider.meta,
+    'Muse Ember',
+    'Very fast and very cheap. Good at building apps.',
+    'muse-ember-1.1',
+  ),
+  AiModel(
     'openrouter',
     AiProvider.openrouter,
     'OpenRouter',
@@ -95,6 +103,7 @@ class AiReply {
     this.cost,
     this.model,
     this.toolsUsed = const [],
+    this.cutOff = false,
   });
   final String text;
   final int inputTokens;
@@ -109,6 +118,9 @@ class AiReply {
   /// Names of the tools the model called on the way, in order.
   final List<String> toolsUsed;
 
+  /// The answer stopped at the token limit, so there is more to come.
+  final bool cutOff;
+
   String get usage => '$inputTokens in, $outputTokens out tokens';
 
   AiReply copyWith({double? cost, String? model}) => AiReply(
@@ -118,6 +130,7 @@ class AiReply {
     cost: cost ?? this.cost,
     model: model ?? this.model,
     toolsUsed: toolsUsed,
+    cutOff: cutOff,
   );
 }
 
@@ -237,6 +250,7 @@ List<AiProvider> providersForKey(String key) {
   if (k.startsWith('sk-or-')) return const [AiProvider.openrouter];
   if (k.startsWith('sk-ant-')) return const [AiProvider.anthropic];
   if (k.startsWith('gsk_')) return const [AiProvider.llama];
+  if (k.startsWith('LLM_')) return const [AiProvider.meta];
   if (RegExp(r'^sk-(proj|svcacct|admin)-').hasMatch(k)) return const [AiProvider.openai];
   // DeepSeek keys are sk- and 32 hex digits; older OpenAI keys are longer and mixed case.
   if (RegExp(r'^sk-[0-9a-f]{32}$').hasMatch(k)) return const [AiProvider.deepseek, AiProvider.openai];
@@ -390,6 +404,17 @@ class OpenRouterModel {
   }
 }
 
+/// Another model for one request, such as a stronger one to build an app, with the owner's own key or plan.
+class AiModelChoice {
+  const AiModelChoice({this.model, this.modelId, this.planAlias, this.effort});
+  final AiModel? model;
+  final String? modelId;
+  final String? planAlias;
+
+  /// How long Meta's models think first: 'low', 'medium' or 'high'. Left alone they think as long as they can.
+  final String? effort;
+}
+
 /// Everything needed to call a model, built from settings and the keystore.
 class AiSetup {
   AiSetup(this.settings, {AiKeyStore? keys, this.httpClient}) : keys = keys ?? store;
@@ -537,24 +562,28 @@ class AiSetup {
     int maxTokens = 2048,
     List<AiTool> tools = const [],
     AiToolRunner? runTool,
+    AiModelChoice? as,
+    Duration? timeout,
   }) async {
-    final m = model;
-    if (useMastra) {
+    final m = as?.model ?? model;
+    // The agent on the computer has its own instructions, so a request that names a model goes past it.
+    if (useMastra && as == null) {
       final a = await MastraAgent.ask(settings, messages, agent: false, client: httpClient);
       return a.reply;
     }
-    if (usePlan) {
+    if (as == null ? usePlan : as.planAlias != null) {
       final r = await ClaudePlan.ask(
         settings,
         messages,
         system: AiClient.joinSystem(system, systemTail),
-        model: planAlias,
+        model: as?.planAlias ?? planAlias,
         client: httpClient,
+        timeout: timeout,
       );
-      return r.copyWith(model: modelId);
+      return r.copyWith(model: 'claude-code/${as?.planAlias ?? planAlias}');
     }
-    final id = modelIdFor(m);
-    final r = await AiClient(client).chat(
+    final id = as?.modelId ?? modelIdFor(m);
+    final r = await AiClient(client, timeout: timeout ?? const Duration(seconds: 90)).chat(
       provider: m.provider,
       apiKey: await keyFor(m.provider),
       model: id,
@@ -565,6 +594,7 @@ class AiSetup {
       maxTokens: maxTokens,
       tools: tools,
       runTool: runTool,
+      effort: as?.effort,
     );
     // Auto says which model it picked; otherwise keep the id as chosen, so totals group neatly.
     final used = id == AiSettings.defaultOpenRouterModel && r.model != null ? r.model! : id;
@@ -578,6 +608,7 @@ class AiSetup {
       cost: cost,
       model: used,
       toolsUsed: r.toolsUsed,
+      cutOff: r.cutOff,
     );
   }
 
@@ -678,6 +709,7 @@ class AiClient {
     AiProvider.llama => Uri.parse(
       '${(baseUrl ?? AiSettings.defaultLlamaUrl).trim().replaceAll(RegExp(r'/+$'), '')}/chat/completions',
     ),
+    AiProvider.meta => Uri.parse('https://api.meta.ai/v1/chat/completions'),
     AiProvider.openrouter => Uri.parse('$openRouterBase/chat/completions'),
   };
 
@@ -754,12 +786,14 @@ class AiClient {
     int maxTokens = 2048,
     List<AiTool> tools = const [],
     AiToolRunner? runTool,
+    String? effort,
   }) async {
     if (apiKey.isEmpty && !provider.keyOptional) {
       throw AiException('Add your ${provider.label} key first.');
     }
     final anthropic = provider == AiProvider.anthropic;
     final openrouter = provider == AiProvider.openrouter;
+    final meta = provider == AiProvider.meta;
     final withTools = tools.isNotEmpty && runTool != null;
     final headers = {
       'content-type': 'application/json',
@@ -811,8 +845,11 @@ class AiClient {
               // OpenRouter holds credit for the longest possible answer, so ask for no more than needed.
               if (openrouter) 'max_tokens': maxTokens,
               if (openrouter) 'usage': {'include': true},
-              if (withTools) 'tools': [for (final t in tools) t.openAi],
-              if (withTools && last) 'tool_choice': 'none',
+              if (meta) 'reasoning_effort': effort ?? 'low',
+              if (openrouter && effort != null) 'reasoning': {'effort': effort},
+              // Meta takes no "none" here, so the last round leaves the tools out.
+              if (withTools && !(meta && last)) 'tools': [for (final t in tools) t.openAi],
+              if (withTools && !meta && last) 'tool_choice': 'none',
             };
       final res = await _send(provider, () => client.post(url, headers: headers, body: jsonEncode(body)));
       final text = utf8.decode(res.bodyBytes, allowMalformed: true);
@@ -855,6 +892,7 @@ class AiClient {
           cost: cost,
           model: answeredBy,
           toolsUsed: used,
+          cutOff: reply.cutOff,
         );
       }
       final results = <(AiToolCall, String)>[];
@@ -980,6 +1018,7 @@ class AiClient {
       text.trim(),
       inputTokens: (u['input_tokens'] as num?)?.toInt() ?? 0,
       outputTokens: (u['output_tokens'] as num?)?.toInt() ?? 0,
+      cutOff: j['stop_reason'] == 'max_tokens',
     );
   }
 
@@ -1001,6 +1040,7 @@ class AiClient {
       // OpenRouter reports what the call cost, in dollars.
       cost: (u['cost'] as num?)?.toDouble(),
       model: j['model'] is String ? j['model'] as String : null,
+      cutOff: choices.isNotEmpty && (choices.first as Map)['finish_reason'] == 'length',
     );
   }
 

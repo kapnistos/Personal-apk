@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../apps/made/made_page.dart' show MadeAppsBuilder;
 import '../core/db/database.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
@@ -33,34 +34,36 @@ class _MenuEditorPageState extends State<MenuEditorPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: HubBar(title: const Text('Menu and bar')),
-      body: WatchBuilder<List<Space>>(
-        watch: context.db.watchSpaces,
-        builder: (context, snap) {
-          final s = context.settings;
-          final choices = menuChoices(s, snap.data ?? const []);
-          return ContentWidth(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PillTabs<MenuPlace>(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  options: const [(MenuPlace.side, 'Side menu'), (MenuPlace.bar, 'Bottom bar')],
-                  value: _place,
-                  onChanged: (v) => setState(() => _place = v),
-                ),
-                Expanded(
-                  child: _PlaceEditor(
-                    key: ValueKey(_place),
-                    place: _place,
-                    choices: choices,
-                    // Spaces load a moment later; until then a saved space is kept, not dropped.
-                    loaded: snap.hasData,
+      body: MadeAppsBuilder(
+        builder: (context, made) => WatchBuilder<List<Space>>(
+          watch: context.db.watchSpaces,
+          builder: (context, snap) {
+            final s = context.settings;
+            final choices = menuChoices(s, snap.data ?? const [], made: made);
+            return ContentWidth(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PillTabs<MenuPlace>(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    options: const [(MenuPlace.side, 'Side menu'), (MenuPlace.bar, 'Bottom bar')],
+                    value: _place,
+                    onChanged: (v) => setState(() => _place = v),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
+                  Expanded(
+                    child: _PlaceEditor(
+                      key: ValueKey(_place),
+                      place: _place,
+                      choices: choices,
+                      // Spaces load a moment later; until then a saved space is kept, not dropped.
+                      loaded: snap.hasData,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }

@@ -56,9 +56,13 @@ dependencies:
   crypto: ^3.0.6
   pointycastle: ^4.0.0
   app_links: ^7.2.2
+  # Runs the apps Ember makes, in a sandbox. The beta is the line that builds with current Android tools.
+  flutter_inappwebview: 6.2.0-beta.3
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
 
   # The "flutter_lints" package below contains a set of recommended lints to
@@ -85,6 +89,7 @@ flutter:
   assets:
     - assets/icon/mark.png
     - assets/demo/hub.sqlite
+    - assets/made/
 
   # Inter (SIL Open Font License) so Windows and Android look the same. The app's only family.
   fonts:

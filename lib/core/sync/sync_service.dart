@@ -6,6 +6,7 @@ import 'dart:typed_data' show BytesBuilder;
 
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:http/http.dart' as http;
 
 import '../../apps/ai/claude_code.dart';
@@ -109,10 +110,7 @@ class SyncService {
       if (req.method == 'POST' && req.uri.path == '/agent') {
         final raw = await _readCapped(req, 512 * 1024);
         final (code, body) = raw == null
-            ? (
-                HttpStatus.requestEntityTooLarge,
-                <String, Object?>{'error': 'That request is too long for the agent.'},
-              )
+            ? (HttpStatus.requestEntityTooLarge, <String, Object?>{'error': 'That request is too long for the agent.'})
             : await _agent(raw);
         res.statusCode = code;
         res.write(jsonEncode(body));
@@ -151,10 +149,7 @@ class SyncService {
       final res = await http
           .post(
             Uri.parse('http://127.0.0.1:$port/agent'),
-            headers: {
-              'content-type': 'application/json',
-              if (token.isNotEmpty) 'authorization': 'Bearer $token',
-            },
+            headers: {'content-type': 'application/json', if (token.isNotEmpty) 'authorization': 'Bearer $token'},
             body: body,
           )
           .timeout(const Duration(seconds: 110));
@@ -210,7 +205,9 @@ class SyncService {
 
   void _startClient(SyncEngine engine, String url, String token) {
     status.value = 'Waiting for first sync';
-    _timer = Timer.periodic(const Duration(minutes: 2), (_) => syncNow());
+    _timer = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (!_outOfSight) syncNow();
+    });
     _changes = engine.db
         .tableUpdates(
           TableUpdateQuery.onAllTables(engine.db.allTables.where((t) => syncedTables.contains(t.actualTableName))),
@@ -222,6 +219,15 @@ class SyncService {
     _client = (engine, url, token);
     unawaited(syncNow());
   }
+
+  /// Whether this is a phone with Ember in the background, kept running by the AirPods connection, say. Asking
+  /// the server every two minutes then only costs battery: a change here still syncs, and so does coming back.
+  static bool get _outOfSight =>
+      (Platform.isAndroid || Platform.isIOS) &&
+      switch (WidgetsBinding.instance.lifecycleState) {
+        AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached => true,
+        _ => false,
+      };
 
   (SyncEngine, String, String)? _client;
 
@@ -240,8 +246,6 @@ class SyncService {
     _running = true;
     try {
       final state = await engine.state();
-      // The first time this device meets the server, keep a copy of how it was.
-      if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
       final pushStart = SyncEngine.now();
       final changes = await engine.collect(state['lastPush']!);
       final res = await http
@@ -254,6 +258,9 @@ class SyncService {
       if (res.statusCode == 401) throw 'The server refused the sync key.';
       if (res.statusCode != 200) throw 'Server answered ${res.statusCode}.';
       final body = jsonDecode(res.body) as Map<String, dynamic>;
+      // The first time this device meets the server, keep a copy of how it was. Only once there is something to merge
+      // in: a server that can't be reached would otherwise leave a new copy at every try.
+      if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
       await engine.apply((body['changes'] as Map).cast<String, dynamic>());
       await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
       // Then the files those rows point at. A file that doesn't make it is tried again next time.

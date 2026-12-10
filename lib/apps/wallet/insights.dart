@@ -7,6 +7,7 @@ import '../../core/db/database.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'accounts_page.dart' show AccountState;
@@ -1018,7 +1019,7 @@ class RoundUpTile extends StatelessWidget {
             }
             final pick = active.length == 1
                 ? active.first
-                : await showModalBottomSheet<SavingsGoal>(
+                : await showSheet<SavingsGoal>(
                     context: context,
                     builder: (ctx) => SafeArea(
                       child: Column(

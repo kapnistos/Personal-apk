@@ -290,6 +290,7 @@ void main() {
       expect(providersForKey('sk-proj-abcDEF123'), [AiProvider.openai]);
       expect(providersForKey('sk-svcacct-abc'), [AiProvider.openai]);
       expect(providersForKey('gsk_abc123'), [AiProvider.llama]);
+      expect(providersForKey('LLM_16073_nx9'), [AiProvider.meta]);
       // DeepSeek's shape: sk- and 32 hex digits. Still checked against OpenAI if DeepSeek refuses it.
       expect(providersForKey('sk-0123456789abcdef0123456789abcdef'), [AiProvider.deepseek, AiProvider.openai]);
       expect(providersForKey('sk-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl'), [
@@ -746,8 +747,8 @@ Sure!
         // Two clear choices: the Ember agent, or your own API key.
         expect(find.text('Ember agent'), findsOneWidget);
         expect(find.text('Usage and cost'), findsOneWidget);
-        expect(find.text('Other ways'), findsOneWidget);
-        await tester.tap(find.text('My API key'));
+        expect(find.text('Your Claude plan'), findsOneWidget);
+        await tester.tap(find.text('Your own key'));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Paste'));
         for (var i = 0; i < 6; i++) {

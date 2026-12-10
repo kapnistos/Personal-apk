@@ -390,10 +390,11 @@ void main() {
         personalEdition = personal;
         await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
           await openSettings(tester);
-          expect(find.text('Claude app (my plan)'), findsOneWidget);
-          await tester.tap(find.text('Claude Code (my plan)'));
+          expect(find.text('Claude app (your plan)'), findsOneWidget);
+          await tester.tap(find.text('Claude Code (your plan)'));
           await tester.pump(const Duration(milliseconds: 300));
           expect(find.text('Test'), findsOneWidget);
+          await tester.ensureVisible(find.text('Sonnet'));
           await tester.tap(find.text('Sonnet'));
           await tester.pump(const Duration(milliseconds: 300));
           final rows = await tester.runAsync(db.readSettings);

@@ -43,7 +43,7 @@ your phone and PC to share data, one of your own computers acts as the server (s
 | --- | --- |
 | **Home** | Weather, your day (free time, tasks due, money left) and your apps on top, then widgets you arrange: tap Edit or hold any widget to resize, reshape, recolour, move or remove it. Tap your profile picture for settings. Back from any tab returns here. |
 | **Weather** | Pick any place or use your location. Buienradar for rain in the next hours (NL/BE), Open-Meteo or Google Weather for the days ahead. |
-| **Calendar** | Day, week, month and an endless agenda. Swipe between periods, several calendars, repeats, reminders, subscribed .ics calendars. |
+| **Calendar** | Day, week, month, year and an endless agenda. Drag events to move them, repeats of any kind, tasks on their day, several calendars, reminders, subscribed .ics calendars. |
 | **Lists: To-do** | Quick add in plain words ("gym friday 7pm every week !"), reminders with Done and Snooze from the notification, repeating tasks, smart groups. |
 | **Lists: Notes** | Coloured notes in a masonry grid, checklists you can tick from the preview, pinning, search. |
 | **Wallet** | Its own tab. What is left to spend this month and whether you are on track, a day-by-day strip with safe to spend today and where the month will end, recurring payments and income, bank cards with live balances, savings goals with on-track checks, an investment portfolio with live prices, year overview and CSV import/export. |

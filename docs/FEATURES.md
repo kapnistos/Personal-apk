@@ -71,9 +71,22 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 
 <img src="../screenshots/out/phone-light-calendar.png" width="220" align="right" alt="Calendar">
 
-- Day, week, month and agenda views. Swipe sideways to move through time; the agenda keeps loading as you scroll.
-- Several calendars with colours, show or hide each. Personal, Work and Study come ready.
-- Repeating events (daily, weekly, monthly, yearly, custom), all-day events, reminders.
+- Day, 3 days, week, month, year and agenda views. Swipe sideways to move through time; the agenda keeps loading as you
+  scroll. On a phone, pull the month down to see the names of its events.
+- **Hold an event to move it**, to another time or day, or hold its lower edge to make it longer. Hold an empty place and
+  drag to draw a new one. Two fingers make the hours taller. A mouse does the same without holding.
+- **Type the time in the title** ("Lunch with Sam friday 13:00-14:00") and tap the suggestion.
+- **Repeats of any kind**: every Tuesday and Thursday, every 2 weeks, the last Friday of the month, until a date or a
+  number of times. Change or delete only one date, that one and the ones after it, or all of them, with undo.
+- Tasks with a date show on their day, to tick off there.
+- Several calendars with colours, show or hide each, and a colour of its own for an event. Two alerts per event.
+  Personal, Work and Study come ready.
+- Join an online meeting or open the place on a map from the event. A new event says what else is planned at that time.
+- **Calendar settings** (Calendars → Calendar settings): first day of the week, week numbers, tasks, and the length and
+  alert of new events.
+- **Calendars on this phone** (Android): shows Google, Outlook and other calendars your phone has, and changes go both
+  ways. Repeats Ember cannot follow show as single dates to look at, and calendars you may only read stay that way. They
+  stay on this phone: your other Ember devices do not get them, and backups leave them out.
 - Subscribe to any `.ics` link (university timetable, sports fixtures, holidays). Ember refreshes it.
 
 <br clear="right">
@@ -202,7 +215,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - The AI tab is the chat: switch between **Chat** (a general assistant) and the **Ember agent** (adds expenses,
   notes, to-dos, events and shopping after you tap Add on each change). Starter suggestions, Stop while it thinks,
   copy under each answer, New chat. The model chip at the top opens **AI settings**.
-- **How it answers**: **Claude Code (my plan)**, **Claude app (my plan)** or **API key**.
+- **How it answers**: **Claude Code (your plan)**, **Claude app (your plan)** or **Your own key**.
 - **API key**: paste any key and Ember works out whose it is from how it starts (`sk-or-` OpenRouter, `sk-ant-`
   Anthropic, `sk-proj-` OpenAI, `gsk_` Groq; a plain `sk-` is tried on OpenAI, then DeepSeek), checks it and shows
   Connected or a plain error. Keys live only in the device's secure storage, never in settings, backups or sync.
@@ -211,7 +224,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   Chat, the Ember agent and the shopping price check all work through it.
 - Rate limits and server errors are retried once or twice, then shown in plain words (wrong key, no credit, model not
   available, no connection, too slow).
-- **Claude Code (my plan)** answers with your own Claude plan through Claude Code (`claude -p`) on your computer, or on
+- **Claude Code (your plan)** answers with your own Claude plan through Claude Code (`claude -p`) on your computer, or on
   the laptop running Ember in Server mode when you are on your phone, with Haiku, Sonnet or Opus. You sign in by running
   `claude` once yourself; Ember never handles the login. Setup is in `server/README.md`.
 - **The Ember agent reads all your data** through tools: calendar for any dates, recurring payments and subscriptions,
@@ -220,12 +233,67 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - **The agent can change things too**, always as a card you confirm: edit, reschedule or delete tasks and events,
   edit notes, edit recurring payments, savings deposits, the monthly budget, Job hours, space dates and habits.
   Cards show what a change replaces; deletes are red. Add all, and Undo after each change.
+- **Drawn answers**: the model can end an answer with parts the app draws itself: figures, charts (bar, line, ring),
+  progress, a table, an agenda, rows, a checklist, steps, a comparison, choices and a form. They work with every
+  provider, are saved with the chat, and only hold data: nothing in them opens or runs by itself. Items that stand for
+  your own task, event, note or app open it; a task's circle ticks it off. A choice or form is sent as your next message.
 - **Ask AI from any app**: Explain my month (Wallet menu), Plan my week (Calendar), Prioritise (To-do), Summarise
   (Notes).
 - **History**: every conversation is kept per mode. Reopen, search, rename or delete them; the empty chat lists the
   latest three.
 - **Usage**: tokens per message and per conversation, totals for today, this month and all time per model, and cost
   for OpenRouter models (from OpenRouter's reported cost or its price list). Open it from AI settings.
+
+## Connections
+
+Me > Connections, or the side menu. Everything Ember is linked to: other apps, banks and the broker, mail, the AI and
+your devices.
+
+- **Add an app**: pick one from the list (Todoist, TickTick, Notion, Linear, ClickUp, monday.com, Airtable, Jira and
+  Confluence, Dropbox, Granola, Canva, Kiwi.com, Zapier, Stripe, Vercel, Supabase, Sentry, Cloudflare Docs, Hugging
+  Face, DeepWiki), or connect any MCP server by its https link.
+- **Signing in** happens on the app's own page in the browser (OAuth with PKCE). The keys live only in the device's
+  secure storage: never in settings, backups or sync. Disconnect deletes them and tells the app to forget them too.
+- **What Ember may do** is yours to set for each thing an app offers: Allowed, Ask first or Off. Looking things up is
+  allowed at first; anything that changes or sends something becomes a card in the chat, with everything that will be
+  sent on it, and runs only after your tap. "Connected apps" under What Ember may change switches all of those off.
+- What an app answers is handed to the AI as information, marked as someone else's words and not as instructions.
+- Needs an AI key: the Claude plan has no way to reach other apps from Ember yet.
+
+## Apps Ember makes for you
+
+Describe an app and Ember writes it: a tracker, a planner, a calculator, a quiz, a small game. Ask in the chat, tap
+New app in Apps, or use the plus on Home.
+
+- **Building** takes a minute or a few. You can leave the page or Ember itself. On Android it goes on in the
+  background and a notification says when the app is ready; an iPhone pauses it until you come back. Ember tries the app
+  out of sight, presses its buttons, and repairs what fails before you see it.
+- **Changing** is asking: tap the sparkle and say what should be different. What you saved in the app stays.
+- **Its card**: an app can put a number, a small chart, a list or a picture on its card in Spaces.
+- **Earlier versions** (⋯) lists the last 15; Use puts one back.
+- **What it can use** (⋯) has a switch for each part of Ember and each website the app asked for. It asks the first time
+  it opens, and again only when a change needs something new. With both your own data and a website on, the sheet warns
+  that the app could send one to the other.
+- **Adding to Ember**: an app can suggest a task, event, note, shopping item, expense, income, habit tick, alarm or
+  timer. You see a card and it is saved only when you tap it. Apps cannot change or delete anything in Ember.
+- **When Home shows it** (⋯): pick days and hours. The app is always in Apps and, when you add it, in the side menu.
+- **Updates**: an app that shows outside information updates itself while Ember is open. Phones stop apps in the
+  background, so updates wait until you open Ember, unless a computer that syncs with it keeps Ember running.
+- **The assistant** knows your apps: "what did I lift last week?", "log squats, 60 kg", "add a rest timer to my gym log".
+
+Which model builds is your choice in AI settings → Building apps, apart from the chat: Muse Ember (the fastest, with a
+Meta or OpenRouter key), Claude Sonnet, Claude Opus, or any model on OpenRouter. Automatic takes the model you chat with,
+and on the Claude plan Sonnet (or Opus when you chat with Opus). On Windows, apps need Microsoft Edge WebView2, which Windows 11 has built in.
+
+## Apps & Spaces
+
+Two tabs: Spaces, with the apps Ember made for you and your own spaces as cards, and Apps, with everything built in.
+
+- A card shows what is inside: today's total, what is coming up, the open tasks.
+- **Pin** (hold a card) keeps it at the top. Hold and drag to put the cards in your own order.
+- A card grows into its page. On Android, swiping back shrinks the page under your finger and shows what is behind it;
+  let go and it returns to its card, or move back to the edge to stay. Other pages follow the swipe too.
+- With "Remove animations" on in the phone's settings, pages only fade.
 
 ## AirPods (Android)
 
@@ -275,7 +343,7 @@ Tap the search field on Home, or press **Ctrl+K** anywhere on a PC.
 
 <img src="../screenshots/out/phone-light-lock.png" width="240" align="right" alt="The lock screen">
 
-Me → Privacy:
+Settings → Privacy:
 
 - **App lock** (off until you turn it on): a 4 to 8 digit PIN, plus fingerprint, face or Windows Hello where the
   device has it. Choose when it locks again: right away, or after 1, 5 or 15 minutes in the background. After
@@ -290,7 +358,7 @@ Me → Privacy:
 
 ## Notifications
 
-To-do, calendar and internship reminders, plus the automations (Me → Notifications → Automations). **Quiet
+To-do, calendar and internship reminders, plus the automations (Settings → Notifications). **Quiet
 hours** (22:00 to 07:00 unless you change them) hold bill, balance, overdue and weekly alerts and calendar
 reminders until the morning, so an all-day event no longer rings at midnight. Reminders you set on a task for a
 time of your choosing, and your briefing and habit times, still come when you asked.

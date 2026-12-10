@@ -9,6 +9,8 @@ import '../apps/calendar/calendar_model.dart';
 import '../apps/calendar/calendar_page.dart';
 import '../apps/calendar/event_editor.dart';
 import '../apps/habits/habits_page.dart';
+import '../apps/made/made_model.dart' show MadeDb;
+import '../apps/made/made_page.dart' show madeMiniApps;
 import '../apps/notes/notes_page.dart';
 import '../apps/lists/lists_page.dart';
 import '../apps/spaces/space_page.dart';
@@ -20,6 +22,8 @@ import '../apps/ai/ai_chat_page.dart';
 import '../apps/registry.dart';
 import '../core/db/database.dart';
 import '../core/diagnostics.dart';
+import '../core/mini_app.dart';
+import '../core/repeat.dart';
 import '../core/reminders.dart';
 import '../core/format.dart';
 import '../core/press.dart';
@@ -28,7 +32,8 @@ import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'automations_page.dart';
 import 'customize.dart';
-import 'me_page.dart';
+import 'menu_editor_page.dart';
+import 'settings_page.dart';
 import 'privacy_page.dart';
 
 import 'package:hub/core/snack.dart';
@@ -61,14 +66,21 @@ void _pushPage(BuildContext context, Widget page) =>
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
 /// Every place Search can jump to, the ones you open most first.
-List<GoTo> goToPlaces({Diagnostics? usage}) {
+List<GoTo> goToPlaces({Diagnostics? usage, List<MiniApp> made = const []}) {
   final d = usage ?? Diagnostics.instance;
-  final apps = [for (final a in miniApps) GoTo('app:${a.id}', a.title, a.subtitle, a.icon, '', a.open, color: a.color)];
+  final apps = [
+    for (final a in [...miniApps, ...made])
+      GoTo('app:${a.id}', a.title, a.subtitle, a.icon, '', a.open, color: a.color),
+  ];
   Widget pageFor(String key) => switch (key) {
-    'automations' => const AutomationsPage(),
+    'automations' => const NotificationsPage(),
     'backup' => const BackupPage(),
+    'appearance' => const AppearancePage(),
+    'privacy' => const PrivacyPage(),
+    'sync' => const SyncPage(),
+    'tabs' => const MenuEditorPage(initial: MenuPlace.bar),
     'usage' => const DiagnosticsPage(),
-    _ => const MePage(),
+    _ => const SettingsPage(),
   };
   final pages = [
     for (final e in goToPages.entries)
@@ -304,8 +316,9 @@ class _SearchPageState extends State<SearchPage> {
             .get();
     final calsF = db.watchCalendars().first;
     final spacesF = db.watchSpaces().first;
+    final made = madeMiniApps(await db.watchMadeApps().first);
     final r = _SearchResults()
-      ..places = f == SearchFilter.all ? goToPlaces().where((g) => g.matches(text)).take(4).toList() : []
+      ..places = f == SearchFilter.all ? goToPlaces(made: made).where((g) => g.matches(text)).take(4).toList() : []
       ..notes = await notes
       ..todos = await todos
       ..events = await events
@@ -484,7 +497,7 @@ class _SearchPageState extends State<SearchPage> {
                           title: Text(e.title),
                           subtitle: Text(
                             '${DateFormat('EEE d MMM y').format(e.start)}${e.allDay ? '' : ', ${DateFormat.Hm().format(e.start)}'}'
-                            '${e.repeat != 'none' ? ' · ${repeatLabels[e.repeat]}' : ''}',
+                            '${e.repeat != 'none' ? ' · ${describeRepeat(e.repeat, e.rule)}' : ''}',
                             style: TextStyle(color: p.muted),
                           ),
                           onTap: () => _open(() => _openEvent(e)),

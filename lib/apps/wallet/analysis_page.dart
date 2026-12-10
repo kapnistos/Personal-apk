@@ -12,6 +12,7 @@ import '../../core/finance/transfers.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'accounts_page.dart' show AccountState;
@@ -253,7 +254,7 @@ class _AnalysisPageState extends State<AnalysisPage> {
       for (final kind in [EntryKind.expense, EntryKind.subscription, EntryKind.tax])
         for (final c in categoriesByKind[kind]!) c.name,
     ];
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
         child: ListView(
@@ -331,7 +332,7 @@ class _AnalysisPageState extends State<AnalysisPage> {
   }
 
   Future<void> _editRule(BuildContext context, CategoryRule? rule) async {
-    await showModalBottomSheet<void>(
+    await showSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => Hub(

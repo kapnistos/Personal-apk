@@ -8,10 +8,11 @@ import '../../core/edition.dart';
 import '../../core/mini_app.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
-import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'space_page.dart';
+import 'spaces_grid.dart';
 
 /// Spaces that come with the app; everything else is one the user made.
 /// The public build never makes a Lab space, so one there was brought in by an import and counts as the user's own.
@@ -58,68 +59,25 @@ List<MiniApp> customSpaceApps(List<Space> spaces) => [
       ),
 ];
 
-/// Every space, built-in and your own, with a button to make a new one.
+/// Every space and everything Ember made, with a button for a new one.
 class SpacesPage extends StatelessWidget {
   const SpacesPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return Scaffold(
-      appBar: HubBar(title: const Text('Spaces')),
-      floatingActionButton: aboveBar(
-        FloatingActionButton.extended(
-          onPressed: () => editSpace(context),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('New space'),
-        ),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: HubBar(title: const Text('Spaces')),
+    floatingActionButton: aboveBar(
+      FloatingActionButton(
+        tooltip: 'New app or space',
+        onPressed: () => addToSpaces(context),
+        child: const Icon(Icons.add_rounded),
       ),
-      body: WatchBuilder<List<Space>>(
-        watch: context.db.watchSpaces,
-        builder: (context, snap) {
-          final spaces = (snap.data ?? const <Space>[]).where(spaceShown).toList();
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-            children: [
-              ContentWidth(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-                  child: Text(
-                    'A space keeps dates, meetings, a plan and saved notes and links together, '
-                    'with its own calendar. Your own spaces also appear on Home.',
-                    style: TextStyle(color: p.muted, height: 1.4),
-                  ),
-                ),
-              ),
-              ContentWidth(
-                child: GroupCard(
-                  indent: 72,
-                  children: [
-                    for (final s in spaces)
-                      Press(
-                        child: ListTile(
-                          leading: AppGlyph(icon: mySpaceIcon(s.icon), color: Color(s.color), size: 40),
-                          title: Text(s.name),
-                          subtitle: Text(builtInSpaces.contains(s.name) ? 'Comes with Ember' : 'Your space'),
-                          trailing: IconButton(
-                            tooltip: 'Edit',
-                            icon: const Icon(Icons.edit_outlined),
-                            onPressed: () => editSpace(context, space: s),
-                          ),
-                          onTap: () =>
-                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => SpacePage(spaceId: s.id))),
-                        ),
-                      ),
-                    if (spaces.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No spaces yet')),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+    ),
+    body: ListView(
+      padding: EdgeInsets.fromLTRB(16, 4, 16, 96 + MediaQuery.paddingOf(context).bottom),
+      children: const [ContentWidth(maxWidth: 720, child: SpacesGrid())],
+    ),
+  );
 }
 
 /// Make a new space, or rename, recolour or delete one.
@@ -128,7 +86,7 @@ Future<void> editSpace(BuildContext context, {Space? space}) async {
   final name = TextEditingController(text: space?.name ?? '');
   var icon = space?.icon ?? 'folder';
   var color = space?.color ?? mySpaceColors.first;
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showSheet<bool>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(

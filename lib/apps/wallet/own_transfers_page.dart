@@ -6,6 +6,7 @@ import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import 'wallet_model.dart';
 
@@ -165,7 +166,7 @@ String transferReason(Entry e) => switch (e.transferMark) {
 };
 
 /// A sheet to mark or unmark one transaction.
-Future<void> showTransferMarkSheet(BuildContext context, Entry entry) => showModalBottomSheet<void>(
+Future<void> showTransferMarkSheet(BuildContext context, Entry entry) => showSheet<void>(
   context: context,
   showDragHandle: true,
   builder: (context) => SafeArea(

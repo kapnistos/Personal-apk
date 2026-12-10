@@ -350,7 +350,7 @@ void main() {
       final moved = await call('propose_edit_event', {'id': gym, 'start': '2026-11-03T19:30'});
       expect(moved['card'], contains('Reschedule event: Gym'));
       final a = tools.proposals.last;
-      expect(a.detailIn('EUR'), allOf(contains('Tue 3 Nov, 19:30'), contains('was Tue 1 Sep, 18:00, repeats weekly')));
+      expect(a.detailIn('EUR'), allOf(contains('Tue 3 Nov, 19:30'), contains('was Tue 3 Nov, 18:00, repeats every week')));
 
       await call('propose_delete_event', {'id': gym});
       final del = tools.proposals.last;

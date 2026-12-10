@@ -47,7 +47,7 @@ class _MastraAgentBoxState extends State<MastraAgentBox> {
         Text(
           'Ember\'s own agent runs on the computer that keeps your data: the one running Ember in Server mode. '
           'It reads your calendar, wallet, tasks, notes, habits and spaces there, and every change it suggests '
-          'comes back as a card you tap to add. On a phone, connect to that computer in Me → Sync first.',
+          'comes back as a card you tap to add. On a phone, connect to that computer in Settings → Sync first.',
           style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.4),
         ),
         const SizedBox(height: 10),

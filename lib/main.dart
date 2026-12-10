@@ -7,8 +7,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
 import 'apps/calendar/calendar_page.dart';
+import 'core/done_typing.dart';
 import 'core/brand.dart';
 import 'apps/calendar/feed_sync.dart';
+import 'apps/calendar/phone_calendars.dart';
 import 'apps/internships/internships_page.dart';
 import 'apps/habits/habits_page.dart';
 import 'apps/lists/lists_page.dart';
@@ -29,6 +31,10 @@ import 'core/edition.dart';
 import 'core/escape_to_close.dart';
 import 'core/theme.dart';
 import 'apps/clock/clock_page.dart';
+import 'apps/made/made_background.dart';
+import 'apps/made/made_builder.dart';
+import 'apps/made/made_page.dart';
+import 'apps/made/made_refresh.dart';
 import 'shell/shell.dart';
 
 import 'package:hub/core/snack.dart';
@@ -52,9 +58,7 @@ Future<void> main() async {
     if (!personalEdition) checkImportedApps(db).catchError((_) {}),
   ]);
   runApp(HubApp(db: db, settings: settings));
-  // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
-  settings.watchOwnTransfers();
-  // How long until something is on screen, for Me → Usage and errors.
+  // How long until something is on screen, for Settings → About → Usage and errors.
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   unawaited(firstFrame.then((_) => diag.startedIn(launch.elapsed)));
   // The rest waits until Home is on screen. If no frame comes (the app was started out of sight), it goes ahead
@@ -67,6 +71,8 @@ Future<void> main() async {
 
 /// Work that should not delay the first frame: it starts once the first frame is drawn.
 Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
+  // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
+  settings.watchOwnTransfers();
   // Reading the time zone table takes tens of milliseconds; only reminders and calendar feeds need it.
   tzdata.initializeTimeZones();
   await settings.startSync();
@@ -77,6 +83,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       SyncService.instance.syncNow();
       unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
       Reminders.instance.resync(db);
+      unawaited(PhoneCalendars.instance?.sync());
     },
     // Writes the usage counts and error log before the phone may close the app.
     onPause: () => Diagnostics.instance.flush(),
@@ -95,10 +102,18 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       }
     });
   } catch (_) {}
-  // A copy of everything, once a day, kept for two weeks (Me → Backup).
+  // A copy of everything, once a day, kept for two weeks (Settings → Backup and export).
   if (settings.raw('auto.backup') != 'off') unawaited(autoBackup(db));
   unawaited(FeedSync.instance.syncStale(db));
   Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
+  if (const PhoneCalendarStore().here) {
+    PhoneCalendars.instance = PhoneCalendars(db)..start();
+  }
+  // Apps Ember made that show outside information.
+  MadeRefresh(db, settings).start();
+  MadeBuilds.instance.onDone = announceMadeBuild;
+  MadeBackground.follow(MadeBuilds.instance);
+  unawaited(MadeBuilds.instance.resume(db, settings));
   Reminders.instance.onOpen = (payload) {
     final nav = navigatorKey.currentState;
     if (nav == null) return;
@@ -110,6 +125,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       'habit' => const HabitsPage(),
       'alarm' => const ClockPage(),
       'timer' => const ClockPage(initial: ClockView.timer),
+      'made' => MadeAppPage(uid: payload.substring(5)),
       _ => null, // "today" (briefing, weekly review) opens Home.
     };
     // Start from Home so taps on several notifications don't pile pages up.
@@ -190,6 +206,8 @@ class _HubAppState extends State<HubApp> {
     super.dispose();
   }
 
+  final _doneTyping = DoneTyping();
+
   // Screens that read a setting redraw through Hub; the app itself only cares about the theme.
   void _settingsChanged() {
     final s = widget.settings;
@@ -213,6 +231,7 @@ class _HubAppState extends State<HubApp> {
       child: MaterialApp(
         title: appName,
         navigatorKey: navigatorKey,
+        navigatorObservers: [_doneTyping],
         debugShowCheckedModeBanner: false,
         theme: _light,
         darkTheme: _dark,
@@ -220,8 +239,8 @@ class _HubAppState extends State<HubApp> {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         supportedLocales: const [Locale('en', 'GB'), Locale('en', 'US'), Locale('nl'), Locale('el')],
         locale: const Locale('en', 'GB'),
-        // Me → Appearance → Text size draws all text a step larger than the phone's own setting.
-        // Me → Privacy → App lock covers everything with the PIN screen while locked.
+        // Settings → Appearance → Text size draws all text a step larger than the phone's own setting.
+        // Settings → Privacy → App lock covers everything with the PIN screen while locked.
         // Escape closes the page on top, as its back button does.
         builder: (context, child) {
           final gated = LockGate(child: EscapeToClose(child: child!));

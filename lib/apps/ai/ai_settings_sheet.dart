@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/motion.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../made/made_model_sheet.dart';
 import 'ai_service.dart';
 import 'ai_usage.dart';
 import 'ai_usage_sheet.dart';
@@ -15,7 +18,7 @@ import 'mastra_agent_box.dart';
 /// other ways to answer.
 Future<void> showAiSettings(BuildContext context) {
   final settings = context.settings;
-  return showModalBottomSheet<void>(
+  return showSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -48,24 +51,25 @@ class AiSettingsSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text('AI settings', style: Theme.of(context).textTheme.titleLarge),
-                  const AiLabel('Which AI', top: 16),
+                  const AiLabel('Answers come from', top: 16),
                   AiCheckRow(
                     title: 'Ember agent',
                     subtitle:
-                        'Runs on your computer, next to your data. It reads everything and proposes changes you '
-                        'tap to add.',
+                        'Runs on your computer, next to your data. It reads everything and suggests changes you '
+                        'approve with a tap.',
                     selected: billing == AiSettings.mastra,
                     onTap: () => setBilling(AiSettings.mastra),
                   ),
                   AiCheckRow(
-                    title: 'My API key',
-                    subtitle: 'Paste a key from OpenRouter, Anthropic, OpenAI, DeepSeek or Groq. You pay per use.',
+                    title: 'Your own key',
+                    subtitle:
+                        'Paste a key from OpenRouter, Anthropic, OpenAI, DeepSeek, Meta or Groq. You pay as you go.',
                     selected: billing == 'api',
                     onTap: () => setBilling('api'),
                   ),
                   if (billing == AiSettings.mastra) ...[const SizedBox(height: 12), const MastraAgentBox()],
                   if (billing == 'api') ...[
-                    const AiLabel('Your key'),
+                    const AiLabel('Key'),
                     ApiKeyBox(settings: settings),
                     const AiLabel('Model'),
                     if (ai.model.provider == AiProvider.openrouter)
@@ -79,18 +83,20 @@ class AiSettingsSheet extends StatelessWidget {
                           onTap: () => settings.setRaw(AiSettings.model, m.id),
                         ),
                   ],
+                  const AiLabel('Building apps'),
+                  MadeModelRow(settings: settings),
                   const AiLabel('Usage and cost'),
                   _UsageRow(settings: settings),
-                  const AiLabel('Other ways'),
+                  const AiLabel('Your Claude plan'),
                   AiCheckRow(
-                    title: 'Claude Code (my plan)',
-                    subtitle: 'Answers in Ember on your Claude plan. No cost per question.',
+                    title: 'Claude Code (your plan)',
+                    subtitle: 'Answers in Ember using your Claude plan. No cost per question.',
                     selected: billing == AiSettings.claudeCode,
                     onTap: () => setBilling(AiSettings.claudeCode),
                   ),
                   AiCheckRow(
-                    title: 'Claude app (my plan)',
-                    subtitle: 'Opens Claude with your question. Copy the answer and come back.',
+                    title: 'Claude app (your plan)',
+                    subtitle: 'Opens Claude with your question. Copy the answer back into Ember.',
                     selected: billing == 'plan',
                     onTap: () => setBilling('plan'),
                   ),
@@ -122,7 +128,7 @@ class AiSettingsSheet extends StatelessWidget {
   }
 }
 
-/// Today's and this month's tokens and cost in one line; tap for the full usage sheet.
+/// Today's and this month's tokens and cost in one line; opens the full usage sheet.
 class _UsageRow extends StatelessWidget {
   const _UsageRow({required this.settings});
   final AppSettings settings;
@@ -285,7 +291,7 @@ class _ApiKeyBoxState extends State<ApiKeyBox> {
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: InputDecoration(
-                  hintText: provider.keyOptional ? 'Paste your API key (Ollama needs none)' : 'Paste your API key',
+                  hintText: provider.keyOptional ? 'Paste your key (Ollama needs none)' : 'Paste your key',
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -309,6 +315,7 @@ class _ApiKeyBoxState extends State<ApiKeyBox> {
               AiProvider.anthropic,
               AiProvider.openai,
               AiProvider.deepseek,
+              AiProvider.meta,
               AiProvider.llama,
             ])
               _ProviderPill(label: x.label, selected: x == provider, onTap: () => _choose(x)),
@@ -365,7 +372,8 @@ class _ProviderPill extends StatelessWidget {
         onTap: onTap,
         child: Pressable(
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
+            duration: Motion.press,
+            curve: Motion.out,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: ShapeDecoration(
               color: selected ? Color.alphaBlend(p.accent.withValues(alpha: 0.14), p.background) : Colors.transparent,
@@ -398,7 +406,7 @@ class _OpenRouterModelRow extends StatelessWidget {
       button: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => showModalBottomSheet<void>(
+        onTap: () => showSheet<void>(
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
@@ -442,8 +450,12 @@ class _OpenRouterModelRow extends StatelessWidget {
 
 /// Every model OpenRouter offers today, searchable, with a few suggestions on top.
 class OpenRouterModelSheet extends StatefulWidget {
-  const OpenRouterModelSheet({super.key, required this.settings});
+  const OpenRouterModelSheet({super.key, required this.settings, this.chosen, this.onPick});
   final AppSettings settings;
+
+  /// To pick a model for something else than the chat.
+  final String? chosen;
+  final Future<void> Function(String id)? onPick;
 
   @override
   State<OpenRouterModelSheet> createState() => _OpenRouterModelSheetState();
@@ -481,14 +493,14 @@ class _OpenRouterModelSheetState extends State<OpenRouterModelSheet> {
   }
 
   Future<void> _pick(String id) async {
-    await widget.settings.setRaw(AiSettings.openrouterModel, id);
+    await (widget.onPick?.call(id) ?? widget.settings.setRaw(AiSettings.openrouterModel, id));
     if (mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final chosen = AiSetup(widget.settings).openRouterModel;
+    final chosen = widget.chosen ?? AiSetup(widget.settings).openRouterModel;
     final all = _models ?? const <OpenRouterModel>[];
     final q = _query.trim().toLowerCase();
     final matches = q.isEmpty

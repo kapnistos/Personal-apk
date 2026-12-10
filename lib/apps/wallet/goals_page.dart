@@ -7,8 +7,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'insights.dart';
@@ -468,7 +470,7 @@ void showPurchaseGoal(BuildContext context, SavingsGoal goal) {
   final settings = context.settings;
   // Actions run on the page, so their snack bars and dialogs outlive the sheet.
   final page = context;
-  showModalBottomSheet(
+  showSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -648,7 +650,7 @@ class _GoalSheet extends StatelessWidget {
           if (moves.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text('Nothing put aside yet.', style: TextStyle(color: p.muted)),
+              child: Text('Nothing put aside yet', style: TextStyle(color: p.muted)),
             ),
           for (final m in moves)
             ListTile(
@@ -688,7 +690,7 @@ class _GoalSheet extends StatelessWidget {
   }
 }
 
-Future<void> editPurchaseGoal(BuildContext context, {SavingsGoal? goal}) => showModalBottomSheet(
+Future<void> editPurchaseGoal(BuildContext context, {SavingsGoal? goal}) => showSheet(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
@@ -902,7 +904,8 @@ class _PurchaseEditorState extends State<_PurchaseEditor> {
                         _iconPicked = true;
                       }),
                       child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
+                        duration: Motion.press,
+                        curve: Motion.out,
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(

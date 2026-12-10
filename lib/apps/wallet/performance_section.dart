@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../core/finance/returns.dart';
 import '../../core/format.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -177,7 +178,8 @@ class Segmented<T> extends StatelessWidget {
                   behavior: HitTestBehavior.opaque,
                   onTap: () => onChanged(x),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
+                    duration: Motion.press,
+                    curve: Motion.out,
                     height: 32,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(

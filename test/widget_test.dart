@@ -14,7 +14,7 @@ import 'package:hub/apps/mail/mail_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/shell/home_page.dart';
-import 'package:hub/shell/me_page.dart';
+import 'package:hub/shell/settings_page.dart';
 import 'package:hub/shell/search_page.dart';
 import 'package:hub/apps/internships/internships_page.dart';
 import 'package:hub/apps/news/news_page.dart';
@@ -42,7 +42,11 @@ void main() {
   testWidgets('home screen shows the mini-apps', (tester) async {
     await pumpWithDb(
       tester,
-      (db, s) => Hub(db: db, settings: s, child: MaterialApp(home: HomePage(onOpenTab: (_) {}))),
+      (db, s) => Hub(
+        db: db,
+        settings: s,
+        child: MaterialApp(home: HomePage(onOpenTab: (_) {})),
+      ),
       (_) async {
         for (final title in ['Weather', 'Calendar', 'Lists', 'Wallet', 'Claude']) {
           expect(find.text(title), findsWidgets);
@@ -57,40 +61,45 @@ void main() {
     addTearDown(tester.view.reset);
     await pumpWithDb(
       tester,
-      (db, s) => Hub(db: db, settings: s, child: MaterialApp(home: HomePage(onOpenTab: (_) {}))),
+      (db, s) => Hub(
+        db: db,
+        settings: s,
+        child: MaterialApp(home: HomePage(onOpenTab: (_) {})),
+      ),
       (_) async {
-      await tester.tap(find.byTooltip('Edit home'));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Edit home'), findsOneWidget);
+        await tester.tap(find.byTooltip('Edit home'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Edit home'), findsOneWidget);
 
-      // Remove the first widget, then bring it back.
-      final before = find.byTooltip('Remove').evaluate().length;
-      await tester.tap(find.byTooltip('Remove').first);
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byTooltip('Remove').evaluate().length, before - 1);
-      await tester.pump(const Duration(milliseconds: 800));
-      tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byTooltip('Remove').evaluate().length, before);
+        // Remove the first widget, then bring it back.
+        final before = find.byTooltip('Remove').evaluate().length;
+        await tester.tap(find.byTooltip('Remove').first);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byTooltip('Remove').evaluate().length, before - 1);
+        await tester.pump(const Duration(milliseconds: 800));
+        tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byTooltip('Remove').evaluate().length, before);
 
-      // The gallery shows previews; add a month view.
-      await tester.tap(find.byTooltip('Add a widget'));
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('Tap one to put it at the end of Home.'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 1));
-      await tester.scrollUntilVisible(
-        find.text('Month'),
-        300,
-        scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first,
-      );
-      await tester.ensureVisible(find.text('Month'));
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Month'));
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.byTooltip('Remove').evaluate().length, before + 1);
-      await tester.tap(find.text('Done'));
-      await tester.pump(const Duration(seconds: 5));
-    });
+        // The gallery shows previews; add a month view.
+        await tester.tap(find.byTooltip('Add a widget'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.text('Tap one to put it at the end of Home.'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.scrollUntilVisible(
+          find.text('Month'),
+          300,
+          scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first,
+        );
+        await tester.ensureVisible(find.text('Month'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Month'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byTooltip('Remove').evaluate().length, before + 1);
+        await tester.tap(find.text('Done'));
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
   });
 
   final pages = <String, Widget Function()>{
@@ -102,7 +111,7 @@ void main() {
     'claude': () => const ClaudePage(),
     'mail': () => const MailPage(),
     'mail accounts': () => const MailAccountsPage(),
-    'me': () => const MePage(),
+    'me': () => const SettingsPage(),
     'search': () => const SearchPage(),
     'internships': () => const InternshipsPage(),
     'news': () => const NewsPage(),

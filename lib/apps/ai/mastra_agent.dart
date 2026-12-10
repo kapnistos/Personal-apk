@@ -54,7 +54,7 @@ class MastraAgent {
   static bool ready(AppSettings settings) => route(settings) != null;
 
   static const setupHelp =
-      'The Ember agent runs on the computer that keeps your Ember data. Set up Me → Sync, keep Ember in Server '
+      'The Ember agent runs on the computer that keeps your Ember data. Set up Settings → Sync, keep Ember in Server '
       'mode there, and run server/agent on that computer.';
 
   /// Asks the agent, with [agent] true to let it propose changes.
@@ -95,7 +95,7 @@ class MastraAgent {
         );
       }
       if (res.statusCode == 401) {
-        throw const MastraException('The computer refused the sync key. Check it in Me → Sync.', MastraFailure.refused);
+        throw const MastraException('The computer refused the sync key. Check it in Settings → Sync.', MastraFailure.refused);
       }
       if (res.statusCode == 404) {
         throw const MastraException(

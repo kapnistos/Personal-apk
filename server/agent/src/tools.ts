@@ -29,6 +29,42 @@ export function emberTools(
 ) {
   const m = (cents: number) => money(cents, currency);
 
+  // Apps Ember made. A database from before they existed has no such tables.
+
+  const madeApps = (): Row[] => {
+    try {
+      return db.prepare('SELECT * FROM made_apps ORDER BY position').all() as Row[];
+    } catch {
+      return [];
+    }
+  };
+  const madeApp = (want: string) => {
+    const name = want.trim().toLowerCase();
+    const all = madeApps();
+    const part = all.filter((a) => str(a.name).toLowerCase().includes(name));
+    return (
+      all.find((a) => str(a.uid) === want) ??
+      all.find((a) => str(a.name).toLowerCase() === name) ??
+      (name && part.length === 1 ? part[0] : undefined)
+    );
+  };
+  /** The lists an app keeps ("sets/abc" is a record of "sets"), oldest first. */
+  const madeLists = (uid: string) => {
+    const out: Record<string, Row[]> = {};
+    for (const r of db.prepare('SELECT key, value FROM made_data WHERE app = ?').all(uid) as Row[]) {
+      const [name, id] = str(r.key).split('/');
+      if (!name || !id || name === 'local') continue;
+      try {
+        const v = JSON.parse(str(r.value));
+        if (v && typeof v === 'object' && !Array.isArray(v)) (out[name] ??= []).push(v as Row);
+      } catch {}
+    }
+    for (const rows of Object.values(out)) {
+      rows.sort((a, b) => Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0));
+    }
+    return out;
+  };
+
   // Reads
 
   const eventsIn = (from: Date, to: Date, query?: string) => {
@@ -179,6 +215,12 @@ export function emberTools(
         return `Alarm ${action.time}${action.label ? ` “${action.label}”` : ''}${action.days ? ` · ${action.days}` : ''}`;
       case 'timer':
         return `Timer ${action.minutes ?? 0} min${action.seconds ? ` ${action.seconds} s` : ''}${action.label ? ` “${action.label}”` : ''}`;
+      case 'app':
+        return `New app “${action.name}”`;
+      case 'edit_app':
+        return `Change app “${action.target}” · ${clip(str(action.change), 120)}`;
+      case 'app_record':
+        return `Add to “${action.target}”, ${action.list}: ${Object.values(action.values as Row).join(', ')}`;
       case 'event':
         return `Event “${action.title}” · ${action.start}`;
       default:
@@ -618,6 +660,49 @@ export function emberTools(
             ...(str(s.quantity) ? { quantity: str(s.quantity) } : {}),
             ...(str(s.store) ? { store: str(s.store) } : {}),
           })),
+        };
+      },
+    }),
+
+    get_apps: createTool({
+      id: 'get-apps',
+      description:
+        'The small apps the user had Ember make: name, what each does, and the lists it keeps with an example record.',
+      inputSchema: z.object({}),
+      execute: async () => ({
+        apps: madeApps().map((a) => ({
+          id: str(a.uid),
+          name: str(a.name),
+          ...(str(a.description) ? { about: str(a.description) } : {}),
+          ...(str(a.html).trim() ? {} : { state: 'not finished' }),
+          lists: Object.fromEntries(
+            Object.entries(madeLists(str(a.uid))).map(([name, rows]) => {
+              const { id: _id, createdAt: _at, ...example } = rows[rows.length - 1]!;
+              return [name, { records: rows.length, example }];
+            }),
+          ),
+        })),
+      }),
+    }),
+
+    get_app_data: createTool({
+      id: 'get-app-data',
+      description: 'The records of one list one of those apps keeps, newest first. Names come from get_apps.',
+      inputSchema: z.object({
+        app: z.string().describe('The app name or id.'),
+        list: z.string(),
+        limit: z.number().optional().describe('Default 50.'),
+      }),
+      execute: async (args) => {
+        const a = madeApp(args.app);
+        if (!a) return { error: 'No app has that name. Read get_apps for the names.' };
+        const lists = madeLists(str(a.uid));
+        const rows = lists[args.list];
+        if (!rows) return { error: `That list does not exist. Its lists: ${Object.keys(lists).join(', ')}.` };
+        return {
+          app: str(a.name),
+          total: rows.length,
+          records: [...rows].reverse().slice(0, Math.min(Math.max(args.limit ?? 50, 1), 300)),
         };
       },
     }),
@@ -1103,6 +1188,75 @@ export function emberTools(
       }),
       execute: async (args) =>
         propose({ type: 'space_date', space: args.space, title: args.title, date: args.date }),
+    }),
+
+    propose_app: createTool({
+      id: 'propose-app',
+      description:
+        'Proposes making a new app for the user: a tracker, tool, planner, quiz or game that lives in Ember. A builder ' +
+        'writes it from your description alone, which takes a few minutes after they tap Build.',
+      inputSchema: z.object({
+        name: z.string().describe('Short, at most 20 characters.'),
+        what: z
+          .string()
+          .describe(
+            'Everything the builder needs: what the app shows, what can be added, edited and deleted, how things are ' +
+              'worked out, which parts of Ember or which websites it uses, and every wish the user had.',
+          ),
+      }),
+      execute: async (args) => propose({ type: 'app', name: args.name, what: args.what }),
+    }),
+
+    propose_edit_app: createTool({
+      id: 'propose-edit-app',
+      description:
+        'Proposes changing an app Ember made: add a feature, change how it looks, fix something. What the user saved in it stays.',
+      inputSchema: z.object({
+        app: z.string().describe('The app name or id from get_apps.'),
+        change: z.string().describe('What should be different, in full.'),
+      }),
+      execute: async (args) => {
+        const a = madeApp(args.app);
+        if (!a) return { proposed: false, error: 'No app matches that name. Read get_apps for the names.' };
+        return propose({ type: 'edit_app', app: str(a.uid), target: str(a.name), change: args.change });
+      },
+    }),
+
+    propose_app_record: createTool({
+      id: 'propose-app-record',
+      description:
+        'Proposes adding one record to a list an app keeps, such as a set in a gym log. Read get_apps first and give ' +
+        'the same fields its records have.',
+      inputSchema: z.object({
+        app: z.string().describe('The app name or id from get_apps.'),
+        list: z.string().describe('The list name from get_apps.'),
+        values: z.record(z.string(), z.unknown()).describe('The fields, without id and createdAt.'),
+      }),
+      execute: async (args) => {
+        const a = madeApp(args.app);
+        if (!a) return { proposed: false, error: 'No app matches that name. Read get_apps for the names.' };
+        const rows = madeLists(str(a.uid))[args.list];
+        if (!rows) return { proposed: false, error: 'That app has no list with that name. Read get_apps.' };
+        const known = new Set(rows.flatMap((r) => Object.keys(r)));
+        const given = Object.keys(args.values);
+        const missing = [...known].filter(
+          (k) => k !== 'id' && k !== 'createdAt' && !given.includes(k) && rows.every((r) => k in r),
+        );
+        const extra = given.filter((k) => !known.has(k) || k === 'id' || k === 'createdAt');
+        if (missing.length || extra.length) {
+          return {
+            proposed: false,
+            error: `${missing.length ? `Also give ${missing.join(', ')}. ` : ''}${extra.length ? `There is no field ${extra.join(', ')}.` : ''}`.trim(),
+          };
+        }
+        return propose({
+          type: 'app_record',
+          app: str(a.uid),
+          target: str(a.name),
+          list: args.list,
+          values: args.values,
+        });
+      },
     }),
 
     propose_habit_done: createTool({

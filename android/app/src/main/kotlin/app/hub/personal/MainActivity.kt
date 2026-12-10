@@ -6,21 +6,29 @@ import io.flutter.embedding.engine.FlutterEngine
 // A FragmentActivity so the app lock can show the system fingerprint and face prompt (local_auth).
 class MainActivity : FlutterFragmentActivity() {
     private var airPods: AirPodsPlugin? = null
+    private var calendars: PhoneCalendarPlugin? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         airPods = AirPodsPlugin(this, flutterEngine)
+        calendars = PhoneCalendarPlugin(this, flutterEngine)
+        MadeBuildService.connect(this, flutterEngine)
     }
 
     override fun onDestroy() {
         airPods?.dispose()
         airPods = null
+        calendars?.dispose()
+        calendars = null
+        // The build runs in this engine, which goes with the activity.
+        if (isFinishing) MadeBuildService.show(this, null)
         super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (airPods?.onPermissionResult(requestCode, grantResults) == true) return
+        if (calendars?.onPermissionResult(requestCode) == true) return
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 }

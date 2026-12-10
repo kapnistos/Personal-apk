@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'savings_page.dart' show confirmDelete;
@@ -38,6 +39,14 @@ class AccountState {
       if (s.nextDate.isBefore(end)) dueThisMonth += s.kind.sign * s.amountCents;
       monthly += s.kind.sign * monthlyCents(s);
     }
+  }
+
+  /// The oldest entry that still counts: older ones are in the balance already, and before this month.
+  static DateTime needsFrom(Account account, {DateTime? now}) {
+    final n = now ?? DateTime.now();
+    final month = DateTime(n.year, n.month);
+    final at = account.balanceAt;
+    return at != null && at.isBefore(month) ? at : month;
   }
 
   final Account account;
@@ -106,7 +115,7 @@ class AccountsStrip extends StatelessWidget {
                         ),
                     ];
                     if (accounts.isEmpty) {
-                      return Text('Add your bank cards to see each balance here.', style: TextStyle(color: p.muted));
+                      return Text('Add your bank cards to see each balance here', style: TextStyle(color: p.muted));
                     }
                     return SizedBox(
                       height: 196,
@@ -136,7 +145,7 @@ class _AccountEntries extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<List<Entry>>(
-    stream: context.db.watchAccountEntries(account.name),
+    stream: context.db.watchAccountEntries(account.name, from: AccountState.needsFrom(account)),
     builder: (context, snap) => builder(snap.data ?? const <Entry>[]),
   );
 }
@@ -251,7 +260,7 @@ Future<void> assignRecurring(BuildContext context, Account a, List<Subscription>
     for (final s in subs)
       if (_onAccount(s.account, a)) s.id,
   };
-  final ok = await showModalBottomSheet<bool>(
+  final ok = await showSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -316,7 +325,7 @@ Future<void> setAccountBalance(BuildContext context, Account a) async {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('What your banking app shows right now.', style: TextStyle(color: Palette.of(context).muted)),
+          Text('What your banking app shows right now', style: TextStyle(color: Palette.of(context).muted)),
           const SizedBox(height: 12),
           TextField(
             controller: c,

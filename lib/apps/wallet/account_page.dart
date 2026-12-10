@@ -91,7 +91,8 @@ class AccountView {
 
   static Stream<AccountView?> watch(AppDatabase db, int id) => db
       .customSelect(
-        'SELECT 1',
+        // Streams with the same text are one stream, whatever they read from.
+        "SELECT 'account'",
         readsFrom: {
           db.accounts,
           db.entries,

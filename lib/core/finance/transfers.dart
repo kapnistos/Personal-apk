@@ -5,18 +5,33 @@ import '../format.dart';
 
 /// Lowercases, strips Greek accents/final sigma and collapses punctuation/spaces
 /// so duplicate transaction descriptions compare reliably.
+///
+/// Runs over every transaction there is, so plain English letters, nearly all of them, skip the patterns.
 String normalizeEntryDescription(String s) {
-  const from = 'άέήίόύώϊϋΐΰς';
-  const to = 'αεηιουωιυιυσ';
   final lower = s.toLowerCase();
-  final buf = StringBuffer();
-  for (final code in lower.runes) {
-    final ch = String.fromCharCode(code);
-    final idx = from.indexOf(ch);
-    buf.write(idx >= 0 ? to[idx] : ch);
+  final out = StringBuffer();
+  var gap = false;
+  for (var i = 0; i < lower.length; i++) {
+    final c = lower.codeUnitAt(i);
+    if (c > 127) {
+      final plain = lower.replaceAllMapped(_accented, (m) => _plain[_accents.indexOf(m[0]!)]);
+      return plain.replaceAll(_gaps, ' ').trim();
+    }
+    if ((c >= 0x61 && c <= 0x7a) || (c >= 0x30 && c <= 0x39)) {
+      if (gap && out.isNotEmpty) out.writeCharCode(0x20);
+      gap = false;
+      out.writeCharCode(c);
+    } else {
+      gap = true;
+    }
   }
-  return buf.toString().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ').trim();
+  return out.toString();
 }
+
+const _accents = 'άέήίόύώϊϋΐΰς';
+const _plain = 'αεηιουωιυιυσ';
+final _accented = RegExp('[$_accents]');
+final _gaps = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
 /// Result of [dedupEntries], separating unique transactions from detected duplicates.
 class DedupResult {

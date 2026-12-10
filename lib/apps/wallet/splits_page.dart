@@ -9,6 +9,7 @@ import '../../core/finance/splits_store.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
@@ -498,7 +499,7 @@ Future<void> _settleUp(BuildContext context, String personId, String name, int b
   final store = SplitsStore.of(context.db);
   final db = context.db;
   final messenger = ScaffoldMessenger.of(context);
-  final result = await showModalBottomSheet<(int, bool)>(
+  final result = await showSheet<(int, bool)>(
     context: context,
     isScrollControlled: true,
     builder: (_) => _SettleSheet(name: name, balance: balance),
@@ -615,7 +616,7 @@ Future<void> openSplitSheet(BuildContext context, {Entry? entry, SplitRecord? ex
   if (entry != null) gid = await store.entryGid(entry.id);
   if (!context.mounted) return;
   final record = existing ?? (gid == null ? null : store.book.value.forEntry(gid));
-  await showModalBottomSheet<void>(
+  await showSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (_) => SplitSheet(entry: entry, entryGid: gid, existing: record, withPerson: withPerson),

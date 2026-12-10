@@ -13,7 +13,10 @@ import 'sync/sync_schema.dart';
 
 /// Tables a backup leaves out: sync bookkeeping and caches that rebuild themselves.
 const _skipTables = {'sync_state', 'sync_tombstones', 'sqlite_sequence'};
-const _skipSettings = {'news.cache', 'ai.openrouter.models'};
+const _skipSettings = {'news.cache', 'ai.openrouter.models', ..._keys};
+
+/// Keys that open something. An export is a plain file that may end up anywhere, so they are never in it.
+const _keys = {'syncToken', 'googleWeatherKey'};
 
 const _syncSettings = {'syncMode', 'syncUrl', 'syncToken'};
 
@@ -21,6 +24,7 @@ const _syncSettings = {'syncMode', 'syncUrl', 'syncToken'};
 /// Restoring another device's backup never overwrites them here (a new, empty device still takes them).
 bool deviceSetting(String key) =>
     _syncSettings.contains(key) ||
+    _keys.contains(key) ||
     const {'themeMode', 'asked-notifications'}.contains(key) ||
     key.startsWith('shell.') ||
     key.startsWith('look.') ||
@@ -44,7 +48,9 @@ Future<Map<String, dynamic>> exportBackup(AppDatabase db, {bool withFiles = fals
   for (final t in tables) {
     final name = t.read<String>('name');
     if (_skipTables.contains(name)) continue;
-    final rows = await db.customSelect('SELECT * FROM "$name"').get();
+    // A phone's own calendars stay with that phone. Put back on another one, they would be added to it a second time.
+    final not = syncNotSent[name];
+    final rows = await db.customSelect('SELECT * FROM "$name"${not == null ? '' : ' WHERE NOT ($not)'}').get();
     out[name] = [
       for (final r in rows)
         if (name != 'settings' || !_skipSettings.contains(r.data['key'])) r.data,

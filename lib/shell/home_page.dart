@@ -8,6 +8,8 @@ import '../apps/ai/ai_chat_page.dart';
 import '../apps/calendar/calendar_model.dart';
 import '../apps/calendar/calendar_page.dart';
 import '../apps/internships/internships_page.dart';
+import '../apps/made/made_model.dart' show MadeDb;
+import '../apps/made/made_page.dart' show MadeAppsBuilder, madeMiniApps, newMadeApp;
 import '../apps/lists/lists_page.dart';
 import '../apps/news/news_page.dart';
 import '../apps/news/news_service.dart';
@@ -22,16 +24,19 @@ import '../apps/weather/weather_service.dart';
 import '../core/db/database.dart';
 import '../core/ember_mascot.dart';
 import '../core/format.dart';
+import '../core/live_column.dart';
 import '../core/reminders.dart';
 import '../core/mini_app.dart';
+import '../core/motion.dart';
 import '../core/settings.dart';
+import '../core/sheet.dart';
 import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/watch_builder.dart';
 import '../core/widgets.dart';
 import 'customize.dart';
 import 'dashboard.dart';
-import 'me_page.dart';
+import 'settings_page.dart';
 import 'search_page.dart';
 import 'shell.dart' show Shell, ShellTab, navBarLift;
 
@@ -166,10 +171,10 @@ class _HomePageState extends State<HomePage> {
           child: Center(
             child: Semantics(
               button: true,
-              label: 'Me and settings',
+              label: 'Settings',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MePage())),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage())),
                 child: Pressable(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -394,7 +399,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// Below the fold on Home: weather and apps, each toggleable in Me → Home. Holding starts arranging.
+  /// Below the fold on Home: weather and apps, each toggleable in Settings → Home. Holding starts arranging.
   Widget _hero(BuildContext context) => GestureDetector(
     onLongPress: _startEditing,
     child: SettingSelector<(bool, bool)>(
@@ -449,10 +454,7 @@ class _HomePageState extends State<HomePage> {
                           builder: (context, v) => _museStream(context, v.$1, v.$2),
                         ),
                       ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
+                    MakeRoom(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -709,8 +711,8 @@ class _QuickAsk extends StatelessWidget {
                         height: 40,
                         child: Center(
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            curve: Curves.easeOutCubic,
+                            duration: Motion.press,
+                            curve: Motion.out,
                             width: 34,
                             height: 34,
                             decoration: BoxDecoration(
@@ -955,7 +957,7 @@ Future<void> showMuseSpendingSheet(
   required int? targetCents,
   required String currency,
   required VoidCallback onOpenWallet,
-}) => showModalBottomSheet<void>(
+}) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: false,
@@ -1041,7 +1043,7 @@ Future<void> showMuseSpendingSheet(
 );
 
 /// Opens the existing Apps & Weather cleanly inside a Muse bottom sheet.
-Future<void> _showAppsSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<void> _showAppsSheet(BuildContext context) => showSheet<void>(
   context: context,
   isScrollControlled: true,
   builder: (ctx) => DraggableScrollableSheet(
@@ -1061,11 +1063,12 @@ Future<void> _showAppsSheet(BuildContext context) => showModalBottomSheet<void>(
 String _wholeMoney(int cents, String currency) =>
     hideMoneyAmounts ? '••••' : NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
 
-/// Where each app sits on Home. Your own spaces join Life; anything new lands under More.
+/// Where each app sits on Home. Your own spaces join Life, apps Ember made have their own group; anything new lands under More.
 const _appGroups = [
   ('Plan', ['calendar', 'todo', 'habits', 'weather']),
   ('Life', ['wallet', 'shopping', 'space:', 'news']),
   ('Work and chat', ['job', 'uni', 'lab', 'internships', 'spaces', 'mail', 'claude']),
+  ('Made for you', ['made:']),
 ];
 
 /// Splits the apps into Home's groups, keeping each group's own order. Empty groups are left out.
@@ -1073,7 +1076,8 @@ const _appGroups = [
 /// With [keepOrder], apps keep the order they come in within their group: the owner put them in order.
 List<(String, List<MiniApp>)> groupApps(List<MiniApp> apps, {bool keepOrder = false}) {
   int rank(List<String> ids, MiniApp a) {
-    final i = ids.indexOf(a.id.startsWith('space:') ? 'space:' : a.id);
+    // "space:12" and "made:abc" are listed by their kind.
+    final i = ids.indexOf(a.id.contains(':') ? a.id.substring(0, a.id.indexOf(':') + 1) : a.id);
     return keepOrder && i >= 0 ? 0 : i;
   }
 
@@ -1108,48 +1112,51 @@ class AppGrid extends StatelessWidget {
         final perRow = c.maxWidth >= 640 ? (c.maxWidth / 104).floor().clamp(5, 9) : 5;
         final w = c.maxWidth / perRow;
         final glyph = (w - 14).clamp(40.0, 54.0);
-        return WatchBuilder<List<Space>>(
-          watch: () => db.watchSpaces(),
-          builder: (context, sSnap) => WatchBuilder<List<Todo>>(
-            watch: () => db.watchTodos(),
-            builder: (context, tSnap) {
-              final now = DateTime.now();
-              final due = (tSnap.data ?? const <Todo>[]).where((t) => isTodayTask(t, now: now)).length;
-              final apps = [
-                for (final a in orderedApps(s, [...miniApps, ...customSpaceApps(sSnap.data ?? const [])]))
-                  if (!hidden.contains(a.id)) a,
-              ];
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (title, group) in grouped ? groupApps(apps, keepOrder: custom) : [('', apps)]) ...[
-                    if (title.isEmpty)
-                      const SizedBox(height: 18)
-                    else
-                      Padding(padding: const EdgeInsets.fromLTRB(4, 18, 4, 4), child: SectionLabel(title)),
-                    // No gap between rows: the space between circles belongs to the circles, so every tap lands.
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      children: [
-                        for (final app in group)
-                          SizedBox(
-                            width: w,
-                            child: AppCircle(
-                              icon: app.icon,
-                              color: app.color,
-                              label: app.title,
-                              size: glyph,
-                              dimmed: !app.available,
-                              badge: app.id == 'todo' ? due : 0,
-                              onTap: () => app.open(context),
+        return MadeAppsBuilder(
+          home: true,
+          builder: (context, made) => WatchBuilder<List<Space>>(
+            watch: () => db.watchSpaces(),
+            builder: (context, sSnap) => WatchBuilder<List<Todo>>(
+              watch: () => db.watchTodos(),
+              builder: (context, tSnap) {
+                final now = DateTime.now();
+                final due = (tSnap.data ?? const <Todo>[]).where((t) => isTodayTask(t, now: now)).length;
+                final apps = [
+                  for (final a in orderedApps(s, [...miniApps, ...customSpaceApps(sSnap.data ?? const []), ...made]))
+                    if (!hidden.contains(a.id)) a,
+                ];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (title, group) in grouped ? groupApps(apps, keepOrder: custom) : [('', apps)]) ...[
+                      if (title.isEmpty)
+                        const SizedBox(height: 18)
+                      else
+                        Padding(padding: const EdgeInsets.fromLTRB(4, 18, 4, 4), child: SectionLabel(title)),
+                      // No gap between rows: the space between circles belongs to the circles, so every tap lands.
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        children: [
+                          for (final app in group)
+                            SizedBox(
+                              width: w,
+                              child: AppCircle(
+                                icon: app.icon,
+                                color: app.color,
+                                label: app.title,
+                                size: glyph,
+                                dimmed: !app.available,
+                                badge: app.id == 'todo' ? due : 0,
+                                onTap: () => app.open(context),
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ],
-                ],
-              );
-            },
+                );
+              },
+            ),
           ),
         );
       },
@@ -1751,7 +1758,13 @@ class _TodayCardState extends State<TodayCard> with WidgetsBindingObserver {
                                       Navigator.of(context)
                                           .push(MaterialPageRoute(builder: (_) => const CalendarPage())),
                                 ),
-                              for (final t in todos.take(maxTodos)) TodoTile(todo: t, dense: true),
+                              LiveColumn(
+                                key: ValueKey(tSnap.hasData),
+                                children: [
+                                  for (final t in todos.take(maxTodos))
+                                    TodoTile(key: ValueKey(t.id), todo: t, dense: true),
+                                ],
+                              ),
                               if (hiddenTodos > 0)
                                 _More(
                                   '$hiddenTodos more ${hiddenTodos == 1 ? 'task' : 'tasks'}',
@@ -1940,9 +1953,11 @@ Future<void> pickVisibleApps(BuildContext context) async {
   final settings = context.settings;
   final spaces = await context.db.watchSpaces().first;
   if (!context.mounted) return;
-  final apps = orderedApps(settings, [...miniApps, ...customSpaceApps(spaces)]);
+  final made = madeMiniApps(await context.db.watchMadeApps().first);
+  if (!context.mounted) return;
+  final apps = orderedApps(settings, [...miniApps, ...customSpaceApps(spaces), ...made]);
   final hidden = hiddenApps(settings);
-  await showModalBottomSheet<void>(
+  await showSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
@@ -1980,13 +1995,26 @@ Future<void> pickVisibleApps(BuildContext context) async {
             ),
             footer: Padding(
               padding: const EdgeInsets.only(bottom: 16),
-              child: ListTile(
-                leading: const Icon(Icons.add_rounded),
-                title: const Text('Make a new space'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  editSpace(context);
-                },
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.add_rounded),
+                    title: const Text('Make a new space'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      editSpace(context);
+                    },
+                  ),
+                  if (settings.aiEnabled)
+                    ListTile(
+                      leading: const Icon(Icons.widgets_outlined),
+                      title: const Text('Make a new app'),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        newMadeApp(context);
+                      },
+                    ),
+                ],
               ),
             ),
             itemCount: apps.length,

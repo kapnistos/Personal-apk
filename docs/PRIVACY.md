@@ -15,7 +15,12 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 | Investing prices refresh | Yahoo Finance | Ticker symbols you entered |
 | News refreshes | Each enabled feed's website | A normal web request |
 | Mail | Your mail provider (or Proton Mail Bridge) | Your login, over TLS |
+| Calendars on this phone (Android, when you switch one on) | The calendar storage of your phone | What you add, change or delete in that calendar. The account it belongs to, such as Google, then syncs it as always |
+| A connected app (Connections) | That app | What the assistant looks up or, after your tap, sends there. What it answers also goes to your AI provider |
 | Sync | Your own sync server | Changed rows, with your sync key |
+| Building or changing an app | The AI you picked under Building apps | What you asked for and the app's own code; when changing, the names of the fields it saved, never their contents |
+| An app Ember made, with a website you allowed | That website | What the app asks for; with parts of Ember also switched on, the app could include what it read there |
+| An app Ember made, with AI switched on | Your AI provider, or your Claude plan | The question the app writes, at most 40 a day per app |
 | Claude buttons | The Claude app or claude.ai | The prompt shown, only when you tap |
 | Shortcuts | The app or site you tapped | Nothing from Ember |
 
@@ -27,8 +32,23 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 - Optional API keys stay in the local settings.
 - The app lock's PIN is stored salted and hashed (SHA-256) in the system's secure storage, never in backups or
   sync, so each device has its own.
-- The error log and usage counts (Me → Privacy → Usage and errors) are one small file in the app's private
+- The error log and usage counts (Settings → About → Usage and errors) are one small file in the app's private
   folder. Ember has no analytics or crash reporting service: nothing in that file is sent anywhere.
+
+## Apps Ember makes
+
+The code of these apps is written by an AI model, so Ember does not trust it. Each runs in a sandbox without network
+access, storage or a way to reach the rest of Ember. Everything goes through a small list of requests that Ember checks:
+
+- Its own data, up to 5 MB, and nobody else's.
+- The parts of Ember you switched on for it, to read only. Changing anything in Ember takes your tap on a card.
+- `https` pages on the exact websites you switched on, fetched by Ember without cookies. Redirects to other sites and
+  addresses on your home network are refused.
+
+`tool/made/sandbox_test.mjs` attacks the sandbox in Chromium and WebKit; run it after changing `assets/made`.
+`integration_test/made_web_test.dart` does the same in the web view Ember really uses. Run it on an emulator only,
+`flutter test integration_test/made_web_test.dart -d emulator-5554`: it installs over the app on the device and removes it
+afterwards.
 
 ## The public repository
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import 'chat_memory.dart';
 
@@ -18,7 +19,7 @@ Future<void> showChatActions(BuildContext context, ChatSummary c, {VoidCallback?
   final messenger = ScaffoldMessenger.of(context);
   final pinned = memory.isPinned(c.id);
   HapticFeedback.mediumImpact();
-  final choice = await showModalBottomSheet<String>(
+  final choice = await showSheet<String>(
     context: context,
     useSafeArea: true,
     builder: (ctx) {

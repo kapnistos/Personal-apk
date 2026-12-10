@@ -4,6 +4,95 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Settings you can find your way in
+- **Me is now Settings**: short groups, and a page for each subject, such as Appearance, Notifications and Privacy.
+- **Notifications** (was Automations) holds everything Ember tells you by itself, with the time on a row of its own.
+- The side menu and Apps & Spaces lost the buttons that were there twice.
+- Cards from the chat say what their button does (Build, Add, Save) and describe a new app in one sentence.
+- Fixed: the keyboard came back by itself after another page, and side-by-side cards in built apps did not line up.
+- Fixed: an export held your sync key and Google Weather key in plain text. Keys are never in it now. If you shared an
+  older export with someone, set Sync to Off and back to Server on your computer for a new key.
+
+### Answers you can see and tap
+- **The chat draws its answers** when that says more than words: key figures, bar, line and ring charts, progress to a
+  target, tables, your week, lists, steps, and two or three options side by side. A simple answer stays plain text.
+- **Your own things are live**: tap a task, event, note or app in an answer to open it, and tick a task off right there,
+  with Undo. Tasks show how they are now, also in an older chat.
+- **Answer with a tap**: a question comes with its choices, or with a small form to fill in and send.
+- Tap or drag on a chart to read a value. Copy also copies what was drawn, and hidden amounts stay hidden in it.
+- Works with every AI you can pick, your Claude plan included, and is saved with the chat.
+
+### Connections
+- **Connect your other apps to Ember**: Todoist, TickTick, Notion, Linear, Dropbox, Granola, Canva, flights with
+  Kiwi.com and more, or any app that gives you an MCP link. You sign in on the app's own page; Ember never sees the
+  password, and the key stays in this device's secure storage.
+- **Then just ask**: "what is in my Notion about the trip", "flights to Athens in March", "put this in Todoist".
+- **Ember looks things up by itself and asks before it changes anything**: a card shows exactly what will be sent.
+  For each thing an app can do you choose Allowed, Ask first or Off.
+- Connectors is now called Connections. This works when Ember runs on an AI key, not yet on your Claude plan.
+
+### Apps Ember makes for you
+- **Describe an app and Ember builds it**: a gym log, a word game, a budget view, a packing list. Ask in the chat
+  ("make me an app to track my workouts"), or tap New app in Apps. It is a real app with its own screens, data and
+  charts, and it appears on Home, in Apps, in Search and, if you like, in the side menu.
+- **Change it by asking**, go back to an earlier version at any time, and keep what you saved in it. When something in
+  it breaks, Fix it repairs it.
+- **It builds in the background** (Android): leave Ember, and a notification says when the app is ready.
+- **Pick who builds** (AI settings → Building apps): Muse Ember, the fastest, with your own Meta or OpenRouter key;
+  Claude Sonnet or Opus on your plan; or any model on OpenRouter. The chat keeps its own model.
+- Ember tries every new version out of sight first, presses its buttons and repairs what fails. A change that keeps
+  failing never replaces the version you had.
+- **It only sees what you allow**: each part of Ember and each website has its own switch. Adding a task, an event or an
+  expense from an app always shows you a card first.
+- Apps can keep outside information fresh while Ember is open, show a line of their own in the app list, and appear on
+  Home only on the days and hours you choose. They sync to your other devices.
+- The assistant can read what your apps saved and add to them ("log squats, 60 kg").
+
+### Apps & Spaces, rebuilt
+- **Spaces is a grid of cards** that show what is inside: today's total, a small chart, what is coming up, open tasks.
+- **Pin** the ones you use most, and hold and drag to put the rest in your own order.
+- A card grows into its page, and made apps load while it does.
+- **Swipe back follows your finger** (Android): the page shrinks and shows what is behind it, then returns to its card.
+- The tab bar floats, is as wide as its tabs, and the mark slides to the tab you pick.
+- Fixed: pages that only listen for changes could stop updating when another one was open, such as Net worth behind an
+  account.
+- Fixed: with the other device out of reach, every sync try left a "before first sync" copy and pushed out useful ones.
+
+### A full calendar
+- **Hold an event to move it** or its lower edge to make it longer; hold an empty place and drag to draw a new one.
+- **Repeats of any kind**: on chosen weekdays, every few weeks, the last Friday of the month, until a date or a number of
+  times. Change or delete one date, that one and the ones after it, or all, and undo it.
+- **Year view**, week numbers, weeks that start on Saturday or Sunday, and a month that pulls down to show names.
+- **Type the time in the title** and tap the suggestion. A new event says what else is planned then.
+- **Your Google, Outlook and other calendars** (Android): switch them on under Calendars → Calendars on this phone. What
+  you change in Ember changes there, and the other way round. Your phone's calendar app keeps giving the alerts.
+- Tasks with a date show on their day. Events can have their own colour, a second alert, a Join button for online
+  meetings and a map link.
+- The assistant can add such repeats, and change or cancel one date of a series.
+- Fixed: subscribed calendars put events like "first Monday of the month" on the wrong days.
+
+### A quicker Ember
+- **Saving is faster on phones**: a change takes one write to storage instead of several.
+- **Wallet opens without reading every transaction you ever had**: balances and net worth read only what they need.
+- **Ember starts with less to do**: finding transfers between your own accounts waits until the first page is there, and
+  takes less than half the time.
+- Changing a setting redraws only the tab you are looking at. The others catch up when you open them.
+- With Ember in the background, a phone no longer asks your computer for changes every two minutes. It still sends what
+  changed, and syncs as soon as you come back.
+
+### Motion
+- **Slide along the bottom bar**: the mark follows your finger, and letting go opens the tab it is on. A tap and holding
+  the bar work as before.
+- **One motion everywhere**: pages, sheets, tabs and switches use the same few curves, start at once and settle softly.
+  Pages open in about two thirds of the time, and one that is closed halfway goes back from where it is.
+- **Sheets** can be caught while they move, and a flick sends them off at the speed of your finger.
+- **Lists make room**: a new task, habit, alarm, shopping item or payment opens up, a removed one closes behind it, and
+  a ticked one shows its tick first. Notes in the grid slide to their new places.
+- A space you let go of lands at the speed of your finger, and a swipe back you change your mind about springs back.
+- Shortcuts on the keyboard (Ctrl+K, Ctrl+1 and on) switch without any animation.
+- With less motion set on your device, fades stay and movement goes.
+- The show and hide amounts button left the chat. It stays in Wallet, on the home dashboard and in Privacy.
+
 ### AirPods, without the LibrePods app (Android)
 - **AirPods** (Apps): battery of each bud and the case, which bud is in an ear, and the listening mode (Off,
   Noise cancellation, Transparency, Adaptive, with the Adaptive strength slider).

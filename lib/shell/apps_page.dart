@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
 
 import '../apps/registry.dart';
-import '../apps/spaces/my_spaces.dart';
-import '../apps/spaces/space_page.dart';
-import '../core/db/database.dart';
+import '../apps/spaces/spaces_grid.dart';
+import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
-import '../core/watch_builder.dart';
 import '../core/widgets.dart';
-import 'me_page.dart';
+import 'settings_page.dart';
 import 'search_page.dart';
+import 'shell.dart' show aboveBar;
 
-/// Muse-style Apps & Spaces launcher (all Ember mini-apps and spaces in clean monochrome cards).
+const _viewKey = 'apps.view';
+
+/// What Ember made and the owner's spaces as a grid of cards, and behind the second tab every built-in app.
 class AppsPage extends StatelessWidget {
   const AppsPage({super.key});
 
@@ -22,6 +23,8 @@ class AppsPage extends StatelessWidget {
     final tileFill = dark ? const Color(0xFF23272D) : const Color(0xFFE8EAEE);
     final bottom = MediaQuery.paddingOf(context).bottom;
     final apps = miniApps;
+    final settings = context.settings;
+    final all = settings.raw(_viewKey) == 'apps';
 
     Widget rowTile({
       required IconData icon,
@@ -77,20 +80,26 @@ class AppsPage extends StatelessWidget {
         title: const Text('Apps & Spaces'),
         actions: [
           IconButton(
-            tooltip: 'Search',
-            icon: const Icon(Icons.search_rounded),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage())),
-          ),
-          IconButton(
-            tooltip: 'Me & settings',
-            icon: const Icon(Icons.person_outline_rounded),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MePage())),
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage())),
           ),
           const SizedBox(width: 8),
         ],
       ),
+      floatingActionButton: all
+          ? null
+          : aboveBar(
+              FloatingActionButton(
+                // Another tab has one too, and only one may fly along to a new page.
+                heroTag: null,
+                tooltip: 'New app or space',
+                onPressed: () => addToSpaces(context),
+                child: const Icon(Icons.add_rounded),
+              ),
+            ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(16, 6, 16, 28 + bottom),
+        padding: EdgeInsets.fromLTRB(16, 6, 16, (all ? 28 : 96) + bottom),
         children: [
           ContentWidth(
             maxWidth: 720,
@@ -116,7 +125,7 @@ class AppsPage extends StatelessWidget {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Search everything',
+                              'Search',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 15, color: p.muted),
@@ -127,74 +136,35 @@ class AppsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 8),
-                  child: Text(
-                    'Apps',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
-                  ),
+                const SizedBox(height: 8),
+                PillTabs<bool>(
+                  options: const [(false, 'Spaces'), (true, 'Apps')],
+                  value: all,
+                  onChanged: (v) => settings.setRaw(_viewKey, v ? 'apps' : 'spaces'),
                 ),
-                Material(
-                  color: p.raised,
-                  borderRadius: BorderRadius.circular(22),
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < apps.length; i++) ...[
-                        if (i > 0) div,
-                        rowTile(
-                          icon: apps[i].icon,
-                          title: apps[i].title,
-                          subtitle: apps[i].subtitle,
-                          onTap: () => apps[i].open(context),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 22),
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 8),
-                  child: Text(
-                    'Spaces',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
-                  ),
-                ),
-                WatchBuilder<List<Space>>(
-                  watch: context.db.watchSpaces,
-                  builder: (context, snap) {
-                    final spaces = (snap.data ?? const <Space>[]).where(spaceShown).toList();
-                    return Material(
-                      color: p.raised,
-                      borderRadius: BorderRadius.circular(22),
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final s in spaces) ...[
-                            rowTile(
-                              icon: mySpaceIcon(s.icon),
-                              title: s.name,
-                              subtitle: builtInSpaces.contains(s.name) ? 'Built-in space' : 'Your space',
-                              onTap: () =>
-                                  Navigator.of(context)
-                                      .push(MaterialPageRoute(builder: (_) => SpacePage(spaceId: s.id))),
-                            ),
-                            div,
-                          ],
+                const SizedBox(height: 14),
+                if (!all)
+                  const SpacesGrid()
+                else
+                  Material(
+                    color: p.raised,
+                    borderRadius: BorderRadius.circular(22),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < apps.length; i++) ...[
+                          if (i > 0) div,
                           rowTile(
-                            icon: Icons.add_rounded,
-                            title: 'New space',
-                            subtitle: 'Group notes, plans, dates and links',
-                            onTap: () => editSpace(context),
+                            icon: apps[i].icon,
+                            title: apps[i].title,
+                            subtitle: apps[i].subtitle,
+                            onTap: () => apps[i].open(context),
                           ),
                         ],
-                      ),
-                    );
-                  },
-                ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),

@@ -9,6 +9,9 @@ import 'my_recurring.dart';
 import 'research_tables.dart';
 
 export 'research_tables.dart';
+import 'made_tables.dart';
+
+export 'made_tables.dart';
 import 'finance_tables.dart';
 
 export 'finance_tables.dart';
@@ -303,6 +306,12 @@ class Calendars extends Table {
   /// Set for read-only calendars subscribed from an .ics link.
   TextColumn get icsUrl => text().nullable()();
   DateTimeColumn get syncedAt => dateTime().nullable()();
+
+  /// Set for a calendar of this phone (Google, Outlook): which one it is. See phone_calendars.dart.
+  TextColumn get phone => text().nullable()();
+
+  /// Its events that were on the phone the last time, so one that is missing here is known to be deleted.
+  TextColumn get phoneKnown => text().nullable()();
 }
 
 class Events extends Table {
@@ -315,14 +324,41 @@ class Events extends Table {
   DateTimeColumn get end => dateTime()();
   BoolColumn get allDay => boolean().withDefault(const Constant(false))();
 
-  /// none, daily, weekly, monthly, yearly
+  /// none, daily, weekly, biweekly, monthly, yearly, or custom, which [rule] then describes.
   TextColumn get repeat => text().withDefault(const Constant('none'))();
+
+  /// An RRULE for a custom repeat; for the others only when they end (UNTIL or COUNT).
+  TextColumn get rule => text().nullable()();
+
+  /// Dates taken out of the series, because they were deleted or became an event of their own.
+  TextColumn get skips => text().nullable()();
 
   /// Minutes before start; null means no reminder.
   IntColumn get remindMinutes => integer().nullable()();
 
-  /// UID from the feed for subscribed events.
+  /// A second reminder.
+  IntColumn get remindAgain => integer().nullable()();
+
+  /// Its own colour instead of its calendar's.
+  IntColumn get color => integer().nullable()();
+
+  /// UID from the feed for subscribed events, or "phone:…" for events that are also in a calendar of this phone.
   TextColumn get uid => text().nullable()();
+
+  /// What it looked like here and on the phone when they last agreed.
+  TextColumn get phoneBase => text().nullable()();
+}
+
+/// Whether an event can only be looked at: it comes from a link, or the phone says it belongs to someone else.
+extension EventSource on Event {
+  bool get fixed => uid != null && (!uid!.startsWith('phone:') || uid!.endsWith('!'));
+}
+
+extension CalendarSource on Calendar {
+  bool get onPhone => phone != null;
+
+  /// Can only be looked at: subscribed by a link, or one like holidays on the phone.
+  bool get fixed => icsUrl != null || (phone?.contains('"write":false') ?? false);
 }
 
 class Budgets extends Table {
@@ -396,13 +432,16 @@ class Settings extends Table {
     PortfolioSnapshots,
     FxRates,
     SyncRuns,
+    MadeApps,
+    MadeVersions,
+    MadeData,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? openDefaultDb('hub'));
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -440,7 +479,13 @@ class AppDatabase extends _$AppDatabase {
       if (from < 4) {
         await _installSync(
           only: syncedTables
-              .where((t) => !spaceTables.contains(t) && !researchTables.contains(t) && !financeTables.contains(t))
+              .where(
+                (t) =>
+                    !spaceTables.contains(t) &&
+                    !researchTables.contains(t) &&
+                    !financeTables.contains(t) &&
+                    !madeTables.contains(t),
+              )
               .toList(),
         );
       }
@@ -519,8 +564,16 @@ class AppDatabase extends _$AppDatabase {
           await customStatement(sql);
         }
       }
-      if (from < 10) await _ensureResearch(m);
+      if (from < 10) await _ensureTables(m, [researchItems, researchMeta]);
       if (from < 11) await _addMissingColumns(m, entries, [entries.transferMark]);
+      if (from < 12) await _ensureTables(m, [madeApps, madeVersions, madeData]);
+      if (from < 13) {
+        await _addMissingColumns(m, events, [events.rule, events.skips, events.remindAgain, events.color]);
+      }
+      if (from < 14) {
+        await _addMissingColumns(m, calendars, [calendars.phone, calendars.phoneKnown]);
+        await _addMissingColumns(m, events, [events.phoneBase]);
+      }
     },
     beforeOpen: (details) async {
       // Sync triggers assume this stays off (it is SQLite's default).
@@ -528,15 +581,15 @@ class AppDatabase extends _$AppDatabase {
     },
   );
 
-  /// Research tables (schema 10). Safe to run twice, so it works whichever
+  /// Adds synced tables (research in schema 10, made apps in 12). Safe to run twice, so it works whichever
   /// order this and other schema steps were merged in.
-  Future<void> _ensureResearch(Migrator m) async {
+  Future<void> _ensureTables(Migrator m, List<TableInfo> tables) async {
     final have = {
       for (final r in await customSelect("SELECT name FROM sqlite_master WHERE type = 'table'").get())
         r.read<String>('name'),
     };
     final added = <String>[];
-    for (final TableInfo t in [researchItems, researchMeta]) {
+    for (final t in tables) {
       if (have.contains(t.actualTableName)) continue;
       await m.createTable(t);
       added.add(t.actualTableName);
@@ -741,6 +794,16 @@ class AppDatabase extends _$AppDatabase {
 
   // To-do
 
+  /// Open tasks due in [from, to).
+  Stream<List<Todo>> watchTodosDue(DateTime from, DateTime to) =>
+      (select(todos)
+            ..where((t) => t.done.equals(false) & t.due.isBiggerOrEqualValue(from) & t.due.isSmallerThanValue(to))
+            ..orderBy([
+              (t) => OrderingTerm(expression: t.remindAt, nulls: NullsOrder.last),
+              (t) => OrderingTerm.asc(t.id),
+            ]))
+          .watch();
+
   Stream<List<Todo>> watchTodos() =>
       (select(todos)..orderBy([
             (t) => OrderingTerm.asc(t.done),
@@ -871,6 +934,9 @@ class AppDatabase extends _$AppDatabase {
             ..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)]))
           .watch();
 
+  Future<List<Entry>> entriesFrom(DateTime from) =>
+      (select(entries)..where((e) => e.date.isBiggerOrEqualValue(from))).get();
+
   Future<int> addEntry(EntriesCompanion entry) => into(entries).insert(entry);
 
   Future<void> updateEntry(Entry entry) => update(entries).replace(entry);
@@ -945,7 +1011,9 @@ class AppDatabase extends _$AppDatabase {
 
   // Calendar
 
-  Stream<List<Calendar>> watchCalendars() => (select(calendars)..orderBy([(c) => OrderingTerm.asc(c.id)])).watch();
+  Selectable<Calendar> allCalendars() => select(calendars)..orderBy([(c) => OrderingTerm.asc(c.id)]);
+
+  Stream<List<Calendar>> watchCalendars() => allCalendars().watch();
 
   Future<int> saveCalendar(CalendarsCompanion c) => into(calendars).insertOnConflictUpdate(c);
 
@@ -955,11 +1023,10 @@ class AppDatabase extends _$AppDatabase {
   /// the id every install shares, so an event can always be saved and devices merge it. Events that were left
   /// pointing at a calendar that no longer exists move into it, so they show again instead of staying hidden.
   Future<Calendar> ownCalendar([int? preferred]) async {
-    Future<List<Calendar>> own() =>
-        (select(calendars)
-              ..where((c) => c.icsUrl.isNull())
-              ..orderBy([(c) => OrderingTerm.asc(c.id)]))
-            .get();
+    Future<List<Calendar>> own() async => [
+      for (final c in await allCalendars().get())
+        if (!c.fixed) c,
+    ];
     var list = await own();
     if (list.isEmpty) {
       // Plain steps rather than one transaction: each one is safe to run again if the app stops halfway.
@@ -994,14 +1061,16 @@ class AppDatabase extends _$AppDatabase {
 
   /// Events of visible calendars that could touch [from, to), including
   /// repeating events; expand them with [expandEvents].
-  Stream<List<Event>> watchEventsBetween(DateTime from, DateTime to) {
+  Stream<List<Event>> watchEventsBetween(DateTime from, DateTime to) => eventsBetween(from, to).watch();
+
+  Selectable<Event> eventsBetween(DateTime from, DateTime to) {
     final q = select(events).join([innerJoin(calendars, calendars.id.equalsExp(events.calendarId))])
       ..where(
         calendars.visible.equals(true) &
             events.start.isSmallerThanValue(to) &
             (events.end.isBiggerOrEqualValue(from) | events.repeat.equals('none').not()),
       );
-    return q.map((r) => r.readTable(events)).watch();
+    return q.map((r) => r.readTable(events));
   }
 
   /// Replaces all events of a subscribed calendar with a fresh copy of its feed.
@@ -1015,12 +1084,42 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Calendar>> feedCalendars() => (select(calendars)..where((c) => c.icsUrl.isNotNull())).get();
 
+  Future<void> updateCalendar(Calendar c) => update(calendars).replace(c);
+
+  Future<List<Event>> eventsOf(int calendarId) => (select(events)..where((e) => e.calendarId.equals(calendarId))).get();
+
+  Future<Event?> eventById(int id) => (select(events)..where((e) => e.id.equals(id))).getSingleOrNull();
+
+  /// Every event that is also on the phone.
+  Future<List<Event>> phoneEvents() => (select(events)..where((e) => e.uid.like('phone:%'))).get();
+
   /// Events that ring, leaving out any whose calendar is gone (it would ring for an event you can't see).
+  /// For a calendar of this phone the phone rings itself; only the alerts it does not know are left to Ember.
   Future<List<Event>> eventsWithReminders() {
     final q = select(events).join([innerJoin(calendars, calendars.id.equalsExp(events.calendarId))])
-      ..where(events.remindMinutes.isNotNull());
-    return q.map((r) => r.readTable(events)).get();
+      ..where(
+        (events.remindMinutes.isNotNull() | events.remindAgain.isNotNull()) &
+            (calendars.phone.isNull() |
+                events.remindMinutes.isSmallerThanValue(0) |
+                events.remindAgain.isSmallerThanValue(0)),
+      );
+    int? own(int? minutes) => minutes != null && minutes < 0 ? minutes : null;
+    return q.map((r) {
+      final e = r.readTable(events);
+      return r.readTable(calendars).onPhone
+          ? e.copyWith(remindMinutes: Value(own(e.remindMinutes)), remindAgain: Value(own(e.remindAgain)))
+          : e;
+    }).get();
   }
+
+  /// Saves [e], but not where it came from: an Undo writes an older copy back, which knows less about the phone than
+  /// the stored one.
+  Future<void> updateEvent(Event e) => (update(events)..where((x) => x.id.equals(e.id))).write(
+    e.toCompanion(false).copyWith(uid: const Value.absent(), phoneBase: const Value.absent()),
+  );
+
+  /// Everything, for phone_calendars.dart.
+  Future<void> replaceEvent(Event e) => update(events).replace(e);
 
   Future<int> saveEvent(EventsCompanion e) => into(events).insertOnConflictUpdate(e);
 
@@ -1033,7 +1132,9 @@ class AppDatabase extends _$AppDatabase {
 
   // Spaces
 
-  Stream<List<Space>> watchSpaces() => (select(spaces)..orderBy([(s) => OrderingTerm.asc(s.position)])).watch();
+  Selectable<Space> allSpaces() => select(spaces)..orderBy([(s) => OrderingTerm.asc(s.position)]);
+
+  Stream<List<Space>> watchSpaces() => allSpaces().watch();
 
   Future<int> saveSpace(SpacesCompanion s) => into(spaces).insertOnConflictUpdate(s);
 
@@ -1043,11 +1144,11 @@ class AppDatabase extends _$AppDatabase {
     await (delete(spaces)..where((s) => s.id.equals(id))).go();
   });
 
-  Stream<List<SpaceItem>> watchSpaceItems(int spaceId) =>
-      (select(spaceItems)
-            ..where((i) => i.spaceId.equals(spaceId))
-            ..orderBy([(i) => OrderingTerm.desc(i.pinned), (i) => OrderingTerm.desc(i.updatedAt)]))
-          .watch();
+  Stream<List<SpaceItem>> watchSpaceItems(int spaceId) => itemsOfSpace(spaceId).watch();
+
+  Selectable<SpaceItem> itemsOfSpace(int spaceId) => select(spaceItems)
+    ..where((i) => i.spaceId.equals(spaceId))
+    ..orderBy([(i) => OrderingTerm.desc(i.pinned), (i) => OrderingTerm.desc(i.updatedAt)]);
 
   Future<int> saveSpaceItem(SpaceItemsCompanion i) =>
       into(spaceItems).insertOnConflictUpdate(i.copyWith(updatedAt: Value(DateTime.now())));
@@ -1056,15 +1157,15 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> restoreSpaceItem(SpaceItem i) => into(spaceItems).insert(i, mode: InsertMode.insertOrReplace);
 
-  Stream<List<Todo>> watchSpaceTodos(int spaceId) =>
-      (select(todos)
-            ..where((t) => t.spaceId.equals(spaceId))
-            ..orderBy([
-              (t) => OrderingTerm.asc(t.done),
-              (t) => OrderingTerm(expression: t.due, nulls: NullsOrder.last),
-              (t) => OrderingTerm.desc(t.createdAt),
-            ]))
-          .watch();
+  Stream<List<Todo>> watchSpaceTodos(int spaceId) => todosOfSpace(spaceId).watch();
+
+  Selectable<Todo> todosOfSpace(int spaceId) => select(todos)
+    ..where((t) => t.spaceId.equals(spaceId))
+    ..orderBy([
+      (t) => OrderingTerm.asc(t.done),
+      (t) => OrderingTerm(expression: t.due, nulls: NullsOrder.last),
+      (t) => OrderingTerm.desc(t.createdAt),
+    ]);
 
   // Internships
 
@@ -1194,10 +1295,13 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setAccountBalance(int id, int cents, {DateTime? at}) => (update(accounts)..where((a) => a.id.equals(id)))
       .write(AccountsCompanion(balanceCents: Value(cents), balanceAt: Value(at ?? DateTime.now())));
 
-  /// Every entry booked to [name], newest first.
-  Stream<List<Entry>> watchAccountEntries(String name) =>
+  /// Every entry booked to [name], newest first, or only those from [from] on.
+  Stream<List<Entry>> watchAccountEntries(String name, {DateTime? from}) =>
       (select(entries)
-            ..where((e) => e.account.lower().equals(name.toLowerCase()))
+            ..where((e) {
+              final mine = e.account.lower().equals(name.toLowerCase());
+              return from == null ? mine : mine & e.date.isBiggerOrEqualValue(from);
+            })
             ..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)]))
           .watch();
 

@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/live_column.dart';
 import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../ai/ai_service.dart';
@@ -266,7 +268,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     final name = TextEditingController(text: item.name);
     final qty = TextEditingController(text: item.quantity);
     var store = item.store;
-    final result = await showModalBottomSheet<String>(
+    final result = await showSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -400,7 +402,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'sort', child: Text('Sort by cheapest shop')),
-                  PopupMenuItem(value: 'claude', child: Text('Check the best prices')),
+                  PopupMenuItem(value: 'claude', child: Text('Check prices')),
                   PopupMenuItem(value: 'paste', child: Text("Use Claude's answer")),
                   PopupMenuItem(value: 'copy', child: Text('Copy list')),
                   PopupMenuItem(value: 'clear', child: Text('Clear bought items')),
@@ -481,89 +483,105 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                     onRetry: _checking ? null : () => _bestPrices(_items, askAi: false),
                     padding: const EdgeInsets.only(top: 4, bottom: 4),
                   ),
-                if (items.isEmpty)
-                  const EmptyState(
-                    icon: Icons.shopping_basket_outlined,
-                    title: 'Nothing to buy',
-                    message:
-                        'Type everything in one go, separated by commas. Ember puts each item under the shop '
-                        'where it is usually cheapest, and you can ask Claude to check.',
-                  ),
-                for (final k in keys)
-                  ContentWidth(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-                            child: Row(
-                              children: [
-                                if (_byShop)
-                                  CircleAvatar(radius: 6, backgroundColor: storeColor(k))
-                                else
-                                  Icon(categoryIcon(k), size: 18, color: p.muted),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    k,
-                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.muted),
-                                  ),
-                                ),
-                                Text(
-                                  '${groups[k]!.length}',
-                                  style: TextStyle(color: p.muted, fontWeight: FontWeight.w600),
-                                ),
-                              ],
-                            ),
-                          ),
-                          GroupCard(
-                            indent: 64,
+                // Made anew when the sorting changes: rows then move between groups, and sliding them all says nothing.
+                LiveColumn(
+                  key: ValueKey((_byShop, snap.hasData)),
+                  children: [
+                    if (items.isEmpty)
+                      const EmptyState(
+                        key: ValueKey('empty'),
+                        icon: Icons.shopping_basket_outlined,
+                        title: 'Nothing to buy',
+                        message:
+                            'Type everything in one go, separated by commas. Ember puts each item under the shop '
+                            'where it is usually cheapest, and you can ask Claude to check.',
+                      ),
+                    for (final k in keys)
+                      ContentWidth(
+                        key: ValueKey('group $k'),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              for (final i in groups[k]!) _ItemTile(item: i, byShop: _byShop, onEdit: () => _edit(i)),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                                child: Row(
+                                  children: [
+                                    if (_byShop)
+                                      CircleAvatar(radius: 6, backgroundColor: storeColor(k))
+                                    else
+                                      Icon(categoryIcon(k), size: 18, color: p.muted),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        k,
+                                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.muted),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${groups[k]!.length}',
+                                      style: TextStyle(color: p.muted, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              GroupCard(
+                                indent: 64,
+                                live: true,
+                                children: [
+                                  for (final i in groups[k]!)
+                                    _ItemTile(key: ValueKey(i.id), item: i, byShop: _byShop, onEdit: () => _edit(i)),
+                                ],
+                              ),
                             ],
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
-                // Both sources ask for a visible credit wherever their prices show.
-                ...() {
-                  final saved = savedOffers(context.settings);
-                  final shown = [
-                    for (final i in open)
-                      if (saved[i.name.trim().toLowerCase()] case final o? when o.store == i.store && !_ended(o)) o,
-                  ];
-                  return [
-                    for (final (on, label, site) in [
-                      (true, PrijsProfeet.credit, PrijsProfeet.site),
-                      (false, ShelfPrices.credit, ShelfPrices.site),
-                    ])
-                      if (shown.any((o) => o.onOffer == on))
-                        ContentWidth(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton(
-                              onPressed: () => launchUrl(Uri.parse(site), mode: LaunchMode.externalApplication),
-                              child: Text(label, style: TextStyle(color: p.muted, fontSize: 13)),
+                    // Both sources ask for a visible credit wherever their prices show.
+                    ...() {
+                      final saved = savedOffers(context.settings);
+                      final shown = [
+                        for (final i in open)
+                          if (saved[i.name.trim().toLowerCase()] case final o? when o.store == i.store && !_ended(o)) o,
+                      ];
+                      return [
+                        for (final (on, label, site) in [
+                          (true, PrijsProfeet.credit, PrijsProfeet.site),
+                          (false, ShelfPrices.credit, ShelfPrices.site),
+                        ])
+                          if (shown.any((o) => o.onOffer == on))
+                            ContentWidth(
+                              key: ValueKey(site),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton(
+                                  onPressed: () => launchUrl(Uri.parse(site), mode: LaunchMode.externalApplication),
+                                  child: Text(label, style: TextStyle(color: p.muted, fontSize: 13)),
+                                ),
+                              ),
                             ),
+                      ];
+                    }(),
+                    if (bought.isNotEmpty)
+                      ContentWidth(
+                        key: const ValueKey('bought'),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: GroupSection(
+                            title: 'In the basket · ${bought.length}',
+                            trailing: TextButton(onPressed: db.clearBoughtShopping, child: const Text('Clear')),
+                            indent: 64,
+                            live: true,
+                            children: [
+                              for (final i in bought)
+                                _ItemTile(key: ValueKey(i.id), item: i, byShop: _byShop, onEdit: () => _edit(i)),
+                            ],
                           ),
                         ),
-                  ];
-                }(),
-                if (bought.isNotEmpty)
-                  ContentWidth(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 16),
-                      child: GroupSection(
-                        title: 'In the basket · ${bought.length}',
-                        trailing: TextButton(onPressed: db.clearBoughtShopping, child: const Text('Clear')),
-                        indent: 64,
-                        children: [for (final i in bought) _ItemTile(item: i, byShop: _byShop, onEdit: () => _edit(i))],
                       ),
-                    ),
-                  ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -576,7 +594,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
 bool _ended(Offer o) => o.until != null && dateOnly(o.until!).isBefore(dateOnly(DateTime.now()));
 
 class _ItemTile extends StatelessWidget {
-  const _ItemTile({required this.item, required this.byShop, required this.onEdit});
+  const _ItemTile({super.key, required this.item, required this.byShop, required this.onEdit});
   final ShoppingItem item;
   final bool byShop;
   final VoidCallback onEdit;
@@ -601,43 +619,50 @@ class _ItemTile extends StatelessWidget {
         await db.deleteShoppingItem(item.id);
         if (context.mounted) showUndo(context, '${item.name} removed', () => db.restoreShoppingItem(item));
       },
-      child: Press(
-        child: ListTile(
-          dense: true,
-          leading: Checkbox(
-            shape: const CircleBorder(),
-            value: item.done,
-            onChanged: (v) {
-              HapticFeedback.selectionClick();
-              db.updateShoppingItem(item.id, done: v ?? false);
-            },
-          ),
-          title: Text(
-            item.name,
-            style: TextStyle(
-              fontSize: 15.5,
-              decoration: item.done ? TextDecoration.lineThrough : null,
-              color: item.done ? p.muted : null,
+      child: Ticked(
+        value: item.done,
+        builder: (context, done, ask) => Press(
+          child: ListTile(
+            dense: true,
+            leading: Checkbox(
+              shape: const CircleBorder(),
+              value: done,
+              onChanged: (v) {
+                HapticFeedback.selectionClick();
+                ask();
+                db.updateShoppingItem(item.id, done: v ?? false);
+              },
             ),
+            title: Text(
+              item.name,
+              style: TextStyle(
+                fontSize: 15.5,
+                decoration: done ? TextDecoration.lineThrough : null,
+                color: done ? p.muted : null,
+              ),
+            ),
+            subtitle: Text(
+              [
+                if (offer != null) offer.describe(context.settings.currency),
+                // The product it was matched to, so a wrong match is easy to spot.
+                if (offer != null && offer.product.isNotEmpty) offer.product,
+                if (item.quantity.isNotEmpty) item.quantity,
+                if (byShop && item.category.isNotEmpty && item.category != otherCategory) item.category,
+                if (!byShop && item.store.isNotEmpty) item.store,
+              ].join(' · '),
+              style: TextStyle(color: p.muted, fontSize: 13),
+            ),
+            trailing: IconButton(
+              tooltip: 'Change',
+              icon: Icon(Icons.storefront_outlined, color: p.muted, size: 20),
+              onPressed: onEdit,
+            ),
+            onTap: () {
+              ask();
+              db.updateShoppingItem(item.id, done: !item.done);
+            },
+            onLongPress: onEdit,
           ),
-          subtitle: Text(
-            [
-              if (offer != null) offer.describe(context.settings.currency),
-              // The product it was matched to, so a wrong match is easy to spot.
-              if (offer != null && offer.product.isNotEmpty) offer.product,
-              if (item.quantity.isNotEmpty) item.quantity,
-              if (byShop && item.category.isNotEmpty && item.category != otherCategory) item.category,
-              if (!byShop && item.store.isNotEmpty) item.store,
-            ].join(' · '),
-            style: TextStyle(color: p.muted, fontSize: 13),
-          ),
-          trailing: IconButton(
-            tooltip: 'Change',
-            icon: Icon(Icons.storefront_outlined, color: p.muted, size: 20),
-            onPressed: onEdit,
-          ),
-          onTap: () => db.updateShoppingItem(item.id, done: !item.done),
-          onLongPress: onEdit,
         ),
       ),
     );

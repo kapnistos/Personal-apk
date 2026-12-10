@@ -9,6 +9,7 @@ import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../calendar/calendar_model.dart' show Occurrence, expand;
 import '../wallet/wallet_model.dart';
+import 'ai_blocks.dart';
 
 /// One saved line of a conversation. API keys never pass through here.
 class SavedTurn {
@@ -256,9 +257,22 @@ class ChatMemory {
   static String newId(DateTime at) =>
       '${at.microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 20).toRadixString(36)}';
 
+  // The last list read and the text it came from: the open chat looks its own line up at every redraw.
+  static String _indexText = '';
+  static List<Map<String, dynamic>> _indexRows = const [];
+
+  /// The saved lines, as a list of the caller's own. The lines themselves are never changed, only replaced.
   List<Map<String, dynamic>> _index() {
     final s = settings.raw(indexKey);
     if (s == null || s.isEmpty) return [];
+    if (!identical(s, _indexText)) {
+      _indexRows = _readIndex(s);
+      _indexText = s;
+    }
+    return [..._indexRows];
+  }
+
+  static List<Map<String, dynamic>> _readIndex(String s) {
     try {
       final j = jsonDecode(s);
       return j is List
@@ -266,9 +280,9 @@ class ChatMemory {
               for (final x in j)
                 if (x is Map && x['id'] is String) x.cast<String, dynamic>(),
             ]
-          : [];
+          : const [];
     } catch (_) {
-      return [];
+      return const [];
     }
   }
 
@@ -416,7 +430,10 @@ class ChatMemory {
     for (final t in c.turns) {
       if (t.role == 'note') continue;
       b.writeln(t.role == 'user' ? 'You:' : 'Ember:');
-      b.writeln(t.text.trim());
+      if (t.text.trim().isNotEmpty) b.writeln(t.text.trim());
+      for (final x in t.blocks) {
+        if (AgentBlock.fromJson(x) case final drawn?) b.writeln(drawn.asText());
+      }
       b.writeln();
     }
     return b.toString().trim();
@@ -434,7 +451,13 @@ class ChatMemory {
 
 /// Ready-made questions shown on an empty chat.
 const chatSuggestions = ['Plan my day', 'What did I spend this week?', 'Summarise my notes'];
-const agentSuggestions = ['What\'s on the next few days?', 'My subscriptions', '12 euro lunch', 'Buy milk and eggs'];
+const agentSuggestions = [
+  'What\'s on the next few days?',
+  'My subscriptions',
+  'Make me an app to track my workouts',
+  '12 euro lunch',
+  'Buy milk and eggs',
+];
 
 /// A compact picture of today from your own data, for the model to answer with.
 Future<String> hubContext(AppDatabase db, {DateTime? now, String currency = 'EUR'}) async {

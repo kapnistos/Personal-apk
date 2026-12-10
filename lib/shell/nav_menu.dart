@@ -6,17 +6,20 @@ import 'package:flutter/services.dart';
 import '../apps/ai/ai_chat_page.dart' show HomeChat;
 import '../apps/ai/chat_actions.dart';
 import '../apps/ai/chat_memory.dart';
+import '../apps/made/made_page.dart' show MadeAppsBuilder;
 import '../apps/spaces/my_spaces.dart';
 import '../core/astryx.dart';
 import '../core/db/database.dart';
 import '../core/diagnostics.dart';
 import '../core/ember_mascot.dart';
+import '../core/mini_app.dart';
+import '../core/motion.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/watch_builder.dart';
 import 'connectors_page.dart';
-import 'me_page.dart';
+import 'settings_page.dart';
 import 'menu_editor_page.dart';
 import 'menu_layout.dart';
 import 'search_page.dart';
@@ -48,8 +51,8 @@ class AstryxSideNav extends StatelessWidget {
 
     return RepaintBoundary(
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
+        duration: Motion.reduced(context) ? Duration.zero : Motion.swap,
+        curve: Motion.out,
         width: collapsed ? 76 : 264,
         color: p.surface,
         child: SafeArea(
@@ -214,37 +217,19 @@ class _NavMenuBody extends StatelessWidget {
               if (!collapsed) _section(p, 'More'),
               AstryxNavItem(
                 icon: Icons.power_outlined,
-                label: 'Connectors',
+                label: 'Connections',
                 collapsed: collapsed,
                 onTap: () => _openPage(context, const ConnectorsPage()),
               ),
               AstryxNavItem(
                 icon: Icons.add_box_outlined,
-                label: 'Create a space',
+                label: 'New space',
                 collapsed: collapsed,
                 onTap: () {
                   _closeIfDrawer(context);
                   editSpace(hostContext);
                 },
               ),
-              AstryxNavItem(
-                icon: Icons.tune_rounded,
-                label: 'Edit menu and bar',
-                collapsed: collapsed,
-                onTap: () {
-                  _closeIfDrawer(context);
-                  openMenuEditor(hostContext);
-                },
-              ),
-              if (!collapsed)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 6, 22, 4),
-                  child: Text(
-                    'Make Ember yours. Pin any app here or on the bar, reorder them, or add a space for anything '
-                    'you care about.',
-                    style: TextStyle(fontSize: 13.5, height: 1.35, color: p.muted),
-                  ),
-                ),
               if (chats != null && !collapsed) ...[
                 _divider(p),
                 _section(p, 'Chats'),
@@ -284,8 +269,8 @@ class _NavMenuBody extends StatelessWidget {
 
   Widget _section(Palette p, String title, {Widget? action}) {
     final text = Text(
-      title.toUpperCase(),
-      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: p.muted),
+      title,
+      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.muted),
     );
     if (action == null) return Padding(padding: const EdgeInsets.fromLTRB(22, 6, 20, 6), child: text);
     return Padding(
@@ -375,7 +360,7 @@ class _NavMenuBody extends StatelessWidget {
     final settings = _RoundButton(
       icon: Icons.settings_outlined,
       tooltip: 'Settings',
-      onTap: () => _openPage(context, const MePage()),
+      onTap: () => _openPage(context, const SettingsPage()),
     );
     final chat = _RoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: newChat);
     if (collapsed) {
@@ -457,8 +442,8 @@ class _SideMenuItems extends StatelessWidget {
     final s = context.settings;
     final ids = sideMenuIds(s);
     if (ids.isEmpty) return const SizedBox.shrink();
-    Widget list(List<Space> spaces) {
-      final byId = {for (final c in menuChoices(s, spaces)) c.id: c};
+    Widget list(List<Space> spaces, List<MiniApp> made) {
+      final byId = {for (final c in menuChoices(s, spaces, made: made)) c.id: c};
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -483,12 +468,16 @@ class _SideMenuItems extends StatelessWidget {
       );
     }
 
-    // Spaces only need reading when one of your own is in the menu.
-    if (!ids.any((id) => id.startsWith('space:'))) return list(const []);
-    return WatchBuilder<List<Space>>(
-      watch: context.db.watchSpaces,
-      builder: (context, snap) => list(snap.data ?? const []),
-    );
+    // Spaces and made apps only need reading when one of them is in the menu.
+    Widget withSpaces(List<MiniApp> made) => ids.any((id) => id.startsWith('space:'))
+        ? WatchBuilder<List<Space>>(
+            watch: context.db.watchSpaces,
+            builder: (context, snap) => list(snap.data ?? const [], made),
+          )
+        : list(const [], made);
+    return ids.any((id) => id.startsWith('made:'))
+        ? MadeAppsBuilder(builder: (context, made) => withSpaces(made))
+        : withSpaces(const []);
   }
 }
 

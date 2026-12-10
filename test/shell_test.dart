@@ -35,6 +35,7 @@ void main() {
           (d as NavigationDestination).label,
       ];
       expect(labels, ['Ember', 'Today', 'Research', 'Wallet', 'Apps & Spaces']);
+      expect(find.byTooltip('Hide amounts'), findsNothing, reason: 'the chat leaves that to Wallet and Privacy');
       await tester.tap(nav('Wallet'));
       await settle(tester, 800);
       expect(selected(tester), 3);
@@ -94,7 +95,10 @@ void main() {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
-      final cell = find.descendant(of: find.byType(AiChatPage), matching: find.textContaining(RegExp('Spent|To spend')));
+      final cell = find.descendant(
+        of: find.byType(AiChatPage),
+        matching: find.textContaining(RegExp('Spent|To spend')),
+      );
       await tester.ensureVisible(cell.first);
       await tester.pump();
       await tester.tap(cell.first);
