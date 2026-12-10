@@ -33,6 +33,8 @@ abstract class MadeRunner {
   Future<bool> refresh({required AppDatabase db, required AppSettings settings, required MadeApp app});
 }
 
+const madeNeverLoaded = 'The page did not finish loading. Is there a loop that never ends?';
+
 class WebMadeRunner implements MadeRunner {
   static Future<WebViewEnvironment?>? _environment;
 
@@ -72,6 +74,7 @@ class WebMadeRunner implements MadeRunner {
     pluginScriptsForMainFrameOnly: true,
     javaScriptBridgeForMainFrameOnly: true,
     javaScriptHandlersForMainFrameOnly: true,
+    useOnRenderProcessGone: true,
     allowsLinkPreview: false,
     allowsBackForwardNavigationGestures: false,
     disallowOverScroll: true,
@@ -132,26 +135,44 @@ class WebMadeRunner implements MadeRunner {
     String html,
     Future<T> Function(InAppWebViewController) use,
   ) {
-    final result = _queue.then((_) async {
-      final shell = await MadeShell.load();
-      final web = HeadlessInAppWebView(
-        webViewEnvironment: await environment(),
-        initialSize: const Size(390, 780),
-        initialData: InAppWebViewInitialData(data: shell.host),
-        initialSettings: settings(),
-        onWebViewCreated: (c) => connect(c, bridge, document: () => shell.wrap(html, bootOf())),
-        shouldOverrideUrlLoading: stay,
-        onPermissionRequest: deny,
-      );
+    final result = Completer<T>();
+    _queue = _queue.then((_) async {
+      HeadlessInAppWebView? web;
+      final gone = Completer<void>();
       try {
+        final shell = await MadeShell.load();
+        web = HeadlessInAppWebView(
+          webViewEnvironment: await environment(),
+          initialSize: const Size(390, 780),
+          initialData: InAppWebViewInitialData(data: shell.host),
+          initialSettings: settings(),
+          onWebViewCreated: (c) => connect(c, bridge, document: () => shell.wrap(html, bootOf())),
+          shouldOverrideUrlLoading: stay,
+          onPermissionRequest: deny,
+          onRenderProcessUnresponsive: (_, _) async => WebViewRenderProcessAction.TERMINATE,
+          onRenderProcessGone: (_, _) {
+            if (!gone.isCompleted) gone.complete();
+          },
+        );
         await web.run();
-        return await use(web.webViewController!);
-      } finally {
-        await web.dispose();
+        result.complete(await use(web.webViewController!));
+      } catch (e, st) {
+        result.completeError(e, st);
       }
+      // All pages share one engine process on Android, so one that loops forever blocks the others even after it is
+      // closed. Going elsewhere makes the system notice, after about half a minute, and then the process is ended.
+      // The answer above does not wait for that; the next page does.
+      if (bridge.froze && Platform.isAndroid) {
+        try {
+          unawaited(web?.webViewController?.loadUrl(urlRequest: URLRequest(url: WebUri('about:blank'))));
+          await gone.future.timeout(const Duration(seconds: 50));
+        } catch (_) {}
+      }
+      try {
+        await web?.dispose();
+      } catch (_) {}
     });
-    _queue = result.then((_) {}, onError: (_) {});
-    return result;
+    return result.future;
   }
 
   @override
@@ -168,12 +189,14 @@ class WebMadeRunner implements MadeRunner {
       try {
         await bridge.ready.future.timeout(const Duration(seconds: 15));
       } on TimeoutException {
-        return [...bridge.problems, 'The page did not finish loading. Is there a loop that never ends?'];
+        bridge.froze = true;
+        return [...bridge.problems, madeNeverLoaded];
       }
       await tell(c, 'try');
       try {
         await bridge.tried.future.timeout(const Duration(seconds: 25));
       } on TimeoutException {
+        bridge.froze = true;
         return [...bridge.problems, 'The page stopped responding while its buttons were pressed.'];
       }
       return [...bridge.problems];
@@ -191,6 +214,8 @@ class WebMadeRunner implements MadeRunner {
         await tell(c, 'refresh');
         return await done.future.timeout(const Duration(seconds: 60));
       } on TimeoutException {
+        // A slow website is no reason to end the engine; a page that never started is.
+        bridge.froze = !bridge.ready.isCompleted;
         return false;
       }
     });
@@ -215,6 +240,13 @@ class _MadeWebViewState extends State<_MadeWebView> {
   Map<String, Object?> _theme = const {};
   StreamSubscription<List<MadeDataData>>? _rows;
   Timer? _settle;
+  Timer? _slow;
+
+  /// Counts the engine's restarts: each needs a new web view.
+  int _run = 0;
+
+  /// The page blocked the engine and was stopped.
+  bool _froze = false;
 
   /// What the page has, by key, as JSON.
   final _known = <String, String>{};
@@ -231,6 +263,7 @@ class _MadeWebViewState extends State<_MadeWebView> {
       final shell = await MadeShell.load();
       final env = await WebMadeRunner.environment();
       if (!mounted) return;
+      _known.clear();
       for (final r in rows) {
         if (!r.key.startsWith('~')) _known[r.key] = r.value;
       }
@@ -238,6 +271,9 @@ class _MadeWebViewState extends State<_MadeWebView> {
         _data = decodeMadeRows(rows);
         _env = env;
         _shell = shell;
+      });
+      _slow = Timer(const Duration(seconds: 15), () {
+        if (mounted && !widget.bridge.ready.isCompleted) widget.bridge.handle('problem', madeNeverLoaded);
       });
       _rows = widget.bridge.db.watchMadeRows(widget.app.uid).listen((_) {
         _settle?.cancel();
@@ -247,6 +283,21 @@ class _MadeWebViewState extends State<_MadeWebView> {
       Diagnostics.instance.record(e, st, where: 'made app view');
       if (mounted) setState(() => _failed = e);
     }
+  }
+
+  /// Opens the page again in a new web view. Phones end the engine of an app in the background to save memory, and
+  /// another page may have taken it down.
+  void _again() {
+    if (!mounted) return;
+    _rows?.cancel();
+    _slow?.cancel();
+    setState(() {
+      _web = null;
+      _shell = null;
+      _froze = false;
+      _run++;
+    });
+    _start();
   }
 
   /// Tells the page about data that changed outside it: a sync, or something the assistant added.
@@ -283,6 +334,7 @@ class _MadeWebViewState extends State<_MadeWebView> {
   void dispose() {
     _rows?.cancel();
     _settle?.cancel();
+    _slow?.cancel();
     super.dispose();
   }
 
@@ -301,9 +353,22 @@ class _MadeWebViewState extends State<_MadeWebView> {
         ),
       );
     }
+    if (_froze) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('This app got stuck and was stopped.', style: TextStyle(color: p.muted)),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: _again, child: const Text('Open it again')),
+          ],
+        ),
+      );
+    }
     final shell = _shell;
     if (shell == null) return const SizedBox.expand();
     return InAppWebView(
+      key: ValueKey(_run),
       webViewEnvironment: _env,
       initialData: InAppWebViewInitialData(data: shell.host),
       initialSettings: WebMadeRunner.settings(),
@@ -318,6 +383,18 @@ class _MadeWebViewState extends State<_MadeWebView> {
       },
       shouldOverrideUrlLoading: WebMadeRunner.stay,
       onPermissionRequest: WebMadeRunner.deny,
+      onRenderProcessUnresponsive: (_, _) async {
+        widget.bridge.froze = true;
+        return WebViewRenderProcessAction.TERMINATE;
+      },
+      onRenderProcessGone: (_, _) {
+        if (!mounted) return;
+        if (!widget.bridge.froze) return _again();
+        widget.bridge.froze = false;
+        widget.bridge.handle('problem', 'The page froze: a loop that never ends, or far too much work at once.');
+        setState(() => _froze = true);
+      },
+      onWebContentProcessDidTerminate: (_) => _again(),
     );
   }
 }

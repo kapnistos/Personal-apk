@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:http/http.dart' as http;
 
 import '../../core/db/database.dart';
+import '../../core/diagnostics.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../ai/agent_activity.dart';
@@ -64,12 +65,18 @@ class MadeBridge {
   final ready = Completer<void>();
   final tried = Completer<void>();
   Completer<bool>? refreshed;
+
+  /// The page stopped answering, so the engine it blocks has to be ended.
+  bool froze = false;
   void Function(String problem)? onProblem;
   void Function()? onHostReady;
 
   /// What the page itself last wrote, by key, so its own changes are not sent back to it as news.
   final own = <String, String?>{};
   bool _asking = false;
+
+  /// Ends when everything the page saved so far is in the database.
+  Future<void> _last = Future.value();
 
   static const maxAiPerDay = 40;
 
@@ -109,12 +116,17 @@ class MadeBridge {
   /// One call from the page: {value} or {error}, never a throw.
   Future<Map<String, Object?>> handle(String method, Object? args) async {
     try {
-      return {'value': await _run(method, args)};
+      final run = _run(method, args);
+      if (const {'set', 'remove', 'status'}.contains(method)) {
+        _last = Future.wait([_last, run.then((_) {}, onError: (_) {})]);
+      }
+      return {'value': await run};
     } on MadeRefused catch (e) {
       return {'error': e.message};
     } on AiException catch (e) {
       return {'error': e.message};
-    } catch (_) {
+    } catch (e, st) {
+      Diagnostics.instance.record(e, st, where: 'made app $method');
       return {'error': 'Ember could not do that.'};
     }
   }
@@ -132,6 +144,7 @@ class MadeBridge {
         if (!tried.isCompleted) tried.complete();
         return null;
       case 'refreshed':
+        await _last;
         final r = refreshed;
         if (r != null && !r.isCompleted) r.complete(args == true);
         return null;
