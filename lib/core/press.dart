@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'live_column.dart';
 import 'motion.dart';
 import 'theme.dart';
 
@@ -230,7 +231,8 @@ class PillTabs<T> extends StatelessWidget {
                           onChanged(v);
                         },
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
+                          duration: Motion.press,
+                          curve: Motion.out,
                           constraints: const BoxConstraints(minHeight: 44),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
@@ -262,8 +264,11 @@ class PillTabs<T> extends StatelessWidget {
 
 /// Rows grouped in one rounded card, split by thin lines.
 class GroupCard extends StatelessWidget {
-  const GroupCard({super.key, required this.children, this.indent = 16, this.color});
+  const GroupCard({super.key, required this.children, this.indent = 16, this.color, this.live = false});
   final List<Widget> children;
+
+  /// Rows come and go in view. Each then needs a key.
+  final bool live;
 
   /// Where the dividers start, so they line up with the row text after a leading circle.
   final double indent;
@@ -272,6 +277,7 @@ class GroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final line = Divider(height: 1, thickness: 0.6, indent: indent, color: p.line);
     return Material(
       color: color ?? p.surface,
       shape: RoundedRectangleBorder(
@@ -279,15 +285,19 @@ class GroupCard extends StatelessWidget {
         side: BorderSide(color: p.line),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, c) in children.indexed) ...[
-            if (i > 0) Divider(height: 1, thickness: 0.6, indent: indent, color: p.line),
-            c,
-          ],
-        ],
-      ),
+      child: live
+          ? LiveColumn(
+              children: [
+                for (final (i, c) in children.indexed)
+                  Column(key: c.key, crossAxisAlignment: CrossAxisAlignment.stretch, children: [if (i > 0) line, c]),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, c) in children.indexed) ...[if (i > 0) line, c],
+              ],
+            ),
     );
   }
 }
@@ -329,12 +339,23 @@ TextStyle numeralStyle(double size, {Color? color}) => TextStyle(
 
 /// A muted label with its rows in one rounded card below it. Pass [children] to split rows with thin lines.
 class GroupSection extends StatelessWidget {
-  const GroupSection({super.key, required this.title, this.child, this.children, this.trailing, this.indent = 68});
+  const GroupSection({
+    super.key,
+    required this.title,
+    this.child,
+    this.children,
+    this.trailing,
+    this.indent = 68,
+    this.live = false,
+  });
   final String title;
   final Widget? child;
   final List<Widget>? children;
   final Widget? trailing;
   final double indent;
+
+  /// As in [GroupCard].
+  final bool live;
 
   @override
   Widget build(BuildContext context) {
@@ -360,7 +381,7 @@ class GroupSection extends StatelessWidget {
           ),
         ),
         if (children != null)
-          GroupCard(indent: indent, children: children!)
+          GroupCard(indent: indent, live: live, children: children!)
         else
           Material(
             color: p.surface,

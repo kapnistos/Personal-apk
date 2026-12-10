@@ -3,18 +3,20 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
 
 import 'theme.dart';
 
 /// One set of timings, so things that move together read as one. Motion here answers a tap or shows where something
-/// went; nothing moves only because it looks nice, and nothing takes longer than [page].
+/// went; nothing moves only because it looks nice, and nothing but a sheet takes longer than [page].
 abstract final class Motion {
   /// For what appears, leaves or answers a finger: fast at once, then settles.
   static const out = Cubic(0.23, 1, 0.32, 1);
 
-  /// For a card growing into its page and back.
+  /// For a page or a sheet coming in. What leaves uses it too, from its fast end: [Curve.flipped] where the value runs
+  /// back to nothing.
   static const sheet = Cubic(0.32, 0.72, 0, 1);
 
   static const press = Duration(milliseconds: 160);
@@ -22,6 +24,8 @@ abstract final class Motion {
   static const move = Duration(milliseconds: 280);
   static const page = Duration(milliseconds: 340);
   static const pageBack = Duration(milliseconds: 260);
+  static const sheetIn = Duration(milliseconds: 400);
+  static const sheetOut = Duration(milliseconds: 260);
 
   /// For what a finger moves or may turn round: it keeps the speed it has and settles without a bounce.
   static final spring = SpringDescription.withDurationAndBounce(duration: const Duration(milliseconds: 300));
@@ -32,9 +36,12 @@ abstract final class Motion {
 
 /// Crossfades its child when the child's key changes, with the new one growing a touch into place.
 class SwapFade extends StatelessWidget {
-  const SwapFade({super.key, required this.child, this.alignment = Alignment.center});
+  const SwapFade({super.key, required this.child, this.alignment = Alignment.center, this.scale = 0.95});
   final Widget child;
   final Alignment alignment;
+
+  /// How small the new one starts. 1 only fades, for something as large as a page.
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
@@ -46,9 +53,13 @@ class SwapFade extends StatelessWidget {
       layoutBuilder: (now, before) => Stack(alignment: alignment, children: [...before, ?now]),
       transitionBuilder: (child, a) => FadeTransition(
         opacity: a,
-        child: still
+        child: still || scale == 1
             ? child
-            : ScaleTransition(scale: Tween(begin: 0.95, end: 1.0).animate(a), alignment: alignment, child: child),
+            : ScaleTransition(
+                scale: Tween(begin: scale, end: 1.0).animate(a),
+                alignment: alignment,
+                child: child,
+              ),
       ),
       child: child,
     );
@@ -91,6 +102,61 @@ class _AppearState extends State<Appear> with SingleTickerProviderStateMixin {
   );
 }
 
+/// Follows [to] on a spring. A new [to] halfway goes on from where it is, at the speed it has.
+class Glide extends StatefulWidget {
+  const Glide({super.key, required this.to, required this.builder, this.child});
+  final double to;
+  final ValueWidgetBuilder<double> builder;
+  final Widget? child;
+
+  @override
+  State<Glide> createState() => _GlideState();
+}
+
+class _GlideState extends State<Glide> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController.unbounded(vsync: this, value: widget.to);
+
+  @override
+  void didUpdateWidget(Glide old) {
+    super.didUpdateWidget(old);
+    if (widget.to == old.to) return;
+    if (Motion.reduced(context)) {
+      _c.value = widget.to;
+    } else {
+      _c.animateWith(SpringSimulation(Motion.spring, _c.value, widget.to, _c.velocity, snapToEnd: true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _c,
+    child: widget.child,
+    builder: (context, child) => widget.builder(context, _c.value, child),
+  );
+}
+
+/// Opens and closes room for its child as that grows and shrinks. It lays out what is around it on every frame, so
+/// only for something small that others really have to move for.
+class MakeRoom extends StatelessWidget {
+  const MakeRoom({super.key, required this.child, this.alignment = Alignment.topCenter});
+  final Widget child;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSize(
+    duration: Motion.reduced(context) ? Duration.zero : Motion.move,
+    curve: Motion.out,
+    alignment: alignment,
+    child: child,
+  );
+}
+
 /// Fades its child slowly out and in while something goes on.
 class Breathe extends StatefulWidget {
   const Breathe({super.key, required this.child});
@@ -127,9 +193,12 @@ class _BreatheState extends State<Breathe> with SingleTickerProviderStateMixin {
 /// Columns of cards of any height, each card going to the shortest column. When the order or a height changes, the
 /// cards slide from where they are to where they belong, also in the middle of an earlier slide.
 class Masonry extends StatefulWidget {
-  const Masonry({super.key, required this.columns, this.gap = 12, required this.children});
+  const Masonry({super.key, required this.columns, this.gap = 12, this.still = false, required this.children});
   final int columns;
   final double gap;
+
+  /// Puts the cards in their places at once.
+  final bool still;
 
   /// Give each child a key, so it keeps its place in memory when the order changes.
   final List<Widget> children;
@@ -144,7 +213,7 @@ class _MasonryState extends State<Masonry> with SingleTickerProviderStateMixin {
     columns: widget.columns,
     gap: widget.gap,
     vsync: this,
-    still: Motion.reduced(context),
+    still: widget.still || Motion.reduced(context),
     children: widget.children,
   );
 }
@@ -370,73 +439,151 @@ class CardRoute<T> extends PageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final a = animation;
-    if (Motion.reduced(context)) return FadeTransition(opacity: a, child: child);
+    if (Motion.reduced(context)) return FadeTransition(opacity: animation, child: child);
     final p = Palette.of(context);
-    return _BackSwipe(
+    return _Flight(
       route: this,
+      animation: animation,
+      radius: radius,
+      from: (full, leaving) =>
+          (leaving ? _rectOf(card) : null) ??
+          _start ??
+          Rect.fromCenter(center: full.center, width: full.width * 0.9, height: full.height * 0.9),
+      // The card itself is solid almost at once, and what is on it follows. Two see-through pages over each other
+      // would be a mess.
+      look: (t) {
+        final fade = const Interval(0.35, 0.93).transform(t);
+        return (
+          solid: const Interval(0, 0.35).transform(t),
+          fade: fade,
+          ground: Color.lerp(p.raised, p.background, fade)!,
+        );
+      },
       child: child,
-      builder: (context, swipe, child) => LayoutBuilder(
-        builder: (context, box) => AnimatedBuilder(
-          animation: Listenable.merge([a, swipe]),
-          child: child,
-          builder: (context, child) {
-            final full = Offset.zero & box.biggest;
-            // Where the page is at rest: all of the screen, or a little smaller in the hand that swipes it back.
-            final held = swipe.value;
-            final rest = held.rect(full);
-            final back = a.status == AnimationStatus.reverse;
-            final from =
-                (back ? _rectOf(card) : null) ??
-                _start ??
-                Rect.fromCenter(center: full.center, width: full.width * 0.9, height: full.height * 0.9);
-            // The same tree before, during and after, so the page inside is never built anew.
-            final t = a.isCompleted ? 1.0 : Motion.sheet.transform(a.value);
-            final r = Rect.lerp(from, rest, t)!;
-            final still = a.isCompleted && held.progress == 0;
-            // The card itself is solid almost at once, and what is on it follows. Two see-through pages over each other
-            // would be a mess.
-            final solid = a.isCompleted ? 1.0 : const Interval(0, 0.12).transform(a.value);
-            final fade = a.isCompleted ? 1.0 : const Interval(0.12, 0.5).transform(a.value);
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: ColoredBox(color: Colors.black.withValues(alpha: still ? 0 : 0.18 * t)),
-                  ),
+    );
+  }
+}
+
+/// How an ordinary page opens on Android and the desktop: it comes in from the side a short way while it fades in, and
+/// leaves the same way. Android's own takes half as long again and starts slowly.
+class FluidPageTransitionsBuilder extends PageTransitionsBuilder {
+  const FluidPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => Motion.page;
+  @override
+  Duration get reverseTransitionDuration => Motion.pageBack;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (Motion.reduced(context)) return FadeTransition(opacity: animation, child: child);
+    final ground = Palette.of(context).background;
+    final side = Directionality.of(context) == TextDirection.rtl ? -0.2 : 0.2;
+    return _Flight(
+      route: route,
+      animation: animation,
+      from: (full, _) => full.shift(Offset(full.width * side, 0)),
+      look: (t) => (solid: const Interval(0, 0.6).transform(t), fade: 1, ground: ground),
+      child: child,
+    );
+  }
+}
+
+/// How see-through the page is, how much of what is on it shows, and the colour under that.
+typedef _Look = ({double solid, double fade, Color ground});
+
+/// A page on its way between somewhere and all of the screen. It can be turned round at any point, and swiped back.
+class _Flight extends StatefulWidget {
+  const _Flight({
+    required this.route,
+    required this.animation,
+    required this.from,
+    required this.look,
+    this.radius = 0,
+    required this.child,
+  });
+  final PageRoute<Object?> route;
+  final Animation<double> animation;
+  final Rect Function(Rect full, bool leaving) from;
+  final _Look Function(double t) look;
+  final double radius;
+  final Widget child;
+
+  @override
+  State<_Flight> createState() => _FlightState();
+}
+
+class _FlightState extends State<_Flight> {
+  // Fast at once in both directions.
+  late final _t = CurvedAnimation(parent: widget.animation, curve: Motion.sheet, reverseCurve: Motion.sheet.flipped);
+
+  @override
+  void dispose() {
+    _t.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _BackSwipe(
+    route: widget.route,
+    child: widget.child,
+    builder: (context, swipe, child) => LayoutBuilder(
+      builder: (context, box) => AnimatedBuilder(
+        animation: Listenable.merge([_t, swipe]),
+        child: child,
+        builder: (context, child) {
+          final full = Offset.zero & box.biggest;
+          // Where the page is at rest: all of the screen, or a little smaller in the hand that swipes it back.
+          final held = swipe.value;
+          final t = _t.value;
+          final r = Rect.lerp(widget.from(full, _t.status == AnimationStatus.reverse), held.rect(full), t)!;
+          final still = _t.isCompleted && held.progress == 0;
+          final look = widget.look(t);
+          // The same tree before, during and after, so the page inside is never built anew.
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ColoredBox(color: Colors.black.withValues(alpha: still ? 0 : 0.18 * t)),
                 ),
-                Positioned.fromRect(
-                  rect: r,
-                  child: Opacity(
-                    opacity: solid,
-                    child: ClipRRect(
-                      clipBehavior: still ? Clip.none : Clip.antiAlias,
-                      borderRadius: BorderRadius.circular(lerpDouble(radius, 32 * held.progress, t)!),
-                      child: ColoredBox(
-                        color: Color.lerp(p.raised, p.background, fade)!,
-                        child: OverflowBox(
+              ),
+              Positioned.fromRect(
+                rect: r,
+                child: Opacity(
+                  opacity: look.solid,
+                  child: ClipRRect(
+                    clipBehavior: still ? Clip.none : Clip.antiAlias,
+                    borderRadius: BorderRadius.circular(lerpDouble(widget.radius, 32 * held.progress, t)!),
+                    child: ColoredBox(
+                      color: look.ground,
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: full.width,
+                        maxWidth: full.width,
+                        minHeight: full.height,
+                        maxHeight: full.height,
+                        child: Transform.scale(
+                          scale: full.width == 0 ? 1 : r.width / full.width,
                           alignment: Alignment.topLeft,
-                          minWidth: full.width,
-                          maxWidth: full.width,
-                          minHeight: full.height,
-                          maxHeight: full.height,
-                          child: Transform.scale(
-                            scale: r.width / full.width,
-                            alignment: Alignment.topLeft,
-                            child: Opacity(opacity: fade, child: child),
-                          ),
+                          child: Opacity(opacity: look.fade, child: child),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ],
-            );
-          },
-        ),
+              ),
+            ],
+          );
+        },
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// How far a page is swiped back, and from which side.
@@ -461,11 +608,11 @@ class _Held {
   }
 }
 
-/// Android's swipe back: the page shrinks under the finger and shows what is behind it. Letting go sends it back to
-/// its card from there; moving back to the edge keeps it.
+/// Android's swipe back: the page shrinks under the finger and shows what is behind it. Letting go sends it on its way
+/// out from there; moving back to the edge keeps it.
 class _BackSwipe extends StatefulWidget {
   const _BackSwipe({required this.route, required this.builder, required this.child});
-  final CardRoute<Object?> route;
+  final PageRoute<Object?> route;
   final Widget Function(BuildContext context, ValueListenable<_Held> swipe, Widget child) builder;
   final Widget child;
 
@@ -475,18 +622,23 @@ class _BackSwipe extends StatefulWidget {
 
 class _BackSwipeState extends State<_BackSwipe> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _held = ValueNotifier(const _Held(0));
-  late final _undo = AnimationController(vsync: this, duration: Motion.swap);
-  _Held _last = const _Held(0);
+  late final _undo = AnimationController.unbounded(vsync: this, value: 0);
   double _startY = 0;
   bool _on = false;
+
+  /// How far it still was from an earlier swipe when this one began.
+  double _base = 0;
+
+  /// How fast the finger takes it along, for the way back.
+  double _speed = 0;
+  final _since = Stopwatch();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _undo.addListener(() {
-      final left = 1 - Motion.out.transform(_undo.value);
-      _held.value = _Held(_last.progress * left, left: _last.left, dy: _last.dy);
+      _held.value = _Held(math.max(0, _undo.value), left: _held.value.left, dy: _held.value.dy);
     });
     _undo.addStatusListener((s) {
       if (s == AnimationStatus.completed && !_on && widget.route.isCurrent) _cover(true);
@@ -509,17 +661,26 @@ class _BackSwipeState extends State<_BackSwipe> with WidgetsBindingObserver, Sin
     if (e.isButtonEvent || !widget.route.isCurrent || !widget.route.popGestureEnabled) return false;
     _on = true;
     _undo.stop();
+    _base = _held.value.progress;
+    _speed = 0;
     _startY = e.touchOffset?.dy ?? 0;
     _cover(false);
     _move(e);
+    _since
+      ..reset()
+      ..start();
     return true;
   }
 
-  void _move(PredictiveBackEvent e) => _held.value = _Held(
-    Curves.easeOut.transform(e.progress.clamp(0.0, 1.0)),
-    left: e.swipeEdge == SwipeEdge.left,
-    dy: (e.touchOffset?.dy ?? _startY) - _startY,
-  );
+  void _move(PredictiveBackEvent e) {
+    final to = _base + (1 - _base) * Curves.easeOut.transform(e.progress.clamp(0.0, 1.0));
+    final seconds = _since.elapsedMicroseconds / Duration.microsecondsPerSecond;
+    if (seconds > 0.004) {
+      _speed = ((to - _held.value.progress) / seconds).clamp(-6.0, 6.0);
+      _since.reset();
+    }
+    _held.value = _Held(to, left: e.swipeEdge == SwipeEdge.left, dy: (e.touchOffset?.dy ?? _startY) - _startY);
+  }
 
   @override
   void handleUpdateBackGestureProgress(PredictiveBackEvent e) {
@@ -530,8 +691,9 @@ class _BackSwipeState extends State<_BackSwipe> with WidgetsBindingObserver, Sin
   void handleCancelBackGesture() {
     if (!_on) return;
     _on = false;
-    _last = _held.value;
-    _undo.forward(from: 0);
+    // A finger that stopped first has no speed left.
+    final speed = _since.elapsedMilliseconds > 80 ? 0.0 : _speed;
+    _undo.animateWith(SpringSimulation(Motion.spring, _held.value.progress, 0, speed, snapToEnd: true));
   }
 
   @override
