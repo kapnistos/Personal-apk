@@ -44,6 +44,9 @@ access, storage or a way to reach the rest of Ember. Everything goes through a s
   addresses on your home network are refused.
 
 `tool/made/sandbox_test.mjs` attacks the sandbox in Chromium and WebKit; run it after changing `assets/made`.
+`integration_test/made_web_test.dart` does the same in the web view Ember really uses. Run it on an emulator only,
+`flutter test integration_test/made_web_test.dart -d emulator-5554`: it installs over the app on the device and removes it
+afterwards.
 
 ## The public repository
 

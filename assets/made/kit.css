@@ -8,6 +8,8 @@ body {
   font: 400 15.5px/1.45 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent; overflow-wrap: break-word;
 }
+/* The page's own edge is the body's; a wrapper adds no second one. */
+body > main { max-width: 720px; margin: 0 auto; padding: 0; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 24px; font-weight: 650; letter-spacing: -.4px; line-height: 1.2; }
 h2 { font-size: 18px; font-weight: 600; letter-spacing: -.2px; }

@@ -303,6 +303,15 @@ void main() {
       expect(await b.handle('propose', task), {'value': true});
       expect(screen.proposed.single.title, 'Buy shoes');
       expect(await db.watchTodos().first, isEmpty); // the screen saves it, not the bridge
+      await b.handle('propose', {
+        'type': 'alarm',
+        'fields': {
+          'time': '07:00',
+          'label': 'Bike?',
+          'days': ['mon', 'tue', 'wed', 'thu', 'fri'],
+        },
+      });
+      expect(screen.proposed.last.detail, contains('Weekdays'));
       for (final type in ['delete_task', 'edit_event', 'app', 'edit_app', 'airpods', 'budget_target']) {
         expect(await b.handle('propose', {'type': type, 'fields': {}}), _refused, reason: type);
       }

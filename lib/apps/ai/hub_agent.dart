@@ -1040,6 +1040,7 @@ class AgentAction {
         if (settings == null || old == null) throw StateError('No such app');
         if (MadeBuilds.instance.job(old.uid)?.running ?? false) throw StateError('It is still being changed');
         MadeBuilds.instance.change(db, settings, old.uid, _s('change'));
+        fields['uid'] = old.uid;
         return () async {
           MadeBuilds.instance.stop(old.uid);
           final now = await db.madeApp(old.uid);

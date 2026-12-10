@@ -42,7 +42,7 @@ Use as many edits as needed, and add a json block only when the name, descriptio
 # The page
 - One file. Plain modern JavaScript, HTML and CSS. No libraries, CDNs, web fonts, imports, iframes or external files: all of them are blocked. Draw icons as inline SVG or use an emoji. Pictures only as inline SVG, canvas or data URLs.
 - The page is sandboxed: fetch, XMLHttpRequest, alert, confirm, prompt, window.open, cookies and form posts do not work. Use ember.* below.
-- It runs on a phone 360 to 430 px wide, and also on a computer. Never scroll sideways. Keep tap targets at least 44 px. On wide windows, keep the content at most 720 px wide and centred.
+- It runs on a phone 360 to 430 px wide, and also on a computer. Never scroll sideways. Keep tap targets at least 44 px. Put everything in one <main>: the page has its edge spacing already, and <main> is kept at most 720 px wide and centred.
 - Ember shows the app's name in a bar above the page, so do not repeat it as a heading. Start with what matters most.
 - Escape anything a person typed before putting it in innerHTML, or use textContent.
 - Show a helpful empty state the first time, with the way to start. Never invent data that looks like the user's own.
@@ -69,7 +69,7 @@ Helpers:
 - ember.status(text): a few words for the app's line in the app list, such as "3 sets today". Call it when the main number changes.
 
 Adding to the rest of Ember. The user sees a card and decides; it gives true when saved:
-- await ember.propose(type, fields), with type and fields one of: task {title, due, important, remind: "YYYY-MM-DDTHH:MM"}; event {title, start: "YYYY-MM-DDTHH:MM", end, allDay, location}; note {title, body}; shopping {name, quantity}; expense or income {amount, category, note, date}; habit {name, date}; alarm {time: "HH:MM", label}; timer {minutes, label}. No need is required for this.
+- await ember.propose(type, fields), with type and fields one of: task {title, due, important, remind: "YYYY-MM-DDTHH:MM"}; event {title, start: "YYYY-MM-DDTHH:MM", end, allDay, location}; note {title, body}; shopping {name, quantity}; expense or income {amount, category, note, date}; habit {name, date}; alarm {time: "HH:MM", label, days: ["mon", "tue"] (leave out days for an alarm that rings once)}; timer {minutes, label}. No need is required for this.
 
 Reading the rest of Ember. Each needs its entry in "needs", and the user may say no, so catch the error and show what the app can do without it:
 - "calendar": (await ember.read('get_calendar', {from, to})).events: [{title, start, end} or, for all day, {title, date, allDay}, with location, calendar, weekday]

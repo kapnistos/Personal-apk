@@ -21,6 +21,7 @@ import '../calendar/calendar_page.dart';
 import '../calendar/event_editor.dart' show openEventEditor;
 import '../claude/claude_bridge.dart';
 import '../lists/lists_page.dart';
+import '../made/made_builder.dart' show MadeBuilds;
 import '../made/made_page.dart' show newMadeApp, openMadeApp;
 import '../notes/notes_page.dart' show openNote;
 import '../research/research_page.dart';
@@ -1615,6 +1616,21 @@ class _Bubble extends StatelessWidget {
       l.length == 1 ? l.first : '${l.sublist(0, l.length - 1).join(', ')} and ${l.last}';
 }
 
+/// On the card of an app Ember makes: follows the build, then opens the app.
+class _MadeAppLink extends StatelessWidget {
+  const _MadeAppLink({required this.uid});
+  final String uid;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: MadeBuilds.instance,
+    builder: (context, _) => AiPill(
+      label: (MadeBuilds.instance.job(uid)?.running ?? false) ? 'Building…' : 'Open',
+      onTap: () => openMadeApp(context, uid),
+    ),
+  );
+}
+
 /// One proposed change: what it is, what it changes, and the button that does it. Deletes are red.
 class _ActionCard extends StatelessWidget {
   const _ActionCard({
@@ -1673,6 +1689,7 @@ class _ActionCard extends StatelessWidget {
     final tint = danger ? p.danger : aiColor;
     final detail = action.detailIn(currency);
     final added = state == 'added';
+    final madeApp = const {'app', 'edit_app'}.contains(action.type) ? action.fields['uid'] as String? : null;
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1705,12 +1722,16 @@ class _ActionCard extends StatelessWidget {
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (added) Icon(Icons.check_rounded, size: 18, color: danger ? p.muted : p.positive),
-              if (added) const SizedBox(width: 4),
-              Text(
-                added ? action.doneLabel : 'Skipped',
-                style: TextStyle(color: added && !danger ? p.positive : p.muted, fontWeight: FontWeight.w600),
-              ),
+              if (added && madeApp != null)
+                _MadeAppLink(uid: madeApp)
+              else ...[
+                if (added) Icon(Icons.check_rounded, size: 18, color: danger ? p.muted : p.positive),
+                if (added) const SizedBox(width: 4),
+                Text(
+                  added ? action.doneLabel : 'Skipped',
+                  style: TextStyle(color: added && !danger ? p.positive : p.muted, fontWeight: FontWeight.w600),
+                ),
+              ],
               if (canUndo) ...[
                 const SizedBox(width: 4),
                 TextButton(
