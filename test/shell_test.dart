@@ -7,7 +7,6 @@ import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/main.dart';
 import 'package:hub/shell/apps_page.dart';
 import 'package:hub/shell/nav_menu.dart';
-import 'package:hub/shell/shell.dart';
 
 import 'widget_test.dart' show pumpWithDb;
 
