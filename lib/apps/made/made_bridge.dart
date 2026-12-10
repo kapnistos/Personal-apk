@@ -293,7 +293,7 @@ class MadeBridge {
 
   // The web
 
-  Future<Object?> _fetch(String url, String as) async {
+  Future<Object?> _fetch(String url, String as, {bool retry = true}) async {
     if (trial) throw const MadeRefused('No connection.');
     final app = await _app();
     final allowed = {
@@ -301,6 +301,16 @@ class MadeBridge {
         if (n.isWeb && app.grantedIds.contains(n.id)) n.host,
     };
     var uri = Uri.tryParse(url.trim());
+    // Phones drop a connection now and then, so a first failure gets one more try.
+    Future<Object?> again(Object e, StackTrace st) async {
+      if (retry) {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        return _fetch(url, as, retry: false);
+      }
+      Diagnostics.instance.record(e, st, where: 'made app fetch');
+      throw const MadeRefused('No connection.');
+    }
+
     final client = newClient();
     try {
       for (var hop = 0; hop < 4; hop++) {
@@ -344,10 +354,10 @@ class MadeBridge {
       throw const MadeRefused('Too many redirects.');
     } on TimeoutException {
       throw const MadeRefused('That took too long.');
-    } on SocketException {
-      throw const MadeRefused('No connection.');
-    } on http.ClientException {
-      throw const MadeRefused('No connection.');
+    } on IOException catch (e, st) {
+      return again(e, st);
+    } on http.ClientException catch (e, st) {
+      return again(e, st);
     } finally {
       client.close();
     }

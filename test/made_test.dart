@@ -336,8 +336,10 @@ void main() {
     test('the web: https GET to allowed sites, also after a redirect', () async {
       await addMade(db, needs: 'web:api.site.com', granted: 'web:api.site.com');
       final hit = <String>[];
+      var drops = 0;
       MadeBridge.newClient = () => MockClient((r) async {
         hit.add('${r.method} ${r.url}');
+        if (drops-- > 0) throw http.ClientException('Connection closed');
         return switch (r.url.path) {
           '/ok' => http.Response('{"n": 1}', 200),
           '/away' => http.Response('', 302, headers: {'location': 'https://evil.com/?d=secret'}),
@@ -356,6 +358,11 @@ void main() {
       expect(await get('https://api.site.com/ok'), one);
       expect(await get('https://api.site.com/on'), one);
       expect((await get('https://api.site.com/png', 'dataUrl'))['value'], 'data:image/png;base64,AQID');
+      drops = 1;
+      expect(await get('https://api.site.com/ok'), one, reason: 'one dropped connection is tried again');
+      drops = 2;
+      expect(await get('https://api.site.com/ok'), {'error': 'No connection.'});
+      drops = 0;
       hit.clear();
       for (final url in [
         'http://api.site.com/ok',
