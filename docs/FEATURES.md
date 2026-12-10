@@ -84,6 +84,9 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - Join an online meeting or open the place on a map from the event. A new event says what else is planned at that time.
 - **Calendar settings** (Calendars → Calendar settings): first day of the week, week numbers, tasks, and the length and
   alert of new events.
+- **Calendars on this phone** (Android): shows Google, Outlook and other calendars your phone has, and changes go both
+  ways. Repeats Ember cannot follow show as single dates to look at, and calendars you may only read stay that way. They
+  stay on this phone: your other Ember devices do not get them, and backups leave them out.
 - Subscribe to any `.ics` link (university timetable, sports fixtures, holidays). Ember refreshes it.
 
 <br clear="right">
