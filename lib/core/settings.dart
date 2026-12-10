@@ -132,12 +132,71 @@ class AppSettings extends ChangeNotifier {
 /// Widgets that read [HubContext.settings] in build redraw when a setting
 /// changes; reading [HubContext.db] never causes a redraw.
 class Hub extends InheritedNotifier<AppSettings> {
-  const Hub({super.key, required this.db, required this.settings, required super.child}) : super(notifier: settings);
+  const Hub({super.key, required this.db, required this.settings, required super.child})
+    : _missed = 0,
+      super(notifier: settings);
+
+  const Hub._part({
+    required this.db,
+    required this.settings,
+    required this._missed,
+    required bool shown,
+    required super.child,
+  }) : super(notifier: shown ? settings : null);
 
   final AppDatabase db;
   final AppSettings settings;
 
+  /// How many changes came while this part was out of sight, as of when it was last shown.
+  final int _missed;
+
   static Hub of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<Hub>()!;
+
+  @override
+  bool updateShouldNotify(Hub oldWidget) => settings != oldWidget.settings || _missed != oldWidget._missed;
+}
+
+/// A part of the app that stays alive out of sight, such as a tab that is not open. A changed setting redraws it
+/// when it is shown again, not while nobody sees it.
+class HubWhenShown extends StatefulWidget {
+  const HubWhenShown({super.key, required this.shown, required this.child});
+  final bool shown;
+  final Widget child;
+
+  @override
+  State<HubWhenShown> createState() => _HubWhenShownState();
+}
+
+class _HubWhenShownState extends State<HubWhenShown> {
+  late Hub _hub;
+  AppSettings? _settings;
+  int _changes = 0;
+  int _seen = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hub = context.getInheritedWidgetOfExactType<Hub>()!;
+    if (_hub.settings == _settings) return;
+    _settings?.removeListener(_changed);
+    _settings = _hub.settings..addListener(_changed);
+  }
+
+  void _changed() {
+    if (!widget.shown) _changes++;
+  }
+
+  @override
+  void dispose() {
+    _settings?.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.shown) _seen = _changes;
+    return Hub._part(db: _hub.db, settings: _hub.settings, missed: _seen, shown: widget.shown, child: widget.child);
+  }
 }
 
 extension HubContext on BuildContext {
