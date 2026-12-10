@@ -171,7 +171,7 @@ class _HomePageState extends State<HomePage> {
           child: Center(
             child: Semantics(
               button: true,
-              label: 'Me and settings',
+              label: 'Settings',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsPage())),

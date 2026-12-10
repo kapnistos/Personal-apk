@@ -8,6 +8,8 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - **Me is now Settings**: short groups, and a page for each subject, such as Appearance, Notifications and Privacy.
 - **Notifications** (was Automations) holds everything Ember tells you by itself, with the time on a row of its own.
 - The side menu and Apps & Spaces lost the buttons that were there twice.
+- Cards from the chat say what their button does (Build, Add, Save) and describe a new app in one sentence.
+- Fixed: the keyboard came back by itself after another page, and side-by-side cards in built apps did not line up.
 - Fixed: an export held your sync key and Google Weather key in plain text. Keys are never in it now. If you shared an
   older export with someone, set Sync to Off and back to Server on your computer for a new key.
 

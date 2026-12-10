@@ -686,8 +686,8 @@ class _SyncLog extends StatelessWidget {
           title: 'Sync log',
           child: runs.isEmpty
               ? Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                  child: Text('Nothing synced yet.', style: TextStyle(color: p.muted)),
+                  padding: const EdgeInsets.all(16),
+                  child: Text('Nothing synced yet', style: TextStyle(color: p.muted)),
                 )
               : Column(
                   children: [

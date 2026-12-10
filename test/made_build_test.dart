@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/ai_service.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
 import 'package:hub/apps/made/made_builder.dart';
@@ -233,6 +234,14 @@ void main() {
       expect((await run('propose_app', {'name': 'Gym log', 'what': 'Sets and weights'}))['proposed'], isTrue);
       final build = tools.proposals.single;
       expect((build.verb, build.label), ('Build', 'New app'));
+      // The card says it in one sentence; the rest is for the builder.
+      for (final (what, card) in [
+        ('Splits a bill with friends, with tip. What it shows: - the total', 'Splits a bill with friends, with tip.'),
+        ('Splits a bill with friends\n- the total', 'Splits a bill with friends'),
+        ('Sets and weights', 'Sets and weights'),
+      ]) {
+        expect(AgentAction('app', {'name': 'A', 'what': what}).detail, card);
+      }
       answers.add(madeAnswer());
       final undoBuild = await build.apply(db, settings: settings);
       final uid = build.fields['uid'] as String;

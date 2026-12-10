@@ -17,6 +17,25 @@
   }
   function clone(v) { return v === undefined || v === null ? v : JSON.parse(JSON.stringify(v)); }
 
+  // ---- cards side by side in the app's own grid or row: that one sets the room between them, not the stylesheet
+  document.addEventListener('DOMContentLoaded', function () {
+    var own = ['[style*="display:grid"]', '[style*="display: grid"]'];
+    function look(rules) {
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i], s = r.style;
+        if (r.selectorText && s && (/grid/.test(s.display) || (/flex/.test(s.display) && (s.rowGap || !/column/.test(s.flexDirection))))) own.push(r.selectorText);
+        else if (r.cssRules && !r.selectorText) look(r.cssRules);
+      }
+    }
+    try {
+      for (var i = 0; i < document.styleSheets.length; i++) look(document.styleSheets[i].cssRules);
+      var el = document.createElement('style');
+      el.textContent = ':where(' + own.join(', ') + ') > :where(.card, .list, .grid, .stack) { margin-top: 0; }';
+      var first = document.head.querySelector('style');
+      first ? first.after(el) : document.head.appendChild(el);
+    } catch (_) {}
+  });
+
   // ---- problems, so Ember can show and repair them
   var seen = new Set();
   function problem(text) {

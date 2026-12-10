@@ -107,6 +107,14 @@ for (const engine of (process.argv[2] || 'chromium,webkit').split(',')) {
   const n = r.calls.find((c) => c[0] === 'set' && c[1].key === 'n')?.[1].value;
   check(JSON.stringify(n) === JSON.stringify([1, 2, '</script><script>bad()</script>', '1', 'kept']) && !r.problems.length, 'data round trip', JSON.stringify([n, r.problems]));
   await r.page.context().close();
+  // Cards side by side in the app's own grid line up; cards that follow each other keep their room.
+  const cards = await run(browser, `<style>.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}@media(min-width:1px){.two{display:flex;gap:8px}}</style></head><body>
+    <div class=three><div class=card>1</div><div class=card>2</div><div class=card>3</div></div><div class=two><div class=card>4</div><div class=card>5</div></div>
+    <section><div class=card>6</div><div class=card>7</div></section></body>`);
+  const at = await cards.frame.evaluate(() => [...document.querySelectorAll('.card')].map((c) => c.getBoundingClientRect()).map((b) => [b.top, b.bottom]));
+  check(at[0][0] === at[1][0] && at[1][0] === at[2][0] && at[3][0] === at[4][0], 'cards in a grid line up', JSON.stringify(at));
+  check(at[6][0] - at[5][1] === 12, 'cards below each other keep their room', JSON.stringify(at));
+  await cards.page.context().close();
   // Problems are found: a crash on load, a crash behind a button, a blocked library, an empty page.
   const finds = async (name, html, want) => {
     const t = await run(browser, html, { tell: 'try' });

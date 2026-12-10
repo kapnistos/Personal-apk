@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
 import 'apps/calendar/calendar_page.dart';
+import 'core/done_typing.dart';
 import 'core/brand.dart';
 import 'apps/calendar/feed_sync.dart';
 import 'apps/calendar/phone_calendars.dart';
@@ -205,6 +206,8 @@ class _HubAppState extends State<HubApp> {
     super.dispose();
   }
 
+  final _doneTyping = DoneTyping();
+
   // Screens that read a setting redraw through Hub; the app itself only cares about the theme.
   void _settingsChanged() {
     final s = widget.settings;
@@ -228,6 +231,7 @@ class _HubAppState extends State<HubApp> {
       child: MaterialApp(
         title: appName,
         navigatorKey: navigatorKey,
+        navigatorObservers: [_doneTyping],
         debugShowCheckedModeBanner: false,
         theme: _light,
         darkTheme: _dark,

@@ -787,7 +787,7 @@ class RainNowcastCardState extends State<RainNowcastCard> {
       return GroupSection(
         title: 'Rain, next hours',
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 8, 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
           child: Row(
             children: [
               Expanded(
@@ -824,7 +824,7 @@ class RainNowcastCardState extends State<RainNowcastCard> {
     return GroupSection(
       title: 'Rain, next hours',
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1006,7 +1006,7 @@ class WeatherSourcesCard extends StatelessWidget {
     return GroupSection(
       title: 'Where the forecast comes from',
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

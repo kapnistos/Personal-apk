@@ -753,7 +753,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                   message: 'Ember',
                   child: Semantics(
                     button: true,
-                    label: 'Me and settings',
+                    label: 'Settings',
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => showEmberSheet(context),
@@ -808,7 +808,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
             child: Center(
               child: Semantics(
                 button: true,
-                label: 'Me and settings',
+                label: 'Settings',
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => showEmberSheet(context),
@@ -1797,14 +1797,9 @@ class _ActionCard extends StatelessWidget {
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AiPill(label: museStyle ? 'Deny' : 'Skip', onTap: onSkip),
+              AiPill(label: 'Skip', onTap: onSkip),
               const SizedBox(width: 6),
-              AiPill(
-                label: museStyle && !danger ? 'Allow' : action.verb,
-                filled: true,
-                color: danger ? p.danger : null,
-                onTap: onAdd,
-              ),
+              AiPill(label: action.verb, filled: true, color: danger ? p.danger : null, onTap: onAdd),
             ],
           );
     final dark = Theme.of(context).brightness == Brightness.dark;

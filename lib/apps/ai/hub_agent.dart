@@ -465,7 +465,13 @@ class AgentAction {
         final at = armed(_alarm, DateTime.now()).nextAfter(DateTime.now());
         if (at != null) parts.add('rings ${ringsIn(at, DateTime.now())}');
       case 'app':
-        if (name.isNotEmpty) parts.add(_clip(_s('what'), 160));
+        if (name.isNotEmpty) {
+          // Its first sentence: the rest is for the builder.
+          final what = _s('what').split('\n').first;
+          parts.add(
+            _clip(RegExp(r'^.{12,}?[.!?:](?=\s|$)').stringMatch(what)?.replaceFirst(RegExp(r':$'), '.') ?? what, 140),
+          );
+        }
       case 'connected_app':
         // All of it, by name: this is what leaves Ember.
         final input = fields['input'];

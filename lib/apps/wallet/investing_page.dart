@@ -194,7 +194,7 @@ class _InvestingTabState extends State<InvestingTab> {
                   child: GroupSection(
                     title: 'Spread',
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                      padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

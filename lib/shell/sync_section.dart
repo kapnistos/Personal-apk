@@ -100,7 +100,7 @@ class _SyncSectionState extends State<SyncSection> {
     return GroupSection(
       title: widget.title,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

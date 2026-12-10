@@ -394,6 +394,7 @@ void main() {
           await tester.tap(find.text('Claude Code (your plan)'));
           await tester.pump(const Duration(milliseconds: 300));
           expect(find.text('Test'), findsOneWidget);
+          await tester.ensureVisible(find.text('Sonnet'));
           await tester.tap(find.text('Sonnet'));
           await tester.pump(const Duration(milliseconds: 300));
           final rows = await tester.runAsync(db.readSettings);
