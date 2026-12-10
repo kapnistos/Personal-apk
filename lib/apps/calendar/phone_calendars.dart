@@ -212,7 +212,8 @@ class PhoneCalendars {
         final facts = _Facts.of(e);
         if (!seen.fixed && '$facts' != base.here) {
           await _push(seen, facts, _Facts.read(base.here) ?? seen.facts);
-          await _keep(e, (e) => e.copyWith(phoneBase: Value(_Base('$facts', base.there).toString())));
+          // What the phone made of it is read in the next round: a date that is put back becomes an event of its own.
+          await _keep(e, (e) => e.copyWith(phoneBase: Value(_Base('$facts', '').toString())));
           changed = true;
         } else if ('${seen.facts}' != base.there || e.uid != seen.uid(calendarId)) {
           await _keep(e, (e) => _pulled(e, seen, calendarId));

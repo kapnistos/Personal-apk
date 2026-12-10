@@ -233,6 +233,11 @@ void main() {
     expect(whenInTitle('Holiday tomorrow', now: now)!.allDay, isTrue);
     expect(whenInTitle('Read chapters 3-5', now: now), isNull);
     expect(whenInTitle('Dentist', now: now), isNull);
+    // A time alone is on the day that was picked.
+    final picked = DateTime(2026, 12, 25, 9);
+    expect(whenInTitle('Dinner 19:30', now: now, on: picked)!.start, DateTime(2026, 12, 25, 19, 30));
+    expect(whenInTitle('Dinner tomorrow 19:30', now: now, on: picked)!.start, DateTime(2026, 12, 11, 19, 30));
+    expect(whenInTitle('Early run 7:00', now: now, on: now)!.start, DateTime(2026, 12, 11, 7));
   });
 
   test('the link of an online meeting', () {
