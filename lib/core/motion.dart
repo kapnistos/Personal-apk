@@ -23,6 +23,9 @@ abstract final class Motion {
   static const page = Duration(milliseconds: 340);
   static const pageBack = Duration(milliseconds: 260);
 
+  /// For what a finger moves or may turn round: it keeps the speed it has and settles without a bounce.
+  static final spring = SpringDescription.withDurationAndBounce(duration: const Duration(milliseconds: 300));
+
   /// The owner asked the phone for less motion: fades stay, movement goes.
   static bool reduced(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 }

@@ -32,6 +32,8 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Fixed: with the other device out of reach, every sync try left a "before first sync" copy and pushed out useful ones.
 
 ### Motion
+- **Slide along the bottom bar**: the mark follows your finger, and letting go opens the tab it is on. A tap and holding
+  the bar work as before.
 - The show and hide amounts button left the chat. It stays in Wallet, on the home dashboard and in Privacy.
 
 ### AirPods, without the LibrePods app (Android)
