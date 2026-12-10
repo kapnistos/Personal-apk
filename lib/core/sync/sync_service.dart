@@ -109,10 +109,7 @@ class SyncService {
       if (req.method == 'POST' && req.uri.path == '/agent') {
         final raw = await _readCapped(req, 512 * 1024);
         final (code, body) = raw == null
-            ? (
-                HttpStatus.requestEntityTooLarge,
-                <String, Object?>{'error': 'That request is too long for the agent.'},
-              )
+            ? (HttpStatus.requestEntityTooLarge, <String, Object?>{'error': 'That request is too long for the agent.'})
             : await _agent(raw);
         res.statusCode = code;
         res.write(jsonEncode(body));
@@ -151,10 +148,7 @@ class SyncService {
       final res = await http
           .post(
             Uri.parse('http://127.0.0.1:$port/agent'),
-            headers: {
-              'content-type': 'application/json',
-              if (token.isNotEmpty) 'authorization': 'Bearer $token',
-            },
+            headers: {'content-type': 'application/json', if (token.isNotEmpty) 'authorization': 'Bearer $token'},
             body: body,
           )
           .timeout(const Duration(seconds: 110));
@@ -240,8 +234,6 @@ class SyncService {
     _running = true;
     try {
       final state = await engine.state();
-      // The first time this device meets the server, keep a copy of how it was.
-      if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
       final pushStart = SyncEngine.now();
       final changes = await engine.collect(state['lastPush']!);
       final res = await http
@@ -254,6 +246,9 @@ class SyncService {
       if (res.statusCode == 401) throw 'The server refused the sync key.';
       if (res.statusCode != 200) throw 'Server answered ${res.statusCode}.';
       final body = jsonDecode(res.body) as Map<String, dynamic>;
+      // The first time this device meets the server, keep a copy of how it was. Only once there is something to merge
+      // in: a server that can't be reached would otherwise leave a new copy at every try.
+      if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
       await engine.apply((body['changes'] as Map).cast<String, dynamic>());
       await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
       // Then the files those rows point at. A file that doesn't make it is tried again next time.

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show ImageDescriptor, ImmutableBuffer;
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:http/http.dart' as http;
@@ -14,6 +16,7 @@ import '../ai/ai_service.dart';
 import '../ai/ai_usage.dart';
 import '../ai/hub_agent.dart';
 import '../ai/hub_tools.dart';
+import 'made_card.dart';
 import 'made_model.dart';
 
 /// What a page asks of the screen it is on. A background update has no screen, so there these are refused.
@@ -117,7 +120,7 @@ class MadeBridge {
   Future<Map<String, Object?>> handle(String method, Object? args) async {
     try {
       final run = _run(method, args);
-      if (const {'set', 'remove', 'status'}.contains(method)) {
+      if (const {'set', 'remove', 'status', 'card'}.contains(method)) {
         _last = Future.wait([_last, run.then((_) {}, onError: (_) {})]);
       }
       return {'value': await run};
@@ -165,6 +168,19 @@ class MadeBridge {
           await db.setMadeValue(uid, madeStatusKey, _clip('${args ?? ''}', 60));
         }
         return null;
+      case 'card':
+        final card = args == null ? null : MadeCard.read(args);
+        final photo = card?.photo;
+        if (photo != null && !await _fitsCard(photo)) {
+          throw const MadeRefused('That picture cannot be shown on a card. Draw it smaller on a canvas first.');
+        }
+        if (!trial) {
+          await _app();
+          await (card == null || card.isEmpty
+              ? db.removeMadeValue(uid, madeCardKey)
+              : db.setMadeValue(uid, madeCardKey, card.toJson()));
+        }
+        return null;
       case 'read':
         return _read('${m['what'] ?? ''}', m['args']);
       case 'fetch':
@@ -209,6 +225,20 @@ class MadeBridge {
         return _one(() => _onScreen.openLink(uri));
     }
     throw MadeRefused('There is no ember.$method.');
+  }
+
+  /// A small file can still unpack into a picture that fills the memory, so its size is read first.
+  static Future<bool> _fitsCard(Uint8List bytes) async {
+    try {
+      final buffer = await ImmutableBuffer.fromUint8List(bytes);
+      final d = await ImageDescriptor.encoded(buffer);
+      final ok = d.width * d.height <= 2000 * 2000;
+      d.dispose();
+      buffer.dispose();
+      return ok;
+    } catch (_) {
+      return false;
+    }
   }
 
   MadeScreen get _onScreen => screen ?? (throw const MadeRefused('Ember is not showing this app right now.'));

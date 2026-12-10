@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:drift/drift.dart' show Value;
@@ -29,6 +30,9 @@ class MadeJob {
   MadeJob(this.uid, this.ask, {required this.change}) : started = DateTime.now();
   final String uid;
 
+  /// What the app is called, once that is known.
+  String name = '';
+
   /// What was asked for, in the owner's words.
   final String ask;
 
@@ -39,23 +43,30 @@ class MadeJob {
   String error = '';
   bool _stopped = false;
   AiSetup? _ai;
+  AppSettings? _settings;
 
   bool get running => stage != MadeStage.failed;
 }
 
 /// Which model builds apps. Empty follows the chat, except that the Claude plan builds with Sonnet: the chat's
-/// Haiku writes pages that need too many repairs.
+/// Haiku writes pages that need too many repairs. Otherwise a Claude Code name, one of [aiModels], or an
+/// OpenRouter id; those go through a key of their own, whatever the chat uses.
 const madeModelKey = 'made.model';
 
 AiModelChoice? madeModelChoice(AppSettings s) {
   final ai = AiSetup(s);
   final own = s.raw(madeModelKey)?.trim() ?? '';
+  // Meta's models think as long as they can unless told otherwise, which is most of the wait.
+  final effort = own.contains('muse-') || own.startsWith('meta.') ? 'medium' : null;
+  if (own.contains('/')) return AiModelChoice(model: aiModelById('openrouter'), modelId: own, effort: effort);
+  final direct = aiModels.where((m) => m.id == own).firstOrNull;
+  if (direct != null) return AiModelChoice(model: direct, effort: effort);
   // The agent on the computer and the Claude app cannot write a page, so those build with Claude Code.
   if (!ai.useApi) {
     final alias = const {'haiku', 'sonnet', 'opus'}.contains(own) ? own : (ai.planAlias == 'opus' ? 'opus' : 'sonnet');
     return AiModelChoice(planAlias: alias);
   }
-  return ai.model.provider == AiProvider.openrouter && own.contains('/') ? AiModelChoice(modelId: own) : null;
+  return null;
 }
 
 /// Builds and changes apps in the background: ask the model, try the page out of sight, let the model repair
@@ -69,6 +80,54 @@ class MadeBuilds extends ChangeNotifier {
 
   final _jobs = <String, MadeJob>{};
   MadeJob? job(String uid) => _jobs[uid];
+  List<MadeJob> get running => [
+    for (final j in _jobs.values)
+      if (j.running) j,
+  ];
+
+  /// Builds under way on this device, kept so one that was cut short can start again.
+  static const pendingKey = 'made.pending';
+  static const _resumeFor = Duration(days: 1);
+
+  static Map<String, Object?> _pending(AppSettings s) {
+    try {
+      return (jsonDecode(s.raw(pendingKey) ?? '{}') as Map).cast<String, Object?>();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> _keep(AppSettings s, String uid, Map<String, Object?>? what) {
+    final all = _pending(s);
+    what == null ? all.remove(uid) : all[uid] = what;
+    return s.setRaw(pendingKey, jsonEncode(all), quiet: true).catchError((_) {});
+  }
+
+  /// Starts builds again that ended because Ember was closed. Once each: one that brings Ember down must not do so
+  /// on every start.
+  Future<void> resume(AppDatabase db, AppSettings settings) async {
+    for (final MapEntry(key: uid, :value) in _pending(settings).entries.toList()) {
+      if (_jobs.containsKey(uid)) continue;
+      final app = await db.madeApp(uid);
+      final p = value is Map ? value : const {};
+      final change = p['change'] == true;
+      final at = DateTime.fromMillisecondsSinceEpoch(p['at'] is int ? p['at'] as int : 0);
+      if (app == null || p['again'] == true || app.built != change || DateTime.now().difference(at) > _resumeFor) {
+        await _keep(settings, uid, null);
+        continue;
+      }
+      unawaited(
+        _run(
+          db,
+          settings,
+          MadeJob(uid, '${p['ask'] ?? app.brief}', change: change),
+          named: app.name != 'New app',
+          problems: [for (final x in p['problems'] is List ? p['problems'] as List : const []) '$x'],
+          again: true,
+        ),
+      );
+    }
+  }
 
   /// Told when a job ends, well or not, while its app may not be on screen.
   void Function(MadeApp app, MadeJob job)? onDone;
@@ -112,6 +171,8 @@ class MadeBuilds extends ChangeNotifier {
     if (j == null) return;
     j._stopped = true;
     j._ai?.close();
+    final settings = j._settings;
+    if (settings != null) unawaited(_keep(settings, uid, null));
     notifyListeners();
   }
 
@@ -127,18 +188,35 @@ class MadeBuilds extends ChangeNotifier {
     MadeJob j, {
     bool named = true,
     List<String> problems = const [],
+    bool again = false,
   }) async {
     if (_jobs[j.uid]?.running ?? false) return;
     _jobs[j.uid] = j;
+    j._settings = settings;
     notifyListeners();
+    unawaited(
+      _keep(settings, j.uid, {
+        'ask': j.ask,
+        'change': j.change,
+        'at': j.started.millisecondsSinceEpoch,
+        if (problems.isNotEmpty) 'problems': problems,
+        if (again) 'again': true,
+      }),
+    );
     final ai = j._ai = AiSetup(settings);
     try {
       if (!settings.aiEnabled) throw const AiException('AI help is switched off. Turn it on in Me first.');
-      if (ai.useApi && !await ai.apiReady()) {
-        throw AiException('Add your ${ai.model.provider.label} key in AI settings first.');
+      final choice = madeModelChoice(settings);
+      final provider = choice?.model?.provider ?? (choice == null ? ai.model.provider : null);
+      if (provider != null && !provider.keyOptional && (await ai.keyFor(provider)).isEmpty) {
+        throw AiException('Add your ${provider.label} key in AI settings first.');
       }
       final app = await db.madeApp(j.uid);
       if (app == null) throw const AiException('This app is gone.');
+      if (named) {
+        j.name = app.name;
+        notifyListeners();
+      }
       final before = _draftOf(app);
       final String first;
       if (!j.change) {
@@ -162,30 +240,34 @@ class MadeBuilds extends ChangeNotifier {
       if (j._stopped) return;
       // A first version with a flaw is still worth having, with a Fix button when it shows. A change that breaks
       // an app that worked is not.
-      if (left.isNotEmpty && j.change) {
+      if (j.change && left.any((p) => !madeOnlyLooks(p))) {
+        Diagnostics.instance.record(left.join('\n'), StackTrace.empty, where: 'made app change');
         throw const AiException(
           'The change kept breaking the app, so the version you had is still here. Try asking in other words.',
         );
       }
-      final again = await db.madeApp(j.uid);
-      if (again == null) return;
+      final now = await db.madeApp(j.uid);
+      if (now == null) return;
       await db.saveMadePage(
         j.uid,
         html: draft.html,
         needs: draft.needs,
         note: j.ask,
         more: MadeAppsCompanion(
-          name: Value(draft.name.isEmpty || (named && !j.change) ? again.name : draft.name),
+          name: Value(draft.name.isEmpty || (named && !j.change) ? now.name : draft.name),
           description: Value(draft.description),
-          icon: Value(draft.icon.isEmpty ? again.icon : draft.icon),
-          color: Value(draft.color.isEmpty ? again.color : madeColor(draft.color, seed: again.position)),
+          icon: Value(draft.icon.isEmpty ? now.icon : draft.icon),
+          color: Value(draft.color.isEmpty ? now.color : madeColor(draft.color, seed: now.position)),
           refreshMinutes: Value(draft.refreshMinutes),
         ),
       );
       _jobs.remove(j.uid);
       notifyListeners();
       final done = await db.madeApp(j.uid);
-      if (done != null) onDone?.call(done, j);
+      if (done == null) return;
+      onDone?.call(done, j);
+      // Once with its own data, so its card shows something before it is first opened.
+      unawaited(MadeRunner.instance.refresh(db: db, settings: settings, app: done).catchError((_) => false));
     } catch (e, st) {
       if (j._stopped) return;
       if (e is! AiException) Diagnostics.instance.record(e, st, where: 'made app');
@@ -195,6 +277,8 @@ class MadeBuilds extends ChangeNotifier {
       if (app != null) onDone?.call(app, j);
     } finally {
       ai.close();
+      // A stopped job may have been followed by a new one for the same app, which keeps its own note.
+      if (!j._stopped) await _keep(settings, j.uid, null);
     }
   }
 
@@ -239,8 +323,9 @@ class MadeBuilds extends ChangeNotifier {
   /// The whole answer, asking the model to go on when it stops at the length limit.
   Future<String> _answer(MadeJob j, AppSettings settings, List<AiMessage> messages) async {
     var text = '';
-    var limit = 16000;
     var choice = madeModelChoice(settings);
+    // Where thinking counts as part of the answer, there has to be room for both.
+    var limit = choice?.effort == null ? 16000 : 40000;
     for (var part = 0; part < 4; part++) {
       if (j._stopped) throw const AiException('Stopped.');
       final AiReply r;

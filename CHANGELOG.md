@@ -10,6 +10,9 @@ Builds are numbered by the CI run. Notable changes, newest first.
   charts, and it appears on Home, in Apps, in Search and, if you like, in the side menu.
 - **Change it by asking**, go back to an earlier version at any time, and keep what you saved in it. When something in
   it breaks, Fix it repairs it.
+- **It builds in the background** (Android): leave Ember, and a notification says when the app is ready.
+- **Pick who builds** (AI settings → Building apps): Muse Ember, the fastest, with your own Meta or OpenRouter key;
+  Claude Sonnet or Opus on your plan; or any model on OpenRouter. The chat keeps its own model.
 - Ember tries every new version out of sight first, presses its buttons and repairs what fails. A change that keeps
   failing never replaces the version you had.
 - **It only sees what you allow**: each part of Ember and each website has its own switch. Adding a task, an event or an
@@ -17,6 +20,16 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Apps can keep outside information fresh while Ember is open, show a line of their own in the app list, and appear on
   Home only on the days and hours you choose. They sync to your other devices.
 - The assistant can read what your apps saved and add to them ("log squats, 60 kg").
+
+### Apps & Spaces, rebuilt
+- **Spaces is a grid of cards** that show what is inside: today's total, a small chart, what is coming up, open tasks.
+- **Pin** the ones you use most, and hold and drag to put the rest in your own order.
+- A card grows into its page, and made apps load while it does.
+- **Swipe back follows your finger** (Android): the page shrinks and shows what is behind it, then returns to its card.
+- The tab bar floats, is as wide as its tabs, and the mark slides to the tab you pick.
+- Fixed: pages that only listen for changes could stop updating when another one was open, such as Net worth behind an
+  account.
+- Fixed: with the other device out of reach, every sync try left a "before first sync" copy and pushed out useful ones.
 
 ### AirPods, without the LibrePods app (Android)
 - **AirPods** (Apps): battery of each bud and the case, which bud is in an ear, and the listening mode (Off,

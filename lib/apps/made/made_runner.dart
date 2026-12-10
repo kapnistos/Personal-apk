@@ -9,8 +9,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/db/database.dart';
 import '../../core/diagnostics.dart';
+import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import 'made_background.dart';
 import 'made_bridge.dart';
 import 'made_model.dart';
 
@@ -51,10 +53,19 @@ class WebMadeRunner implements MadeRunner {
     );
   }();
 
+  /// Gets a page ready for the next app that opens, in a quiet moment. Phones only: a computer starts one fast enough.
+  static void warmUp() {
+    if (MadeRunner.instance is! WebMadeRunner || !(Platform.isAndroid || Platform.isIOS)) return;
+    _Warm._later?.cancel();
+    _Warm._later = Timer(const Duration(milliseconds: 700), () => unawaited(_Warm.make()));
+  }
+
   /// Everything a page does not need is off. The page policy and the sandbox already block these; this is a
   /// second lock on the same door.
   static InAppWebViewSettings settings() => InAppWebViewSettings(
     transparentBackground: true,
+    // Drawn as a picture like the rest of the page, so it can move and fade without stutter.
+    useHybridComposition: false,
     supportZoom: false,
     disableContextMenu: false,
     isInspectable: kDebugMode,
@@ -97,14 +108,25 @@ class WebMadeRunner implements MadeRunner {
     'data': data,
   };
 
-  static void connect(InAppWebViewController c, MadeBridge bridge, {required String Function() document}) {
-    bridge.onHostReady = () => c.evaluateJavascript(source: 'window.emberOpen(${jsonEncode(document())});');
+  static void connect(InAppWebViewController c, MadeBridge bridge, {required String Function() document, Size? size}) {
+    final fixed = size == null ? '' : ', [${size.width}, ${size.height}]';
+    bridge.onHostReady = () => c.evaluateJavascript(source: 'window.emberOpen(${jsonEncode(document())}$fixed);');
     c.addJavaScriptHandler(
       handlerName: 'ember',
       callback: (JavaScriptHandlerFunctionData call) async {
         if (!call.isMainFrame || call.args.isEmpty) return {'error': 'Ember could not do that.'};
         return bridge.handle('${call.args.first}', call.args.length > 1 ? call.args[1] : null);
       },
+    );
+  }
+
+  /// Calls back once what the page has drawn is really on screen.
+  static void whenPainted(InAppWebViewController c, VoidCallback then) {
+    c.addJavaScriptHandler(handlerName: 'painted', callback: (_) => then());
+    unawaited(
+      c.evaluateJavascript(
+        source: "requestAnimationFrame(() => requestAnimationFrame(() => window.flutter_inappwebview.callHandler('painted')));",
+      ),
     );
   }
 
@@ -141,12 +163,13 @@ class WebMadeRunner implements MadeRunner {
       final gone = Completer<void>();
       try {
         final shell = await MadeShell.load();
+        const size = Size(390, 780);
         web = HeadlessInAppWebView(
           webViewEnvironment: await environment(),
-          initialSize: const Size(390, 780),
+          initialSize: size,
           initialData: InAppWebViewInitialData(data: shell.host),
           initialSettings: settings(),
-          onWebViewCreated: (c) => connect(c, bridge, document: () => shell.wrap(html, bootOf())),
+          onWebViewCreated: (c) => connect(c, bridge, document: () => shell.wrap(html, bootOf()), size: size),
           shouldOverrideUrlLoading: stay,
           onPermissionRequest: deny,
           onRenderProcessUnresponsive: (_, _) async => WebViewRenderProcessAction.TERMINATE,
@@ -175,6 +198,11 @@ class WebMadeRunner implements MadeRunner {
     return result.future;
   }
 
+  /// Waits [time], or three times as long when Ember is not in front: the system runs a page's timers once a
+  /// second then, so a page that works would look stuck.
+  static Future<T> _patient<T>(Future<T> f, Duration time) =>
+      f.timeout(time, onTimeout: () => MadeBackground.slow ? f.timeout(time * 2) : throw TimeoutException(null));
+
   @override
   Future<List<String>> tryOut({
     required AppDatabase db,
@@ -187,14 +215,14 @@ class WebMadeRunner implements MadeRunner {
       c,
     ) async {
       try {
-        await bridge.ready.future.timeout(const Duration(seconds: 15));
+        await _patient(bridge.ready.future, const Duration(seconds: 15));
       } on TimeoutException {
         bridge.froze = true;
         return [...bridge.problems, madeNeverLoaded];
       }
       await tell(c, 'try');
       try {
-        await bridge.tried.future.timeout(const Duration(seconds: 25));
+        await _patient(bridge.tried.future, const Duration(seconds: 25));
       } on TimeoutException {
         bridge.froze = true;
         return [...bridge.problems, 'The page stopped responding while its buttons were pressed.'];
@@ -222,6 +250,102 @@ class WebMadeRunner implements MadeRunner {
   }
 }
 
+/// An empty page with the web engine running, kept for the next app that opens. Starting one takes a good part of a
+/// second; with this, an app loads while its card is still growing.
+class _Warm {
+  _Warm._(Size size, String host) {
+    web = HeadlessInAppWebView(
+      initialSize: size,
+      initialData: InAppWebViewInitialData(data: host),
+      initialSettings: WebMadeRunner.settings(),
+      onWebViewCreated: (c) => c.addJavaScriptHandler(
+        handlerName: 'ember',
+        callback: (JavaScriptHandlerFunctionData call) async {
+          if (!call.isMainFrame || call.args.isEmpty) return {'error': 'Ember could not do that.'};
+          if (call.args.first == 'hostReady') {
+            if (!_ready.isCompleted) _ready.complete();
+            return {'value': null};
+          }
+          return await _bridge?.handle('${call.args.first}', call.args.length > 1 ? call.args[1] : null) ??
+              {'error': 'Ember could not do that.'};
+        },
+      ),
+      shouldOverrideUrlLoading: WebMadeRunner.stay,
+      onPermissionRequest: WebMadeRunner.deny,
+      onRenderProcessGone: (_, _) => _lost(),
+      onWebContentProcessDidTerminate: (_) => _lost(),
+    );
+  }
+
+  late final HeadlessInAppWebView web;
+  final _ready = Completer<void>();
+  MadeBridge? _bridge;
+
+  static _Warm? _spare;
+  static bool _making = false;
+  static Timer? _later;
+  static AppLifecycleListener? _life;
+
+  static Future<void> make() async {
+    // It would only cost memory while Ember is not in front.
+    _life ??= AppLifecycleListener(
+      onHide: () {
+        _later?.cancel();
+        _spare?.close();
+        _spare = null;
+      },
+      onShow: WebMadeRunner.warmUp,
+    );
+    if (_spare != null || _making || !MadeBackground.inFront) return;
+    _making = true;
+    try {
+      final view = WidgetsBinding.instance.platformDispatcher.views.first;
+      final screen = view.physicalSize / view.devicePixelRatio;
+      final w = _Warm._(Size(screen.width, screen.height - 100), (await MadeShell.load()).host);
+      await w.web.run();
+      await w._ready.future.timeout(const Duration(seconds: 15));
+      MadeBackground.inFront && _spare == null ? _spare = w : w.close();
+    } catch (_) {
+      // Apps still open, only without the head start.
+    } finally {
+      _making = false;
+    }
+  }
+
+  static _Warm? take(MadeBridge bridge) {
+    final w = _spare;
+    _spare = null;
+    return w?.._bridge = bridge;
+  }
+
+  Future<void> open(String document) async =>
+      web.webViewController?.evaluateJavascript(source: 'window.emberOpen(${jsonEncode(document)});');
+
+  void _lost() {
+    if (_spare == this) _spare = null;
+    if (_bridge == null) close();
+  }
+
+  void close() => unawaited(web.dispose().catchError((_) {}));
+}
+
+/// What a page shows until its app has drawn itself.
+class MadeStandIn extends StatelessWidget {
+  const MadeStandIn({super.key, required this.icon, required this.color});
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Container(
+      width: 76,
+      height: 76,
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(22)),
+      child: Icon(icon, size: 36, color: color),
+    ),
+  );
+}
+
 class _MadeWebView extends StatefulWidget {
   const _MadeWebView({super.key, required this.app, required this.bridge});
   final MadeApp app;
@@ -242,11 +366,20 @@ class _MadeWebViewState extends State<_MadeWebView> {
   Timer? _settle;
   Timer? _slow;
 
+  /// The page that was waiting for an app to open, if there was one.
+  _Warm? _warm;
+
   /// Counts the engine's restarts: each needs a new web view.
   int _run = 0;
 
   /// The page blocked the engine and was stopped.
   bool _froze = false;
+
+  /// Starting the web engine would make a page that is still opening stutter. With a [_Warm] page that was done
+  /// before; without one it starts once the page is there. The app's icon stands in until the app has drawn itself.
+  bool _landed = false;
+  bool _drawn = false;
+  Animation<double>? _opening;
 
   /// What the page has, by key, as JSON.
   final _known = <String, String>{};
@@ -254,7 +387,40 @@ class _MadeWebViewState extends State<_MadeWebView> {
   @override
   void initState() {
     super.initState();
+    _warm = _Warm.take(widget.bridge);
+    _landed = _warm != null;
     _start();
+    unawaited(widget.bridge.ready.future.then((_) => _show()));
+  }
+
+  void _show() {
+    final web = _web;
+    // The page can be done before it has a place on screen.
+    if (!mounted || _drawn || web == null || !widget.bridge.ready.isCompleted) return;
+    void show() {
+      if (mounted && !_drawn) setState(() => _drawn = true);
+    }
+
+    WebMadeRunner.whenPainted(web, show);
+    Timer(const Duration(milliseconds: 800), show);
+  }
+
+  void _wait() {
+    final a = ModalRoute.of(context)?.animation;
+    if (_landed || a == _opening && a != null) return;
+    _opening?.removeStatusListener(_onOpening);
+    _opening = a;
+    if (a == null || a.isCompleted) {
+      _landed = true;
+    } else {
+      a.addStatusListener(_onOpening);
+    }
+  }
+
+  void _onOpening(AnimationStatus s) {
+    if (s != AnimationStatus.completed) return;
+    _opening?.removeStatusListener(_onOpening);
+    if (mounted) setState(() => _landed = true);
   }
 
   Future<void> _start() async {
@@ -272,8 +438,11 @@ class _MadeWebViewState extends State<_MadeWebView> {
         _env = env;
         _shell = shell;
       });
+      unawaited(_warm?.open(_document(shell)));
       _slow = Timer(const Duration(seconds: 15), () {
-        if (mounted && !widget.bridge.ready.isCompleted) widget.bridge.handle('problem', madeNeverLoaded);
+        if (!mounted || widget.bridge.ready.isCompleted) return;
+        widget.bridge.handle('problem', madeNeverLoaded);
+        setState(() => _drawn = true);
       });
       _rows = widget.bridge.db.watchMadeRows(widget.app.uid).listen((_) {
         _settle?.cancel();
@@ -285,6 +454,9 @@ class _MadeWebViewState extends State<_MadeWebView> {
     }
   }
 
+  String _document(MadeShell shell) =>
+      shell.wrap(widget.app.html, WebMadeRunner.boot(widget.app, widget.bridge.settings, _theme, _data));
+
   /// Opens the page again in a new web view. Phones end the engine of an app in the background to save memory, and
   /// another page may have taken it down.
   void _again() {
@@ -293,6 +465,7 @@ class _MadeWebViewState extends State<_MadeWebView> {
     _slow?.cancel();
     setState(() {
       _web = null;
+      _warm = null;
       _shell = null;
       _froze = false;
       _run++;
@@ -323,6 +496,7 @@ class _MadeWebViewState extends State<_MadeWebView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _wait();
     final theme = madeTheme(Palette.of(context), dark: Theme.of(context).brightness == Brightness.dark);
     final changed = _theme.isNotEmpty && jsonEncode(theme) != jsonEncode(_theme);
     _theme = theme;
@@ -332,9 +506,13 @@ class _MadeWebViewState extends State<_MadeWebView> {
 
   @override
   void dispose() {
+    _opening?.removeStatusListener(_onOpening);
     _rows?.cancel();
     _settle?.cancel();
     _slow?.cancel();
+    if (_web == null) _warm?.close();
+    // Ready for the next one, once this one is out of the way.
+    WebMadeRunner.warmUp();
     super.dispose();
   }
 
@@ -366,20 +544,39 @@ class _MadeWebViewState extends State<_MadeWebView> {
       );
     }
     final shell = _shell;
-    if (shell == null) return const SizedBox.expand();
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (shell != null && _landed) _page(shell),
+        IgnorePointer(
+          child: AnimatedOpacity(
+            opacity: _drawn ? 0 : 1,
+            duration: Motion.swap,
+            curve: Motion.out,
+            child: ColoredBox(
+              color: p.background,
+              child: MadeStandIn(icon: madeIcon(widget.app.icon), color: Color(widget.app.color)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _page(MadeShell shell) {
+    final warm = _warm;
     return InAppWebView(
       key: ValueKey(_run),
+      headlessWebView: warm?.web,
       webViewEnvironment: _env,
       initialData: InAppWebViewInitialData(data: shell.host),
       initialSettings: WebMadeRunner.settings(),
       onWebViewCreated: (c) {
         _web = c;
-        WebMadeRunner.connect(
-          c,
-          widget.bridge,
-          document: () =>
-              shell.wrap(widget.app.html, WebMadeRunner.boot(widget.app, widget.bridge.settings, _theme, _data)),
-        );
+        WebMadeRunner.connect(c, widget.bridge, document: () => _document(shell));
+        // It has its document already.
+        if (warm != null) widget.bridge.onHostReady = null;
+        _show();
       },
       shouldOverrideUrlLoading: WebMadeRunner.stay,
       onPermissionRequest: WebMadeRunner.deny,

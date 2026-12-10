@@ -148,11 +148,56 @@ void main() {
       expect(MadeBuilds.instance.job(uid), isNull);
     });
 
+    test('a build that Ember was closed on starts again, once', () async {
+      String? kept() => settings.raw(MadeBuilds.pendingKey);
+      await addMade(db, html: '');
+      await db.changeMadeApp('gym', const MadeAppsCompanion(brief: Value('A gym log')));
+      Future<void> closedOn(Map<String, Object?> note) => settings.setRaw(
+        MadeBuilds.pendingKey,
+        jsonEncode({
+          'gym': {'ask': 'A gym log', 'change': false, 'at': DateTime.now().millisecondsSinceEpoch, ...note},
+        }),
+      );
+      // Tried again already, or long ago: left for the owner to start.
+      for (final note in [
+        {'again': true},
+        {'at': 5},
+      ]) {
+        await closedOn(note);
+        await MadeBuilds.instance.resume(db, settings);
+        expect(MadeBuilds.instance.job('gym'), isNull);
+        expect(kept(), '{}');
+      }
+      await closedOn({});
+      answers.add(madeAnswer());
+      await MadeBuilds.instance.resume(db, settings);
+      expect(MadeBuilds.instance.job('gym')!.name, anyOf('', 'Gym log'));
+      expect(kept(), contains('"again":true'));
+      await done('gym');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect((await db.madeApp('gym'))!.built, isTrue);
+      expect(kept(), '{}');
+
+      // The same for a change, with what was asked.
+      await closedOn({'ask': 'Make it blue', 'change': true});
+      answers.add(madeAnswer(page: '$madePage<!-- blue -->'));
+      await MadeBuilds.instance.resume(db, settings);
+      await done('gym');
+      expect(asked(1), contains('Make it blue'));
+      expect((await db.madeApp('gym'))!.html, contains('blue'));
+    });
+
     test('which model builds', () async {
       expect(madeModelChoice(settings), isNull);
       await settings.setRaw(madeModelKey, 'anthropic/claude-sonnet-5.5');
       expect(madeModelChoice(settings)!.modelId, 'anthropic/claude-sonnet-5.5');
       await settings.setRaw(AiSettings.billing, AiSettings.claudeCode);
+      // A model of its own goes past the plan the chat uses.
+      expect(madeModelChoice(settings)!.model!.provider, AiProvider.openrouter);
+      await settings.setRaw(madeModelKey, 'meta.ember');
+      expect(madeModelChoice(settings)!.model!.name, 'Muse Ember');
+      expect(madeModelChoice(settings)!.effort, 'medium');
+      await settings.setRaw(madeModelKey, '');
       expect(madeModelChoice(settings)!.planAlias, 'sonnet');
       await settings.setRaw(madeModelKey, 'opus');
       expect(madeModelChoice(settings)!.planAlias, 'opus');
@@ -241,12 +286,19 @@ void main() {
     await tester.pumpWidget(HubApp(db: db, settings: settings));
     await tester.pump(const Duration(milliseconds: 50));
 
+    MadeBuilds.instance.onDone = announceMadeBuild;
     unawaited(newMadeApp(navigatorKey.currentContext!));
     await settle(tester, 20);
     await tester.enterText(find.byType(TextField).last, 'A gym log');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Build'));
     await settle(tester, 40);
+
+    // It is built without a page to wait on, and a message says when it is done.
+    expect(find.byType(MadeAppPage), findsNothing);
+    expect(find.text('Gym log is ready'), findsOneWidget);
+    await tester.tap(find.widgetWithText(SnackBarAction, 'Open'));
+    await settle(tester, 30);
 
     // What it wants, then the app.
     expect(find.text('Gym log would like to use'), findsOneWidget);

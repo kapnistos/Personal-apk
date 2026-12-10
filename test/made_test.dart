@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -10,6 +11,7 @@ import 'package:hub/apps/ai/agent_activity.dart';
 import 'package:hub/apps/ai/ai_service.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/made/made_bridge.dart';
+import 'package:hub/apps/made/made_card.dart';
 import 'package:hub/apps/made/made_model.dart';
 import 'package:hub/apps/made/made_prompt.dart';
 import 'package:hub/apps/made/made_runner.dart';
@@ -262,6 +264,49 @@ void main() {
       expect((await b.handle('drop', null))['error'], contains('no ember.drop'));
     });
 
+    test('keeps what its card shows, cut to size, apart from its data', () async {
+      await addMade(db);
+      final b = bridge();
+      Future<MadeCard?> saved() async {
+        final row = (await db.madeRows('gym')).where((r) => r.key == madeCardKey).firstOrNull;
+        return row == null ? null : MadeCard.read(jsonDecode(row.value));
+      }
+
+      const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      final out = await b.handle('card', {
+        'big': '1 450 ml of water today',
+        'label': 7,
+        'progress': 3,
+        'bars': [1, -2, 'x', 4, ...List.filled(30, 1)],
+        'cells': [
+          for (var i = 0; i < 9; i++) {'top': 'Mon', 'icon': '☀️', 'bottom': '14°'},
+        ],
+        'rows': [
+          {'text': 'Buy\n milk', 'done': true},
+          {'value': 'no text'},
+          'nonsense',
+        ],
+        'image': 'data:image/png;base64,$dot',
+        'html': '<b>x</b>',
+      });
+      expect(out, {'value': null});
+      final card = (await saved())!;
+      expect((card.big, card.label, card.progress), ('1 450 ml of…', '7', 1.0));
+      expect(card.bars.take(4), [1, 0, 0, 4]);
+      expect((card.bars.length, card.cells.length), (14, 5));
+      expect(card.rows.single, (text: 'Buy milk', value: '', done: true));
+      expect(card.photo, isNotNull);
+      expect(await db.madeValues('gym'), isEmpty);
+
+      // A picture that unpacks to something huge, or is none at all.
+      for (final bad in ['data:image/png;base64,${base64Encode(utf8.encode('not a picture'))}']) {
+        expect(await b.handle('card', {'image': bad}), _refused);
+      }
+      expect(MadeCard.read({'image': 'https://x.com/a.png'})!.isEmpty, isTrue);
+      await b.handle('card', null);
+      expect(await saved(), isNull);
+    });
+
     test('reads a part of Ember only when it was asked for and allowed', () async {
       await db.addEntry(
         EntriesCompanion.insert(
@@ -467,6 +512,16 @@ void main() {
       expect((renamed.name, renamed.html), ('Lifts', madePage));
       // An edit that is in the page but indented another way.
       expect(readMadeAnswer(edit('   const goal = 5;', 'const goal = 9;'), now: now).html, contains('goal = 9'));
+    });
+
+    test('edits next to a block that is no page', () {
+      final now = readMadeAnswer(
+        '```html\n<title>Water</title><body><main><p id="a">0 ml today</p></main></body>\n```',
+      );
+      const edit = '<<<<<<< FIND\n0 ml today\n=======\n1 ml today\n>>>>>>> REPLACE';
+      for (final answer in ['```html\n<title>Water</title>\n```\nOne edit:\n\n$edit', '```html\n$edit\n```']) {
+        expect(readMadeAnswer(answer, now: now).html, contains('<main><p id="a">1 ml today'));
+      }
     });
 
     test('edits that do not fit say why, for the model', () {

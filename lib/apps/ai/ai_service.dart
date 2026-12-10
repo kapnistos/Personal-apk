@@ -14,6 +14,7 @@ enum AiProvider {
   openai('OpenAI'),
   deepseek('DeepSeek'),
   llama('Llama'),
+  meta('Meta'),
 
   /// One key for many companies' models, through an OpenAI-style API.
   openrouter('OpenRouter');
@@ -67,6 +68,13 @@ const aiModels = [
     'Llama',
     'Open model. Can run on your own laptop, so nothing leaves home.',
     'llama-3.3-70b-versatile',
+  ),
+  AiModel(
+    'meta.ember',
+    AiProvider.meta,
+    'Muse Ember',
+    'Very fast and very cheap. Good at building apps.',
+    'muse-ember-1.1',
   ),
   AiModel(
     'openrouter',
@@ -242,6 +250,7 @@ List<AiProvider> providersForKey(String key) {
   if (k.startsWith('sk-or-')) return const [AiProvider.openrouter];
   if (k.startsWith('sk-ant-')) return const [AiProvider.anthropic];
   if (k.startsWith('gsk_')) return const [AiProvider.llama];
+  if (k.startsWith('LLM_')) return const [AiProvider.meta];
   if (RegExp(r'^sk-(proj|svcacct|admin)-').hasMatch(k)) return const [AiProvider.openai];
   // DeepSeek keys are sk- and 32 hex digits; older OpenAI keys are longer and mixed case.
   if (RegExp(r'^sk-[0-9a-f]{32}$').hasMatch(k)) return const [AiProvider.deepseek, AiProvider.openai];
@@ -397,10 +406,13 @@ class OpenRouterModel {
 
 /// Another model for one request, such as a stronger one to build an app, with the owner's own key or plan.
 class AiModelChoice {
-  const AiModelChoice({this.model, this.modelId, this.planAlias});
+  const AiModelChoice({this.model, this.modelId, this.planAlias, this.effort});
   final AiModel? model;
   final String? modelId;
   final String? planAlias;
+
+  /// How long Meta's models think first: 'low', 'medium' or 'high'. Left alone they think as long as they can.
+  final String? effort;
 }
 
 /// Everything needed to call a model, built from settings and the keystore.
@@ -582,6 +594,7 @@ class AiSetup {
       maxTokens: maxTokens,
       tools: tools,
       runTool: runTool,
+      effort: as?.effort,
     );
     // Auto says which model it picked; otherwise keep the id as chosen, so totals group neatly.
     final used = id == AiSettings.defaultOpenRouterModel && r.model != null ? r.model! : id;
@@ -696,6 +709,7 @@ class AiClient {
     AiProvider.llama => Uri.parse(
       '${(baseUrl ?? AiSettings.defaultLlamaUrl).trim().replaceAll(RegExp(r'/+$'), '')}/chat/completions',
     ),
+    AiProvider.meta => Uri.parse('https://api.meta.ai/v1/chat/completions'),
     AiProvider.openrouter => Uri.parse('$openRouterBase/chat/completions'),
   };
 
@@ -772,12 +786,14 @@ class AiClient {
     int maxTokens = 2048,
     List<AiTool> tools = const [],
     AiToolRunner? runTool,
+    String? effort,
   }) async {
     if (apiKey.isEmpty && !provider.keyOptional) {
       throw AiException('Add your ${provider.label} key first.');
     }
     final anthropic = provider == AiProvider.anthropic;
     final openrouter = provider == AiProvider.openrouter;
+    final meta = provider == AiProvider.meta;
     final withTools = tools.isNotEmpty && runTool != null;
     final headers = {
       'content-type': 'application/json',
@@ -829,8 +845,11 @@ class AiClient {
               // OpenRouter holds credit for the longest possible answer, so ask for no more than needed.
               if (openrouter) 'max_tokens': maxTokens,
               if (openrouter) 'usage': {'include': true},
-              if (withTools) 'tools': [for (final t in tools) t.openAi],
-              if (withTools && last) 'tool_choice': 'none',
+              if (meta) 'reasoning_effort': effort ?? 'low',
+              if (openrouter && effort != null) 'reasoning': {'effort': effort},
+              // Meta takes no "none" here, so the last round leaves the tools out.
+              if (withTools && !(meta && last)) 'tools': [for (final t in tools) t.openAi],
+              if (withTools && !meta && last) 'tool_choice': 'none',
             };
       final res = await _send(provider, () => client.post(url, headers: headers, body: jsonEncode(body)));
       final text = utf8.decode(res.bodyBytes, allowMalformed: true);

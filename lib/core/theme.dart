@@ -280,7 +280,13 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       titleSmall: text.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w600, fontFeatures: tabular),
       bodyLarge: text.bodyLarge?.copyWith(fontSize: 16, letterSpacing: 0, height: 1.4, fontFeatures: tabular),
       bodyMedium: text.bodyMedium?.copyWith(fontSize: 15, letterSpacing: 0, height: 1.4, fontFeatures: tabular),
-      bodySmall: text.bodySmall?.copyWith(fontSize: 13, letterSpacing: 0, height: 1.38, color: p.muted, fontFeatures: tabular),
+      bodySmall: text.bodySmall?.copyWith(
+        fontSize: 13,
+        letterSpacing: 0,
+        height: 1.38,
+        color: p.muted,
+        fontFeatures: tabular,
+      ),
       labelLarge: text.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w600, fontFeatures: tabular),
       labelMedium: text.labelMedium?.copyWith(fontSize: 13, fontWeight: FontWeight.w500, fontFeatures: tabular),
       labelSmall: text.labelSmall?.copyWith(fontSize: 12, letterSpacing: 0.1, fontFeatures: tabular),
@@ -386,7 +392,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
         ),
       ),
       iconTheme: WidgetStateProperty.resolveWith(
-        (s) => IconThemeData(color: s.contains(WidgetState.selected) ? p.ink : p.muted, size: 22),
+        (s) => IconThemeData(color: s.contains(WidgetState.selected) ? p.ink : p.muted, size: 26),
       ),
     ),
     navigationRailTheme: NavigationRailThemeData(
@@ -455,7 +461,8 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     ),
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
-        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        // The page follows the finger on a swipe back, and shows what is behind it.
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
         TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
         TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
       },

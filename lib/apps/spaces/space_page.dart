@@ -23,6 +23,8 @@ import '../calendar/event_editor.dart';
 import '../calendar/feed_sync.dart';
 import '../todo/todo_page.dart';
 import '../research/research_page.dart';
+import 'my_spaces.dart' show editSpace;
+import 'pins.dart';
 import 'space_model.dart';
 import 'work_log.dart';
 
@@ -105,6 +107,7 @@ class SpacePage extends StatelessWidget {
                 Flexible(child: Text(space.name, overflow: TextOverflow.ellipsis)),
               ],
             ),
+            actions: [_menu(context, space)],
           ),
           floatingActionButton: aboveBar(
             FloatingActionButton(
@@ -183,6 +186,36 @@ class SpacePage extends StatelessWidget {
       messenger.showOnly(SnackBar(persist: false, content: Text('$e')));
     }
   }
+
+  static Widget _menu(BuildContext context, Space space) => PopupMenuButton<VoidCallback>(
+    tooltip: 'More',
+    icon: const Icon(Icons.more_horiz_rounded),
+    onSelected: (go) => go(),
+    itemBuilder: (_) {
+      final settings = context.settingsOnce, id = 'space:${space.id}';
+      final pinned = pinnedSpaces(settings).contains(id);
+      return [
+        for (final (icon, text, go) in [
+          (
+            pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+            pinned ? 'Unpin' : 'Pin to the top',
+            () => togglePin(settings, id),
+          ),
+          (Icons.edit_rounded, 'Edit this space', () => editSpace(context, space: space)),
+        ])
+          PopupMenuItem<VoidCallback>(
+            value: go,
+            child: Row(
+              children: [
+                Icon(icon, size: 20),
+                const SizedBox(width: 12),
+                Flexible(child: Text(text)),
+              ],
+            ),
+          ),
+      ];
+    },
+  );
 
   static void _addMenu(BuildContext context, Space space, SpaceWords words) {
     showModalBottomSheet(

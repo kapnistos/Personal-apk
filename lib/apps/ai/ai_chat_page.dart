@@ -7,6 +7,7 @@ import '../../core/ember_mascot.dart';
 import '../../core/format.dart';
 import '../../core/glass.dart';
 import '../../core/diagnostics.dart';
+import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/sync/sync_service.dart';
 import '../../core/theme.dart';
@@ -21,8 +22,8 @@ import '../calendar/calendar_page.dart';
 import '../calendar/event_editor.dart' show openEventEditor;
 import '../claude/claude_bridge.dart';
 import '../lists/lists_page.dart';
-import '../made/made_builder.dart' show MadeBuilds;
-import '../made/made_page.dart' show newMadeApp, openMadeApp;
+import '../made/made_builder.dart' show MadeBuilds, MadeJob, MadeStage;
+import '../made/made_page.dart' show madeStarted, newMadeApp, openMadeApp;
 import '../notes/notes_page.dart' show openNote;
 import '../research/research_page.dart';
 import '../wallet/wallet_page.dart';
@@ -607,12 +608,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       messenger.showOnly(
         SnackBar(
           persist: false,
-          content: Text(a.doneMessage),
+          // A build needs no watching: its card shows how far it is, and a message says when it is done.
+          content: Text(a.type == 'app' ? madeStarted : a.doneMessage),
           action: SnackBarAction(label: 'Undo', onPressed: () => _undo(t, [i])),
         ),
       );
-      // A new app opens at once, where its build can be followed.
-      if (a.type == 'app' && mounted) unawaited(openMadeApp(context, '${a.fields['uid']}'));
     } else {
       t.done[i] = 'skipped';
     }
@@ -1624,10 +1624,20 @@ class _MadeAppLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: MadeBuilds.instance,
-    builder: (context, _) => AiPill(
-      label: (MadeBuilds.instance.job(uid)?.running ?? false) ? 'Building…' : 'Open',
-      onTap: () => openMadeApp(context, uid),
-    ),
+    builder: (context, _) {
+      final job = MadeBuilds.instance.job(uid);
+      final label = switch (job) {
+        null => 'Open',
+        MadeJob(stage: MadeStage.failed) => 'See why',
+        MadeJob(change: true) => 'Changing…',
+        _ => 'Building…',
+      };
+      return SwapFade(
+        key: ValueKey(uid),
+        alignment: Alignment.centerRight,
+        child: AiPill(key: ValueKey(label), label: label, onTap: () => openMadeApp(context, uid)),
+      );
+    },
   );
 }
 

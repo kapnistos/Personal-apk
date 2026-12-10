@@ -141,7 +141,7 @@ class NetWorthView {
 
   static Stream<NetWorthView> watch(AppDatabase db) => db
       .customSelect(
-        'SELECT 1',
+        "SELECT 'net worth'",
         readsFrom: {db.accounts, db.entries, db.balanceSnapshots, db.savingsMoves, db.savingsGoals, db.holdings},
       )
       .watch()
@@ -535,7 +535,7 @@ class _NetWorthRowState extends State<NetWorthRow> {
     // Only today's total is needed here, so no history is worked out.
     _stream ??= db
         .customSelect(
-          'SELECT 1',
+          "SELECT 'net worth today'",
           readsFrom: {db.accounts, db.entries, db.balanceSnapshots, db.savingsMoves, db.savingsGoals, db.holdings},
         )
         .watch()

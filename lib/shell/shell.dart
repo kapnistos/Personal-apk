@@ -1,4 +1,5 @@
 import 'dart:async' show Timer;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
@@ -14,6 +15,7 @@ import '../apps/wallet/wallet_page.dart';
 import '../apps/registry.dart';
 import '../core/diagnostics.dart';
 import '../core/mini_app.dart';
+import '../core/motion.dart';
 import '../core/settings.dart';
 import '../core/glass.dart';
 import '../core/theme.dart';
@@ -396,8 +398,10 @@ class _ShellState extends State<Shell> {
           _barHeld = false;
         },
         child: _FloatingBar(
+          tabs: _order.length,
+          selected: _order.indexOf(_tab),
           child: NavigationBar(
-            height: 58,
+            height: navBarHeight - 2,
             selectedIndex: _order.indexOf(_tab),
             onDestinationSelected: (i) {
               if (_barHeld) {
@@ -407,6 +411,8 @@ class _ShellState extends State<Shell> {
               select(i);
             },
             backgroundColor: Colors.transparent,
+            // The bar draws its own, which slides.
+            indicatorColor: Colors.transparent,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
             destinations: [
               for (final t in _order.map(tabSpec))
@@ -425,8 +431,11 @@ class _ShellState extends State<Shell> {
 }
 
 /// How tall the floating tab bar is, and how far its pill sits off the bottom edge.
-const navBarHeight = 64.0;
+const navBarHeight = 62.0;
 const navBarMargin = 10.0;
+
+/// How wide each tab in it is at most: the bar is as wide as its tabs, not as the screen.
+const navBarTab = 82.0;
 
 /// How far up a page's own floating button lifts, so it clears the bar the page runs under.
 const navBarLift = navBarHeight + navBarMargin + 6;
@@ -456,31 +465,51 @@ BorderSide frostedEdge(BuildContext context) =>
 /// The bottom bar as a rounded pane of frosted glass that floats above the page: the page runs on
 /// beneath it, blurred, and the pill's own edge is the only boundary.
 class _FloatingBar extends StatelessWidget {
-  const _FloatingBar({required this.child});
+  const _FloatingBar({required this.tabs, required this.selected, required this.child});
+  final int tabs;
+  final int selected;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width < 360;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: navBarMargin),
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 16),
+      child: Align(
+        heightFactor: 1,
         // See-through glass, like Home's top buttons and message bar: the page runs on beneath it.
-        child: Glass(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 6),
-            child: LayoutBuilder(
-              builder: (context, box) => box.maxWidth < 312
-                  ? FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: SizedBox(width: 312, child: child),
-                    )
-                  : child,
-            ),
-          ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            const inset = 4.0;
+            final tab = math.min(navBarTab, (box.maxWidth - 2 * 16 - 2 * inset) / tabs);
+            return Glass(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: inset),
+                child: SizedBox(
+                  width: tab * tabs,
+                  child: Stack(
+                    children: [
+                      AnimatedPositionedDirectional(
+                        duration: Motion.reduced(context) ? Duration.zero : Motion.move,
+                        curve: Motion.out,
+                        start: tab * selected,
+                        width: tab,
+                        top: inset,
+                        bottom: inset,
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: Theme.of(context).navigationBarTheme.indicatorColor,
+                            shape: const StadiumBorder(),
+                          ),
+                        ),
+                      ),
+                      child,
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

@@ -78,10 +78,24 @@ three sync.
   `kit.css` its looks.
 - `made_bridge.dart` answers the page's calls and holds every check. Anything new a page may do is added there, in
   `runtime.js` and in the prompt.
+- A web view takes a good part of a second to start, so on phones `made_runner.dart` keeps one empty page ready while
+  Ember is in front. The next app that opens takes it over and loads while its card is still growing.
+- `made_background.dart` and `MadeBuildService.kt` keep Ember awake on Android while something is being built, and only
+  then.
+- `made_card.dart` is what an app shows on its card (`ember.card` in `runtime.js`), cut to size and drawn by Ember itself.
 - `made_refresh.dart` runs an app's own update out of sight while Ember is open.
 
 `flutter test tool/made/build_live.dart --dart-define=OUT=folder` builds a few apps with your Claude plan and tries them
 in a headless browser: use it after changing the prompt.
+
+## Motion
+
+`lib/core/motion.dart` has the one set of timings and curves. Motion answers a tap or shows where something went; screens
+that open often get no entrance. `openFromCard` grows a page out of the card that was tapped and follows Android's swipe
+back. Every movement has a version without it for people who turned animations off.
+
+The database treats two live queries with the same text as one, whatever tables they say they read. Give a
+`customSelect(..., readsFrom: ...)` that only listens its own text.
 
 ## Notifications
 

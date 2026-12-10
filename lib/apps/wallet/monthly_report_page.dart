@@ -92,7 +92,8 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
     final db = context.db;
     _sub = db
         .customSelect(
-          'SELECT 1',
+          // Streams with the same text are one stream, whatever they read from.
+          "SELECT 'monthly report'",
           readsFrom: {
             db.entries,
             db.budgets,

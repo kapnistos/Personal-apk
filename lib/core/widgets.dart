@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'motion.dart';
 import 'settings.dart';
 import 'theme.dart';
 
@@ -503,8 +504,8 @@ class _PressableState extends State<Pressable> {
     onPointerCancel: (_) => _set(false),
     child: AnimatedScale(
       scale: _down ? widget.scale : 1,
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOutCubic,
+      duration: Motion.press,
+      curve: Motion.out,
       child: widget.child,
     ),
   );

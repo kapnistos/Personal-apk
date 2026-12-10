@@ -171,6 +171,9 @@ const madeKeptVersions = 15;
 /// The app's line on its tile lives with its data, so writing it never competes with a new page.
 const madeStatusKey = '~status';
 
+/// What the app shows on its card in the grid, next to it.
+const madeCardKey = '~card';
+
 extension MadeDb on AppDatabase {
   Stream<List<MadeApp>> watchMadeApps() => (select(
     madeApps,

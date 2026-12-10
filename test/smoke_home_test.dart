@@ -194,20 +194,19 @@ void main() {
             await tap(nav('Apps & Spaces'));
             await settle();
             await tester.pump(const Duration(seconds: 5));
-            await show(find.text('Spaces').first, AppsPage, 300);
-            await tap(find.text('Spaces').first);
-            await settle(800);
+            await tap(find.byTooltip('New app or space'));
+            await settle();
             await tap(find.text('New space'));
             await settle(600);
             await tester.enterText(find.byType(TextField).last, 'Gym');
             await tester.pump();
             await tester.tap(find.text('Save'));
             await settle(600);
-            await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
-            await settle();
-            expect(find.widgetWithText(ListTile, 'Gym'), findsOneWidget);
-            await tester.pageBack();
-            await settle(800);
+            for (var i = 0; i < 20; i++) {
+              await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+              await tester.pump(const Duration(milliseconds: 20));
+            }
+            expect(find.descendant(of: find.byType(AppsPage), matching: find.text('Gym')), findsOneWidget);
           },
         );
       });

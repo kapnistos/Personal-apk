@@ -34,11 +34,13 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
     });
   });
   // Ember calls these.
-  window.emberOpen = function (doc) {
+  // [size] is for a page nobody sees: the system gives those no width, so every page would look too wide.
+  window.emberOpen = function (doc, size) {
     if (frame) frame.remove();
     frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('allow', '');
+    if (size) { frame.style.width = size[0] + 'px'; frame.style.height = size[1] + 'px'; }
     frame.srcdoc = doc;
     document.body.appendChild(frame);
   };

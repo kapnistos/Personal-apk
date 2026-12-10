@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'motion.dart';
 import 'theme.dart';
 
-/// Shrinks its child to 0.95 while a finger is down, over 140 ms. Purely visual: it never takes the tap,
+/// Shrinks its child to [scale] while a finger is down, over 160 ms. Purely visual: it never takes the tap,
 /// so it can wrap anything that already handles taps (a ListTile, an InkWell, a button).
 class Press extends StatefulWidget {
-  const Press({super.key, required this.child, this.enabled = true});
+  const Press({super.key, required this.child, this.enabled = true, this.scale = 0.95});
   final Widget child;
   final bool enabled;
+
+  /// Nearer to 1 for something large: the same factor moves its edges further.
+  final double scale;
 
   @override
   State<Press> createState() => _PressState();
@@ -37,9 +41,9 @@ class _PressState extends State<Press> {
       onPointerUp: (_) => _set(false),
       onPointerCancel: (_) => _set(false),
       child: AnimatedScale(
-        scale: _down ? 0.95 : 1,
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOut,
+        scale: _down ? widget.scale : 1,
+        duration: Motion.press,
+        curve: Motion.out,
         child: widget.child,
       ),
     );
@@ -150,7 +154,12 @@ class HubBar extends StatelessWidget implements PreferredSizeWidget {
             ? null
             : DefaultTextStyle.merge(
                 style: pushed
-                    ? const TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.2)
+                    ? const TextStyle(
+                        fontFamily: display,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.2,
+                      )
                     : const TextStyle(
                         fontFamily: display,
                         fontSize: 30,

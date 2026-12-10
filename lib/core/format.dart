@@ -41,6 +41,17 @@ String friendlyDay(DateTime d, {DateTime? now}) {
   return DateFormat('d MMM y').format(d);
 }
 
+/// The shortest "how long ago", for the corner of a card: now, 5m, 1h, 3d, 6 Nov.
+String shortAge(DateTime d, {DateTime? now}) {
+  final n = now ?? DateTime.now();
+  final diff = n.difference(d);
+  if (diff.inMinutes < 1) return 'now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m';
+  if (diff.inHours < 24) return '${diff.inHours}h';
+  if (diff.inDays < 7) return '${diff.inDays}d';
+  return friendlyDay(d, now: n);
+}
+
 /// Short relative time for "edited" labels.
 String relativeTime(DateTime d, {DateTime? now}) {
   final n = now ?? DateTime.now();

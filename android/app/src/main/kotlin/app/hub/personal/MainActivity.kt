@@ -10,11 +10,14 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         airPods = AirPodsPlugin(this, flutterEngine)
+        MadeBuildService.connect(this, flutterEngine)
     }
 
     override fun onDestroy() {
         airPods?.dispose()
         airPods = null
+        // The build runs in this engine, which goes with the activity.
+        if (isFinishing) MadeBuildService.show(this, null)
         super.onDestroy()
     }
 

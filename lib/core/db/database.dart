@@ -958,7 +958,9 @@ class AppDatabase extends _$AppDatabase {
 
   // Calendar
 
-  Stream<List<Calendar>> watchCalendars() => (select(calendars)..orderBy([(c) => OrderingTerm.asc(c.id)])).watch();
+  Selectable<Calendar> allCalendars() => select(calendars)..orderBy([(c) => OrderingTerm.asc(c.id)]);
+
+  Stream<List<Calendar>> watchCalendars() => allCalendars().watch();
 
   Future<int> saveCalendar(CalendarsCompanion c) => into(calendars).insertOnConflictUpdate(c);
 
@@ -1007,14 +1009,16 @@ class AppDatabase extends _$AppDatabase {
 
   /// Events of visible calendars that could touch [from, to), including
   /// repeating events; expand them with [expandEvents].
-  Stream<List<Event>> watchEventsBetween(DateTime from, DateTime to) {
+  Stream<List<Event>> watchEventsBetween(DateTime from, DateTime to) => eventsBetween(from, to).watch();
+
+  Selectable<Event> eventsBetween(DateTime from, DateTime to) {
     final q = select(events).join([innerJoin(calendars, calendars.id.equalsExp(events.calendarId))])
       ..where(
         calendars.visible.equals(true) &
             events.start.isSmallerThanValue(to) &
             (events.end.isBiggerOrEqualValue(from) | events.repeat.equals('none').not()),
       );
-    return q.map((r) => r.readTable(events)).watch();
+    return q.map((r) => r.readTable(events));
   }
 
   /// Replaces all events of a subscribed calendar with a fresh copy of its feed.
@@ -1046,7 +1050,9 @@ class AppDatabase extends _$AppDatabase {
 
   // Spaces
 
-  Stream<List<Space>> watchSpaces() => (select(spaces)..orderBy([(s) => OrderingTerm.asc(s.position)])).watch();
+  Selectable<Space> allSpaces() => select(spaces)..orderBy([(s) => OrderingTerm.asc(s.position)]);
+
+  Stream<List<Space>> watchSpaces() => allSpaces().watch();
 
   Future<int> saveSpace(SpacesCompanion s) => into(spaces).insertOnConflictUpdate(s);
 
@@ -1056,11 +1062,11 @@ class AppDatabase extends _$AppDatabase {
     await (delete(spaces)..where((s) => s.id.equals(id))).go();
   });
 
-  Stream<List<SpaceItem>> watchSpaceItems(int spaceId) =>
-      (select(spaceItems)
-            ..where((i) => i.spaceId.equals(spaceId))
-            ..orderBy([(i) => OrderingTerm.desc(i.pinned), (i) => OrderingTerm.desc(i.updatedAt)]))
-          .watch();
+  Stream<List<SpaceItem>> watchSpaceItems(int spaceId) => itemsOfSpace(spaceId).watch();
+
+  Selectable<SpaceItem> itemsOfSpace(int spaceId) => select(spaceItems)
+    ..where((i) => i.spaceId.equals(spaceId))
+    ..orderBy([(i) => OrderingTerm.desc(i.pinned), (i) => OrderingTerm.desc(i.updatedAt)]);
 
   Future<int> saveSpaceItem(SpaceItemsCompanion i) =>
       into(spaceItems).insertOnConflictUpdate(i.copyWith(updatedAt: Value(DateTime.now())));
@@ -1069,15 +1075,15 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> restoreSpaceItem(SpaceItem i) => into(spaceItems).insert(i, mode: InsertMode.insertOrReplace);
 
-  Stream<List<Todo>> watchSpaceTodos(int spaceId) =>
-      (select(todos)
-            ..where((t) => t.spaceId.equals(spaceId))
-            ..orderBy([
-              (t) => OrderingTerm.asc(t.done),
-              (t) => OrderingTerm(expression: t.due, nulls: NullsOrder.last),
-              (t) => OrderingTerm.desc(t.createdAt),
-            ]))
-          .watch();
+  Stream<List<Todo>> watchSpaceTodos(int spaceId) => todosOfSpace(spaceId).watch();
+
+  Selectable<Todo> todosOfSpace(int spaceId) => select(todos)
+    ..where((t) => t.spaceId.equals(spaceId))
+    ..orderBy([
+      (t) => OrderingTerm.asc(t.done),
+      (t) => OrderingTerm(expression: t.due, nulls: NullsOrder.last),
+      (t) => OrderingTerm.desc(t.createdAt),
+    ]);
 
   // Internships
 

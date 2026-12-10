@@ -261,6 +261,7 @@
     openLink: function (u) { return call('openLink', String(u)); },
     haptic: function () { return call('haptic', null); },
     status: function (t) { return call('status', t ? String(t).slice(0, 60) : ''); },
+    card: function (c) { return call('card', c || null); },
     onRefresh: function (f) { listeners.refresh.push(f); },
     onChange: function (f) { listeners.change.push(f); },
     onTheme: function (f) { listeners.theme.push(f); },

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/db/database.dart';
 import '../../core/diagnostics.dart';
 import '../../core/mini_app.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/snack.dart';
@@ -22,6 +24,8 @@ import '../ai/ai_settings_sheet.dart' show showAiSettings;
 import '../ai/ai_widgets.dart' show AiPill, aiColor;
 import '../ai/hub_agent.dart';
 import '../spaces/my_spaces.dart' show mySpaceColors;
+import '../spaces/pins.dart';
+import 'made_background.dart';
 import 'made_bridge.dart';
 import 'made_builder.dart';
 import 'made_model.dart';
@@ -98,17 +102,17 @@ class _MadeAppsBuilderState extends State<MadeAppsBuilder> {
 
 /// Says a build ended, unless its page is open and shows it already.
 void announceMadeBuild(MadeApp app, MadeJob job) {
+  if (!MadeBackground.inFront) {
+    unawaited(MadeBackground.notify(app, job));
+    return;
+  }
   final context = navigatorKey.currentContext;
   if (context == null || MadeAppPage.open.contains(app.uid)) return;
   final failed = job.stage == MadeStage.failed;
   ScaffoldMessenger.maybeOf(context)?.showOnly(
     SnackBar(
       persist: false,
-      content: Text(
-        failed
-            ? '${app.name} could not be ${job.change ? 'changed' : 'built'}'
-            : '${app.name} is ${job.change ? 'changed' : 'ready'}',
-      ),
+      content: Text(MadeBackground.doneText(app, job)),
       action: SnackBarAction(label: failed ? 'See why' : 'Open', onPressed: () => openMadeApp(context, app.uid)),
     ),
   );
@@ -121,7 +125,8 @@ const madeIdeas = [
   'A packing list I can reuse for every trip',
 ];
 
-/// Asks what to build, starts it and opens its page.
+/// Asks what to build and starts it. Nothing to wait for: it has a card while it is built, and Ember says when it is
+/// ready.
 Future<void> newMadeApp(BuildContext context, {String text = ''}) async {
   final what = await _askText(
     context,
@@ -132,12 +137,81 @@ Future<void> newMadeApp(BuildContext context, {String text = ''}) async {
     text: text,
   );
   if (what == null || !context.mounted) return;
-  final uid = await MadeBuilds.instance.create(context.db, context.settingsOnce, what: what);
-  if (context.mounted) await openMadeApp(context, uid);
+  ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text(madeStarted)));
+  await MadeBuilds.instance.create(context.db, context.settingsOnce, what: what);
 }
+
+/// What to expect while it is built, which depends on what the phone allows.
+String get madeGoesOn => Platform.isIOS
+    ? 'This takes a minute or a few. You can leave this page. If you close Ember it starts again when you open it.'
+    : 'This takes a minute or a few. You can leave this page or Ember: it goes on, and Ember tells you when it is ready.';
+
+const madeStarted = 'Building your app. Ember tells you when it is ready.';
 
 Future<void> openMadeApp(BuildContext context, String uid) =>
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => MadeAppPage(uid: uid)));
+
+/// Asks what should be different and starts the change. Returns whether it did.
+Future<bool> askMadeChange(BuildContext context, String uid, {String text = ''}) async {
+  final ask = await _askText(
+    context,
+    title: 'Change this app',
+    hint: 'What should be different? Add something, change how it looks, or say what is wrong.',
+    button: 'Change',
+    text: text,
+  );
+  if (ask == null || !context.mounted) return false;
+  MadeBuilds.instance.change(context.db, context.settingsOnce, uid, ask);
+  return true;
+}
+
+/// Asks first, then deletes the app with all it saved. Returns whether it is gone.
+Future<bool> deleteMade(BuildContext context, MadeApp a) async {
+  final ok = await _confirm(
+    context,
+    'Delete ${a.name}? Everything you saved in it goes too.',
+    yes: 'Delete',
+    danger: true,
+  );
+  if (!ok || !context.mounted) return false;
+  final messenger = ScaffoldMessenger.of(context), settings = context.settingsOnce, db = context.db;
+  MadeBuilds.instance.stop(a.uid);
+  final undo = await db.deleteMadeApp(a.uid);
+  final menu = sideMenuIds(settings);
+  if (menu.contains(madeMenuId(a.uid))) {
+    await setSideMenuIds(settings, [
+      for (final id in menu)
+        if (id != madeMenuId(a.uid)) id,
+    ]);
+  }
+  messenger.showOnly(
+    SnackBar(
+      persist: false,
+      content: Text('${a.name} deleted'),
+      action: SnackBarAction(label: 'Undo', onPressed: undo),
+    ),
+  );
+  return true;
+}
+
+Future<bool> _confirm(BuildContext context, String text, {required String yes, required bool danger}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        content: Text(text),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(
+            style: danger
+                ? FilledButton.styleFrom(backgroundColor: Palette.of(d).danger, foregroundColor: Palette.of(d).onAccent)
+                : null,
+            onPressed: () => Navigator.pop(d, true),
+            child: Text(yes),
+          ),
+        ],
+      ),
+    ) ??
+    false;
 
 Future<String?> _askText(
   BuildContext context, {
@@ -205,8 +279,13 @@ Future<String?> _askText(
 
 /// One made app: the page itself, or how its build is going.
 class MadeAppPage extends StatefulWidget {
-  const MadeAppPage({super.key, required this.uid});
+  const MadeAppPage({super.key, required this.uid, this.title = '', this.icon, this.color});
   final String uid;
+
+  /// What is known already where it was tapped, so the page opens with its own name and not an empty one.
+  final String title;
+  final IconData? icon;
+  final Color? color;
 
   /// Apps on screen now, so a finished build is not announced over its own page.
   static final open = <String>{};
@@ -249,16 +328,7 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
   }
 
   Future<void> _change([String text = '']) async {
-    final ask = await _askText(
-      context,
-      title: 'Change this app',
-      hint: 'What should be different? Add something, change how it looks, or say what is wrong.',
-      button: 'Change',
-      text: text,
-    );
-    if (ask == null || !mounted) return;
-    _hideFailure = false;
-    _builds.change(context.db, context.settingsOnce, widget.uid, ask);
+    if (await askMadeChange(context, widget.uid, text: text)) _hideFailure = false;
   }
 
   void _fix() {
@@ -267,27 +337,8 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
   }
 
   Future<void> _delete(MadeApp a) async {
-    final ok = await confirm('Delete ${a.name}? Everything you saved in it goes too.', yes: 'Delete', danger: true);
-    if (!ok || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context), nav = Navigator.of(context), db = context.db;
-    final settings = context.settingsOnce;
-    _builds.stop(a.uid);
-    final undo = await db.deleteMadeApp(a.uid);
-    final menu = sideMenuIds(settings);
-    if (menu.contains(madeMenuId(a.uid))) {
-      await setSideMenuIds(settings, [
-        for (final id in menu)
-          if (id != madeMenuId(a.uid)) id,
-      ]);
-    }
-    nav.pop();
-    messenger.showOnly(
-      SnackBar(
-        persist: false,
-        content: Text('${a.name} deleted'),
-        action: SnackBarAction(label: 'Undo', onPressed: undo),
-      ),
-    );
+    final nav = Navigator.of(context);
+    if (await deleteMade(context, a)) nav.pop();
   }
 
   Future<void> _ask(MadeApp a) async {
@@ -308,9 +359,11 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
           final job = _builds.job(widget.uid);
           if (app == null) {
             return Scaffold(
-              appBar: HubBar(title: const Text('App')),
+              appBar: HubBar(title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
               body: snap.connectionState == ConnectionState.waiting
-                  ? const SizedBox.shrink()
+                  ? (widget.icon == null
+                        ? const SizedBox.shrink()
+                        : MadeStandIn(icon: widget.icon!, color: widget.color ?? p.ink))
                   : const EmptyState(
                       icon: Icons.widgets_outlined,
                       title: 'This app is gone',
@@ -407,15 +460,18 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
           item(Icons.history_rounded, 'Earlier versions', () => showMadeVersions(context, app)),
         if (app.needList.isNotEmpty)
           item(Icons.lock_outline_rounded, 'What it can use', () => showMadeNeeds(context, app)),
+        pinnedSpaces(settings).contains(id)
+            ? item(Icons.push_pin_rounded, 'Unpin', () => togglePin(settings, id))
+            : item(Icons.push_pin_outlined, 'Pin to the top', () => togglePin(settings, id)),
         item(Icons.schedule_rounded, 'When Home shows it', () => showMadeSchedule(context, app)),
         menu.contains(id)
-            ? item(Icons.push_pin_rounded, 'Remove from the side menu', () {
+            ? item(Icons.menu_open_rounded, 'Remove from the side menu', () {
                 setSideMenuIds(settings, [
                   for (final x in menu)
                     if (x != id) x,
                 ]);
               })
-            : item(Icons.push_pin_outlined, 'Add to the side menu', () => setSideMenuIds(settings, [...menu, id])),
+            : item(Icons.menu_rounded, 'Add to the side menu', () => setSideMenuIds(settings, [...menu, id])),
         item(Icons.delete_outline_rounded, 'Delete', () => _delete(app)),
       ];
     },
@@ -436,26 +492,8 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
   Future<void> copy(String text) => Clipboard.setData(ClipboardData(text: text));
 
   @override
-  Future<bool> confirm(String text, {required String yes, required bool danger}) async {
-    if (!mounted) return false;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        content: Text(text),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-          FilledButton(
-            style: danger
-                ? FilledButton.styleFrom(backgroundColor: Palette.of(d).danger, foregroundColor: Palette.of(d).onAccent)
-                : null,
-            onPressed: () => Navigator.pop(d, true),
-            child: Text(yes),
-          ),
-        ],
-      ),
-    );
-    return ok ?? false;
-  }
+  Future<bool> confirm(String text, {required String yes, required bool danger}) async =>
+      mounted && await _confirm(context, text, yes: yes, danger: danger);
 
   @override
   Future<String?> prompt(String text, {required String value, required bool number}) async {
@@ -583,12 +621,11 @@ class _Building extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (running)
-                const SizedBox.square(dimension: 34, child: CircularProgressIndicator(strokeWidth: 3, color: aiColor))
+                const Breathe(child: Icon(Icons.auto_awesome_rounded, size: 40, color: aiColor))
               else
                 Icon(Icons.widgets_outlined, size: 40, color: p.muted),
               const SizedBox(height: 18),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
+              SwapFade(
                 child: Text(
                   running ? job!.stage.label : (job == null ? 'Not finished yet' : 'It could not be built'),
                   key: ValueKey(job?.stage),
@@ -599,7 +636,7 @@ class _Building extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 running
-                    ? 'This takes a minute or a few. You can leave this page; keep Ember open and it goes on.'
+                    ? madeGoesOn
                     : job?.error.isNotEmpty ?? false
                     ? job!.error
                     : 'Ember was closed before this app was done.',

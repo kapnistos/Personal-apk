@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'made_bridge.dart';
 import 'made_model.dart';
@@ -67,6 +68,7 @@ Helpers:
 - ember.chart('#id', {type: 'line' | 'bar' | 'donut', labels: [...], values: [...]}) or {series: [{values}, {values}]}, optional height and empty (text when there is nothing). Draw charts with it.
 - ember.toast(text); await ember.confirm(text, {yes: 'Delete', danger: true}) gives true or false; await ember.prompt(text, {value, number: true}) gives text or null; ember.copy(text); ember.openLink(url); ember.haptic()
 - ember.status(text): a few words for the app's line in the app list, such as "3 sets today". Call it when the main number changes.
+- ember.card({...}): what the app's card shows in the grid of apps, so the user sees the point without opening it. Every app calls it on load and after each change; ember.card(null) when there is nothing to show yet. Pick the one or two parts that fit: big (the main number or word, at most 10 characters, such as "1 450 ml"), label (under it, at most 28 characters), progress (0 to 1), bars (up to 14 numbers, oldest first), cells (up to 4 of {top: "Mon", icon: "☀️", bottom: "14°"}, for days or a score), rows (up to 3 of {text, value, done}, for a list; leave done out unless it is a checklist), image (a PNG, JPEG or WebP data URL under 150 kB, for a photo). Real data only, never an example.
 
 Adding to the rest of Ember. The user sees a card and decides; it gives true when saved:
 - await ember.propose(type, fields), with type and fields one of: task {title, due, important, remind: "YYYY-MM-DDTHH:MM"}; event {title, start: "YYYY-MM-DDTHH:MM", end, allDay, location}; note {title, body}; shopping {name, quantity}; expense or income {amount, category, note, date}; habit {name, date}; alarm {time: "HH:MM", label, days: ["mon", "tue"] (leave out days for an alarm that rings once)}; timer {minutes, label}. No need is required for this.
@@ -87,7 +89,7 @@ The web. Name each site in needs as "web:host", such as "web:api.open-meteo.com"
 The user's AI model. Needs "ai", and costs the user money, so only call it when they press a button:
 - await ember.ai(prompt) gives text; await ember.ai(prompt, {json: true}) gives parsed JSON. Say in the prompt which shape you want.
 
-Background: ember.onRefresh(async () => {...}) runs every refresh_minutes while Ember is open, sometimes without the app on screen. Fetch, save, and call ember.status there. Never ask the user anything in it.
+Background: ember.onRefresh(async () => {...}) runs every refresh_minutes while Ember is open, sometimes without the app on screen. Fetch, save, and call ember.status and ember.card there. Never ask the user anything in it.
 
 Every ember call that gives a promise can fail with an Error whose message is written for the user. Catch it and show the message in the page.
 
@@ -105,6 +107,9 @@ String madeChangeRequest(MadeDraft now, String ask, {Map<String, Object?> data =
   return 'This is the app now:\n\n```json\n${jsonEncode(now.toJson())}\n```\n```html\n${now.html}\n```\n\n'
       '${shape.isEmpty ? '' : 'It already saved data in this shape, which must keep working:\n$shape\n\n'}$ask';
 }
+
+/// A flaw in how a page looks, not in what it does: worth repairing, but no reason to throw a change away.
+bool madeOnlyLooks(String problem) => problem.contains('wider than the screen');
 
 String madeRepairAsk(List<String> problems) =>
     'Ember tried the page and found problems. Line numbers count from the first line of the html block. '
@@ -179,7 +184,16 @@ MadeDraft readMadeAnswer(String answer, {MadeDraft? now}) {
   ).allMatches(text).toList();
   String html;
   final open = RegExp(r'```html[ \t]*\n', caseSensitive: false).firstMatch(text);
-  if (open != null && (edits.isEmpty || open.start < edits.first.start)) {
+  // Some answers put only the title, or the edits themselves, in an html block. That is no page.
+  final onlyEdits =
+      now != null &&
+      open != null &&
+      edits.isNotEmpty &&
+      open.start < edits.first.start &&
+      !text
+          .substring(open.end, math.max(open.end, edits.first.start))
+          .contains(RegExp(r'<(script|style|body|main|div|section)\b', caseSensitive: false));
+  if (open != null && !onlyEdits && (edits.isEmpty || open.start < edits.first.start)) {
     final rest = text.substring(open.end);
     // The last fence closes the page: a script may hold ``` of its own.
     final close = rest.lastIndexOf(RegExp(r'^```', multiLine: true));

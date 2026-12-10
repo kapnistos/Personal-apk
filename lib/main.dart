@@ -29,6 +29,7 @@ import 'core/edition.dart';
 import 'core/escape_to_close.dart';
 import 'core/theme.dart';
 import 'apps/clock/clock_page.dart';
+import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
@@ -105,6 +106,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // Apps Ember made that show outside information.
   MadeRefresh(db, settings).start();
   MadeBuilds.instance.onDone = announceMadeBuild;
+  MadeBackground.follow(MadeBuilds.instance);
+  unawaited(MadeBuilds.instance.resume(db, settings));
   Reminders.instance.onOpen = (payload) {
     final nav = navigatorKey.currentState;
     if (nav == null) return;
@@ -116,6 +119,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       'habit' => const HabitsPage(),
       'alarm' => const ClockPage(),
       'timer' => const ClockPage(initial: ClockView.timer),
+      'made' => MadeAppPage(uid: payload.substring(5)),
       _ => null, // "today" (briefing, weekly review) opens Home.
     };
     // Start from Home so taps on several notifications don't pile pages up.

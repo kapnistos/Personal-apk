@@ -242,6 +242,15 @@ class Reminders {
     await _refreshExact();
   }
 
+  /// Asks to show notifications, and nothing else, when that was not decided yet.
+  Future<void> askToNotify() async {
+    if (!_ready || await allowed() != false) return;
+    if (Platform.isIOS) return requestPermission();
+    await _plugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
+  }
+
   /// Asks once, the first time a reminder is set, so reminders don't silently never show.
   Future<void> ensurePermission() async {
     if (!_ready || !(Platform.isAndroid || Platform.isIOS)) return;

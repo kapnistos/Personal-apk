@@ -232,9 +232,11 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 Describe an app and Ember writes it: a tracker, a planner, a calculator, a quiz, a small game. Ask in the chat, tap
 New app in Apps, or use the plus on Home.
 
-- **Building** takes a minute or a few. You can leave the page; keep Ember open. Ember tries the app out of sight,
-  presses its buttons, and repairs what fails before you see it.
+- **Building** takes a minute or a few. You can leave the page or Ember itself. On Android it goes on in the
+  background and a notification says when the app is ready; an iPhone pauses it until you come back. Ember tries the app
+  out of sight, presses its buttons, and repairs what fails before you see it.
 - **Changing** is asking: tap the sparkle and say what should be different. What you saved in the app stays.
+- **Its card**: an app can put a number, a small chart, a list or a picture on its card in Spaces.
 - **Earlier versions** (⋯) lists the last 15; Use puts one back.
 - **What it can use** (⋯) has a switch for each part of Ember and each website the app asked for. It asks the first time
   it opens, and again only when a change needs something new. With both your own data and a website on, the sheet warns
@@ -246,8 +248,19 @@ New app in Apps, or use the plus on Home.
   background, so updates wait until you open Ember, unless a computer that syncs with it keeps Ember running.
 - **The assistant** knows your apps: "what did I lift last week?", "log squats, 60 kg", "add a rest timer to my gym log".
 
-Which model builds: with an API key, the model you chat with. With the Claude plan, Sonnet (or Opus when you chat with
-Opus). On Windows, apps need Microsoft Edge WebView2, which Windows 11 has built in.
+Which model builds is your choice in AI settings → Building apps, apart from the chat: Muse Ember (the fastest, with a
+Meta or OpenRouter key), Claude Sonnet, Claude Opus, or any model on OpenRouter. Automatic takes the model you chat with,
+and on the Claude plan Sonnet (or Opus when you chat with Opus). On Windows, apps need Microsoft Edge WebView2, which Windows 11 has built in.
+
+## Apps & Spaces
+
+Two tabs: Spaces, with the apps Ember made for you and your own spaces as cards, and Apps, with everything built in.
+
+- A card shows what is inside: today's total, what is coming up, the open tasks.
+- **Pin** (hold a card) keeps it at the top. Hold and drag to put the cards in your own order.
+- A card grows into its page. On Android, swiping back shrinks the page under your finger and shows what is behind it;
+  let go and it returns to its card, or move back to the edge to stay. Other pages follow the swipe too.
+- With "Remove animations" on in the phone's settings, pages only fade.
 
 ## AirPods (Android)
 
