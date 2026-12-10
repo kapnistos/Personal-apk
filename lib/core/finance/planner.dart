@@ -1,7 +1,8 @@
 import '../db/database.dart';
 import '../format.dart';
 import 'forecast.dart';
-import 'transfers.dart';
+import 'own_transfers.dart';
+import 'transfers.dart' show normalizeEntryDescription;
 
 /// Planning ahead: when the next salary lands, what is due before then, and how much is left to spend.
 ///
@@ -233,7 +234,7 @@ int spendableBalance(List<Account> accounts, List<Entry> entries, DateTime now) 
 int usualDailySpend(List<Entry> entries, DateTime now, {int days = 90}) {
   final today = dateOnly(now);
   final from = addDays(today, -days);
-  final transferIds = detectTransfers(entries).matchedIds;
+  final transferIds = ownTransferIds(entries);
   var total = 0;
   DateTime? first;
   for (final e in entries) {

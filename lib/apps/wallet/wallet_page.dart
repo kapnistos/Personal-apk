@@ -12,6 +12,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/finance/forecast.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/finance/splits_store.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
@@ -30,6 +31,7 @@ import 'investing_page.dart';
 import 'month_bar.dart' show pickMonth;
 import 'monthly_report_page.dart';
 import 'net_worth_page.dart';
+import 'own_transfers_page.dart';
 import 'pace_card.dart';
 import 'planner_page.dart';
 import 'savings_page.dart';
@@ -152,6 +154,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'budget') editSpendTarget(context);
               if (v == 'planner') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage()));
               if (v == 'splits') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SplitsPage()));
+              if (v == 'own') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage()));
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
@@ -161,6 +164,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               const PopupMenuItem(value: 'analysis', child: Text('Analysis and budgets')),
               const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
               const PopupMenuItem(value: 'splits', child: Text('Shared expenses')),
+              const PopupMenuItem(value: 'own', child: Text('Transfers between my accounts')),
               const PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
               const PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
               const PopupMenuItem(value: 'year', child: Text('Year overview and taxes')),
@@ -907,8 +911,10 @@ class _Trend extends StatelessWidget {
       builder: (context, snap) {
         final months = [for (var i = 0; i < 6; i++) DateTime(first.year, first.month + i)];
         final out = {for (final m in months) m: 0};
-        for (final e in snap.data ?? const <Entry>[]) {
-          if (e.kind.sign >= 0) continue;
+        final entries = snap.data ?? const <Entry>[];
+        final skip = ownTransferIds(entries);
+        for (final e in entries) {
+          if (e.kind.sign >= 0 || skip.contains(e.id)) continue;
           final k = DateTime(e.date.year, e.date.month);
           if (out.containsKey(k)) out[k] = out[k]! + e.amountCents;
         }
@@ -1433,6 +1439,7 @@ class EntryTile extends StatelessWidget {
             if (splits[entry.id] case final split?) 'Split · your share ${money(split.shareOf('me'), currency)}',
             if (entry.note.isNotEmpty) entry.category,
             if (entry.kind != EntryKind.expense) entry.kind.label,
+            if (entry.kind != EntryKind.transfer && isOwnTransfer(entry)) 'Between your accounts',
             if (entry.account.isNotEmpty) entry.account,
           ].join(' · '),
           maxLines: 1,
@@ -1507,6 +1514,7 @@ class _EntryEditorState extends State<_EntryEditor> {
   late final _note = TextEditingController(text: widget.entry?.note ?? '');
   late final _account = TextEditingController(text: widget.entry?.account ?? widget.account ?? '');
   late DateTime _date = widget.entry?.date ?? DateTime.now();
+  late String? _mark = widget.entry?.transferMark;
   bool _saving = false;
 
   @override
@@ -1547,6 +1555,7 @@ class _EntryEditorState extends State<_EntryEditor> {
           note: _note.text.trim(),
           account: _account.text.trim(),
           date: _date,
+          transferMark: Value(_mark),
         ),
       );
     }
@@ -1639,6 +1648,10 @@ class _EntryEditorState extends State<_EntryEditor> {
                 ),
               ],
             ),
+            if (widget.entry != null && _kind != EntryKind.transfer) ...[
+              const SizedBox(height: 8),
+              OwnTransferTile(entry: widget.entry!, padding: EdgeInsets.zero, onChanged: (m) => _mark = m),
+            ],
             const SizedBox(height: 18),
             Row(
               children: [

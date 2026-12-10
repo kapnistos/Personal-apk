@@ -9,7 +9,7 @@ import '../../core/db/database.dart';
 import '../../core/finance/balances.dart';
 import '../../core/finance/monthly_report.dart';
 import '../../core/finance/spending_insights.dart' show shortMoney;
-import '../../core/finance/transfers.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -80,8 +80,10 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
     if (_sub == null) {
       _currency = currency;
       _listen();
-    } else if (currency != _currency) {
+    } else {
+      // A settings change: the currency, or own transfers switched on or off or found anew.
       _currency = currency;
+      if (_rows case final rows?) _transfers = ownTransferIds(rows.entries);
       _compute(rebuild: false); // build follows anyway
     }
   }
@@ -120,7 +122,7 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
     );
     if (!mounted || ticket != _loading) return;
     _rows = rows;
-    _transfers = detectTransfers(rows.entries).matchedIds;
+    _transfers = ownTransferIds(rows.entries);
     _compute();
   }
 

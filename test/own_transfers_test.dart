@@ -1,0 +1,171 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/wallet/wallet_model.dart';
+import 'package:hub/core/db/database.dart';
+import 'package:hub/core/finance/own_transfers.dart';
+
+Entry _e(
+  int id,
+  int cents,
+  EntryKind kind,
+  String account,
+  DateTime date, {
+  String note = '',
+  String counterparty = '',
+  String? mark,
+  String category = 'Other',
+}) => Entry(
+  id: id,
+  amountCents: cents,
+  kind: kind,
+  category: category,
+  note: note,
+  account: account,
+  date: date,
+  currency: 'EUR',
+  counterparty: counterparty,
+  source: 'enablebanking',
+  categoryLocked: false,
+  transferMark: mark,
+);
+
+void main() {
+  final d = DateTime(2026, 11, 10);
+
+  tearDown(() => excludeOwnTransfers = true);
+
+  test('ABN AMRO to Revolut pairs and leaves both sides out of the month', () {
+    final entries = [
+      _e(1, 20000, EntryKind.expense, 'ABN AMRO', d, note: 'To Revolut'),
+      _e(2, 20000, EntryKind.income, 'Revolut', d.add(const Duration(days: 1))),
+      _e(3, 4500, EntryKind.expense, 'Revolut', d, note: 'Albert Heijn', category: 'Groceries'),
+      _e(4, 150000, EntryKind.income, 'ABN AMRO', d, note: 'Salary', category: 'Salary'),
+    ];
+    expect(findOwnTransfers(entries), {1, 2});
+    final s = MonthSummary(entries);
+    expect(s.income, 150000);
+    expect(s.out, 4500);
+    expect(s.byCategory, {'Groceries': 4500});
+    expect(s.ownTransfers, 20000);
+  });
+
+  test('switching it off counts own transfers as income and spending again', () {
+    final entries = [_e(1, 20000, EntryKind.expense, 'ABN AMRO', d), _e(2, 20000, EntryKind.income, 'Revolut', d)];
+    excludeOwnTransfers = false;
+    final s = MonthSummary(entries);
+    expect(s.income, 20000);
+    expect(s.out, 20000);
+    expect(ownTransferIds(entries), isEmpty);
+    // Labels still say what it is.
+    expect(findOwnTransfers(entries), {1, 2});
+  });
+
+  test("the person's own choice wins both ways", () {
+    final entries = [
+      _e(1, 20000, EntryKind.expense, 'ABN AMRO', d, mark: TransferMark.not),
+      _e(2, 20000, EntryKind.income, 'Revolut', d),
+      _e(3, 900, EntryKind.expense, 'ABN AMRO', d, mark: TransferMark.own),
+      _e(4, 5000, EntryKind.income, 'Eurobank', d, mark: TransferMark.iban),
+    ];
+    expect(findOwnTransfers(entries), {3, 4});
+    expect(isOwnTransfer(entries[0]), isFalse);
+    expect(isOwnTransfer(entries[2]), isTrue);
+    final s = MonthSummary(entries);
+    expect(s.out, 20000);
+    expect(s.income, 20000);
+  });
+
+  test('incoming top-ups count, an outgoing phone top-up does not', () {
+    final entries = [
+      _e(1, 5000, EntryKind.income, 'Revolut', d, note: 'Top-Up by *1234'),
+      _e(2, 1000, EntryKind.expense, 'Revolut', d, note: 'Lebara top up'),
+      _e(3, 3000, EntryKind.expense, 'ABN AMRO', d, note: 'Naar eigen rekening'),
+    ];
+    expect(findOwnTransfers(entries), {1, 3});
+  });
+
+  test("the person's name as banks show it, but not a relative with the same surname", () {
+    const hints = TransferHints(ownNames: ['Jane Doe']);
+    final entries = [
+      _e(1, 30000, EntryKind.income, 'Eurobank', d, counterparty: 'DOE J'),
+      _e(2, 30000, EntryKind.income, 'ABN AMRO', d, counterparty: 'Mary Doe'),
+      _e(3, 12000, EntryKind.expense, 'ABN AMRO', d, counterparty: 'Jane Doe'),
+    ];
+    expect(findOwnTransfers(entries, hints: hints), {1, 3});
+  });
+
+  test("a payment to another of the person's banks counts, its own bank's fee does not", () {
+    const hints = TransferHints(
+      institutions: {'abn amro': 'abnamro', 'revolut': 'revolut', 'trading 212': 'trading212'},
+    );
+    final entries = [
+      _e(1, 10000, EntryKind.expense, 'ABN AMRO', d, counterparty: 'Revolut Bank UAB'),
+      _e(2, 25000, EntryKind.expense, 'ABN AMRO', d, counterparty: 'Trading 212 UK Ltd'),
+      _e(3, 300, EntryKind.expense, 'ABN AMRO', d, counterparty: 'ABN AMRO Bank N.V.'),
+      _e(4, 800, EntryKind.expense, 'ABN AMRO', d, counterparty: 'Ingenico'),
+    ];
+    expect(findOwnTransfers(entries, hints: hints), {1, 2});
+    expect(brandKey('ABN AMRO Bank N.V.'), 'abnamro');
+    expect(brandKey('Trading 212 UK Ltd'), 'trading212');
+  });
+
+  test('an IBAN is recognised by the last four digits of an own account', () {
+    expect(isOwnIban('NL91 ABNA 0417 1643 00', {'4300'}), isTrue);
+    expect(isOwnIban('NL91ABNA0417164300', {'1111'}), isFalse);
+    expect(isOwnIban('4300', {'4300'}), isFalse);
+  });
+
+  test('a database marks, unmarks and remembers the choice; the scan sees pairs across months', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final out = await db.addEntry(
+      EntriesCompanion.insert(
+        amountCents: 20000,
+        kind: EntryKind.expense,
+        category: 'Other',
+        account: const Value('ABN AMRO'),
+        date: DateTime(2026, 10, 31),
+      ),
+    );
+    await db.addEntry(
+      EntriesCompanion.insert(
+        amountCents: 20000,
+        kind: EntryKind.income,
+        category: 'Other',
+        account: const Value('Revolut'),
+        date: DateTime(2026, 11, 1),
+      ),
+    );
+    await refreshOwnTransfers(db);
+    final november = await db.watchEntries(DateTime(2026, 11), DateTime(2026, 12)).first;
+    // Only the incoming half is in November, yet it is still known as a transfer.
+    expect(MonthSummary(november).income, 0);
+
+    final row = (await db.select(db.entries).get()).firstWhere((e) => e.id == out);
+    await setTransferMark(db, row, false);
+    await refreshOwnTransfers(db);
+    expect((await db.select(db.entries).get()).firstWhere((e) => e.id == out).transferMark, TransferMark.not);
+    expect(MonthSummary(await db.watchEntries(DateTime(2026, 11), DateTime(2026, 12)).first).income, 20000);
+
+    await db.writeSetting(ownTransfersKey, 'off');
+    await refreshOwnTransfers(db);
+    expect(excludeOwnTransfers, isFalse);
+    await db.close();
+  });
+
+  test('a version 6 database gains the transfer mark column', () async {
+    final dir = Directory.systemTemp.createTempSync('hub');
+    final file = File('${dir.path}/hub.db');
+    File('test/fixtures/v6.db').copySync(file.path);
+    final db = AppDatabase(NativeDatabase(file));
+    final cols = await db.customSelect('PRAGMA table_info(entries)').get();
+    expect(cols.map((c) => c.read<String>('name')), contains('transfer_mark'));
+    // Existing rows keep everything and are left for Ember to decide.
+    final rows = await db.select(db.entries).get();
+    expect(rows.every((e) => e.transferMark == null), isTrue);
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+}

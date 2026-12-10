@@ -1,0 +1,313 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart';
+
+import '../db/database.dart';
+import 'transfers.dart';
+
+/// Money moving between the person's own accounts (ABN AMRO to Revolut, a top-up, savings) is
+/// neither income nor spending. Every transaction stays visible as it is; this file decides which
+/// ones are such transfers, so income, spending, reports, budgets and the AI can leave them out.
+///
+/// A transaction counts as a transfer between the person's accounts when:
+///   * they said so ([Entry.transferMark] 'own'), or the bank named one of their accounts as the
+///     other side ('iban', set when the transaction was synced);
+///   * it has the kind "Transfer";
+///   * it pairs with the opposite amount on another of their accounts within three days;
+///   * the other side is their own name as banks show it (Wallet > Own transfers);
+///   * the other side is the bank or broker of another of their accounts (a top-up of Revolut
+///     from ABN AMRO, a deposit at Trading 212), or the bank calls it a top-up or a transfer
+///     between own accounts.
+/// 'not' always wins: the person said it is real income or spending.
+
+/// Raw setting: 'off' counts own transfers as income and spending again. On by default.
+const ownTransfersKey = 'money.ownTransfers';
+
+/// Raw setting: the person's own name(s) as banks show them, separated by commas or new lines.
+const ownNamesKey = 'money.ownNames';
+
+/// Values of [Entry.transferMark].
+abstract final class TransferMark {
+  static const own = 'own';
+  static const not = 'not';
+  static const iban = 'iban';
+}
+
+/// Whether own transfers are left out of totals. Mirrors [ownTransfersKey]; set by AppSettings.
+bool excludeOwnTransfers = true;
+
+/// What [findOwnTransfers] needs to know about the person besides the transactions.
+class TransferHints {
+  const TransferHints({this.institutions = const {}, this.ownNames = const []});
+
+  /// Account name (lowercase, trimmed) -> brand of its bank or broker, as [brandKey] gives it.
+  final Map<String, String> institutions;
+
+  /// The person's names as banks show them.
+  final List<String> ownNames;
+}
+
+const _generic = {
+  'bank',
+  'banka',
+  'nv',
+  'n',
+  'v',
+  'bv',
+  'ltd',
+  'limited',
+  'uab',
+  'sa',
+  'ag',
+  'plc',
+  'se',
+  'the',
+  'of',
+  'group',
+  'payments',
+  'payment',
+  'europe',
+  'uk',
+  'lt',
+  'nl',
+  'gr',
+  'card',
+  'account',
+  'invest',
+  'cfd',
+  'isa',
+  'current',
+  'savings',
+  'spaarrekening',
+  'betaalrekening',
+  'rekening',
+  'ireland',
+  'eu',
+  'inc',
+};
+
+/// "ABN AMRO Bank N.V." -> "abnamro", "Trading 212 UK Ltd" -> "trading212", "Revolut Bank UAB" -> "revolut".
+String brandKey(String name) {
+  final words = normalizeEntryDescription(name).split(' ').where((w) => w.isNotEmpty && !_generic.contains(w));
+  return words.join();
+}
+
+/// Banks and brokers whose name on the other side of a payment means money went to the person's
+/// own account there, when they keep an account there by hand. Linked accounts use their bank's name.
+const knownBrands = {
+  'abnamro',
+  'revolut',
+  'eurobank',
+  'ing',
+  'rabobank',
+  'bunq',
+  'n26',
+  'wise',
+  'trading212',
+  'degiro',
+  'knab',
+  'asn',
+  'sns',
+  'triodos',
+  'piraeus',
+  'alphabank',
+  'alpha',
+  'nbg',
+  'ethniki',
+  'trade republic',
+  'traderepublic',
+  'interactivebrokers',
+  'flatex',
+  'meesman',
+  'brand new day',
+  'brandnewday',
+};
+
+/// Bank wording for money between own accounts, either direction.
+final _ownWords = RegExp(
+  r'(^|\s)(eigen rekening|own account|between (your|own) accounts|'
+  r'μεταφορα (σε|μεταξυ) (ιδιο|ιδιων|δικο|λογαριασμ)\w*)',
+);
+
+/// Money coming in as a top-up ("Top-Up by *1234", "Apple Pay top-up"). Outgoing top-ups are left to
+/// the other rules, since topping up a phone or a travel card is real spending.
+final _topUpIn = RegExp(r'(^|\s)(top ?up|topup|opwaarder\w*)(\s|$)');
+
+bool _namesMatch(String counterparty, List<String> ownNames) {
+  final cp = normalizeEntryDescription(counterparty).split(' ').where((w) => w.isNotEmpty).toList();
+  if (cp.isEmpty) return false;
+  for (final raw in ownNames) {
+    final own = normalizeEntryDescription(raw).split(' ').where((w) => w.isNotEmpty).toList();
+    if (own.isEmpty) continue;
+    final surname = own.last;
+    if (surname.length < 3 || !cp.contains(surname)) continue;
+    if (own.length == 1) return true;
+    final first = own.first;
+    // Banks write "G KAPNISTOS", "Georgios Kapnistos" or "KAPNISTOS G.". A relative with the
+    // same surname but another first name is not the person.
+    final others = cp.where((w) => w != surname);
+    if (others.isEmpty) continue;
+    if (others.any((w) => w == first || (w.length == 1 && w == first[0]))) return true;
+  }
+  return false;
+}
+
+String _brandOf(Entry e, TransferHints hints) =>
+    hints.institutions[e.account.trim().toLowerCase()] ?? brandKey(e.account);
+
+/// The ids of [entries] that are transfers between the person's own accounts, by the rules above.
+/// Does not look at [excludeOwnTransfers]; [ownTransferIds] does.
+Set<int> findOwnTransfers(List<Entry> entries, {TransferHints hints = const TransferHints()}) {
+  final ids = <int>{};
+  final pool = <Entry>[];
+  final brands = hints.institutions.values.where((b) => b.length >= 3).toSet();
+  for (final e in entries) {
+    if (e.transferMark == TransferMark.not) continue;
+    pool.add(e);
+    if (e.kind == EntryKind.transfer || e.transferMark == TransferMark.own || e.transferMark == TransferMark.iban) {
+      ids.add(e.id);
+      continue;
+    }
+    final who = e.counterparty.trim();
+    if (hints.ownNames.isNotEmpty && who.isNotEmpty && _namesMatch(who, hints.ownNames)) {
+      ids.add(e.id);
+      continue;
+    }
+    final text = normalizeEntryDescription('${e.counterparty} ${e.note}');
+    if (_ownWords.hasMatch(text) || (e.kind == EntryKind.income && _topUpIn.hasMatch(text))) {
+      ids.add(e.id);
+      continue;
+    }
+    if (who.isNotEmpty && e.account.trim().isNotEmpty) {
+      final mine = _brandOf(e, hints);
+      final theirs = brandKey(who);
+      bool hit(String b) => b != mine && (b.length >= 5 ? theirs.startsWith(b) : theirs == b);
+      if (theirs.length >= 3 && brands.any(hit)) ids.add(e.id);
+    }
+  }
+  ids.addAll(detectTransfers(pool).matchedIds);
+  return ids;
+}
+
+// The latest result over every transaction in the database, kept fresh by [OwnTransferWatcher].
+// It finds pairs whose two halves fall in different months, which a month's list alone can't.
+Set<int> _known = {};
+TransferHints _hints = const TransferHints();
+
+/// The hints the last refresh used.
+TransferHints get currentTransferHints => _hints;
+
+/// The ids in [entries] to leave out of income and spending: none when the person switched this
+/// off, otherwise what [findOwnTransfers] finds in [entries] plus what the last full scan found.
+Set<int> ownTransferIds(List<Entry> entries, {bool? enabled}) {
+  if (!(enabled ?? excludeOwnTransfers)) {
+    return {
+      for (final e in entries)
+        if (e.kind == EntryKind.transfer) e.id,
+    };
+  }
+  final ids = findOwnTransfers(entries, hints: _hints);
+  for (final e in entries) {
+    if (e.transferMark != TransferMark.not && _known.contains(e.id)) ids.add(e.id);
+  }
+  return ids;
+}
+
+/// Whether [e] is a transfer between the person's own accounts, whatever the on/off setting says.
+/// For labels; totals use [ownTransferIds].
+bool isOwnTransfer(Entry e) {
+  if (e.transferMark == TransferMark.not) return false;
+  if (e.kind == EntryKind.transfer || e.transferMark == TransferMark.own || e.transferMark == TransferMark.iban) {
+    return true;
+  }
+  return _known.contains(e.id);
+}
+
+/// Reads the hints (accounts, their banks, the person's names) from [db].
+Future<TransferHints> loadTransferHints(AppDatabase db) async {
+  final conns = {for (final c in await db.select(db.finConnections).get()) c.id: c.institution};
+  final institutions = <String, String>{};
+  for (final a in await db.select(db.accounts).get()) {
+    final inst = a.connectionId == null ? null : conns[a.connectionId];
+    final String brand;
+    if (inst != null && inst.isNotEmpty) {
+      brand = brandKey(inst);
+    } else if (a.provider == 'trading212') {
+      brand = 'trading212';
+    } else {
+      // A hand-kept account counts only when its name is a bank's: "Cash" or "Holiday" are not.
+      final b = brandKey(a.name);
+      brand = knownBrands.contains(b) || knownBrands.any((k) => k.length >= 4 && b.startsWith(k)) ? b : '';
+    }
+    if (brand.isNotEmpty) institutions[a.name.trim().toLowerCase()] = brand;
+  }
+  final settings = await db.readSettings();
+  final names = (settings[ownNamesKey] ?? '')
+      .split(RegExp(r'[,\n;]'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  return TransferHints(institutions: institutions, ownNames: names);
+}
+
+/// Scans every transaction in [db] again and remembers the result. Returns whether it changed.
+/// Code that runs without the app's watcher (the MCP server, the AI's tools) calls this first.
+Future<bool> refreshOwnTransfers(AppDatabase db) async {
+  final settings = await db.readSettings();
+  excludeOwnTransfers = settings[ownTransfersKey] != 'off';
+  _hints = await loadTransferHints(db);
+  final all = await db.select(db.entries).get();
+  final next = findOwnTransfers(all, hints: _hints);
+  final changed = next.length != _known.length || !next.containsAll(_known);
+  _known = next;
+  return changed;
+}
+
+/// Keeps the full scan fresh while the app runs, and tells [onChange] when it found something new.
+class OwnTransferWatcher {
+  OwnTransferWatcher(this.db, this.onChange);
+
+  final AppDatabase db;
+  final void Function() onChange;
+  StreamSubscription<void>? _sub;
+  int _run = 0;
+
+  void start() {
+    _sub ??= db.tableUpdates(TableUpdateQuery.onAllTables([db.entries, db.accounts, db.finConnections])).listen((_) {
+      _refresh();
+    });
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final run = ++_run;
+    try {
+      final changed = await refreshOwnTransfers(db);
+      if (run == _run && changed) onChange();
+    } catch (_) {
+      // A closed database during shutdown or a test; the next change tries again.
+    }
+  }
+
+  Future<void> stop() async {
+    await _sub?.cancel();
+    _sub = null;
+  }
+}
+
+/// Saves the person's choice for [entry]: true "is a transfer between my accounts", false "is not",
+/// null "let Ember decide".
+Future<void> setTransferMark(AppDatabase db, Entry entry, bool? own) async {
+  await (db.update(db.entries)..where((e) => e.id.equals(entry.id))).write(
+    EntriesCompanion(transferMark: Value(own == null ? null : (own ? TransferMark.own : TransferMark.not))),
+  );
+}
+
+/// Whether [iban], the other side of a bank transaction, is one of the person's own accounts,
+/// known by the last four digits Ember keeps of each ([Account.number]).
+bool isOwnIban(String iban, Set<String> ownLast4) {
+  final clean = iban.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+  // A real IBAN (15 to 34 characters, two letters first), not an internal reference.
+  if (clean.length < 15 || !RegExp(r'^[A-Z]{2}\d{2}').hasMatch(clean)) return false;
+  return ownLast4.contains(clean.substring(clean.length - 4));
+}

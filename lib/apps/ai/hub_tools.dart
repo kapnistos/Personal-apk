@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' hide Table;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
 import '../../core/reminders.dart' show occurrences, occurrenceEnd;
 import '../airpods/aap.dart' show BudPart, Ctl;
@@ -88,7 +89,8 @@ class HubTools {
     AiTool(
       'get_transactions',
       'Wallet entries (expenses, income, subscription payments, taxes, transfers) between two dates, with '
-          'totals by category. Default: this month so far.',
+          'totals by category. Default: this month so far. Totals leave out money moved between the person\'s '
+          'own accounts (entries marked betweenOwnAccounts); never count those as income or spending.',
       _obj({
         'from': _date,
         'to': {..._date, 'description': 'Last day included.'},
@@ -786,6 +788,7 @@ class HubTools {
     String? query,
     int limit = 80,
   }) async {
+    await refreshOwnTransfers(db);
     final all = await db.watchEntries(from, to).first;
     final list = all.where((e) {
       if (category != null && e.category.toLowerCase() != category.toLowerCase()) return false;
@@ -802,6 +805,7 @@ class HubTools {
       'count': list.length,
       'income': _m(sum.income),
       'spent': _m(sum.out),
+      if (sum.ownTransfers > 0) 'movedBetweenOwnAccounts': _m(sum.ownTransfers),
       'byCategory': {for (final e in top) e.key: _m(e.value)},
       'entries': [for (final e in list.take(limit.clamp(1, 500))) _entry(e)],
       if (list.length > limit) 'more': list.length - limit,
@@ -816,12 +820,15 @@ class HubTools {
     if (e.note.isNotEmpty) 'note': e.note,
     if (e.account.isNotEmpty) 'account': e.account,
     if (e.subscriptionId != null) 'fromRecurring': true,
+    // Money between the person's own accounts: not income or spending, left out of the totals.
+    if (isOwnTransfer(e)) 'betweenOwnAccounts': true,
   };
 
   Future<Map<String, Object?>> moneySummary(DateTime month) async {
     final now = clock();
     final next = DateTime(month.year, month.month + 1);
     final prev = DateTime(month.year, month.month - 1);
+    await refreshOwnTransfers(db);
     final entries = await db.watchEntries(prev, next).first;
     final cur = MonthSummary(entries.where((e) => !e.date.isBefore(month) && !e.date.isAfter(now)).toList());
     final before = MonthSummary(entries.where((e) => e.date.isBefore(month)).toList());
@@ -835,6 +842,7 @@ class HubTools {
       'income': _m(cur.income),
       'spent': _m(cur.out),
       'net': _m(cur.net),
+      if (cur.ownTransfers > 0) 'movedBetweenOwnAccounts': _m(cur.ownTransfers),
       'byCategory': {for (final e in top) e.key: _m(e.value)},
       'byKind': {for (final e in cur.byKind.entries) e.key.name: _m(e.value)},
       if (target != null && target > 0) 'monthlySpendingTarget': _m(target),

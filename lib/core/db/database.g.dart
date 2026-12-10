@@ -1685,6 +1685,17 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _transferMarkMeta = const VerificationMeta(
+    'transferMark',
+  );
+  @override
+  late final GeneratedColumn<String> transferMark = GeneratedColumn<String>(
+    'transfer_mark',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1701,6 +1712,7 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
     counterparty,
     source,
     categoryLocked,
+    transferMark,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1810,6 +1822,15 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
         ),
       );
     }
+    if (data.containsKey('transfer_mark')) {
+      context.handle(
+        _transferMarkMeta,
+        transferMark.isAcceptableOrUnknown(
+          data['transfer_mark']!,
+          _transferMarkMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1877,6 +1898,10 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, Entry> {
         DriftSqlType.bool,
         data['${effectivePrefix}category_locked'],
       )!,
+      transferMark: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}transfer_mark'],
+      ),
     );
   }
 
@@ -1914,6 +1939,11 @@ class Entry extends DataClass implements Insertable<Entry> {
 
   /// Set when the person picked the category by hand; rules then leave it alone.
   final bool categoryLocked;
+
+  /// Whether this is money moving between the person's own accounts: null lets Ember decide,
+  /// 'own' and 'not' are the person's own choice, 'iban' means the bank named one of their own
+  /// accounts as the other side. See lib/core/finance/own_transfers.dart.
+  final String? transferMark;
   const Entry({
     required this.id,
     required this.amountCents,
@@ -1929,6 +1959,7 @@ class Entry extends DataClass implements Insertable<Entry> {
     required this.counterparty,
     required this.source,
     required this.categoryLocked,
+    this.transferMark,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1955,6 +1986,9 @@ class Entry extends DataClass implements Insertable<Entry> {
     map['counterparty'] = Variable<String>(counterparty);
     map['source'] = Variable<String>(source);
     map['category_locked'] = Variable<bool>(categoryLocked);
+    if (!nullToAbsent || transferMark != null) {
+      map['transfer_mark'] = Variable<String>(transferMark);
+    }
     return map;
   }
 
@@ -1980,6 +2014,9 @@ class Entry extends DataClass implements Insertable<Entry> {
       counterparty: Value(counterparty),
       source: Value(source),
       categoryLocked: Value(categoryLocked),
+      transferMark: transferMark == null && nullToAbsent
+          ? const Value.absent()
+          : Value(transferMark),
     );
   }
 
@@ -2005,6 +2042,7 @@ class Entry extends DataClass implements Insertable<Entry> {
       counterparty: serializer.fromJson<String>(json['counterparty']),
       source: serializer.fromJson<String>(json['source']),
       categoryLocked: serializer.fromJson<bool>(json['categoryLocked']),
+      transferMark: serializer.fromJson<String?>(json['transferMark']),
     );
   }
   @override
@@ -2027,6 +2065,7 @@ class Entry extends DataClass implements Insertable<Entry> {
       'counterparty': serializer.toJson<String>(counterparty),
       'source': serializer.toJson<String>(source),
       'categoryLocked': serializer.toJson<bool>(categoryLocked),
+      'transferMark': serializer.toJson<String?>(transferMark),
     };
   }
 
@@ -2045,6 +2084,7 @@ class Entry extends DataClass implements Insertable<Entry> {
     String? counterparty,
     String? source,
     bool? categoryLocked,
+    Value<String?> transferMark = const Value.absent(),
   }) => Entry(
     id: id ?? this.id,
     amountCents: amountCents ?? this.amountCents,
@@ -2064,6 +2104,7 @@ class Entry extends DataClass implements Insertable<Entry> {
     counterparty: counterparty ?? this.counterparty,
     source: source ?? this.source,
     categoryLocked: categoryLocked ?? this.categoryLocked,
+    transferMark: transferMark.present ? transferMark.value : this.transferMark,
   );
   Entry copyWithCompanion(EntriesCompanion data) {
     return Entry(
@@ -2091,6 +2132,9 @@ class Entry extends DataClass implements Insertable<Entry> {
       categoryLocked: data.categoryLocked.present
           ? data.categoryLocked.value
           : this.categoryLocked,
+      transferMark: data.transferMark.present
+          ? data.transferMark.value
+          : this.transferMark,
     );
   }
 
@@ -2110,7 +2154,8 @@ class Entry extends DataClass implements Insertable<Entry> {
           ..write('originalCents: $originalCents, ')
           ..write('counterparty: $counterparty, ')
           ..write('source: $source, ')
-          ..write('categoryLocked: $categoryLocked')
+          ..write('categoryLocked: $categoryLocked, ')
+          ..write('transferMark: $transferMark')
           ..write(')'))
         .toString();
   }
@@ -2131,6 +2176,7 @@ class Entry extends DataClass implements Insertable<Entry> {
     counterparty,
     source,
     categoryLocked,
+    transferMark,
   );
   @override
   bool operator ==(Object other) =>
@@ -2149,7 +2195,8 @@ class Entry extends DataClass implements Insertable<Entry> {
           other.originalCents == this.originalCents &&
           other.counterparty == this.counterparty &&
           other.source == this.source &&
-          other.categoryLocked == this.categoryLocked);
+          other.categoryLocked == this.categoryLocked &&
+          other.transferMark == this.transferMark);
 }
 
 class EntriesCompanion extends UpdateCompanion<Entry> {
@@ -2167,6 +2214,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
   final Value<String> counterparty;
   final Value<String> source;
   final Value<bool> categoryLocked;
+  final Value<String?> transferMark;
   const EntriesCompanion({
     this.id = const Value.absent(),
     this.amountCents = const Value.absent(),
@@ -2182,6 +2230,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     this.counterparty = const Value.absent(),
     this.source = const Value.absent(),
     this.categoryLocked = const Value.absent(),
+    this.transferMark = const Value.absent(),
   });
   EntriesCompanion.insert({
     this.id = const Value.absent(),
@@ -2198,6 +2247,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     this.counterparty = const Value.absent(),
     this.source = const Value.absent(),
     this.categoryLocked = const Value.absent(),
+    this.transferMark = const Value.absent(),
   }) : amountCents = Value(amountCents),
        kind = Value(kind),
        category = Value(category),
@@ -2217,6 +2267,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     Expression<String>? counterparty,
     Expression<String>? source,
     Expression<bool>? categoryLocked,
+    Expression<String>? transferMark,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -2233,6 +2284,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
       if (counterparty != null) 'counterparty': counterparty,
       if (source != null) 'source': source,
       if (categoryLocked != null) 'category_locked': categoryLocked,
+      if (transferMark != null) 'transfer_mark': transferMark,
     });
   }
 
@@ -2251,6 +2303,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     Value<String>? counterparty,
     Value<String>? source,
     Value<bool>? categoryLocked,
+    Value<String?>? transferMark,
   }) {
     return EntriesCompanion(
       id: id ?? this.id,
@@ -2267,6 +2320,7 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
       counterparty: counterparty ?? this.counterparty,
       source: source ?? this.source,
       categoryLocked: categoryLocked ?? this.categoryLocked,
+      transferMark: transferMark ?? this.transferMark,
     );
   }
 
@@ -2317,6 +2371,9 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
     if (categoryLocked.present) {
       map['category_locked'] = Variable<bool>(categoryLocked.value);
     }
+    if (transferMark.present) {
+      map['transfer_mark'] = Variable<String>(transferMark.value);
+    }
     return map;
   }
 
@@ -2336,7 +2393,8 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
           ..write('originalCents: $originalCents, ')
           ..write('counterparty: $counterparty, ')
           ..write('source: $source, ')
-          ..write('categoryLocked: $categoryLocked')
+          ..write('categoryLocked: $categoryLocked, ')
+          ..write('transferMark: $transferMark')
           ..write(')'))
         .toString();
   }
@@ -16382,6 +16440,7 @@ typedef $$EntriesTableCreateCompanionBuilder = EntriesCompanion Function({
   Value<String> counterparty,
   Value<String> source,
   Value<bool> categoryLocked,
+  Value<String?> transferMark,
 });
 typedef $$EntriesTableUpdateCompanionBuilder = EntriesCompanion Function({
   Value<int> id,
@@ -16398,6 +16457,7 @@ typedef $$EntriesTableUpdateCompanionBuilder = EntriesCompanion Function({
   Value<String> counterparty,
   Value<String> source,
   Value<bool> categoryLocked,
+  Value<String?> transferMark,
 });
 
 class $$EntriesTableFilterComposer
@@ -16477,6 +16537,11 @@ class $$EntriesTableFilterComposer
 
   ColumnFilters<bool> get categoryLocked => $composableBuilder(
     column: $table.categoryLocked,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get transferMark => $composableBuilder(
+    column: $table.transferMark,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -16559,6 +16624,11 @@ class $$EntriesTableOrderingComposer
     column: $table.categoryLocked,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get transferMark => $composableBuilder(
+    column: $table.transferMark,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$EntriesTableAnnotationComposer
@@ -16621,6 +16691,11 @@ class $$EntriesTableAnnotationComposer
     column: $table.categoryLocked,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get transferMark => $composableBuilder(
+    column: $table.transferMark,
+    builder: (column) => column,
+  );
 }
 
 class $$EntriesTableTableManager
@@ -16665,6 +16740,7 @@ class $$EntriesTableTableManager
                 Value<String> counterparty = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<bool> categoryLocked = const Value.absent(),
+                Value<String?> transferMark = const Value.absent(),
               }) => EntriesCompanion(
                 id: id,
                 amountCents: amountCents,
@@ -16680,6 +16756,7 @@ class $$EntriesTableTableManager
                 counterparty: counterparty,
                 source: source,
                 categoryLocked: categoryLocked,
+                transferMark: transferMark,
               ),
           createCompanionCallback:
               ({
@@ -16697,6 +16774,7 @@ class $$EntriesTableTableManager
                 Value<String> counterparty = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<bool> categoryLocked = const Value.absent(),
+                Value<String?> transferMark = const Value.absent(),
               }) => EntriesCompanion.insert(
                 id: id,
                 amountCents: amountCents,
@@ -16712,6 +16790,7 @@ class $$EntriesTableTableManager
                 counterparty: counterparty,
                 source: source,
                 categoryLocked: categoryLocked,
+                transferMark: transferMark,
               ),
           withReferenceMapper: (p0) => p0
               .map(

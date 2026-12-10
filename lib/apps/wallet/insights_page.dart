@@ -6,7 +6,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../core/db/database.dart';
 import '../../core/finance/spending_insights.dart';
-import '../../core/finance/transfers.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -50,8 +50,13 @@ class _InsightsPageState extends State<InsightsPage> {
     if (_sub == null || currency != _currency) {
       _currency = currency;
       _listen();
+    } else if (_all case final all?) {
+      // Settings changed: own transfers may have been switched on or off, or found anew.
+      _data = SpendingInsights.compute(all, _month, excludeIds: ownTransferIds(all), currency: currency);
     }
   }
+
+  List<Entry>? _all;
 
   void _listen() {
     _sub?.cancel();
@@ -60,7 +65,8 @@ class _InsightsPageState extends State<InsightsPage> {
     // Thirteen months back: last month for the pace line, three more for "usual", the rest for merchants.
     _sub = context.db.watchEntries(DateTime(m.year, m.month - 13), DateTime(m.year, m.month + 1)).listen((all) {
       if (!mounted || m != _month) return;
-      final data = SpendingInsights.compute(all, m, excludeIds: detectTransfers(all).matchedIds, currency: currency);
+      _all = all;
+      final data = SpendingInsights.compute(all, m, excludeIds: ownTransferIds(all), currency: currency);
       setState(() => _data = data);
     });
   }
@@ -71,6 +77,7 @@ class _InsightsPageState extends State<InsightsPage> {
     setState(() {
       _month = next;
       _data = null;
+      _all = null;
     });
     _listen();
   }

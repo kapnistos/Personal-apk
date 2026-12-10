@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/categorize.dart';
 import '../../core/finance/forecast.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/finance/transfers.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
@@ -67,12 +68,13 @@ class _AnalysisPageState extends State<AnalysisPage> {
         builder: (context, entrySnap) {
           final allEntries = entrySnap.data ?? const <Entry>[];
           final transfers = detectTransfers(allEntries);
+          final skip = ownTransferIds(allEntries);
 
           final thisEntries = allEntries.where((e) => !e.date.isBefore(_month) && e.date.isBefore(nextMonth)).toList();
           final prevEntries = allEntries.where((e) => !e.date.isBefore(prevMonth) && e.date.isBefore(_month)).toList();
 
-          final cur = _AdjustedSummary.from(thisEntries, transfers.matchedIds);
-          final prev = _AdjustedSummary.from(prevEntries, transfers.matchedIds);
+          final cur = _AdjustedSummary.from(thisEntries, skip);
+          final prev = _AdjustedSummary.from(prevEntries, skip);
 
           final monthTransfers = transfers.pairs.where((pair) {
             final outIn = !pair.outgoing.date.isBefore(_month) && pair.outgoing.date.isBefore(nextMonth);

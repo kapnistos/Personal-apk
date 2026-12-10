@@ -9,6 +9,7 @@ import 'categorize.dart';
 import 'enable_banking.dart';
 import 'fx.dart';
 import 'money_alerts.dart';
+import 'own_transfers.dart';
 import 'secrets.dart';
 import 'trading212.dart';
 
@@ -384,6 +385,12 @@ class FinanceSync {
   /// (same import key), or imported from a CSV file or typed in by hand (same account, day and amount).
   Future<int> _storeTransactions(Account acc, List<BankTransaction> txs, Categorizer categorizer) async {
     var added = 0;
+    // The last four digits of the person's other accounts: money to or from one of those IBANs is
+    // a transfer between their own accounts.
+    final ownLast4 = {
+      for (final a in await db.select(db.accounts).get())
+        if (a.id != acc.id && RegExp(r'^\d{4}$').hasMatch(a.number.trim())) a.number.trim(),
+    };
     await db.transaction(() async {
       for (final t in txs) {
         if (!t.booked || t.cents == 0) continue;
@@ -437,6 +444,7 @@ class FinanceSync {
                 originalCents: Value(t.currency == 'EUR' ? null : t.cents.abs()),
                 counterparty: Value(t.counterparty),
                 source: const Value('enablebanking'),
+                transferMark: Value(isOwnIban(t.counterpartyIban, ownLast4) ? TransferMark.iban : null),
               ),
             );
         added++;

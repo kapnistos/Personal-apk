@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../apps/weather/weather_service.dart';
 import 'db/database.dart';
+import 'finance/own_transfers.dart';
 import 'format.dart';
 import 'sync/sync_service.dart';
 
@@ -48,6 +49,17 @@ class AppSettings extends ChangeNotifier {
   /// Whether monetary amounts across Wallet and Home are masked as `••••`.
   bool get hideAmounts => _raw[hideAmountsKey] == 'on';
 
+  /// Whether transfers between the person's own accounts are left out of income and spending.
+  bool get leaveOutOwnTransfers => _raw[ownTransfersKey] != 'off';
+
+  Future<void> setLeaveOutOwnTransfers(bool value) => setRaw(ownTransfersKey, value ? 'on' : 'off');
+
+  OwnTransferWatcher? _transfers;
+
+  /// Finds transfers between the person's accounts across all their transactions, and redraws
+  /// whatever shows totals when that changes. The app calls this once at start.
+  void watchOwnTransfers() => _transfers ??= OwnTransferWatcher(_db, notifyListeners)..start();
+
   /// Persists [hideAmounts] and updates the global formatter immediately.
   Future<void> setHideAmounts(bool value) => setRaw(hideAmountsKey, value ? 'on' : 'off');
 
@@ -57,8 +69,10 @@ class AppSettings extends ChangeNotifier {
     _raw[key] = value;
     if (key == aiEnabledKey) aiFeaturesOn = value != 'off';
     if (key == hideAmountsKey) hideMoneyAmounts = value == 'on';
+    if (key == ownTransfersKey) excludeOwnTransfers = value != 'off';
     if (!quiet) notifyListeners();
     await _db.writeSetting(key, value);
+    if (key == ownNamesKey) await refreshOwnTransfers(_db).then((_) => notifyListeners());
   }
 
   Future<void> load() async {
@@ -66,6 +80,7 @@ class AppSettings extends ChangeNotifier {
     _raw = Map.of(s);
     aiFeaturesOn = s[aiEnabledKey] != 'off';
     hideMoneyAmounts = s[hideAmountsKey] == 'on';
+    excludeOwnTransfers = s[ownTransfersKey] != 'off';
     themeMode = ThemeMode.values.asNameMap()[s['themeMode']] ?? ThemeMode.system;
     tempUnit = TempUnit.values.asNameMap()[s['tempUnit']] ?? TempUnit.celsius;
     currency = s['currency'] ?? 'EUR';
