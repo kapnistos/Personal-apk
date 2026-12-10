@@ -90,6 +90,7 @@ const repeatLabels = {
   'none': 'Does not repeat',
   'daily': 'Every day',
   'weekly': 'Every week',
+  'biweekly': 'Every 2 weeks',
   'monthly': 'Every month',
   'yearly': 'Every year',
 };
@@ -116,6 +117,16 @@ DateTime defaultEventStart(DateTime selectedDay, DateTime now) {
   final day = dateOnly(selectedDay);
   if (day != dateOnly(now)) return DateTime(day.year, day.month, day.day, 9);
   return DateTime(now.year, now.month, now.day, now.hour + 1);
+}
+
+/// Times for an all-day event that becomes a timed one in the editor: its first day, at the next full hour
+/// when that day is today and 9:00 otherwise, for an hour.
+(DateTime, DateTime) timesAfterAllDayOff(DateTime start, DateTime end, DateTime now) {
+  if (end.isAfter(start) && (start.hour != 0 || start.minute != 0)) {
+    return (start, end);
+  }
+  final s = defaultEventStart(start, now);
+  return (s, s.add(const Duration(hours: 1)));
 }
 
 const _allDayOnly = {-540, 900, 9540};

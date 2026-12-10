@@ -480,6 +480,7 @@ List<DateTime> occurrences(Event e, DateTime from, DateTime to) {
   var i = switch (e.repeat) {
     'daily' when gap > 0 => gap,
     'weekly' when gap > 0 => gap ~/ 7,
+    'biweekly' when gap > 0 => gap ~/ 14,
     'monthly' when gap > 31 => gap ~/ 31,
     'yearly' when gap > 366 => gap ~/ 366,
     _ => 0,
@@ -487,6 +488,7 @@ List<DateTime> occurrences(Event e, DateTime from, DateTime to) {
   DateTime nth(int n) => switch (e.repeat) {
     'daily' => DateTime(e.start.year, e.start.month, e.start.day + n, e.start.hour, e.start.minute),
     'weekly' => DateTime(e.start.year, e.start.month, e.start.day + 7 * n, e.start.hour, e.start.minute),
+    'biweekly' => DateTime(e.start.year, e.start.month, e.start.day + 14 * n, e.start.hour, e.start.minute),
     'monthly' => addMonths(e.start, n),
     'yearly' => addMonths(e.start, 12 * n),
     _ => n == 0 ? e.start : to,

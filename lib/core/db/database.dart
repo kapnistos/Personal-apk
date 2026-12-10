@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+
 import 'open_db_cli.dart' if (dart.library.ui) 'open_db_flutter.dart';
 
 import '../format.dart';
@@ -942,6 +943,44 @@ class AppDatabase extends _$AppDatabase {
 
   Future<int> saveCalendar(CalendarsCompanion c) => into(calendars).insertOnConflictUpdate(c);
 
+  /// The calendar a new event goes to: [preferred] when it is one of your own, else the first visible own one.
+  ///
+  /// When no own calendar is left (all deleted, or removed by a sync or an import), "Personal" comes back with
+  /// the id every install shares, so an event can always be saved and devices merge it. Events that were left
+  /// pointing at a calendar that no longer exists move into it, so they show again instead of staying hidden.
+  Future<Calendar> ownCalendar([int? preferred]) async {
+    Future<List<Calendar>> own() =>
+        (select(calendars)
+              ..where((c) => c.icsUrl.isNull())
+              ..orderBy([(c) => OrderingTerm.asc(c.id)]))
+            .get();
+    var list = await own();
+    if (list.isEmpty) {
+      // Plain steps rather than one transaction: each one is safe to run again if the app stops halfway.
+      {
+        final id = await into(calendars).insert(CalendarsCompanion.insert(name: 'Personal', color: 0xFF3A78C9));
+        final taken = await customSelect("SELECT 1 FROM calendars WHERE gid = 'seed-personal'")
+            .getSingleOrNull()
+            .catchError((_) => null);
+        if (taken == null) {
+          try {
+            await customStatement("DELETE FROM sync_tombstones WHERE gid = 'seed-personal'");
+            await customStatement("UPDATE calendars SET gid = 'seed-personal' WHERE id = ?", [id]);
+          } catch (_) {
+            // A database without sync columns keeps the plain row.
+          }
+        }
+        await customStatement(
+          'UPDATE events SET calendar_id = ? WHERE uid IS NULL AND calendar_id NOT IN (SELECT id FROM calendars)',
+          [id],
+        );
+      }
+      notifyUpdates({TableUpdate.onTable(calendars), TableUpdate.onTable(events)});
+      list = await own();
+    }
+    return list.where((c) => c.id == preferred).firstOrNull ?? list.where((c) => c.visible).firstOrNull ?? list.first;
+  }
+
   Future<void> deleteCalendar(int id) => transaction(() async {
     await (delete(events)..where((e) => e.calendarId.equals(id))).go();
     await (delete(calendars)..where((c) => c.id.equals(id))).go();
@@ -970,7 +1009,12 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Calendar>> feedCalendars() => (select(calendars)..where((c) => c.icsUrl.isNotNull())).get();
 
-  Future<List<Event>> eventsWithReminders() => (select(events)..where((e) => e.remindMinutes.isNotNull())).get();
+  /// Events that ring, leaving out any whose calendar is gone (it would ring for an event you can't see).
+  Future<List<Event>> eventsWithReminders() {
+    final q = select(events).join([innerJoin(calendars, calendars.id.equalsExp(events.calendarId))])
+      ..where(events.remindMinutes.isNotNull());
+    return q.map((r) => r.readTable(events)).get();
+  }
 
   Future<int> saveEvent(EventsCompanion e) => into(events).insertOnConflictUpdate(e);
 

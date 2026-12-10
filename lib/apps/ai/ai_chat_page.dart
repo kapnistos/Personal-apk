@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/diagnostics.dart';
 import '../../core/ember_mascot.dart';
 import '../../core/format.dart';
 import '../../core/glass.dart';
@@ -529,11 +530,17 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     try {
       final settings = context.settingsOnce;
       final undo = await a.apply(context.db, settings: settings);
-      await recordAgentAction(settings, a);
       t.undo[i] = undo;
       t.done[i] = 'added';
+      // The activity log is a record only: if it cannot be written, what was added still counts.
+      try {
+        await recordAgentAction(settings, a);
+      } catch (e, st) {
+        Diagnostics.instance.record(e, st, where: 'agent log');
+      }
       return true;
-    } catch (_) {
+    } catch (e, st) {
+      Diagnostics.instance.record(e, st, where: 'agent ${a.type}');
       return false;
     }
   }

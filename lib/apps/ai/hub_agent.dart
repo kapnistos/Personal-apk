@@ -206,7 +206,9 @@ class AgentAction {
   int get cents => ((amount ?? 0).abs() * 100).round();
   String get title => _s('title');
   String get name => _s('name');
-  DateTime? date(String k) => DateTime.tryParse(_s(k).replaceFirst(' ', 'T'));
+
+  /// A time from the model in this device's local time. "…Z" or "+01:00" is the same moment, shown locally.
+  DateTime? date(String k) => DateTime.tryParse(_s(k).trim().replaceFirst(' ', 'T'))?.toLocal();
   int? get taskId => _int('id');
   int? get id => _int('id');
   int get period {
@@ -611,8 +613,9 @@ class AgentAction {
 
   /// The calendar a new or moved event goes to: the one the model named (or a space's), else the first own one.
   static Future<Calendar?> calendarNamed(AppDatabase db, String name) async {
-    final own = (await db.watchCalendars().first).where((c) => c.icsUrl == null).toList();
-    if (own.isEmpty) return null;
+    var own = (await db.watchCalendars().first).where((c) => c.icsUrl == null).toList();
+    // With no calendar of your own left, "Personal" comes back so the event still has somewhere to go.
+    if (own.isEmpty) own = [await db.ownCalendar()];
     final want = name.trim().toLowerCase();
     if (want.isEmpty) return own.first;
     final hit =
@@ -897,13 +900,15 @@ class AgentAction {
         return () => db.setWorkDay(d, old?.status, hours: old?.hours, note: old?.note ?? '');
       case 'space_date':
         final s = await _findSpace(db);
-        if (s?.calendarId == null) throw StateError('No such space');
+        if (s == null) throw StateError('No such space');
+        // The space's own calendar, or your first one if that calendar is gone, so the date never goes missing.
+        final cal = await db.ownCalendar(s.calendarId);
         final timed = _has('time');
         final d = dateOnly(date('date')!);
         final last = date('end_date');
         final rowId = await db.saveEvent(
           EventsCompanion(
-            calendarId: Value(s!.calendarId!),
+            calendarId: Value(cal.id),
             title: Value(title),
             notes: Value(_s('notes')),
             start: Value(timed ? _spaceStart : d),
