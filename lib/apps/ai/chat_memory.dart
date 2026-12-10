@@ -385,6 +385,9 @@ class ChatMemory {
     return c;
   }
 
+  /// Whether a conversation with [id] is in the saved list.
+  bool has(String id) => _index().any((r) => r['id'] == id);
+
   static const pinnedKey = 'ai.chats.pinned';
 
   /// Chats pinned to the top, in the order they were pinned.

@@ -202,8 +202,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// The mode new chats start in: the agent, unless a caller asked for a plain chat outside the tab.
   bool get _baseAgent => widget.inTab || widget.agent;
 
+  /// Whether the open conversation is in the saved list, so a delete elsewhere (the side menu) can close it.
+  bool _convSaved = false;
+
   void _openConv(Conversation? c) {
     _conv = c;
+    _convSaved = c != null;
     _turns
       ..clear()
       ..addAll((c?.turns ?? const <SavedTurn>[]).map(_Turn.restore));
@@ -217,6 +221,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     c.updated = DateTime.now();
     await _memory.save(c);
     await _memory.setCurrent(c.agent, c.id);
+    if (identical(c, _conv)) _convSaved = true;
   }
 
   /// The conversation the next message goes into, made on the first message.
@@ -937,6 +942,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   @override
   Widget build(BuildContext context) {
+    // The open chat was deleted from the side menu: show a fresh chat instead of bringing it back on the next save.
+    if (_conv != null && _convSaved && !_busy && !_memory.has(_conv!.id)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _conv == null || !_convSaved || _busy || _memory.has(_conv!.id)) return;
+        setState(() => _openConv(null));
+      });
+    }
     final settings = context.settings;
     final ai = AiSetup(settings);
     final canPop = !widget.inTab && Navigator.of(context).canPop();
@@ -1320,7 +1332,8 @@ class _Composer extends StatelessWidget {
     final button = compact ? 34.0 : 40.0;
     final font = compact ? 14.5 : 15.5;
     return Glass(
-      radius: compact ? 21 : 25,
+      // A full pill on one line; gentle corners once it grows to several lines.
+      radius: compact ? 40 : 25,
       child: Container(
         constraints: BoxConstraints(minHeight: compact ? 42 : 50),
         padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 2, 3, 4, 3),
@@ -1332,6 +1345,8 @@ class _Composer extends StatelessWidget {
                 tooltip: 'Add',
                 onPressed: onAttach,
                 visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: compact ? const BoxConstraints.tightFor(width: 38, height: 36) : null,
                 icon: Icon(Icons.add_rounded, color: p.ink, size: compact ? 19 : 22),
               ),
             ],
