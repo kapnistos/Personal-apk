@@ -111,7 +111,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     Widget detail(String key, String title, String value, VoidCallback onTap) => Press(
       key: ValueKey('$key.set'),
       child: ListTile(
-        contentPadding: const EdgeInsets.only(left: 68, right: 16),
+        contentPadding: const EdgeInsets.only(left: 70, right: 16),
         title: Text(title),
         trailing: Text(value, style: TextStyle(fontSize: 16, color: p.accent)),
         onTap: onTap,

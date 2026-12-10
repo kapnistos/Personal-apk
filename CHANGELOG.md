@@ -4,6 +4,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Settings you can find your way in
+- **Me is now Settings**: short groups, and a page for each subject, such as Appearance, Notifications and Privacy.
+- **Notifications** (was Automations) holds everything Ember tells you by itself, with the time on a row of its own.
+- The side menu and Apps & Spaces lost the buttons that were there twice.
+- Fixed: an export held your sync key and Google Weather key in plain text. Keys are never in it now. If you shared an
+  older export with someone, choose a new sync key.
+
 ### Answers you can see and tap
 - **The chat draws its answers** when that says more than words: key figures, bar, line and ring charts, progress to a
   target, tables, your week, lists, steps, and two or three options side by side. A simple answer stays plain text.

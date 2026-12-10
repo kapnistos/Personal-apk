@@ -85,6 +85,18 @@ void main() {
     await fresh.close();
   });
 
+  test('an export holds no keys, and importing one leaves the keys here alone', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await db.writeSetting('syncToken', 'sync-secret');
+    await db.writeSetting('googleWeatherKey', 'weather-secret');
+    final json = await backupJson(db);
+    expect(json, isNot(contains('-secret')));
+    await restoreBackup(db, json, replace: true);
+    final kept = {for (final r in await db.select(db.settings).get()) r.key: r.value};
+    expect((kept['syncToken'], kept['googleWeatherKey']), ('sync-secret', 'weather-secret'));
+    await db.close();
+  });
+
   test('a replacing import leaves exactly what the backup holds', () async {
     final db = await seeded();
     await db.saveNote(title: 'In the backup', body: '');

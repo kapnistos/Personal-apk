@@ -39,7 +39,7 @@ Future<void> setHomeShows(AppSettings s, String part, bool show) {
 /// Whether Home's apps sit under group headings.
 bool homeGroupsApps(AppSettings s) => s.raw(homeAppGroupsKey) != 'off';
 
-/// The switches for what Home shows above your widgets. Used in Me and from Home's edit mode.
+/// The switches for what Home shows above your widgets. Used in Settings and from Home's edit mode.
 class HomeTopOptions extends StatelessWidget {
   const HomeTopOptions({super.key});
 
@@ -47,6 +47,7 @@ class HomeTopOptions extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.settings;
     final apps = homeShows(s, 'apps');
+    final line = Divider(height: 1, thickness: 0.6, indent: 68, color: Palette.of(context).line);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,7 +60,8 @@ class HomeTopOptions extends StatelessWidget {
           value: s.raw(homeGreetingKey) != 'off',
           onChanged: (v) => s.setRaw(homeGreetingKey, v ? 'on' : 'off'),
         ),
-        for (final (id, title, subtitle, icon) in homeTopParts)
+        for (final (id, title, subtitle, icon) in homeTopParts) ...[
+          line,
           _switch(
             context,
             icon: icon,
@@ -68,12 +70,14 @@ class HomeTopOptions extends StatelessWidget {
             value: homeShows(s, id),
             onChanged: (v) => setHomeShows(s, id, v),
           ),
+        ],
         MakeRoom(
           child: apps
               ? Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    line,
                     _switch(
                       context,
                       icon: Icons.segment_rounded,
@@ -82,6 +86,7 @@ class HomeTopOptions extends StatelessWidget {
                       value: homeGroupsApps(s),
                       onChanged: (v) => s.setRaw(homeAppGroupsKey, v ? 'on' : 'off'),
                     ),
+                    line,
                     Press(
                       child: ListTile(
                         leading: const RowIcon(Icons.swap_vert_rounded),
@@ -95,6 +100,7 @@ class HomeTopOptions extends StatelessWidget {
                 )
               : const SizedBox(width: double.infinity),
         ),
+        line,
         _Spacing(settings: s),
       ],
     );
@@ -169,10 +175,6 @@ Widget _sheetTitle(BuildContext context, String title, String subtitle) {
     ),
   );
 }
-
-/// A short line naming the tabs on the bar, for the row in Me.
-String tabsSummary(AppSettings s) =>
-    [tabSpec(ShellTab.home).label, for (final t in shownTabs(s)) tabSpec(t).label].join(', ');
 
 /// Choose the bottom tabs, put them in order and pick the one Ember opens on (the bar side of the editor).
 Future<void> showTabsSheet(BuildContext context) => openMenuEditor(context, initial: MenuPlace.bar);

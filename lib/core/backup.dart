@@ -13,7 +13,10 @@ import 'sync/sync_schema.dart';
 
 /// Tables a backup leaves out: sync bookkeeping and caches that rebuild themselves.
 const _skipTables = {'sync_state', 'sync_tombstones', 'sqlite_sequence'};
-const _skipSettings = {'news.cache', 'ai.openrouter.models'};
+const _skipSettings = {'news.cache', 'ai.openrouter.models', ..._keys};
+
+/// Keys that open something. An export is a plain file that may end up anywhere, so they are never in it.
+const _keys = {'syncToken', 'googleWeatherKey'};
 
 const _syncSettings = {'syncMode', 'syncUrl', 'syncToken'};
 
@@ -21,6 +24,7 @@ const _syncSettings = {'syncMode', 'syncUrl', 'syncToken'};
 /// Restoring another device's backup never overwrites them here (a new, empty device still takes them).
 bool deviceSetting(String key) =>
     _syncSettings.contains(key) ||
+    _keys.contains(key) ||
     const {'themeMode', 'asked-notifications'}.contains(key) ||
     key.startsWith('shell.') ||
     key.startsWith('look.') ||
