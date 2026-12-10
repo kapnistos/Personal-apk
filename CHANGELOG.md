@@ -31,6 +31,9 @@ Builds are numbered by the CI run. Notable changes, newest first.
   account.
 - Fixed: with the other device out of reach, every sync try left a "before first sync" copy and pushed out useful ones.
 
+### Motion
+- The show and hide amounts button left the chat. It stays in Wallet, on the home dashboard and in Privacy.
+
 ### AirPods, without the LibrePods app (Android)
 - **AirPods** (Apps): battery of each bud and the case, which bud is in an ear, and the listening mode (Off,
   Noise cancellation, Transparency, Adaptive, with the Adaptive strength slider).

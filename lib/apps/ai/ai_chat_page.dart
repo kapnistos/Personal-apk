@@ -678,18 +678,17 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (mounted) ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
   }
 
-  Widget _museHeader(BuildContext context, AppSettings settings, AiSetup ai, bool wide, bool showDesktopPanel) {
+  Widget _museHeader(BuildContext context, bool wide, bool showDesktopPanel) {
     final p = Palette.of(context);
-    final hidden = settings.hideAmounts;
     Widget pill({required Widget child}) => SizedBox(height: 44, child: Glass(child: child));
 
     if (wide) {
-      // Same as the phone: the menu holds everything else, so only the eye and New chat sit up here.
+      // Same as the phone: the menu holds everything else, so only New chat sits up here.
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: Row(
           children: [
-            const SizedBox(width: 94),
+            const SizedBox(width: 44),
             Expanded(
               child: Center(
                 child: Tooltip(
@@ -706,12 +705,6 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 ),
               ),
             ),
-            AiRoundButton(
-              icon: hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-              tooltip: hidden ? 'Show amounts' : 'Hide amounts',
-              onTap: () => settings.setHideAmounts(!hidden),
-            ),
-            const SizedBox(width: 6),
             AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
             if (showDesktopPanel && !_showInspector) ...[
               const SizedBox(width: 6),
@@ -817,44 +810,20 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
             ),
           ),
           pill(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 42,
-                  height: 42,
-                  child: Tooltip(
-                    message: hidden ? 'Show amounts' : 'Hide amounts',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        settings.setHideAmounts(!hidden);
-                      },
-                      child: Icon(
-                        hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                        size: 19,
-                        color: hidden ? p.accent : p.ink,
-                      ),
-                    ),
-                  ),
+            child: SizedBox(
+              width: 42,
+              height: 42,
+              child: Tooltip(
+                message: 'New chat',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    _newChat();
+                  },
+                  child: Icon(Icons.edit_square, size: 18, color: p.ink),
                 ),
-                SizedBox(
-                  width: 42,
-                  height: 42,
-                  child: Tooltip(
-                    message: 'New chat',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        _newChat();
-                      },
-                      child: Icon(Icons.edit_square, size: 18, color: p.ink),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ],
@@ -1014,14 +983,6 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                       child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
                     ),
                   ),
-                  if (width >= 520) ...[
-                    const SizedBox(width: 6),
-                    AiRoundButton(
-                      icon: settings.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                      tooltip: settings.hideAmounts ? 'Show amounts' : 'Hide amounts',
-                      onTap: () => settings.setHideAmounts(!settings.hideAmounts),
-                    ),
-                  ],
                   const SizedBox(width: 6),
                   AiRoundButton(icon: Icons.history_rounded, tooltip: 'History', onTap: _openHistory),
                   const SizedBox(width: 6),
@@ -1149,7 +1110,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 top: topInset,
                 left: 0,
                 right: 0,
-                child: ContentWidth(maxWidth: 760, child: _museHeader(context, settings, ai, wide, showDesktopPanel)),
+                child: ContentWidth(maxWidth: 760, child: _museHeader(context, wide, showDesktopPanel)),
               ),
               Positioned(left: 0, right: 0, bottom: 0, child: ContentWidth(maxWidth: 600, child: composer)),
             ],
