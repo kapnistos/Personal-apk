@@ -740,8 +740,9 @@ class _AccountsList extends StatelessWidget {
                         for (var i = 0; i < accounts.length; i++) ...[
                           if (i > 0) const Divider(indent: 76),
                           WatchBuilder<List<Entry>>(
-                            watch: () => db.watchAccountEntries(accounts[i].name),
-                            args: accounts[i].name,
+                            watch: () =>
+                                db.watchAccountEntries(accounts[i].name, from: AccountState.needsFrom(accounts[i])),
+                            args: (accounts[i].name, AccountState.needsFrom(accounts[i])),
                             builder: (context, e) => _AccountRow(
                               state: AccountState(accounts[i], e.data ?? const <Entry>[], subs),
                               first: i == 0,

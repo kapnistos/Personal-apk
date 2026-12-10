@@ -40,6 +40,14 @@ class AccountState {
     }
   }
 
+  /// The oldest entry that still counts: older ones are in the balance already, and before this month.
+  static DateTime needsFrom(Account account, {DateTime? now}) {
+    final n = now ?? DateTime.now();
+    final month = DateTime(n.year, n.month);
+    final at = account.balanceAt;
+    return at != null && at.isBefore(month) ? at : month;
+  }
+
   final Account account;
   int balance = 0;
   int monthIn = 0;
@@ -136,7 +144,7 @@ class _AccountEntries extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<List<Entry>>(
-    stream: context.db.watchAccountEntries(account.name),
+    stream: context.db.watchAccountEntries(account.name, from: AccountState.needsFrom(account)),
     builder: (context, snap) => builder(snap.data ?? const <Entry>[]),
   );
 }

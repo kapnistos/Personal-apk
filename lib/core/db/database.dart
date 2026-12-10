@@ -884,6 +884,9 @@ class AppDatabase extends _$AppDatabase {
             ..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)]))
           .watch();
 
+  Future<List<Entry>> entriesFrom(DateTime from) =>
+      (select(entries)..where((e) => e.date.isBiggerOrEqualValue(from))).get();
+
   Future<int> addEntry(EntriesCompanion entry) => into(entries).insert(entry);
 
   Future<void> updateEntry(Entry entry) => update(entries).replace(entry);
@@ -1213,10 +1216,13 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setAccountBalance(int id, int cents, {DateTime? at}) => (update(accounts)..where((a) => a.id.equals(id)))
       .write(AccountsCompanion(balanceCents: Value(cents), balanceAt: Value(at ?? DateTime.now())));
 
-  /// Every entry booked to [name], newest first.
-  Stream<List<Entry>> watchAccountEntries(String name) =>
+  /// Every entry booked to [name], newest first, or only those from [from] on.
+  Stream<List<Entry>> watchAccountEntries(String name, {DateTime? from}) =>
       (select(entries)
-            ..where((e) => e.account.lower().equals(name.toLowerCase()))
+            ..where((e) {
+              final mine = e.account.lower().equals(name.toLowerCase());
+              return from == null ? mine : mine & e.date.isBiggerOrEqualValue(from);
+            })
             ..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)]))
           .watch();
 
