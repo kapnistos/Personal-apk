@@ -304,7 +304,11 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
     super.dispose();
   }
 
+  /// Choosing something means the title is done, so the keyboard does not come back after it.
+  void _doneTyping() => FocusManager.instance.primaryFocus?.unfocus();
+
   Future<void> _pickDate(bool isStart) async {
+    _doneTyping();
     final current = isStart ? _start : _end;
     final d = await showDatePicker(
       context: context,
@@ -334,6 +338,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
   }
 
   Future<void> _pickTime(bool isStart) async {
+    _doneTyping();
     final current = isStart ? _start : _end;
     final t = await showTimePicker(
       context: context,
@@ -536,6 +541,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
                           title: 'Repeat',
                           value: describeRepeat(_repeat, _rule),
                           onTap: () async {
+                            _doneTyping();
                             final v = await pickRepeat(context, _start, _repeat, _rule);
                             if (v == null || !mounted) return;
                             setState(() {
@@ -548,6 +554,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
                           title: 'Alert',
                           value: reminders[_remind] ?? '$_remind minutes before',
                           onTap: () async {
+                            _doneTyping();
                             final v = await choose<int?>(
                               context,
                               title: 'Alert',
@@ -562,6 +569,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
                             title: 'Second alert',
                             value: _again == null ? 'None' : reminderOptions[_again] ?? '$_again minutes before',
                             onTap: () async {
+                              _doneTyping();
                               final v = await choose<int?>(
                                 context,
                                 title: 'Second alert',
@@ -586,6 +594,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
                             value: cal.name,
                             leading: Dot(Color(cal.color)),
                             onTap: () async {
+                              _doneTyping();
                               final v = await choose<int>(
                                 context,
                                 title: 'Calendar',
@@ -601,6 +610,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
                           value: _color == null ? 'Same as the calendar' : '',
                           leading: _color == null ? null : Dot(Color(_color!), size: 18),
                           onTap: () async {
+                            _doneTyping();
                             final v = await pickColor(
                               context,
                               value: _color,
@@ -680,7 +690,11 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
     final before = text.substring(0, range.start).replaceFirst(RegExp(r'\bfrom\s*$', caseSensitive: false), '');
     line = '$before${from.replaceAll(' ', '')}${text.substring(range.end)}';
   }
-  final q = parseQuickTask(line, now: now, on: on == null || dateOnly(on) == dateOnly(now ?? DateTime.now()) ? null : on);
+  final q = parseQuickTask(
+    line,
+    now: now,
+    on: on == null || dateOnly(on) == dateOnly(now ?? DateTime.now()) ? null : on,
+  );
   if (q.due == null) return null;
   final at = q.remindAt;
   DateTime? end;
