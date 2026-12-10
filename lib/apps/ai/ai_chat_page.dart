@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -29,6 +30,7 @@ import '../made/made_page.dart' show madeStarted, newMadeApp, openMadeApp;
 import '../notes/notes_page.dart' show openNote;
 import '../research/research_page.dart';
 import '../wallet/wallet_page.dart';
+import 'ai_block_view.dart';
 import 'ai_blocks.dart';
 import 'agent_activity.dart';
 import 'ai_service.dart';
@@ -78,6 +80,9 @@ class _Turn {
   final List<AgentBlock> blocks;
   final Map<int, String> done; // action index to 'added' or 'skipped'
   final DateTime at;
+
+  /// Came in just now: its drawn parts rise into place once, not again when it scrolls by or is reopened.
+  bool arriving = false;
 
   /// How to take back each card added in this session; not saved, so Undo goes once the chat closes.
   final undo = <int, Undo>{};
@@ -291,6 +296,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _toBottom(jump: true);
   }
 
+  static const _stopped = 'Stopped.';
+
   /// Drops the answer still on its way. With [note], the chat says so.
   void _stop({bool note = true}) {
     if (!_busy) return;
@@ -300,7 +307,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     setState(() {
       _busy = false;
       _activity = null;
-      if (note) _turns.add(_Turn('note', 'Stopped.'));
+      if (note) _turns.add(_Turn('note', _stopped));
     });
     if (note) _save();
   }
@@ -308,7 +315,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// Chat: a general assistant that knows the date, the user's name and that it is read on a phone.
   String _chatBase(DateTime now) {
     final s = context.settings;
-    return '$_chatIntro\n${hubWhen(now, currency: s.currency, name: s.name)}\n$phoneStyle';
+    return '$_chatIntro\n${hubWhen(now, currency: s.currency, name: s.name)}\n$phoneStyle\n\n$drawnFence';
   }
 
   static const _chatIntro =
@@ -326,7 +333,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         ? agentToolPrompt(now, currency: currency, name: name, withWhen: false)
         : '$_chatIntro\n$phoneStyle\nYou can read the user\'s calendar, tasks, money, notes, habits, spaces and '
               'more with the tools. Look before answering questions about their life. You cannot change anything '
-              'from Chat; for that the user switches to Ember agent.';
+              'from Chat; for that the user switches to Ember agent.\n\n$drawnFence';
     final when = hubWhen(now, currency: currency, name: name);
     return (
       apps.isEmpty ? base : '$base\n\n$apps',
@@ -383,29 +390,57 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     List<AgentAction> proposed = const [],
     List<AgentBlock> blocks = const [],
   }) {
-    var text = r.text;
+    final split = splitAnswer(r.text);
+    var text = split.text;
     var actions = proposed;
+    var drawn = [...blocks, ...split.blocks];
+    var lost = split.lost;
+    var json = false;
     // A model without tools answers in JSON; one with tools sometimes does too.
-    if (agent && (proposed.isEmpty || text.trimLeft().startsWith('{'))) {
+    if (agent && (proposed.isEmpty || text.startsWith('{'))) {
       final parsed = parseAgentReply(text);
-      if (parsed.actions.isNotEmpty || text.trimLeft().startsWith('{')) {
+      if (parsed.actions.isNotEmpty || parsed.blocks.isNotEmpty || text.startsWith('{')) {
+        json = text.contains('"reply"');
         text = parsed.reply;
         actions = [...proposed, ...parsed.actions];
+        drawn = [...drawn, ...parsed.blocks];
+        lost = lost || parsed.lost;
       }
     }
+    drawn = drawn.take(maxAgentBlocks).toList();
     if (text.isEmpty && actions.isNotEmpty) text = 'Here is what I can add:';
+    // The model later reads a line about what was drawn instead of all of it, in the shape it answered in.
+    final short = drawn.isNotEmpty || lost;
+    final seen = short ? '$text\n${drawnNote(drawn)}'.trim() : r.text;
+    if (lost) text = '$text\n\n_Part of this answer could not be drawn. Ask me to write it out._'.trim();
     return _Turn(
       'assistant',
       text,
-      raw: r.text,
+      raw: short && json
+          ? jsonEncode({
+              'reply': seen,
+              'actions': [for (final a in actions) a.toJson()],
+            })
+          : seen,
       inputTokens: r.inputTokens,
       outputTokens: r.outputTokens,
       cost: r.cost,
       model: r.model,
       tools: r.toolsUsed.where((t) => !t.startsWith('propose_')).toSet().toList(),
       actions: actions,
-      blocks: blocks,
-    );
+      blocks: drawn,
+    )..arriving = true;
+  }
+
+  /// What the owner said after answer [i], which closes its choices and forms. A question that got an error or was
+  /// stopped does not count, so the answer can be given again.
+  String? _answerTo(int i) {
+    for (var j = i + 1; j < _turns.length; j++) {
+      if (_turns[j].role != 'user') continue;
+      final next = j + 1 < _turns.length ? _turns[j + 1] : null;
+      if (next == null || !(next.error || (next.role == 'note' && next.text == _stopped))) return _turns[j].text;
+    }
+    return null;
   }
 
   @override
@@ -422,7 +457,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final ai = AiSetup(context.settings);
     final agent = _agent;
     final gen = ++_gen;
-    _input.clear();
+    // A tapped answer leaves what was being typed alone.
+    if (preset == null) _input.clear();
     _ensureConv();
     setState(() => _turns.add(_Turn('user', text)));
     _toBottom();
@@ -1099,7 +1135,14 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                             working: (j) => _applying.contains((t, j)),
                             onAll: () => _actAll(t),
                             onUndo: (j) => _undo(t, [j]),
-                            onCopy: () => _copy(t.text),
+                            onCopy: () => _copy(
+                              [
+                                t.text,
+                                for (final b in t.blocks) shownText(b.asText()),
+                              ].where((s) => s.isNotEmpty).join('\n\n'),
+                            ),
+                            answer: t.blocks.isEmpty ? null : _answerTo(i),
+                            onAnswer: _busy ? null : _send,
                           ),
                         ],
                       );
@@ -1501,9 +1544,15 @@ class _Bubble extends StatelessWidget {
     required this.onAll,
     required this.onUndo,
     required this.onCopy,
+    this.answer,
+    this.onAnswer,
     this.museStyle = false,
   });
   final _Turn turn;
+
+  /// What the owner said to this answer, and how to say it with a tap.
+  final String? answer;
+  final ValueChanged<String>? onAnswer;
   final String currency;
   final bool museStyle;
   final void Function(int index, bool add) onAction;
@@ -1519,7 +1568,7 @@ class _Bubble extends StatelessWidget {
     final p = Palette.of(context);
     final mine = turn.role == 'user';
     final note = turn.role == 'note';
-    final answer = turn.role == 'assistant' && !turn.error && turn.text.isNotEmpty;
+    final answered = turn.role == 'assistant' && !turn.error && (turn.text.isNotEmpty || turn.blocks.isNotEmpty);
     final style = TextStyle(
       color: turn.error
           ? p.danger
@@ -1568,14 +1617,21 @@ class _Bubble extends StatelessWidget {
                           : p.raised,
                       borderRadius: BorderRadius.circular(20),
                     ),
-              child: answer
+              child: answered
                   ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.surface))
                   : SelectableText(turn.text, style: style),
             ),
           if (turn.blocks.isNotEmpty)
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
-              child: AgentBlocks(blocks: turn.blocks),
+              child: AgentBlocks(
+                key: ObjectKey(turn),
+                blocks: turn.blocks,
+                arriving: turn.arriving,
+                onShown: () => turn.arriving = false,
+                answer: answer,
+                onAnswer: onAnswer,
+              ),
             ),
           for (var i = 0; i < turn.actions.length; i++)
             _ActionCard(
@@ -1608,7 +1664,7 @@ class _Bubble extends StatelessWidget {
                 ),
               ),
             ),
-          if (answer)
+          if (answered)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Row(

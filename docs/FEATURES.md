@@ -230,6 +230,10 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - **The agent can change things too**, always as a card you confirm: edit, reschedule or delete tasks and events,
   edit notes, edit recurring payments, savings deposits, the monthly budget, Job hours, space dates and habits.
   Cards show what a change replaces; deletes are red. Add all, and Undo after each change.
+- **Drawn answers**: the model can end an answer with parts the app draws itself: figures, charts (bar, line, ring),
+  progress, a table, an agenda, rows, a checklist, steps, a comparison, choices and a form. They work with every
+  provider, are saved with the chat, and only hold data: nothing in them opens or runs by itself. Items that stand for
+  your own task, event, note or app open it; a task's circle ticks it off. A choice or form is sent as your next message.
 - **Ask AI from any app**: Explain my month (Wallet menu), Plan my week (Calendar), Prioritise (To-do), Summarise
   (Notes).
 - **History**: every conversation is kept per mode. Reopen, search, rename or delete them; the empty chat lists the

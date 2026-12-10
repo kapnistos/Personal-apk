@@ -21,6 +21,7 @@ import '../spaces/space_model.dart' show allWorkStatuses, workStatusLabels;
 import '../spaces/work_hours.dart' show DayTimes, formatHours;
 import '../wallet/insights.dart' show isPurchase, purchaseIconFor, purchasePlan, purchasePurpose, spendTargetKey;
 import '../wallet/wallet_model.dart';
+import 'ai_blocks.dart';
 
 String _categories() {
   String names(EntryKind k) => categoriesByKind[k]!.map((c) => c.name).join(', ');
@@ -40,6 +41,30 @@ const phoneStyle =
     '120 words unless the user asks for more. Use a short bulleted list (at most 6 lines, one line each) only for '
     'a schedule, a few amounts or a few steps. Bold only the key number, time or name. No tables, no headings, '
     'no code blocks, no long paragraphs.';
+
+/// What the app can draw in an answer, and when that beats words. The same JSON whichever way the model sends it.
+const drawnAnswers = '''
+The app can draw part of an answer. Use that instead of a list in words for numbers over time, key figures, progress to a target, a comparison, a day or week, several of the user's own things, a plan or recipe, or a question with a few likely answers. A simple answer stays plain text. With a drawing, write one or two short sentences and do not repeat what it shows. Only real data you read or were given, never made-up numbers. One drawing is usually enough, two at most.
+A drawing is {"kind": ..., "title": ...} plus the keys of its kind. Leave out what you have nothing for.
+figures, 1 to 4 big numbers: "rows":[{"label":"Spent","value":"€412","change":"-8%","good":true}], good when the change is good news
+chart: "type":"bar" or "line" or "donut", "unit":"EUR", "labels":["Oct","Nov"], "series":[{"name":"Spent","values":[410,380.5]}], at most 3 series
+progress: "unit":"EUR", "limit":true when the target is a maximum, "rows":[{"label":"Groceries","value":180,"target":250}]
+table: "columns":["Shop","Price"], "rows":[["Lidl","€2"]]
+agenda: "days":[{"date":"2026-12-11","items":[{"time":"09:00-10:30","title":"Lecture","place":"Room 4","ref":"event:7"}]}]
+rows: "rows":[{"label":"Netflix","value":"€13.99","hint":"on the 5th"}]
+checklist: "items":[{"title":"Call the landlord","detail":"today","ref":"task:12"}]
+steps: "items":[{"title":"Mix","detail":"2 eggs","time":"18:00"}]
+compare: "options":[{"name":"Train","value":"€24","points":["+ faster","- dearer"]}], 2 or 3
+choices: "options":["Friday","Saturday"], 2 to 6; a tap sends it as the user's answer
+form: "fields":[{"label":"Distance","type":"number"},{"label":"Shoes","type":"pick","options":["Old","New"]}], type text, number, date, toggle or pick
+Give "ref" on every one of the user's own tasks, events, notes ("note:4") and apps ("app:" and its id), with the id you read: it opens them, and ticks tasks off.
+A [Drawn: …] line in your earlier answers only notes what was shown. Never write one.''';
+
+/// [drawnAnswers] for a model that answers in words.
+const drawnFence =
+    '$drawnAnswers\n'
+    'Put it after your text as the last thing, between a line ```ui and a line ```: one JSON object, or a list of '
+    'them. This is the only code block allowed.';
 
 /// A short map of the app, so the model knows where things live and what it can change.
 const hubGuide = '''
@@ -94,7 +119,9 @@ When the user asks for an app, a tracker, a tool or a game of their own, call pr
 ${_categories()}
 
 $_voice
-$phoneStyle''';
+$phoneStyle
+
+$drawnFence''';
 
 /// What the Hub agent is told when its model cannot call tools: the data comes in the prompt and
 /// changes come back as JSON.
@@ -108,7 +135,7 @@ Today is $day ($iso). ${hubWhen(now, currency: currency, name: name)}
 $hubGuide
 
 Reply with JSON only, no other text, in this shape:
-{"reply": "short answer for the user", "actions": [ ... ]}
+{"reply": "short answer for the user", "actions": [ ... ], "ui": [ ... ]}
 
 Each action is one of:
 {"type": "expense", "amount": 12.5, "category": "Eating out", "note": "lunch", "date": "$iso"}
@@ -140,7 +167,10 @@ ${_categories()}
 Use the ids shown in the data. Only add actions the user asked for. Leave "actions" empty when the user only asks a question.
 Dates are YYYY-MM-DD, times are 24 hour. "due" and "date" may be left out.
 The user's data is below, when they share it. Answer from it; if something is not there, say so plainly.
-In "reply": $_voice $phoneStyle''';
+In "reply": $_voice $phoneStyle
+
+$drawnAnswers
+Put drawings in "ui", after the other keys; leave "ui" out when there are none.''';
 }
 
 /// Date helpers shared by the prompts and the cards.
@@ -1159,9 +1189,13 @@ class AgentAction {
 }
 
 class AgentReply {
-  const AgentReply(this.reply, this.actions);
+  const AgentReply(this.reply, this.actions, {this.blocks = const [], this.lost = false});
   final String reply;
   final List<AgentAction> actions;
+
+  /// What the app draws under the reply, and whether some of it could not be read.
+  final List<AgentBlock> blocks;
+  final bool lost;
 }
 
 /// Reads the model's answer. Code fences and text around the JSON are ignored;
@@ -1182,10 +1216,26 @@ AgentReply parseAgentReply(String raw) {
             if (action != null) actions.add(action);
           }
         }
-        final reply = (j['reply'] ?? '').toString().trim();
-        return AgentReply(reply.isEmpty && actions.isNotEmpty ? 'Here is what I can add:' : reply, actions);
+        final split = splitAnswer((j['reply'] ?? '').toString());
+        final reply = split.text;
+        // Some models answer with the drawing alone.
+        final ui = blocksFrom(j['ui'] ?? (j['kind'] == null ? null : j));
+        return AgentReply(
+          reply.isEmpty && actions.isNotEmpty ? 'Here is what I can add:' : reply,
+          actions,
+          blocks: [...split.blocks, ...ui],
+          lost: split.lost || (ui.isEmpty && j['ui'] is List && (j['ui'] as List).isNotEmpty),
+        );
       }
-    } catch (_) {}
+    } catch (_) {
+      // One slip in a long answer (often in "ui") must not turn all of it into raw JSON: the words still count.
+      final words = RegExp(r'"reply"\s*:\s*("(?:[^"\\]|\\.)*")').firstMatch(text)?[1];
+      if (words != null) {
+        try {
+          return AgentReply('${jsonDecode(words)}'.trim(), const [], lost: true);
+        } catch (_) {}
+      }
+    }
   }
   return AgentReply(text, const []);
 }
