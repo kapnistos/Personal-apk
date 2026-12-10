@@ -194,8 +194,8 @@ void main() {
       await settings.load();
       final now = DateTime.now();
       final day = DateTime(now.year, now.month, 10);
-      await db.saveAccount(AccountsCompanion.insert(name: 'ABN AMRO'));
-      await db.saveAccount(AccountsCompanion.insert(name: 'Revolut'));
+      await db.saveAccount(AccountsCompanion.insert(name: 'ABN AMRO', color: 0xFF00857A));
+      await db.saveAccount(AccountsCompanion.insert(name: 'Revolut', color: 0xFF191C1F));
       await db.addEntry(
         EntriesCompanion.insert(
           amountCents: 25000,

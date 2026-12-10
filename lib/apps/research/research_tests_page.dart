@@ -346,7 +346,7 @@ class _CurvePainter extends CustomPainter {
 
     // Curves (min-max bucket downsampling preserves peaks/valleys at 60fps).
     for (final s in series) {
-      final raw = [(for (var i = 0; i < s.curve.length; i++) (s.curve.x[i], s.curve.y[i]))];
+      final raw = [for (var i = 0; i < s.curve.length; i++) (s.curve.x[i], s.curve.y[i])];
       final pts = downsampleCurvePoints(raw, maxPoints: math.max(300, plotW.round() * 3));
       final path = Path();
       for (var i = 0; i < pts.length; i++) {
