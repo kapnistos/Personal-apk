@@ -239,9 +239,6 @@ class _ShellState extends State<Shell> {
   // Made once, so a redraw of the shell (a tab added, say) does not rebuild the pages under it.
   final _pages = <int, Widget>{};
 
-  /// The page is blurred once a frame for all the glass on it: Home's buttons, its message bar and the tab bar.
-  final _glass = BackdropKey();
-
   Widget _page(int tab) => _pages.putIfAbsent(tab, () {
     final t = tabSpec(tab);
     return KeyedSubtree(
@@ -344,7 +341,7 @@ class _ShellState extends State<Shell> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped && _tab != ShellTab.home) _show(ShellTab.home);
       },
-      child: BackdropGroup(backdropKey: _glass, child: wide ? _rail(context, body) : _bar(context, body)),
+      child: wide ? _rail(context, body) : _bar(context, body),
     );
   }
 

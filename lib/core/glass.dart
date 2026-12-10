@@ -6,11 +6,14 @@ import 'theme.dart';
 
 /// A see-through pane for the bars that float over a page: what scrolls beneath shows through,
 /// softly blurred, with a hairline edge. Used by the tab bar, Home's top buttons and its message bar.
-/// Under one [BackdropGroup] they share a single blur of the page, instead of each making its own.
 class Glass extends StatelessWidget {
-  const Glass({super.key, required this.child, this.radius = 999});
+  const Glass({super.key, required this.child, this.radius = 999, this.blur = true});
   final Widget child;
   final double radius;
+
+  /// Every blur is drawn again each frame while the page scrolls. False where the page has already faded out
+  /// underneath, so there is nothing to see through the glass: the same look without that work.
+  final bool blur;
 
   static Color tint(BuildContext context) {
     final p = Palette.of(context);
@@ -26,9 +29,20 @@ class Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shape = BorderRadius.circular(radius);
+    if (!blur) {
+      return Material(
+        color: Color.alphaBlend(tint(context), Palette.of(context).background),
+        shape: RoundedRectangleBorder(
+          borderRadius: shape,
+          side: BorderSide(color: edge(context)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      );
+    }
     return ClipRRect(
       borderRadius: shape,
-      child: BackdropFilter.grouped(
+      child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: DecoratedBox(
           decoration: BoxDecoration(

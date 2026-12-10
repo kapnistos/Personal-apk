@@ -681,7 +681,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Widget _museHeader(BuildContext context, AppSettings settings, AiSetup ai, bool wide, bool showDesktopPanel) {
     final p = Palette.of(context);
     final hidden = settings.hideAmounts;
-    Widget pill({required Widget child}) => SizedBox(height: 44, child: Glass(child: child));
+    // The header's fade has hidden the page behind these already.
+    Widget pill({required Widget child}) => SizedBox(height: 44, child: Glass(blur: false, child: child));
 
     if (wide) {
       // Same as the phone: the menu holds everything else, so only the eye and New chat sit up here.
@@ -800,6 +801,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                         Transform.translate(
                           offset: const Offset(0, -6),
                           child: Glass(
+                            blur: false,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
                               child: Text(
