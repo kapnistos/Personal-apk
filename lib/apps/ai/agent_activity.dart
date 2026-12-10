@@ -16,6 +16,7 @@ const agentAreas = [
   ('notes', 'Notes and shopping', 'Notes and the shopping list'),
   ('clock', 'Alarms and timers', 'Set alarms and start timers'),
   ('airpods', 'AirPods', 'Switch the listening mode'),
+  ('apps', 'Your apps', 'Make and change apps, and add to them'),
 ];
 
 /// Which area an action type belongs to.
@@ -25,6 +26,7 @@ String agentAreaOf(String type) => switch (type) {
   'note' || 'edit_note' || 'shopping' => 'notes',
   'alarm' || 'timer' => 'clock',
   'airpods' => 'airpods',
+  'app' || 'edit_app' || 'app_record' => 'apps',
   _ => 'tasks',
 };
 

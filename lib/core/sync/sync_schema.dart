@@ -38,10 +38,20 @@ const syncedTables = [
   'invest_activity',
   'portfolio_snapshots',
   'sync_runs',
+  'made_apps',
+  'made_versions',
+  'made_data',
 ];
 
 /// Tables keyed by a natural key instead of an id; the key doubles as the gid.
-const syncNaturalKeys = {'budgets': 'category', 'work_days': 'day', 'research_meta': 'key'};
+const syncNaturalKeys = {
+  'budgets': 'category',
+  'work_days': 'day',
+  'research_meta': 'key',
+  'made_apps': 'uid',
+  'made_versions': 'path',
+  'made_data': 'path',
+};
 
 /// Foreign keys that must travel as gids: table -> {column: parent table}.
 const syncForeignKeys = {

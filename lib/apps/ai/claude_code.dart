@@ -116,7 +116,8 @@ class ClaudeCodeRunner {
       Map.of(parent)
         ..removeWhere((k, _) => const {'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'}.contains(k.toUpperCase()));
 
-  Future<AiReply> ask(List<AiMessage> messages, {String? system, String model = 'haiku'}) async {
+  Future<AiReply> ask(List<AiMessage> messages, {String? system, String model = 'haiku', Duration? timeout}) async {
+    final limit = timeout ?? this.timeout;
     final prompt = promptFrom(messages);
     final sys = (system == null || system.trim().isEmpty) ? defaultSystem : system;
     if (prompt.length + sys.length > maxPromptChars) {
@@ -137,11 +138,11 @@ class ClaudeCodeRunner {
           stdin: prompt,
           workingDirectory: dir.path,
           environment: environment(Platform.environment),
-          timeout: timeout,
+          timeout: limit,
         );
       } on TimeoutException {
         throw ClaudeCodeException(
-          'Claude Code took too long to answer (${timeout.inSeconds} s). Try again.',
+          'Claude Code took too long to answer (${limit.inSeconds} s). Try again.',
           ClaudeCodeFailure.timeout,
         );
       } on ProcessException {
@@ -321,11 +322,12 @@ class ClaudePlan {
     String? system,
     String model = 'haiku',
     http.Client? client,
+    Duration? timeout,
   }) async {
     final remote = settings.syncMode == 'client' && settings.syncUrl.isNotEmpty && settings.syncToken.isNotEmpty;
     if (ClaudeCodeRunner.supported && await local.locate() != null) {
       try {
-        return await local.ask(messages, system: system, model: model);
+        return await local.ask(messages, system: system, model: model, timeout: timeout);
       } on ClaudeCodeException catch (e) {
         if (!e.notReady) rethrow;
         if (!remote) {
@@ -336,7 +338,16 @@ class ClaudePlan {
     if (remote) {
       final c = client ?? newRemoteClient();
       try {
-        return await askRemote(settings.syncUrl, settings.syncToken, messages, system: system, model: model, client: c);
+        return await askRemote(
+          settings.syncUrl,
+          settings.syncToken,
+          messages,
+          system: system,
+          model: model,
+          client: c,
+          wait: timeout,
+          timeout: timeout == null ? const Duration(seconds: 100) : timeout + const Duration(seconds: 10),
+        );
       } finally {
         if (client == null) c.close();
       }
@@ -353,6 +364,7 @@ class ClaudePlan {
     String model = 'haiku',
     required http.Client client,
     Duration timeout = const Duration(seconds: 100),
+    Duration? wait,
   }) async {
     const unreachable = ClaudePlanUnavailable(
       'Could not reach the laptop. Is it on, with Ember in Server mode and Tailscale connected?',
@@ -367,6 +379,8 @@ class ClaudePlan {
             body: jsonEncode({
               'system': ?system,
               'model': ClaudeCodeRunner.cleanAlias(model),
+              // How long Claude Code may take there; building an app needs longer than a question.
+              if (wait != null) 'wait': wait.inSeconds,
               'messages': [
                 for (final m in messages) {'role': m.role, 'content': m.content},
               ],
@@ -454,7 +468,13 @@ class ClaudePlan {
     }
     _serving = true;
     try {
-      final r = await local.ask(messages, system: system, model: ClaudeCodeRunner.cleanAlias(body['model'] as String?));
+      final wait = body['wait'];
+      final r = await local.ask(
+        messages,
+        system: system,
+        model: ClaudeCodeRunner.cleanAlias(body['model'] as String?),
+        timeout: wait is int ? Duration(seconds: wait.clamp(30, 600)) : null,
+      );
       return (
         HttpStatus.ok,
         <String, Object?>{'text': r.text, 'input_tokens': r.inputTokens, 'output_tokens': r.outputTokens},

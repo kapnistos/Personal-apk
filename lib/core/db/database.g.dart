@@ -15570,6 +15570,1597 @@ class SyncRunsCompanion extends UpdateCompanion<SyncRun> {
   }
 }
 
+class $MadeAppsTable extends MadeApps with TableInfo<$MadeAppsTable, MadeApp> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MadeAppsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _iconMeta = const VerificationMeta('icon');
+  @override
+  late final GeneratedColumn<String> icon = GeneratedColumn<String>(
+    'icon',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('apps'),
+  );
+  static const VerificationMeta _colorMeta = const VerificationMeta('color');
+  @override
+  late final GeneratedColumn<int> color = GeneratedColumn<int>(
+    'color',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _briefMeta = const VerificationMeta('brief');
+  @override
+  late final GeneratedColumn<String> brief = GeneratedColumn<String>(
+    'brief',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _htmlMeta = const VerificationMeta('html');
+  @override
+  late final GeneratedColumn<String> html = GeneratedColumn<String>(
+    'html',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _versionMeta = const VerificationMeta(
+    'version',
+  );
+  @override
+  late final GeneratedColumn<int> version = GeneratedColumn<int>(
+    'version',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _needsMeta = const VerificationMeta('needs');
+  @override
+  late final GeneratedColumn<String> needs = GeneratedColumn<String>(
+    'needs',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _grantedMeta = const VerificationMeta(
+    'granted',
+  );
+  @override
+  late final GeneratedColumn<String> granted = GeneratedColumn<String>(
+    'granted',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _deniedMeta = const VerificationMeta('denied');
+  @override
+  late final GeneratedColumn<String> denied = GeneratedColumn<String>(
+    'denied',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _refreshMinutesMeta = const VerificationMeta(
+    'refreshMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> refreshMinutes = GeneratedColumn<int>(
+    'refresh_minutes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _showWhenMeta = const VerificationMeta(
+    'showWhen',
+  );
+  @override
+  late final GeneratedColumn<String> showWhen = GeneratedColumn<String>(
+    'show_when',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _positionMeta = const VerificationMeta(
+    'position',
+  );
+  @override
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    uid,
+    name,
+    description,
+    icon,
+    color,
+    brief,
+    html,
+    version,
+    needs,
+    granted,
+    denied,
+    refreshMinutes,
+    showWhen,
+    position,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'made_apps';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MadeApp> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_uidMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('icon')) {
+      context.handle(
+        _iconMeta,
+        icon.isAcceptableOrUnknown(data['icon']!, _iconMeta),
+      );
+    }
+    if (data.containsKey('color')) {
+      context.handle(
+        _colorMeta,
+        color.isAcceptableOrUnknown(data['color']!, _colorMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_colorMeta);
+    }
+    if (data.containsKey('brief')) {
+      context.handle(
+        _briefMeta,
+        brief.isAcceptableOrUnknown(data['brief']!, _briefMeta),
+      );
+    }
+    if (data.containsKey('html')) {
+      context.handle(
+        _htmlMeta,
+        html.isAcceptableOrUnknown(data['html']!, _htmlMeta),
+      );
+    }
+    if (data.containsKey('version')) {
+      context.handle(
+        _versionMeta,
+        version.isAcceptableOrUnknown(data['version']!, _versionMeta),
+      );
+    }
+    if (data.containsKey('needs')) {
+      context.handle(
+        _needsMeta,
+        needs.isAcceptableOrUnknown(data['needs']!, _needsMeta),
+      );
+    }
+    if (data.containsKey('granted')) {
+      context.handle(
+        _grantedMeta,
+        granted.isAcceptableOrUnknown(data['granted']!, _grantedMeta),
+      );
+    }
+    if (data.containsKey('denied')) {
+      context.handle(
+        _deniedMeta,
+        denied.isAcceptableOrUnknown(data['denied']!, _deniedMeta),
+      );
+    }
+    if (data.containsKey('refresh_minutes')) {
+      context.handle(
+        _refreshMinutesMeta,
+        refreshMinutes.isAcceptableOrUnknown(
+          data['refresh_minutes']!,
+          _refreshMinutesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('show_when')) {
+      context.handle(
+        _showWhenMeta,
+        showWhen.isAcceptableOrUnknown(data['show_when']!, _showWhenMeta),
+      );
+    }
+    if (data.containsKey('position')) {
+      context.handle(
+        _positionMeta,
+        position.isAcceptableOrUnknown(data['position']!, _positionMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {uid};
+  @override
+  MadeApp map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MadeApp(
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      icon: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}icon'],
+      )!,
+      color: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}color'],
+      )!,
+      brief: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}brief'],
+      )!,
+      html: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}html'],
+      )!,
+      version: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}version'],
+      )!,
+      needs: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}needs'],
+      )!,
+      granted: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}granted'],
+      )!,
+      denied: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}denied'],
+      )!,
+      refreshMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}refresh_minutes'],
+      )!,
+      showWhen: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}show_when'],
+      )!,
+      position: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}position'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $MadeAppsTable createAlias(String alias) {
+    return $MadeAppsTable(attachedDatabase, alias);
+  }
+}
+
+class MadeApp extends DataClass implements Insertable<MadeApp> {
+  final String uid;
+  final String name;
+  final String description;
+
+  /// Key into madeIcons.
+  final String icon;
+  final int color;
+
+  /// What the owner asked for, kept so a build that was cut short can start again.
+  final String brief;
+
+  /// The page. Empty until the first build is done.
+  final String html;
+  final int version;
+
+  /// What the app wants to use, comma separated: calendar, money, web:api.example.com, ai…
+  final String needs;
+
+  /// What the owner allowed, and what they said no to, in the same form.
+  final String granted;
+  final String denied;
+
+  /// Minutes between background updates; 0 for never.
+  final int refreshMinutes;
+
+  /// When Home shows it, as "1111100 08:00-17:30"; empty for always.
+  final String showWhen;
+  final int position;
+  final DateTime createdAt;
+  const MadeApp({
+    required this.uid,
+    required this.name,
+    required this.description,
+    required this.icon,
+    required this.color,
+    required this.brief,
+    required this.html,
+    required this.version,
+    required this.needs,
+    required this.granted,
+    required this.denied,
+    required this.refreshMinutes,
+    required this.showWhen,
+    required this.position,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['uid'] = Variable<String>(uid);
+    map['name'] = Variable<String>(name);
+    map['description'] = Variable<String>(description);
+    map['icon'] = Variable<String>(icon);
+    map['color'] = Variable<int>(color);
+    map['brief'] = Variable<String>(brief);
+    map['html'] = Variable<String>(html);
+    map['version'] = Variable<int>(version);
+    map['needs'] = Variable<String>(needs);
+    map['granted'] = Variable<String>(granted);
+    map['denied'] = Variable<String>(denied);
+    map['refresh_minutes'] = Variable<int>(refreshMinutes);
+    map['show_when'] = Variable<String>(showWhen);
+    map['position'] = Variable<int>(position);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  MadeAppsCompanion toCompanion(bool nullToAbsent) {
+    return MadeAppsCompanion(
+      uid: Value(uid),
+      name: Value(name),
+      description: Value(description),
+      icon: Value(icon),
+      color: Value(color),
+      brief: Value(brief),
+      html: Value(html),
+      version: Value(version),
+      needs: Value(needs),
+      granted: Value(granted),
+      denied: Value(denied),
+      refreshMinutes: Value(refreshMinutes),
+      showWhen: Value(showWhen),
+      position: Value(position),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory MadeApp.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MadeApp(
+      uid: serializer.fromJson<String>(json['uid']),
+      name: serializer.fromJson<String>(json['name']),
+      description: serializer.fromJson<String>(json['description']),
+      icon: serializer.fromJson<String>(json['icon']),
+      color: serializer.fromJson<int>(json['color']),
+      brief: serializer.fromJson<String>(json['brief']),
+      html: serializer.fromJson<String>(json['html']),
+      version: serializer.fromJson<int>(json['version']),
+      needs: serializer.fromJson<String>(json['needs']),
+      granted: serializer.fromJson<String>(json['granted']),
+      denied: serializer.fromJson<String>(json['denied']),
+      refreshMinutes: serializer.fromJson<int>(json['refreshMinutes']),
+      showWhen: serializer.fromJson<String>(json['showWhen']),
+      position: serializer.fromJson<int>(json['position']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'uid': serializer.toJson<String>(uid),
+      'name': serializer.toJson<String>(name),
+      'description': serializer.toJson<String>(description),
+      'icon': serializer.toJson<String>(icon),
+      'color': serializer.toJson<int>(color),
+      'brief': serializer.toJson<String>(brief),
+      'html': serializer.toJson<String>(html),
+      'version': serializer.toJson<int>(version),
+      'needs': serializer.toJson<String>(needs),
+      'granted': serializer.toJson<String>(granted),
+      'denied': serializer.toJson<String>(denied),
+      'refreshMinutes': serializer.toJson<int>(refreshMinutes),
+      'showWhen': serializer.toJson<String>(showWhen),
+      'position': serializer.toJson<int>(position),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  MadeApp copyWith({
+    String? uid,
+    String? name,
+    String? description,
+    String? icon,
+    int? color,
+    String? brief,
+    String? html,
+    int? version,
+    String? needs,
+    String? granted,
+    String? denied,
+    int? refreshMinutes,
+    String? showWhen,
+    int? position,
+    DateTime? createdAt,
+  }) => MadeApp(
+    uid: uid ?? this.uid,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    icon: icon ?? this.icon,
+    color: color ?? this.color,
+    brief: brief ?? this.brief,
+    html: html ?? this.html,
+    version: version ?? this.version,
+    needs: needs ?? this.needs,
+    granted: granted ?? this.granted,
+    denied: denied ?? this.denied,
+    refreshMinutes: refreshMinutes ?? this.refreshMinutes,
+    showWhen: showWhen ?? this.showWhen,
+    position: position ?? this.position,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  MadeApp copyWithCompanion(MadeAppsCompanion data) {
+    return MadeApp(
+      uid: data.uid.present ? data.uid.value : this.uid,
+      name: data.name.present ? data.name.value : this.name,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      icon: data.icon.present ? data.icon.value : this.icon,
+      color: data.color.present ? data.color.value : this.color,
+      brief: data.brief.present ? data.brief.value : this.brief,
+      html: data.html.present ? data.html.value : this.html,
+      version: data.version.present ? data.version.value : this.version,
+      needs: data.needs.present ? data.needs.value : this.needs,
+      granted: data.granted.present ? data.granted.value : this.granted,
+      denied: data.denied.present ? data.denied.value : this.denied,
+      refreshMinutes: data.refreshMinutes.present
+          ? data.refreshMinutes.value
+          : this.refreshMinutes,
+      showWhen: data.showWhen.present ? data.showWhen.value : this.showWhen,
+      position: data.position.present ? data.position.value : this.position,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MadeApp(')
+          ..write('uid: $uid, ')
+          ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('icon: $icon, ')
+          ..write('color: $color, ')
+          ..write('brief: $brief, ')
+          ..write('html: $html, ')
+          ..write('version: $version, ')
+          ..write('needs: $needs, ')
+          ..write('granted: $granted, ')
+          ..write('denied: $denied, ')
+          ..write('refreshMinutes: $refreshMinutes, ')
+          ..write('showWhen: $showWhen, ')
+          ..write('position: $position, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    uid,
+    name,
+    description,
+    icon,
+    color,
+    brief,
+    html,
+    version,
+    needs,
+    granted,
+    denied,
+    refreshMinutes,
+    showWhen,
+    position,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MadeApp &&
+          other.uid == this.uid &&
+          other.name == this.name &&
+          other.description == this.description &&
+          other.icon == this.icon &&
+          other.color == this.color &&
+          other.brief == this.brief &&
+          other.html == this.html &&
+          other.version == this.version &&
+          other.needs == this.needs &&
+          other.granted == this.granted &&
+          other.denied == this.denied &&
+          other.refreshMinutes == this.refreshMinutes &&
+          other.showWhen == this.showWhen &&
+          other.position == this.position &&
+          other.createdAt == this.createdAt);
+}
+
+class MadeAppsCompanion extends UpdateCompanion<MadeApp> {
+  final Value<String> uid;
+  final Value<String> name;
+  final Value<String> description;
+  final Value<String> icon;
+  final Value<int> color;
+  final Value<String> brief;
+  final Value<String> html;
+  final Value<int> version;
+  final Value<String> needs;
+  final Value<String> granted;
+  final Value<String> denied;
+  final Value<int> refreshMinutes;
+  final Value<String> showWhen;
+  final Value<int> position;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const MadeAppsCompanion({
+    this.uid = const Value.absent(),
+    this.name = const Value.absent(),
+    this.description = const Value.absent(),
+    this.icon = const Value.absent(),
+    this.color = const Value.absent(),
+    this.brief = const Value.absent(),
+    this.html = const Value.absent(),
+    this.version = const Value.absent(),
+    this.needs = const Value.absent(),
+    this.granted = const Value.absent(),
+    this.denied = const Value.absent(),
+    this.refreshMinutes = const Value.absent(),
+    this.showWhen = const Value.absent(),
+    this.position = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MadeAppsCompanion.insert({
+    required String uid,
+    required String name,
+    this.description = const Value.absent(),
+    this.icon = const Value.absent(),
+    required int color,
+    this.brief = const Value.absent(),
+    this.html = const Value.absent(),
+    this.version = const Value.absent(),
+    this.needs = const Value.absent(),
+    this.granted = const Value.absent(),
+    this.denied = const Value.absent(),
+    this.refreshMinutes = const Value.absent(),
+    this.showWhen = const Value.absent(),
+    this.position = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : uid = Value(uid),
+       name = Value(name),
+       color = Value(color);
+  static Insertable<MadeApp> custom({
+    Expression<String>? uid,
+    Expression<String>? name,
+    Expression<String>? description,
+    Expression<String>? icon,
+    Expression<int>? color,
+    Expression<String>? brief,
+    Expression<String>? html,
+    Expression<int>? version,
+    Expression<String>? needs,
+    Expression<String>? granted,
+    Expression<String>? denied,
+    Expression<int>? refreshMinutes,
+    Expression<String>? showWhen,
+    Expression<int>? position,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (uid != null) 'uid': uid,
+      if (name != null) 'name': name,
+      if (description != null) 'description': description,
+      if (icon != null) 'icon': icon,
+      if (color != null) 'color': color,
+      if (brief != null) 'brief': brief,
+      if (html != null) 'html': html,
+      if (version != null) 'version': version,
+      if (needs != null) 'needs': needs,
+      if (granted != null) 'granted': granted,
+      if (denied != null) 'denied': denied,
+      if (refreshMinutes != null) 'refresh_minutes': refreshMinutes,
+      if (showWhen != null) 'show_when': showWhen,
+      if (position != null) 'position': position,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MadeAppsCompanion copyWith({
+    Value<String>? uid,
+    Value<String>? name,
+    Value<String>? description,
+    Value<String>? icon,
+    Value<int>? color,
+    Value<String>? brief,
+    Value<String>? html,
+    Value<int>? version,
+    Value<String>? needs,
+    Value<String>? granted,
+    Value<String>? denied,
+    Value<int>? refreshMinutes,
+    Value<String>? showWhen,
+    Value<int>? position,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return MadeAppsCompanion(
+      uid: uid ?? this.uid,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      icon: icon ?? this.icon,
+      color: color ?? this.color,
+      brief: brief ?? this.brief,
+      html: html ?? this.html,
+      version: version ?? this.version,
+      needs: needs ?? this.needs,
+      granted: granted ?? this.granted,
+      denied: denied ?? this.denied,
+      refreshMinutes: refreshMinutes ?? this.refreshMinutes,
+      showWhen: showWhen ?? this.showWhen,
+      position: position ?? this.position,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (icon.present) {
+      map['icon'] = Variable<String>(icon.value);
+    }
+    if (color.present) {
+      map['color'] = Variable<int>(color.value);
+    }
+    if (brief.present) {
+      map['brief'] = Variable<String>(brief.value);
+    }
+    if (html.present) {
+      map['html'] = Variable<String>(html.value);
+    }
+    if (version.present) {
+      map['version'] = Variable<int>(version.value);
+    }
+    if (needs.present) {
+      map['needs'] = Variable<String>(needs.value);
+    }
+    if (granted.present) {
+      map['granted'] = Variable<String>(granted.value);
+    }
+    if (denied.present) {
+      map['denied'] = Variable<String>(denied.value);
+    }
+    if (refreshMinutes.present) {
+      map['refresh_minutes'] = Variable<int>(refreshMinutes.value);
+    }
+    if (showWhen.present) {
+      map['show_when'] = Variable<String>(showWhen.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MadeAppsCompanion(')
+          ..write('uid: $uid, ')
+          ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('icon: $icon, ')
+          ..write('color: $color, ')
+          ..write('brief: $brief, ')
+          ..write('html: $html, ')
+          ..write('version: $version, ')
+          ..write('needs: $needs, ')
+          ..write('granted: $granted, ')
+          ..write('denied: $denied, ')
+          ..write('refreshMinutes: $refreshMinutes, ')
+          ..write('showWhen: $showWhen, ')
+          ..write('position: $position, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $MadeVersionsTable extends MadeVersions
+    with TableInfo<$MadeVersionsTable, MadeVersion> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MadeVersionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _appMeta = const VerificationMeta('app');
+  @override
+  late final GeneratedColumn<String> app = GeneratedColumn<String>(
+    'app',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _numberMeta = const VerificationMeta('number');
+  @override
+  late final GeneratedColumn<int> number = GeneratedColumn<int>(
+    'number',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _htmlMeta = const VerificationMeta('html');
+  @override
+  late final GeneratedColumn<String> html = GeneratedColumn<String>(
+    'html',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _needsMeta = const VerificationMeta('needs');
+  @override
+  late final GeneratedColumn<String> needs = GeneratedColumn<String>(
+    'needs',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    path,
+    app,
+    number,
+    html,
+    needs,
+    note,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'made_versions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MadeVersion> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('app')) {
+      context.handle(
+        _appMeta,
+        app.isAcceptableOrUnknown(data['app']!, _appMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_appMeta);
+    }
+    if (data.containsKey('number')) {
+      context.handle(
+        _numberMeta,
+        number.isAcceptableOrUnknown(data['number']!, _numberMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_numberMeta);
+    }
+    if (data.containsKey('html')) {
+      context.handle(
+        _htmlMeta,
+        html.isAcceptableOrUnknown(data['html']!, _htmlMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_htmlMeta);
+    }
+    if (data.containsKey('needs')) {
+      context.handle(
+        _needsMeta,
+        needs.isAcceptableOrUnknown(data['needs']!, _needsMeta),
+      );
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {path};
+  @override
+  MadeVersion map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MadeVersion(
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+      app: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}app'],
+      )!,
+      number: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}number'],
+      )!,
+      html: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}html'],
+      )!,
+      needs: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}needs'],
+      )!,
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $MadeVersionsTable createAlias(String alias) {
+    return $MadeVersionsTable(attachedDatabase, alias);
+  }
+}
+
+class MadeVersion extends DataClass implements Insertable<MadeVersion> {
+  /// "v:APP/NUMBER"
+  final String path;
+  final String app;
+  final int number;
+  final String html;
+  final String needs;
+
+  /// What was asked for, in the owner's words.
+  final String note;
+  final DateTime createdAt;
+  const MadeVersion({
+    required this.path,
+    required this.app,
+    required this.number,
+    required this.html,
+    required this.needs,
+    required this.note,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['path'] = Variable<String>(path);
+    map['app'] = Variable<String>(app);
+    map['number'] = Variable<int>(number);
+    map['html'] = Variable<String>(html);
+    map['needs'] = Variable<String>(needs);
+    map['note'] = Variable<String>(note);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  MadeVersionsCompanion toCompanion(bool nullToAbsent) {
+    return MadeVersionsCompanion(
+      path: Value(path),
+      app: Value(app),
+      number: Value(number),
+      html: Value(html),
+      needs: Value(needs),
+      note: Value(note),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory MadeVersion.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MadeVersion(
+      path: serializer.fromJson<String>(json['path']),
+      app: serializer.fromJson<String>(json['app']),
+      number: serializer.fromJson<int>(json['number']),
+      html: serializer.fromJson<String>(json['html']),
+      needs: serializer.fromJson<String>(json['needs']),
+      note: serializer.fromJson<String>(json['note']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'path': serializer.toJson<String>(path),
+      'app': serializer.toJson<String>(app),
+      'number': serializer.toJson<int>(number),
+      'html': serializer.toJson<String>(html),
+      'needs': serializer.toJson<String>(needs),
+      'note': serializer.toJson<String>(note),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  MadeVersion copyWith({
+    String? path,
+    String? app,
+    int? number,
+    String? html,
+    String? needs,
+    String? note,
+    DateTime? createdAt,
+  }) => MadeVersion(
+    path: path ?? this.path,
+    app: app ?? this.app,
+    number: number ?? this.number,
+    html: html ?? this.html,
+    needs: needs ?? this.needs,
+    note: note ?? this.note,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  MadeVersion copyWithCompanion(MadeVersionsCompanion data) {
+    return MadeVersion(
+      path: data.path.present ? data.path.value : this.path,
+      app: data.app.present ? data.app.value : this.app,
+      number: data.number.present ? data.number.value : this.number,
+      html: data.html.present ? data.html.value : this.html,
+      needs: data.needs.present ? data.needs.value : this.needs,
+      note: data.note.present ? data.note.value : this.note,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MadeVersion(')
+          ..write('path: $path, ')
+          ..write('app: $app, ')
+          ..write('number: $number, ')
+          ..write('html: $html, ')
+          ..write('needs: $needs, ')
+          ..write('note: $note, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(path, app, number, html, needs, note, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MadeVersion &&
+          other.path == this.path &&
+          other.app == this.app &&
+          other.number == this.number &&
+          other.html == this.html &&
+          other.needs == this.needs &&
+          other.note == this.note &&
+          other.createdAt == this.createdAt);
+}
+
+class MadeVersionsCompanion extends UpdateCompanion<MadeVersion> {
+  final Value<String> path;
+  final Value<String> app;
+  final Value<int> number;
+  final Value<String> html;
+  final Value<String> needs;
+  final Value<String> note;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const MadeVersionsCompanion({
+    this.path = const Value.absent(),
+    this.app = const Value.absent(),
+    this.number = const Value.absent(),
+    this.html = const Value.absent(),
+    this.needs = const Value.absent(),
+    this.note = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MadeVersionsCompanion.insert({
+    required String path,
+    required String app,
+    required int number,
+    required String html,
+    this.needs = const Value.absent(),
+    this.note = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : path = Value(path),
+       app = Value(app),
+       number = Value(number),
+       html = Value(html);
+  static Insertable<MadeVersion> custom({
+    Expression<String>? path,
+    Expression<String>? app,
+    Expression<int>? number,
+    Expression<String>? html,
+    Expression<String>? needs,
+    Expression<String>? note,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (path != null) 'path': path,
+      if (app != null) 'app': app,
+      if (number != null) 'number': number,
+      if (html != null) 'html': html,
+      if (needs != null) 'needs': needs,
+      if (note != null) 'note': note,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MadeVersionsCompanion copyWith({
+    Value<String>? path,
+    Value<String>? app,
+    Value<int>? number,
+    Value<String>? html,
+    Value<String>? needs,
+    Value<String>? note,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return MadeVersionsCompanion(
+      path: path ?? this.path,
+      app: app ?? this.app,
+      number: number ?? this.number,
+      html: html ?? this.html,
+      needs: needs ?? this.needs,
+      note: note ?? this.note,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (app.present) {
+      map['app'] = Variable<String>(app.value);
+    }
+    if (number.present) {
+      map['number'] = Variable<int>(number.value);
+    }
+    if (html.present) {
+      map['html'] = Variable<String>(html.value);
+    }
+    if (needs.present) {
+      map['needs'] = Variable<String>(needs.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MadeVersionsCompanion(')
+          ..write('path: $path, ')
+          ..write('app: $app, ')
+          ..write('number: $number, ')
+          ..write('html: $html, ')
+          ..write('needs: $needs, ')
+          ..write('note: $note, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $MadeDataTable extends MadeData
+    with TableInfo<$MadeDataTable, MadeDataData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MadeDataTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _appMeta = const VerificationMeta('app');
+  @override
+  late final GeneratedColumn<String> app = GeneratedColumn<String>(
+    'app',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [path, app, key, value];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'made_data';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MadeDataData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    if (data.containsKey('app')) {
+      context.handle(
+        _appMeta,
+        app.isAcceptableOrUnknown(data['app']!, _appMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_appMeta);
+    }
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_valueMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {path};
+  @override
+  MadeDataData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MadeDataData(
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+      app: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}app'],
+      )!,
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      )!,
+    );
+  }
+
+  @override
+  $MadeDataTable createAlias(String alias) {
+    return $MadeDataTable(attachedDatabase, alias);
+  }
+}
+
+class MadeDataData extends DataClass implements Insertable<MadeDataData> {
+  /// "d:APP/KEY"
+  final String path;
+  final String app;
+  final String key;
+  final String value;
+  const MadeDataData({
+    required this.path,
+    required this.app,
+    required this.key,
+    required this.value,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['path'] = Variable<String>(path);
+    map['app'] = Variable<String>(app);
+    map['key'] = Variable<String>(key);
+    map['value'] = Variable<String>(value);
+    return map;
+  }
+
+  MadeDataCompanion toCompanion(bool nullToAbsent) {
+    return MadeDataCompanion(
+      path: Value(path),
+      app: Value(app),
+      key: Value(key),
+      value: Value(value),
+    );
+  }
+
+  factory MadeDataData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MadeDataData(
+      path: serializer.fromJson<String>(json['path']),
+      app: serializer.fromJson<String>(json['app']),
+      key: serializer.fromJson<String>(json['key']),
+      value: serializer.fromJson<String>(json['value']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'path': serializer.toJson<String>(path),
+      'app': serializer.toJson<String>(app),
+      'key': serializer.toJson<String>(key),
+      'value': serializer.toJson<String>(value),
+    };
+  }
+
+  MadeDataData copyWith({
+    String? path,
+    String? app,
+    String? key,
+    String? value,
+  }) => MadeDataData(
+    path: path ?? this.path,
+    app: app ?? this.app,
+    key: key ?? this.key,
+    value: value ?? this.value,
+  );
+  MadeDataData copyWithCompanion(MadeDataCompanion data) {
+    return MadeDataData(
+      path: data.path.present ? data.path.value : this.path,
+      app: data.app.present ? data.app.value : this.app,
+      key: data.key.present ? data.key.value : this.key,
+      value: data.value.present ? data.value.value : this.value,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MadeDataData(')
+          ..write('path: $path, ')
+          ..write('app: $app, ')
+          ..write('key: $key, ')
+          ..write('value: $value')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(path, app, key, value);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MadeDataData &&
+          other.path == this.path &&
+          other.app == this.app &&
+          other.key == this.key &&
+          other.value == this.value);
+}
+
+class MadeDataCompanion extends UpdateCompanion<MadeDataData> {
+  final Value<String> path;
+  final Value<String> app;
+  final Value<String> key;
+  final Value<String> value;
+  final Value<int> rowid;
+  const MadeDataCompanion({
+    this.path = const Value.absent(),
+    this.app = const Value.absent(),
+    this.key = const Value.absent(),
+    this.value = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MadeDataCompanion.insert({
+    required String path,
+    required String app,
+    required String key,
+    required String value,
+    this.rowid = const Value.absent(),
+  }) : path = Value(path),
+       app = Value(app),
+       key = Value(key),
+       value = Value(value);
+  static Insertable<MadeDataData> custom({
+    Expression<String>? path,
+    Expression<String>? app,
+    Expression<String>? key,
+    Expression<String>? value,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (path != null) 'path': path,
+      if (app != null) 'app': app,
+      if (key != null) 'key': key,
+      if (value != null) 'value': value,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MadeDataCompanion copyWith({
+    Value<String>? path,
+    Value<String>? app,
+    Value<String>? key,
+    Value<String>? value,
+    Value<int>? rowid,
+  }) {
+    return MadeDataCompanion(
+      path: path ?? this.path,
+      app: app ?? this.app,
+      key: key ?? this.key,
+      value: value ?? this.value,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (app.present) {
+      map['app'] = Variable<String>(app.value);
+    }
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MadeDataCompanion(')
+          ..write('path: $path, ')
+          ..write('app: $app, ')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -15611,6 +17202,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $PortfolioSnapshotsTable(this);
   late final $FxRatesTable fxRates = $FxRatesTable(this);
   late final $SyncRunsTable syncRuns = $SyncRunsTable(this);
+  late final $MadeAppsTable madeApps = $MadeAppsTable(this);
+  late final $MadeVersionsTable madeVersions = $MadeVersionsTable(this);
+  late final $MadeDataTable madeData = $MadeDataTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -15647,6 +17241,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     portfolioSnapshots,
     fxRates,
     syncRuns,
+    madeApps,
+    madeVersions,
+    madeData,
   ];
 }
 
@@ -23953,6 +25550,836 @@ typedef $$SyncRunsTableProcessedTableManager =
       SyncRun,
       PrefetchHooks Function()
     >;
+typedef $$MadeAppsTableCreateCompanionBuilder = MadeAppsCompanion Function({
+  required String uid,
+  required String name,
+  Value<String> description,
+  Value<String> icon,
+  required int color,
+  Value<String> brief,
+  Value<String> html,
+  Value<int> version,
+  Value<String> needs,
+  Value<String> granted,
+  Value<String> denied,
+  Value<int> refreshMinutes,
+  Value<String> showWhen,
+  Value<int> position,
+  Value<DateTime> createdAt,
+  Value<int> rowid,
+});
+typedef $$MadeAppsTableUpdateCompanionBuilder = MadeAppsCompanion Function({
+  Value<String> uid,
+  Value<String> name,
+  Value<String> description,
+  Value<String> icon,
+  Value<int> color,
+  Value<String> brief,
+  Value<String> html,
+  Value<int> version,
+  Value<String> needs,
+  Value<String> granted,
+  Value<String> denied,
+  Value<int> refreshMinutes,
+  Value<String> showWhen,
+  Value<int> position,
+  Value<DateTime> createdAt,
+  Value<int> rowid,
+});
+
+class $$MadeAppsTableFilterComposer
+    extends Composer<_$AppDatabase, $MadeAppsTable> {
+  $$MadeAppsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get icon => $composableBuilder(
+    column: $table.icon,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get color => $composableBuilder(
+    column: $table.color,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get brief => $composableBuilder(
+    column: $table.brief,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get html => $composableBuilder(
+    column: $table.html,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get needs => $composableBuilder(
+    column: $table.needs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get granted => $composableBuilder(
+    column: $table.granted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get denied => $composableBuilder(
+    column: $table.denied,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get refreshMinutes => $composableBuilder(
+    column: $table.refreshMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get showWhen => $composableBuilder(
+    column: $table.showWhen,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MadeAppsTableOrderingComposer
+    extends Composer<_$AppDatabase, $MadeAppsTable> {
+  $$MadeAppsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get icon => $composableBuilder(
+    column: $table.icon,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get color => $composableBuilder(
+    column: $table.color,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get brief => $composableBuilder(
+    column: $table.brief,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get html => $composableBuilder(
+    column: $table.html,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get needs => $composableBuilder(
+    column: $table.needs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get granted => $composableBuilder(
+    column: $table.granted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get denied => $composableBuilder(
+    column: $table.denied,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get refreshMinutes => $composableBuilder(
+    column: $table.refreshMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get showWhen => $composableBuilder(
+    column: $table.showWhen,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MadeAppsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MadeAppsTable> {
+  $$MadeAppsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get icon =>
+      $composableBuilder(column: $table.icon, builder: (column) => column);
+
+  GeneratedColumn<int> get color =>
+      $composableBuilder(column: $table.color, builder: (column) => column);
+
+  GeneratedColumn<String> get brief =>
+      $composableBuilder(column: $table.brief, builder: (column) => column);
+
+  GeneratedColumn<String> get html =>
+      $composableBuilder(column: $table.html, builder: (column) => column);
+
+  GeneratedColumn<int> get version =>
+      $composableBuilder(column: $table.version, builder: (column) => column);
+
+  GeneratedColumn<String> get needs =>
+      $composableBuilder(column: $table.needs, builder: (column) => column);
+
+  GeneratedColumn<String> get granted =>
+      $composableBuilder(column: $table.granted, builder: (column) => column);
+
+  GeneratedColumn<String> get denied =>
+      $composableBuilder(column: $table.denied, builder: (column) => column);
+
+  GeneratedColumn<int> get refreshMinutes => $composableBuilder(
+    column: $table.refreshMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get showWhen =>
+      $composableBuilder(column: $table.showWhen, builder: (column) => column);
+
+  GeneratedColumn<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$MadeAppsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MadeAppsTable,
+          MadeApp,
+          $$MadeAppsTableFilterComposer,
+          $$MadeAppsTableOrderingComposer,
+          $$MadeAppsTableAnnotationComposer,
+          $$MadeAppsTableCreateCompanionBuilder,
+          $$MadeAppsTableUpdateCompanionBuilder,
+          (MadeApp, BaseReferences<_$AppDatabase, $MadeAppsTable, MadeApp>),
+          MadeApp,
+          PrefetchHooks Function()
+        > {
+  $$MadeAppsTableTableManager(_$AppDatabase db, $MadeAppsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MadeAppsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MadeAppsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MadeAppsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> uid = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String> icon = const Value.absent(),
+                Value<int> color = const Value.absent(),
+                Value<String> brief = const Value.absent(),
+                Value<String> html = const Value.absent(),
+                Value<int> version = const Value.absent(),
+                Value<String> needs = const Value.absent(),
+                Value<String> granted = const Value.absent(),
+                Value<String> denied = const Value.absent(),
+                Value<int> refreshMinutes = const Value.absent(),
+                Value<String> showWhen = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MadeAppsCompanion(
+                uid: uid,
+                name: name,
+                description: description,
+                icon: icon,
+                color: color,
+                brief: brief,
+                html: html,
+                version: version,
+                needs: needs,
+                granted: granted,
+                denied: denied,
+                refreshMinutes: refreshMinutes,
+                showWhen: showWhen,
+                position: position,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String uid,
+                required String name,
+                Value<String> description = const Value.absent(),
+                Value<String> icon = const Value.absent(),
+                required int color,
+                Value<String> brief = const Value.absent(),
+                Value<String> html = const Value.absent(),
+                Value<int> version = const Value.absent(),
+                Value<String> needs = const Value.absent(),
+                Value<String> granted = const Value.absent(),
+                Value<String> denied = const Value.absent(),
+                Value<int> refreshMinutes = const Value.absent(),
+                Value<String> showWhen = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MadeAppsCompanion.insert(
+                uid: uid,
+                name: name,
+                description: description,
+                icon: icon,
+                color: color,
+                brief: brief,
+                html: html,
+                version: version,
+                needs: needs,
+                granted: granted,
+                denied: denied,
+                refreshMinutes: refreshMinutes,
+                showWhen: showWhen,
+                position: position,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MadeAppsTable, MadeApp>(table),
+                  BaseReferences<_$AppDatabase, $MadeAppsTable, MadeApp>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MadeAppsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MadeAppsTable,
+      MadeApp,
+      $$MadeAppsTableFilterComposer,
+      $$MadeAppsTableOrderingComposer,
+      $$MadeAppsTableAnnotationComposer,
+      $$MadeAppsTableCreateCompanionBuilder,
+      $$MadeAppsTableUpdateCompanionBuilder,
+      (MadeApp, BaseReferences<_$AppDatabase, $MadeAppsTable, MadeApp>),
+      MadeApp,
+      PrefetchHooks Function()
+    >;
+typedef $$MadeVersionsTableCreateCompanionBuilder =
+    MadeVersionsCompanion Function({
+      required String path,
+      required String app,
+      required int number,
+      required String html,
+      Value<String> needs,
+      Value<String> note,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+typedef $$MadeVersionsTableUpdateCompanionBuilder =
+    MadeVersionsCompanion Function({
+      Value<String> path,
+      Value<String> app,
+      Value<int> number,
+      Value<String> html,
+      Value<String> needs,
+      Value<String> note,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$MadeVersionsTableFilterComposer
+    extends Composer<_$AppDatabase, $MadeVersionsTable> {
+  $$MadeVersionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get app => $composableBuilder(
+    column: $table.app,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get number => $composableBuilder(
+    column: $table.number,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get html => $composableBuilder(
+    column: $table.html,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get needs => $composableBuilder(
+    column: $table.needs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MadeVersionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $MadeVersionsTable> {
+  $$MadeVersionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get app => $composableBuilder(
+    column: $table.app,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get number => $composableBuilder(
+    column: $table.number,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get html => $composableBuilder(
+    column: $table.html,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get needs => $composableBuilder(
+    column: $table.needs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MadeVersionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MadeVersionsTable> {
+  $$MadeVersionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<String> get app =>
+      $composableBuilder(column: $table.app, builder: (column) => column);
+
+  GeneratedColumn<int> get number =>
+      $composableBuilder(column: $table.number, builder: (column) => column);
+
+  GeneratedColumn<String> get html =>
+      $composableBuilder(column: $table.html, builder: (column) => column);
+
+  GeneratedColumn<String> get needs =>
+      $composableBuilder(column: $table.needs, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$MadeVersionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MadeVersionsTable,
+          MadeVersion,
+          $$MadeVersionsTableFilterComposer,
+          $$MadeVersionsTableOrderingComposer,
+          $$MadeVersionsTableAnnotationComposer,
+          $$MadeVersionsTableCreateCompanionBuilder,
+          $$MadeVersionsTableUpdateCompanionBuilder,
+          (
+            MadeVersion,
+            BaseReferences<_$AppDatabase, $MadeVersionsTable, MadeVersion>,
+          ),
+          MadeVersion,
+          PrefetchHooks Function()
+        > {
+  $$MadeVersionsTableTableManager(_$AppDatabase db, $MadeVersionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MadeVersionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MadeVersionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MadeVersionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> path = const Value.absent(),
+                Value<String> app = const Value.absent(),
+                Value<int> number = const Value.absent(),
+                Value<String> html = const Value.absent(),
+                Value<String> needs = const Value.absent(),
+                Value<String> note = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MadeVersionsCompanion(
+                path: path,
+                app: app,
+                number: number,
+                html: html,
+                needs: needs,
+                note: note,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String path,
+                required String app,
+                required int number,
+                required String html,
+                Value<String> needs = const Value.absent(),
+                Value<String> note = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MadeVersionsCompanion.insert(
+                path: path,
+                app: app,
+                number: number,
+                html: html,
+                needs: needs,
+                note: note,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MadeVersionsTable, MadeVersion>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $MadeVersionsTable,
+                    MadeVersion
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MadeVersionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MadeVersionsTable,
+      MadeVersion,
+      $$MadeVersionsTableFilterComposer,
+      $$MadeVersionsTableOrderingComposer,
+      $$MadeVersionsTableAnnotationComposer,
+      $$MadeVersionsTableCreateCompanionBuilder,
+      $$MadeVersionsTableUpdateCompanionBuilder,
+      (
+        MadeVersion,
+        BaseReferences<_$AppDatabase, $MadeVersionsTable, MadeVersion>,
+      ),
+      MadeVersion,
+      PrefetchHooks Function()
+    >;
+typedef $$MadeDataTableCreateCompanionBuilder = MadeDataCompanion Function({
+  required String path,
+  required String app,
+  required String key,
+  required String value,
+  Value<int> rowid,
+});
+typedef $$MadeDataTableUpdateCompanionBuilder = MadeDataCompanion Function({
+  Value<String> path,
+  Value<String> app,
+  Value<String> key,
+  Value<String> value,
+  Value<int> rowid,
+});
+
+class $$MadeDataTableFilterComposer
+    extends Composer<_$AppDatabase, $MadeDataTable> {
+  $$MadeDataTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get app => $composableBuilder(
+    column: $table.app,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MadeDataTableOrderingComposer
+    extends Composer<_$AppDatabase, $MadeDataTable> {
+  $$MadeDataTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get app => $composableBuilder(
+    column: $table.app,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MadeDataTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MadeDataTable> {
+  $$MadeDataTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  GeneratedColumn<String> get app =>
+      $composableBuilder(column: $table.app, builder: (column) => column);
+
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+}
+
+class $$MadeDataTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MadeDataTable,
+          MadeDataData,
+          $$MadeDataTableFilterComposer,
+          $$MadeDataTableOrderingComposer,
+          $$MadeDataTableAnnotationComposer,
+          $$MadeDataTableCreateCompanionBuilder,
+          $$MadeDataTableUpdateCompanionBuilder,
+          (
+            MadeDataData,
+            BaseReferences<_$AppDatabase, $MadeDataTable, MadeDataData>,
+          ),
+          MadeDataData,
+          PrefetchHooks Function()
+        > {
+  $$MadeDataTableTableManager(_$AppDatabase db, $MadeDataTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MadeDataTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MadeDataTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MadeDataTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> path = const Value.absent(),
+                Value<String> app = const Value.absent(),
+                Value<String> key = const Value.absent(),
+                Value<String> value = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MadeDataCompanion(
+                path: path,
+                app: app,
+                key: key,
+                value: value,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String path,
+                required String app,
+                required String key,
+                required String value,
+                Value<int> rowid = const Value.absent(),
+              }) => MadeDataCompanion.insert(
+                path: path,
+                app: app,
+                key: key,
+                value: value,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MadeDataTable, MadeDataData>(table),
+                  BaseReferences<_$AppDatabase, $MadeDataTable, MadeDataData>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MadeDataTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MadeDataTable,
+      MadeDataData,
+      $$MadeDataTableFilterComposer,
+      $$MadeDataTableOrderingComposer,
+      $$MadeDataTableAnnotationComposer,
+      $$MadeDataTableCreateCompanionBuilder,
+      $$MadeDataTableUpdateCompanionBuilder,
+      (
+        MadeDataData,
+        BaseReferences<_$AppDatabase, $MadeDataTable, MadeDataData>,
+      ),
+      MadeDataData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -24019,4 +26446,10 @@ class $AppDatabaseManager {
       $$FxRatesTableTableManager(_db, _db.fxRates);
   $$SyncRunsTableTableManager get syncRuns =>
       $$SyncRunsTableTableManager(_db, _db.syncRuns);
+  $$MadeAppsTableTableManager get madeApps =>
+      $$MadeAppsTableTableManager(_db, _db.madeApps);
+  $$MadeVersionsTableTableManager get madeVersions =>
+      $$MadeVersionsTableTableManager(_db, _db.madeVersions);
+  $$MadeDataTableTableManager get madeData =>
+      $$MadeDataTableTableManager(_db, _db.madeData);
 }

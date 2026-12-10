@@ -95,6 +95,7 @@ class AiReply {
     this.cost,
     this.model,
     this.toolsUsed = const [],
+    this.cutOff = false,
   });
   final String text;
   final int inputTokens;
@@ -109,6 +110,9 @@ class AiReply {
   /// Names of the tools the model called on the way, in order.
   final List<String> toolsUsed;
 
+  /// The answer stopped at the token limit, so there is more to come.
+  final bool cutOff;
+
   String get usage => '$inputTokens in, $outputTokens out tokens';
 
   AiReply copyWith({double? cost, String? model}) => AiReply(
@@ -118,6 +122,7 @@ class AiReply {
     cost: cost ?? this.cost,
     model: model ?? this.model,
     toolsUsed: toolsUsed,
+    cutOff: cutOff,
   );
 }
 
@@ -390,6 +395,14 @@ class OpenRouterModel {
   }
 }
 
+/// Another model for one request, such as a stronger one to build an app, with the owner's own key or plan.
+class AiModelChoice {
+  const AiModelChoice({this.model, this.modelId, this.planAlias});
+  final AiModel? model;
+  final String? modelId;
+  final String? planAlias;
+}
+
 /// Everything needed to call a model, built from settings and the keystore.
 class AiSetup {
   AiSetup(this.settings, {AiKeyStore? keys, this.httpClient}) : keys = keys ?? store;
@@ -537,24 +550,28 @@ class AiSetup {
     int maxTokens = 2048,
     List<AiTool> tools = const [],
     AiToolRunner? runTool,
+    AiModelChoice? as,
+    Duration? timeout,
   }) async {
-    final m = model;
-    if (useMastra) {
+    final m = as?.model ?? model;
+    // The agent on the computer has its own instructions, so a request that names a model goes past it.
+    if (useMastra && as == null) {
       final a = await MastraAgent.ask(settings, messages, agent: false, client: httpClient);
       return a.reply;
     }
-    if (usePlan) {
+    if (as == null ? usePlan : as.planAlias != null) {
       final r = await ClaudePlan.ask(
         settings,
         messages,
         system: AiClient.joinSystem(system, systemTail),
-        model: planAlias,
+        model: as?.planAlias ?? planAlias,
         client: httpClient,
+        timeout: timeout,
       );
-      return r.copyWith(model: modelId);
+      return r.copyWith(model: 'claude-code/${as?.planAlias ?? planAlias}');
     }
-    final id = modelIdFor(m);
-    final r = await AiClient(client).chat(
+    final id = as?.modelId ?? modelIdFor(m);
+    final r = await AiClient(client, timeout: timeout ?? const Duration(seconds: 90)).chat(
       provider: m.provider,
       apiKey: await keyFor(m.provider),
       model: id,
@@ -578,6 +595,7 @@ class AiSetup {
       cost: cost,
       model: used,
       toolsUsed: r.toolsUsed,
+      cutOff: r.cutOff,
     );
   }
 
@@ -855,6 +873,7 @@ class AiClient {
           cost: cost,
           model: answeredBy,
           toolsUsed: used,
+          cutOff: reply.cutOff,
         );
       }
       final results = <(AiToolCall, String)>[];
@@ -980,6 +999,7 @@ class AiClient {
       text.trim(),
       inputTokens: (u['input_tokens'] as num?)?.toInt() ?? 0,
       outputTokens: (u['output_tokens'] as num?)?.toInt() ?? 0,
+      cutOff: j['stop_reason'] == 'max_tokens',
     );
   }
 
@@ -1001,6 +1021,7 @@ class AiClient {
       // OpenRouter reports what the call cost, in dollars.
       cost: (u['cost'] as num?)?.toDouble(),
       model: j['model'] is String ? j['model'] as String : null,
+      cutOff: choices.isNotEmpty && (choices.first as Map)['finish_reason'] == 'length',
     );
   }
 

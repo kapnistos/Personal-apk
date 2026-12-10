@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../apps/made/made_page.dart';
 import '../apps/registry.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../apps/spaces/space_page.dart';
@@ -153,6 +154,53 @@ class AppsPage extends StatelessWidget {
                       ],
                     ],
                   ),
+                ),
+                MadeAppsBuilder(
+                  builder: (context, made) {
+                    final canMake = context.settings.aiEnabled;
+                    if (made.isEmpty && !canMake) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 22),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4, bottom: 8),
+                          child: Text(
+                            'Made for you',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
+                          ),
+                        ),
+                        Material(
+                          color: p.raised,
+                          borderRadius: BorderRadius.circular(22),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final (i, a) in made.indexed) ...[
+                                if (i > 0) div,
+                                rowTile(
+                                  icon: a.icon,
+                                  title: a.title,
+                                  subtitle: a.subtitle,
+                                  onTap: () => a.open(context),
+                                ),
+                              ],
+                              if (canMake) ...[
+                                if (made.isNotEmpty) div,
+                                rowTile(
+                                  icon: Icons.add_rounded,
+                                  title: 'New app',
+                                  subtitle: 'Describe it and Ember builds it',
+                                  onTap: () => newMadeApp(context),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 22),
                 Padding(

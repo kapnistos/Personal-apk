@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -19,6 +21,7 @@ import '../calendar/calendar_page.dart';
 import '../calendar/event_editor.dart' show openEventEditor;
 import '../claude/claude_bridge.dart';
 import '../lists/lists_page.dart';
+import '../made/made_page.dart' show newMadeApp, openMadeApp;
 import '../notes/notes_page.dart' show openNote;
 import '../research/research_page.dart';
 import '../wallet/wallet_page.dart';
@@ -569,6 +572,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     'complete' || 'edit_task' || 'delete_task' => 'Could not find that task',
     'edit_event' || 'delete_event' => 'Could not find that event',
     'edit_note' => 'Could not find that note',
+    'edit_app' || 'app_record' => 'Could not find that app',
     _ => 'Could not do that',
   };
 
@@ -606,6 +610,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           action: SnackBarAction(label: 'Undo', onPressed: () => _undo(t, [i])),
         ),
       );
+      // A new app opens at once, where its build can be followed.
+      if (a.type == 'app' && mounted) unawaited(openMadeApp(context, '${a.fields['uid']}'));
     } else {
       t.done[i] = 'skipped';
     }
@@ -1655,6 +1661,8 @@ class _ActionCard extends StatelessWidget {
     'space_date' => Icons.flag_outlined,
     'habit' => Icons.local_fire_department_outlined,
     'airpods' => Icons.headphones_rounded,
+    'app' || 'app_record' => Icons.widgets_outlined,
+    'edit_app' => Icons.auto_awesome_rounded,
     _ => Icons.add_rounded,
   };
 
@@ -1820,6 +1828,14 @@ Future<void> showQuickAdd(BuildContext context) {
               openEventEditor(context, start: DateTime(now.year, now.month, now.day, now.hour + 1));
             }),
             row(sheet, Icons.sticky_note_2_outlined, 'Note', 'Write something down', () => openNote(context)),
+            if (context.settingsOnce.aiEnabled)
+              row(
+                sheet,
+                Icons.widgets_outlined,
+                'App',
+                'Describe an app and Ember builds it',
+                () => newMadeApp(context),
+              ),
           ],
         ),
       ),

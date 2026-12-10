@@ -29,6 +29,9 @@ import 'core/edition.dart';
 import 'core/escape_to_close.dart';
 import 'core/theme.dart';
 import 'apps/clock/clock_page.dart';
+import 'apps/made/made_builder.dart';
+import 'apps/made/made_page.dart';
+import 'apps/made/made_refresh.dart';
 import 'shell/shell.dart';
 
 import 'package:hub/core/snack.dart';
@@ -99,6 +102,9 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   if (settings.raw('auto.backup') != 'off') unawaited(autoBackup(db));
   unawaited(FeedSync.instance.syncStale(db));
   Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
+  // Apps Ember made that show outside information.
+  MadeRefresh(db, settings).start();
+  MadeBuilds.instance.onDone = announceMadeBuild;
   Reminders.instance.onOpen = (payload) {
     final nav = navigatorKey.currentState;
     if (nav == null) return;

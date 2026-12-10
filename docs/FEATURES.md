@@ -227,6 +227,28 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - **Usage**: tokens per message and per conversation, totals for today, this month and all time per model, and cost
   for OpenRouter models (from OpenRouter's reported cost or its price list). Open it from AI settings.
 
+## Apps Ember makes for you
+
+Describe an app and Ember writes it: a tracker, a planner, a calculator, a quiz, a small game. Ask in the chat, tap
+New app in Apps, or use the plus on Home.
+
+- **Building** takes a minute or a few. You can leave the page; keep Ember open. Ember tries the app out of sight,
+  presses its buttons, and repairs what fails before you see it.
+- **Changing** is asking: tap the sparkle and say what should be different. What you saved in the app stays.
+- **Earlier versions** (⋯) lists the last 15; Use puts one back.
+- **What it can use** (⋯) has a switch for each part of Ember and each website the app asked for. It asks the first time
+  it opens, and again only when a change needs something new. With both your own data and a website on, the sheet warns
+  that the app could send one to the other.
+- **Adding to Ember**: an app can suggest a task, event, note, shopping item, expense, income, habit tick, alarm or
+  timer. You see a card and it is saved only when you tap it. Apps cannot change or delete anything in Ember.
+- **When Home shows it** (⋯): pick days and hours. The app is always in Apps and, when you add it, in the side menu.
+- **Updates**: an app that shows outside information updates itself while Ember is open. Phones stop apps in the
+  background, so updates wait until you open Ember, unless a computer that syncs with it keeps Ember running.
+- **The assistant** knows your apps: "what did I lift last week?", "log squats, 60 kg", "add a rest timer to my gym log".
+
+Which model builds: with an API key, the model you chat with. With the Claude plan, Sonnet (or Opus when you chat with
+Opus). On Windows, apps need Microsoft Edge WebView2, which Windows 11 has built in.
+
 ## AirPods (Android)
 
 Controls AirPods from Ember, so the separate LibrePods app is not needed. Open **AirPods** in Apps and pick your

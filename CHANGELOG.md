@@ -4,6 +4,20 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Apps Ember makes for you
+- **Describe an app and Ember builds it**: a gym log, a word game, a budget view, a packing list. Ask in the chat
+  ("make me an app to track my workouts"), or tap New app in Apps. It is a real app with its own screens, data and
+  charts, and it appears on Home, in Apps, in Search and, if you like, in the side menu.
+- **Change it by asking**, go back to an earlier version at any time, and keep what you saved in it. When something in
+  it breaks, Fix it repairs it.
+- Ember tries every new version out of sight first, presses its buttons and repairs what fails. A change that keeps
+  failing never replaces the version you had.
+- **It only sees what you allow**: each part of Ember and each website has its own switch. Adding a task, an event or an
+  expense from an app always shows you a card first.
+- Apps can keep outside information fresh while Ember is open, show a line of their own in the app list, and appear on
+  Home only on the days and hours you choose. They sync to your other devices.
+- The assistant can read what your apps saved and add to them ("log squats, 60 kg").
+
 ### AirPods, without the LibrePods app (Android)
 - **AirPods** (Apps): battery of each bud and the case, which bud is in an ear, and the listening mode (Off,
   Noise cancellation, Transparency, Adaptive, with the Adaptive strength slider).

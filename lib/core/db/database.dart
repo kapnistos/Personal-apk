@@ -9,6 +9,9 @@ import 'my_recurring.dart';
 import 'research_tables.dart';
 
 export 'research_tables.dart';
+import 'made_tables.dart';
+
+export 'made_tables.dart';
 import 'finance_tables.dart';
 
 export 'finance_tables.dart';
@@ -396,13 +399,16 @@ class Settings extends Table {
     PortfolioSnapshots,
     FxRates,
     SyncRuns,
+    MadeApps,
+    MadeVersions,
+    MadeData,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? openDefaultDb('hub'));
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -440,7 +446,13 @@ class AppDatabase extends _$AppDatabase {
       if (from < 4) {
         await _installSync(
           only: syncedTables
-              .where((t) => !spaceTables.contains(t) && !researchTables.contains(t) && !financeTables.contains(t))
+              .where(
+                (t) =>
+                    !spaceTables.contains(t) &&
+                    !researchTables.contains(t) &&
+                    !financeTables.contains(t) &&
+                    !madeTables.contains(t),
+              )
               .toList(),
         );
       }
@@ -519,8 +531,9 @@ class AppDatabase extends _$AppDatabase {
           await customStatement(sql);
         }
       }
-      if (from < 10) await _ensureResearch(m);
+      if (from < 10) await _ensureTables(m, [researchItems, researchMeta]);
       if (from < 11) await _addMissingColumns(m, entries, [entries.transferMark]);
+      if (from < 12) await _ensureTables(m, [madeApps, madeVersions, madeData]);
     },
     beforeOpen: (details) async {
       // Sync triggers assume this stays off (it is SQLite's default).
@@ -528,15 +541,15 @@ class AppDatabase extends _$AppDatabase {
     },
   );
 
-  /// Research tables (schema 10). Safe to run twice, so it works whichever
+  /// Adds synced tables (research in schema 10, made apps in 12). Safe to run twice, so it works whichever
   /// order this and other schema steps were merged in.
-  Future<void> _ensureResearch(Migrator m) async {
+  Future<void> _ensureTables(Migrator m, List<TableInfo> tables) async {
     final have = {
       for (final r in await customSelect("SELECT name FROM sqlite_master WHERE type = 'table'").get())
         r.read<String>('name'),
     };
     final added = <String>[];
-    for (final TableInfo t in [researchItems, researchMeta]) {
+    for (final t in tables) {
       if (have.contains(t.actualTableName)) continue;
       await m.createTable(t);
       added.add(t.actualTableName);

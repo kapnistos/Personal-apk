@@ -65,6 +65,24 @@ Sync works without any cloud service:
 Rows that every install creates (the starter calendars, spaces and bank cards) get fixed gids so two
 devices merge them instead of duplicating.
 
+## Apps Ember makes
+
+`lib/apps/made` and `assets/made`. An app is one HTML page in the `made_apps` table, with its earlier pages in
+`made_versions` and what it saved in `made_data` (one row per key, so two devices can add records at the same time). All
+three sync.
+
+- `made_builder.dart` asks the model (`made_prompt.dart`), reads the answer (a whole page, or search-and-replace
+  edits), tries it with `MadeRunner.tryOut`, sends problems back up to twice, and saves it.
+- `made_runner.dart` is the only file that touches the web view. The page runs in a sandboxed frame without an origin,
+  inside `host.html`, whose policy blocks every network request. `runtime.js` gives the page its `ember` object and
+  `kit.css` its looks.
+- `made_bridge.dart` answers the page's calls and holds every check. Anything new a page may do is added there, in
+  `runtime.js` and in the prompt.
+- `made_refresh.dart` runs an app's own update out of sight while Ember is open.
+
+`flutter test tool/made/build_live.dart --dart-define=OUT=folder` builds a few apps with your Claude plan and tries them
+in a headless browser: use it after changing the prompt.
+
 ## Notifications
 
 `lib/core/reminders.dart` schedules local notifications with `flutter_local_notifications`:

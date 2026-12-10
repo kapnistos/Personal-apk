@@ -11,6 +11,8 @@ import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../airpods/aap.dart' show ListeningMode;
 import '../airpods/airpods_link.dart';
+import '../made/made_builder.dart';
+import '../made/made_model.dart';
 import '../shopping/shopping_model.dart';
 import '../spaces/space_model.dart' show allWorkStatuses, workStatusLabels;
 import '../spaces/work_hours.dart' show DayTimes, formatHours;
@@ -46,7 +48,8 @@ What is in Ember:
 - Habits: things to do on set weekdays, ticked off per day, with streaks.
 - Shopping list.
 - Spaces: University, Job, Lab research and the user's own. Each has its own calendar for important dates (exams, deadlines, shifts) and meetings, saved notes and links, and tasks. Job also has a work log: hours per day against a contract schedule.
-- Internship applications and weather.''';
+- Internship applications and weather.
+- Apps the user had you make: small apps built from a description (a gym log, a game, a tracker) that live on Home and in Apps. You can make a new one, change one, and add to the lists they keep.''';
 
 /// The time zone as the model should read it: "CET, UTC+01:00".
 String timeZoneLabel(DateTime now) {
@@ -82,7 +85,9 @@ $hubGuide
 
 Read with the get_ and search_ tools. Always look before you answer a question about the user's data, and never say something is empty without checking with a tool first. For "the next days" or "this week" read the calendar for that whole range. For subscriptions or bills read get_recurring.
 
-To change something, call a propose_ tool for each change: add, edit, reschedule or delete events and tasks, tick tasks off, add or edit notes, log money, add or edit recurring payments, add savings deposits, plan a purchase goal, set the monthly budget, add shopping items, log Job hours, add important dates to a space and tick habits. Each becomes a card, and nothing is saved until the user taps it, so say "here it is to add" rather than "done". Find the id with a read tool before editing, completing or deleting anything. Only propose what the user asked for, or clearly agreed to; when planning, suggest first and propose once they say yes, unless they asked you to add it. Deleting is never a guess: if two things could match, ask.
+To change something, call a propose_ tool for each change: add, edit, reschedule or delete events and tasks, tick tasks off, add or edit notes, log money, add or edit recurring payments, add savings deposits, plan a purchase goal, set the monthly budget, add shopping items, log Job hours, add important dates to a space, tick habits, and make or change apps. Each becomes a card, and nothing is saved until the user taps it, so say "here it is to add" rather than "done". Find the id with a read tool before editing, completing or deleting anything. Only propose what the user asked for, or clearly agreed to; when planning, suggest first and propose once they say yes, unless they asked you to add it. Deleting is never a guess: if two things could match, ask.
+
+When the user asks for an app, a tracker, a tool or a game of their own, call propose_app with a full description: what it shows, what can be added and edited, and any rules they gave. A builder writes it from that text alone, so put everything in. Do not write code yourself and do not ask more than one question first. To change one, call get_apps and then propose_edit_app. For something that only happens once, such as one task or one note, do not propose an app.
 ${_categories()}
 
 $_voice
@@ -123,8 +128,12 @@ Each action is one of:
 {"type": "work_day", "date": "$iso", "status": "work", "start": "09:00", "end": "17:30", "break_minutes": 30}
 {"type": "space_date", "space": "University", "title": "Statistics exam", "date": "$iso"}
 {"type": "habit", "name": "Read", "date": "$iso"}
+{"type": "app", "name": "Gym log", "what": "A full description of the app: what it shows, what can be added and edited, every rule the user gave"}
+{"type": "edit_app", "app": "Gym log", "change": "What should be different"}
+{"type": "app_record", "app": "Gym log", "list": "sets", "values": {"exercise": "Squat", "kg": 60}}
 
 ${_categories()}
+"app" makes a small app of the user's own, when they ask for an app, tracker, tool or game; a builder writes it from "what" alone. "app_record" adds to a list an app already keeps, with the same fields as its other entries.
 Use the ids shown in the data. Only add actions the user asked for. Leave "actions" empty when the user only asks a question.
 Dates are YYYY-MM-DD, times are 24 hour. "due" and "date" may be left out.
 The user's data is below, when they share it. Answer from it; if something is not there, say so plainly.
@@ -171,6 +180,9 @@ class AgentAction {
     'alarm',
     'timer',
     'airpods',
+    'app',
+    'edit_app',
+    'app_record',
   };
 
   /// The listening mode an 'airpods' action asks for.
@@ -280,6 +292,9 @@ class AgentAction {
     'alarm' => _clock('time') != null,
     'timer' => (_int('minutes') ?? 0) > 0 || (_int('seconds') ?? 0) > 0,
     'airpods' => listeningMode != null,
+    'app' => _s('what').length > 3,
+    'edit_app' => _has('app') && _s('change').length > 3,
+    'app_record' => _has('app') && _has('list') && fields['values'] is Map && (fields['values'] as Map).isNotEmpty,
     _ => false,
   };
 
@@ -327,6 +342,9 @@ class AgentAction {
       'alarm' => '${_alarm.time}${_alarm.label.isEmpty ? '' : ', ${_alarm.label}'}',
       'timer' => '${clockText(_timerLength)}${_s('label').isEmpty ? '' : ', ${_s('label')}'}',
       'airpods' => listeningMode?.label ?? '',
+      'app' => name.isEmpty ? _clip(_s('what'), 60) : name,
+      'edit_app' => _s('target').isEmpty ? _s('app') : _s('target'),
+      'app_record' => _clip(_values.entries.map((e) => e.value).where((v) => '$v'.isNotEmpty).join(', '), 80),
       _ => type,
     };
   }
@@ -403,6 +421,12 @@ class AgentAction {
         parts.add(_alarm.daysLabel);
         final at = armed(_alarm, DateTime.now()).nextAfter(DateTime.now());
         if (at != null) parts.add('rings ${ringsIn(at, DateTime.now())}');
+      case 'app':
+        if (name.isNotEmpty) parts.add(_clip(_s('what'), 160));
+      case 'edit_app':
+        parts.add(_clip(_s('change'), 160));
+      case 'app_record':
+        parts.add('In ${_s('target').isEmpty ? _s('app') : _s('target')}, ${_s('list')}');
       case 'delete_event' || 'delete_task':
         break;
     }
@@ -422,6 +446,8 @@ class AgentAction {
     final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
     return t.length > n ? '${t.substring(0, n)}…' : t;
   }
+
+  Map<String, Object?> get _values => fields['values'] is Map ? (fields['values'] as Map).cast<String, Object?>() : {};
 
   DayTimes? get _times {
     final a = _clock('start'), b = _clock('end');
@@ -496,6 +522,9 @@ class AgentAction {
     'alarm' => 'Alarm',
     'timer' => 'Timer',
     'airpods' => 'AirPods',
+    'app' => 'New app',
+    'edit_app' => 'Change app',
+    'app_record' => 'Add to app',
     _ => type,
   };
 
@@ -508,6 +537,8 @@ class AgentAction {
     'alarm' => 'Set',
     'timer' => 'Start',
     'airpods' => 'Switch',
+    'app' => 'Build',
+    'edit_app' => 'Change',
     _ => 'Add',
   };
 
@@ -520,6 +551,8 @@ class AgentAction {
     'Set' => 'Set',
     'Start' => 'Started',
     'Switch' => 'Switched',
+    // Building goes on for a few minutes after the tap.
+    'Build' || 'Change' => 'Started',
     _ => 'Added',
   };
 
@@ -538,6 +571,9 @@ class AgentAction {
     'work_day' => 'Hours logged',
     'alarm' => 'Alarm set',
     'timer' => 'Timer started',
+    'app' => 'Building your app',
+    'edit_app' => 'Changing ${_s('target')}',
+    'app_record' => 'Added to ${_s('target')}',
     _ => '$label added',
   };
 
@@ -603,6 +639,18 @@ class AgentAction {
     if (want.isEmpty) return null;
     return list.where((h) => h.name.toLowerCase() == want).firstOrNull ??
         list.where((h) => h.name.toLowerCase().contains(want)).firstOrNull;
+  }
+
+  Future<MadeApp?> _findApp(AppDatabase db) async {
+    final want = _s('app').toLowerCase();
+    final list = await db.watchMadeApps().first;
+    return list.where((a) => a.uid == _s('app')).firstOrNull ??
+        list.where((a) => a.name.toLowerCase() == want).firstOrNull ??
+        // Half a name only counts when it fits one app.
+        switch (list.where((a) => a.name.toLowerCase().contains(want)).toList()) {
+          [final one] => one,
+          _ => null,
+        };
   }
 
   Future<Space?> _findSpace(AppDatabase db) async {
@@ -704,6 +752,27 @@ class AgentAction {
         if (h == null) return 'No habit matches that name. Read get_habits for the names.';
         fields['id'] = h.id;
         fields['name'] = h.name;
+      case 'edit_app':
+        final a = await _findApp(db);
+        if (a == null) return 'No app matches that name. Read get_apps for the names.';
+        if (MadeBuilds.instance.job(a.uid)?.running ?? false) return '${a.name} is being built right now. Wait for it.';
+        if (!a.built) return '${a.name} is not finished yet. The user can start it again on its page.';
+        fields['app'] = a.uid;
+        fields['target'] = a.name;
+      case 'app_record':
+        final a = await _findApp(db);
+        if (a == null) return 'No app matches that name. Read get_apps for the names.';
+        fields['app'] = a.uid;
+        fields['target'] = a.name;
+        final lists = madeLists(await db.madeValues(a.uid));
+        final rows = lists[_s('list')];
+        if (rows == null) {
+          return lists.isEmpty
+              ? '${a.name} has no entries yet. The user has to add the first one in the app.'
+              : '${a.name} has no list with that name. Its lists: ${lists.keys.join(', ')}.';
+        }
+        final problem = madeRecordProblem(rows, _values);
+        if (problem != null) return problem;
       case 'event':
         if (_has('calendar')) {
           final c = await calendarNamed(db, _s('calendar'));
@@ -955,6 +1024,39 @@ class AgentAction {
         final before = pods.mode;
         if (!await pods.setMode(listeningMode!)) throw StateError('The AirPods did not take it');
         return before == null ? () async {} : () async => pods.setMode(before);
+    }
+    switch (type) {
+      case 'app':
+        if (settings == null) throw StateError('No settings');
+        final uid = await MadeBuilds.instance.create(db, settings, name: name, what: _s('what'));
+        // Kept on the card, so the chat can open the app's page.
+        fields['uid'] = uid;
+        return () async {
+          MadeBuilds.instance.stop(uid);
+          await db.deleteMadeApp(uid);
+        };
+      case 'edit_app':
+        final old = await _findApp(db);
+        if (settings == null || old == null) throw StateError('No such app');
+        if (MadeBuilds.instance.job(old.uid)?.running ?? false) throw StateError('It is still being changed');
+        MadeBuilds.instance.change(db, settings, old.uid, _s('change'));
+        return () async {
+          MadeBuilds.instance.stop(old.uid);
+          final now = await db.madeApp(old.uid);
+          if (now != null && now.version != old.version) {
+            await db.changeMadeApp(
+              old.uid,
+              MadeAppsCompanion(html: Value(old.html), needs: Value(old.needs), version: Value(old.version)),
+            );
+          }
+        };
+      case 'app_record':
+        final a = await _findApp(db);
+        if (a == null) throw StateError('No such app');
+        final rid = MadeBuilds.newUid();
+        final key = '${_s('list')}/$rid';
+        await db.setMadeValue(a.uid, key, {..._values, 'id': rid, 'createdAt': today.millisecondsSinceEpoch});
+        return () => db.removeMadeValue(a.uid, key);
     }
     throw StateError('Unknown action $type');
   }

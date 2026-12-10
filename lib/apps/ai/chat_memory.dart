@@ -434,7 +434,13 @@ class ChatMemory {
 
 /// Ready-made questions shown on an empty chat.
 const chatSuggestions = ['Plan my day', 'What did I spend this week?', 'Summarise my notes'];
-const agentSuggestions = ['What\'s on the next few days?', 'My subscriptions', '12 euro lunch', 'Buy milk and eggs'];
+const agentSuggestions = [
+  'What\'s on the next few days?',
+  'My subscriptions',
+  'Make me an app to track my workouts',
+  '12 euro lunch',
+  'Buy milk and eggs',
+];
 
 /// A compact picture of today from your own data, for the model to answer with.
 Future<String> hubContext(AppDatabase db, {DateTime? now, String currency = 'EUR'}) async {

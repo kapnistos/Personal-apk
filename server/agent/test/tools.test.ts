@@ -26,6 +26,8 @@ CREATE TABLE shopping_items (id INTEGER PRIMARY KEY, name TEXT, quantity TEXT DE
 CREATE TABLE work_days (day TEXT PRIMARY KEY, status TEXT, hours REAL, note TEXT DEFAULT '');
 CREATE TABLE applications (id INTEGER PRIMARY KEY, company TEXT, role TEXT DEFAULT '', location TEXT DEFAULT '', url TEXT DEFAULT '', status TEXT DEFAULT 'wishlist', deadline INTEGER, remind_at INTEGER, applied_at INTEGER, notes TEXT DEFAULT '', favourite INTEGER DEFAULT 0, created_at INTEGER, updated_at INTEGER);
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE made_apps (uid TEXT PRIMARY KEY, name TEXT, description TEXT DEFAULT '', html TEXT DEFAULT '', position INTEGER DEFAULT 0);
+CREATE TABLE made_data (path TEXT PRIMARY KEY, app TEXT, key TEXT, value TEXT);
 `;
 
 const seconds = (y: number, m: number, d: number, h = 12, min = 0) =>
@@ -280,6 +282,32 @@ describe('web search', () => {
     globalThis.fetch = (async () => ({ ok: false, status: 503, json: async () => ({}) })) as unknown as typeof fetch;
     const out = await run('web_search', { query: 'anything' });
     expect(String(out.error)).toContain('503');
+  });
+});
+
+describe('apps Ember made', () => {
+  it('reads their lists and proposes only what fits', async () => {
+    db.prepare("INSERT INTO made_apps VALUES ('u1', 'Gym log', 'Sets', '<p>', 0)").run();
+    const add = db.prepare('INSERT INTO made_data VALUES (?, ?, ?, ?)');
+    add.run('d:u1/sets/a', 'u1', 'sets/a', '{"id":"a","createdAt":1,"name":"Squat","kg":60}');
+    add.run('d:u1/goal', 'u1', 'goal', '5');
+    expect(await run('get_apps')).toEqual({
+      apps: [{ id: 'u1', name: 'Gym log', about: 'Sets', lists: { sets: { records: 1, example: { name: 'Squat', kg: 60 } } } }],
+    });
+    expect((await run('get_app_data', { app: 'gym', list: 'sets' })).total).toBe(1);
+    expect((await run('propose_edit_app', { app: 'Recipes', change: 'Blue' })).proposed).toBe(false);
+    expect((await run('propose_app_record', { app: 'Gym log', list: 'sets', values: { kg: 5 } })).proposed).toBe(false);
+    await run('propose_app', { name: 'Trips', what: 'A packing list' });
+    await run('propose_app_record', { app: 'Gym log', list: 'sets', values: { name: 'Bench', kg: 50 } });
+    expect(proposals).toEqual([
+      { type: 'app', name: 'Trips', what: 'A packing list' },
+      { type: 'app_record', app: 'u1', target: 'Gym log', list: 'sets', values: { name: 'Bench', kg: 50 } },
+    ]);
+  });
+
+  it('is empty on a database from before they existed', async () => {
+    db.exec('DROP TABLE made_apps');
+    expect(await run('get_apps')).toEqual({ apps: [] });
   });
 });
 

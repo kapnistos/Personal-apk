@@ -136,6 +136,7 @@ class PrivacySection extends StatelessWidget {
 /// A readable name for a usage key such as "app:weather" or "tab:wallet".
 String placeName(String id) {
   final parts = id.split(':');
+  if (parts.length == 3 && parts[1] == 'made') return 'An app Ember made';
   if (parts.length != 2) return id;
   final name = parts[1];
   if (parts[0] == 'app') {

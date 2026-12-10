@@ -1,0 +1,293 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:hub/apps/ai/ai_service.dart';
+import 'package:hub/apps/ai/hub_tools.dart';
+import 'package:hub/apps/made/made_builder.dart';
+import 'package:hub/apps/made/made_model.dart';
+import 'package:hub/apps/made/made_page.dart';
+import 'package:hub/apps/made/made_refresh.dart';
+import 'package:hub/apps/made/made_runner.dart';
+import 'package:hub/core/db/database.dart';
+import 'package:hub/core/settings.dart';
+import 'package:hub/main.dart';
+
+import 'ai_test.dart' show json, openAiOk;
+import 'ai_tools_test.dart' show settle;
+import 'made_test.dart' show FakeMadeRunner, addMade, madeAnswer, madePage;
+
+void main() {
+  late AppDatabase db;
+  late AppSettings settings;
+  late FakeMadeRunner runner;
+  late MadeRunner oldRunner;
+  late AiKeyStore oldStore;
+  final sent = <Map<String, dynamic>>[];
+
+  /// What the model answers, in order: text, a whole reply, or a response.
+  final answers = <Object>[];
+
+  setUp(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    db = AppDatabase(NativeDatabase.memory());
+    settings = AppSettings(db);
+    oldRunner = MadeRunner.instance;
+    oldStore = AiSetup.store;
+    MadeRunner.instance = runner = FakeMadeRunner();
+    AiSetup.store = MemoryAiKeyStore()..values['ai-key-openrouter'] = 'k';
+    sent.clear();
+    answers.clear();
+    AiSetup.newClient = () => MockClient((r) async {
+      sent.add(jsonDecode(r.body) as Map<String, dynamic>);
+      final a = answers.removeAt(0);
+      if (a is http.Response) return a;
+      return json(a is Map<String, dynamic> ? a : openAiOk('$a'));
+    });
+  });
+  tearDown(() async {
+    MadeRunner.instance = oldRunner;
+    AiSetup.store = oldStore;
+    AiSetup.newClient = http.Client.new;
+    MadeBuilds.instance.onDone = null;
+  });
+
+  Future<void> ready() async {
+    await settings.load();
+    await settings.setRaw(AiSettings.billing, 'api');
+    await settings.setRaw(AiSettings.model, 'openrouter');
+  }
+
+  Future<void> done(String uid) async {
+    for (var i = 0; i < 400 && (MadeBuilds.instance.job(uid)?.running ?? false); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  String asked(int i) => ((sent[i]['messages'] as List).last as Map)['content'].toString();
+
+  group('building', () {
+    setUp(ready);
+    tearDown(() => db.close());
+
+    test('a new app is there at once, then tried, repaired and saved', () async {
+      runner.problems.add(['x is not defined (line 7)']);
+      answers.addAll([
+        madeAnswer(needs: '["tasks"]'),
+        '<<<<<<< FIND\nconst goal = 5;\n=======\nconst goal = 6;\n>>>>>>> REPLACE',
+      ]);
+      final uid = await MadeBuilds.instance.create(db, settings, what: 'A gym log');
+      expect((await db.madeApp(uid))!.built, isFalse);
+      await done(uid);
+      final app = (await db.madeApp(uid))!;
+      expect((app.name, app.icon, app.version, app.needs), ('Gym log', 'sport', 1, 'tasks'));
+      expect(app.html, contains('goal = 6'));
+      expect(app.unasked.single.id, 'tasks'); // nothing is allowed until the owner says so
+      expect(runner.tried.length, 2);
+      expect(asked(0), contains('A gym log'));
+      expect(asked(1), contains('x is not defined (line 7)'));
+      expect(sent.first['max_tokens'], greaterThan(8000));
+    });
+
+    test('a change that keeps breaking the app leaves the old one', () async {
+      await addMade(db, html: '');
+      await db.saveMadePage('gym', html: madePage, needs: '', note: 'first');
+      runner.problems.addAll(List.filled(3, ['still broken']));
+      answers.addAll(List.filled(3, madeAnswer(page: '$madePage<!-- new -->')));
+      MadeBuilds.instance.change(db, settings, 'gym', 'Make it blue');
+      await done('gym');
+      expect(MadeBuilds.instance.job('gym')!.error, contains('still here'));
+      expect((await db.madeApp('gym'))!.html, madePage);
+      // Asking again starts over.
+      answers.add(madeAnswer(page: '$madePage<!-- new -->'));
+      MadeBuilds.instance.change(db, settings, 'gym', 'Make it blue');
+      await done('gym');
+      expect(MadeBuilds.instance.job('gym'), isNull);
+      expect((await db.madeApp('gym'))!.version, 2);
+    });
+
+    test('goes on when the answer was cut off, and asks again when it was no app', () async {
+      final whole = madeAnswer();
+      final cut = <String, dynamic>{
+        'choices': [
+          {
+            'message': {'role': 'assistant', 'content': whole.substring(0, 200)},
+            'finish_reason': 'length',
+          },
+        ],
+      };
+      answers.addAll(['I would love to!', cut, whole.substring(200)]);
+      final uid = await MadeBuilds.instance.create(db, settings, name: 'Lifting', what: 'A gym log');
+      await done(uid);
+      final app = (await db.madeApp(uid))!;
+      expect(app.html, madePage);
+      expect(app.name, 'Lifting'); // the owner's name wins
+      expect(sent.length, 3);
+    });
+
+    test('says why it failed, and stopping leaves the app as it was', () async {
+      answers.add(http.Response('{"error": {"message": "no credit"}}', 402));
+      final told = <String>[];
+      MadeBuilds.instance.onDone = (app, job) => told.add('${app.name} ${job.stage.name}');
+      final uid = await MadeBuilds.instance.create(db, settings, what: 'A gym log');
+      await done(uid);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(MadeBuilds.instance.job(uid)!.stage, MadeStage.failed);
+      expect(MadeBuilds.instance.job(uid)!.error, isNotEmpty);
+      expect(told, ['New app failed']);
+      answers.add(madeAnswer());
+      MadeBuilds.instance.retry(db, settings, (await db.madeApp(uid))!);
+      MadeBuilds.instance.stop(uid);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect((await db.madeApp(uid))!.built, isFalse);
+      expect(MadeBuilds.instance.job(uid), isNull);
+    });
+
+    test('which model builds', () async {
+      expect(madeModelChoice(settings), isNull);
+      await settings.setRaw(madeModelKey, 'anthropic/claude-sonnet-5.5');
+      expect(madeModelChoice(settings)!.modelId, 'anthropic/claude-sonnet-5.5');
+      await settings.setRaw(AiSettings.billing, AiSettings.claudeCode);
+      expect(madeModelChoice(settings)!.planAlias, 'sonnet');
+      await settings.setRaw(madeModelKey, 'opus');
+      expect(madeModelChoice(settings)!.planAlias, 'opus');
+      await settings.setRaw(AiSettings.billing, AiSettings.mastra);
+      expect(madeModelChoice(settings)!.planAlias, 'opus');
+    });
+
+    test('updates apps that are due, and no others', () async {
+      await addMade(db, uid: 'due');
+      await addMade(db, uid: 'never');
+      await addMade(db, uid: 'waiting', needs: 'money');
+      for (final uid in ['due', 'waiting']) {
+        await db.changeMadeApp(uid, const MadeAppsCompanion(refreshMinutes: Value(60)));
+      }
+      var now = DateTime(2026, 12, 10, 12);
+      final r = MadeRefresh(db, settings, clock: () => now);
+      await r.run();
+      await r.run();
+      expect(runner.refreshed, ['due']);
+      now = now.add(const Duration(minutes: 61));
+      await r.run();
+      expect(runner.refreshed, ['due', 'due']);
+    });
+
+    test('the assistant proposes, builds, changes, adds a record and takes each back', () async {
+      final tools = HubTools(db);
+      Future<Map<String, dynamic>> run(String name, Map<String, dynamic> a) async =>
+          jsonDecode(await tools.run(name, a)) as Map<String, dynamic>;
+      const offered = ['propose_app', 'propose_edit_app', 'propose_app_record'];
+      expect(tools.tools.map((t) => t.name), containsAll(offered));
+      expect(HubTools(db, blocked: {'apps'}).tools.map((t) => t.name).toSet().intersection(offered.toSet()), isEmpty);
+
+      expect((await run('propose_app', {'name': 'Gym log', 'what': 'Sets and weights'}))['proposed'], isTrue);
+      final build = tools.proposals.single;
+      expect((build.verb, build.label), ('Build', 'New app'));
+      answers.add(madeAnswer());
+      final undoBuild = await build.apply(db, settings: settings);
+      final uid = build.fields['uid'] as String;
+      expect((await run('propose_edit_app', {'app': 'gym log', 'change': 'Add a timer'}))['proposed'], isFalse);
+      await done(uid);
+
+      Future<Map<String, dynamic>> record(Map<String, Object?> values) =>
+          run('propose_app_record', {'app': 'Gym', 'list': 'sets', 'values': values});
+      expect((await record({'kg': 1}))['error'], contains('no entries'));
+      await db.setMadeValue(uid, 'sets/1', {'id': '1', 'createdAt': 1, 'name': 'Squat', 'kg': 60});
+      expect((((await run('get_apps', {}))['apps'] as List).single as Map)['lists'], {
+        'sets': {
+          'records': 1,
+          'example': {'name': 'Squat', 'kg': 60},
+        },
+      });
+      for (final bad in <Map<String, Object?>>[
+        {'kg': 60},
+        {'name': 'Bench', 'kg': 'sixty'},
+        {'name': 'Bench', 'kg': 60, 'reps': 5},
+      ]) {
+        expect((await record(bad))['proposed'], isFalse, reason: '$bad');
+      }
+      tools.proposals.clear();
+      expect((await record({'name': 'Bench', 'kg': 50}))['proposed'], isTrue);
+      final undo = await tools.proposals.single.apply(db, settings: settings);
+      expect(((await run('get_app_data', {'app': 'Gym log', 'list': 'sets'}))['records'] as List).length, 2);
+      await undo();
+      expect(await db.madeValues(uid), hasLength(1));
+
+      tools.proposals.clear();
+      await run('propose_edit_app', {'app': 'Gym log', 'change': 'Add a timer'});
+      answers.add(madeAnswer(page: '$madePage<!-- timer -->'));
+      final undoEdit = await tools.proposals.single.apply(db, settings: settings);
+      await done(uid);
+      expect((await db.madeApp(uid))!.html, contains('timer'));
+      await undoEdit();
+      expect((await db.madeApp(uid))!.html, madePage);
+      await undoBuild();
+      expect(await db.madeApp(uid), isNull);
+    });
+  });
+
+  testWidgets('make one, allow what it needs, fix it, save its card and delete it', (tester) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const needs = '["tasks", "web:api.x.com"]';
+    answers.addAll([madeAnswer(needs: needs), madeAnswer(needs: needs, page: '$madePage<!-- 2 -->')]);
+    await tester.runAsync(ready);
+    await tester.pumpWidget(HubApp(db: db, settings: settings));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    unawaited(newMadeApp(navigatorKey.currentContext!));
+    await settle(tester, 20);
+    await tester.enterText(find.byType(TextField).last, 'A gym log');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Build'));
+    await settle(tester, 40);
+
+    // What it wants, then the app.
+    expect(find.text('Gym log would like to use'), findsOneWidget);
+    expect(find.textContaining('could send what it reads'), findsOneWidget);
+    await tester.tap(find.widgetWithText(SwitchListTile, 'api.x.com'));
+    await tester.pump();
+    expect(find.textContaining('could send what it reads'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+    await settle(tester, 20);
+    expect(find.text('running Gym log v1'), findsOneWidget);
+    final app = (await tester.runAsync(() => db.watchMadeApps().first))!.single;
+    expect((app.granted, app.denied), ('tasks', 'web:api.x.com'));
+
+    // A problem offers a fix.
+    await tester.runAsync(() => runner.bridge!.handle('problem', 'x is not defined'));
+    await tester.pump();
+    await tester.tap(find.text('Fix it'));
+    await settle(tester, 40);
+    expect(find.text('running Gym log v2'), findsOneWidget);
+    expect(find.text('Fix it'), findsNothing);
+
+    // An app's suggestion is a card; saving it is the owner's tap.
+    final card = runner.bridge!.handle('propose', {
+      'type': 'task',
+      'fields': {'title': 'Buy shoes'},
+    });
+    await settle(tester, 20);
+    expect(find.text('From Gym log: task'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await settle(tester, 20);
+    expect(await tester.runAsync(() => card), {'value': true});
+    expect((await tester.runAsync(() => db.watchTodos().first))!.single.title, 'Buy shoes');
+
+    await tester.tap(find.byTooltip('More').last);
+    await settle(tester, 20);
+    await tester.tap(find.text('Delete'));
+    await settle(tester, 20);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await settle(tester, 30);
+    expect(await tester.runAsync(() => db.watchMadeApps().first), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+}

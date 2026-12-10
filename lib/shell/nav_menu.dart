@@ -6,11 +6,13 @@ import 'package:flutter/services.dart';
 import '../apps/ai/ai_chat_page.dart' show HomeChat;
 import '../apps/ai/chat_actions.dart';
 import '../apps/ai/chat_memory.dart';
+import '../apps/made/made_page.dart' show MadeAppsBuilder;
 import '../apps/spaces/my_spaces.dart';
 import '../core/astryx.dart';
 import '../core/db/database.dart';
 import '../core/diagnostics.dart';
 import '../core/ember_mascot.dart';
+import '../core/mini_app.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
@@ -457,8 +459,8 @@ class _SideMenuItems extends StatelessWidget {
     final s = context.settings;
     final ids = sideMenuIds(s);
     if (ids.isEmpty) return const SizedBox.shrink();
-    Widget list(List<Space> spaces) {
-      final byId = {for (final c in menuChoices(s, spaces)) c.id: c};
+    Widget list(List<Space> spaces, List<MiniApp> made) {
+      final byId = {for (final c in menuChoices(s, spaces, made: made)) c.id: c};
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -483,12 +485,16 @@ class _SideMenuItems extends StatelessWidget {
       );
     }
 
-    // Spaces only need reading when one of your own is in the menu.
-    if (!ids.any((id) => id.startsWith('space:'))) return list(const []);
-    return WatchBuilder<List<Space>>(
-      watch: context.db.watchSpaces,
-      builder: (context, snap) => list(snap.data ?? const []),
-    );
+    // Spaces and made apps only need reading when one of them is in the menu.
+    Widget withSpaces(List<MiniApp> made) => ids.any((id) => id.startsWith('space:'))
+        ? WatchBuilder<List<Space>>(
+            watch: context.db.watchSpaces,
+            builder: (context, snap) => list(snap.data ?? const [], made),
+          )
+        : list(const [], made);
+    return ids.any((id) => id.startsWith('made:'))
+        ? MadeAppsBuilder(builder: (context, made) => withSpaces(made))
+        : withSpaces(const []);
   }
 }
 

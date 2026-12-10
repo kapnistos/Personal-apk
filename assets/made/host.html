@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Everything a made app can reach goes through Ember. This policy is inherited by the app's frame: no network,
+     no remote scripts, styles, pictures or frames, and no forms. The frame is sandboxed, so it has no origin of
+     its own, cannot open windows and cannot navigate this page. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+iframe { border: 0; width: 100%; height: 100%; display: block; background: transparent; }
+</style>
+</head>
+<body>
+<script>
+(function () {
+  'use strict';
+  var frame = null;
+  function native(method, args) {
+    return window.flutter_inappwebview.callHandler('ember', method, args);
+  }
+  // Only the app's own frame is listened to; a frame inside it is not.
+  window.addEventListener('message', function (e) {
+    var m = e.data;
+    if (!frame || e.source !== frame.contentWindow || !m || m.ember !== 1) return;
+    var source = e.source;
+    native(String(m.method), m.args === undefined ? null : m.args).then(function (r) {
+      r = r || {};
+      source.postMessage({ ember: 1, id: m.id, error: r.error, value: r.value }, '*');
+    }, function () {
+      source.postMessage({ ember: 1, id: m.id, error: 'Ember could not do that.' }, '*');
+    });
+  });
+  // Ember calls these.
+  window.emberOpen = function (doc) {
+    if (frame) frame.remove();
+    frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('allow', '');
+    frame.srcdoc = doc;
+    document.body.appendChild(frame);
+  };
+  window.emberTell = function (event, value) {
+    if (frame && frame.contentWindow) frame.contentWindow.postMessage({ ember: 1, event: event, value: value }, '*');
+  };
+  function ready() { native('hostReady', null); }
+  if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) ready();
+  else window.addEventListener('flutterInAppWebViewPlatformReady', ready, { once: true });
+})();
+</script>
+</body>
+</html>
