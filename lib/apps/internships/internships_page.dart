@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -11,6 +13,8 @@ import '../../core/reminders.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+
+import 'package:hub/core/snack.dart';
 
 const internshipColor = Color(0xFF2F6F8F);
 
@@ -460,8 +464,9 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
                 final messenger = ScaffoldMessenger.of(context);
                 db.deleteApplication(a.id);
                 Navigator.pop(context);
-                messenger.showSnackBar(
+                messenger.showOnly(
                   SnackBar(
+                    persist: false,
                     content: Text('${a.company} deleted'),
                     action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreApplication(a)),
                   ),

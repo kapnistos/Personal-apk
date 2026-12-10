@@ -94,6 +94,7 @@ class AstryxNavItem extends StatelessWidget {
     this.selected = false,
     this.collapsed = false,
     this.trailing,
+    this.onLongPress,
   });
 
   final IconData icon;
@@ -104,6 +105,9 @@ class AstryxNavItem extends StatelessWidget {
   final bool selected;
   final bool collapsed;
   final String? trailing;
+
+  /// Optional; a chat row uses it for pin, rename, export and delete.
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +155,7 @@ class AstryxNavItem extends StatelessWidget {
               HapticFeedback.selectionClick();
               onTap();
             },
+            onLongPress: onLongPress,
             child: Container(
               height: 44,
               padding: const EdgeInsets.symmetric(horizontal: 12),

@@ -15,6 +15,8 @@ import '../../core/widgets.dart';
 import 'rain_chart.dart';
 import 'weather_service.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Wind speed in km/h, or mph for people who read temperatures in Fahrenheit.
 String formatSpeed(double kmh, TempUnit unit, {bool withUnit = true}) {
   final metric = unit == TempUnit.celsius;
@@ -871,13 +873,13 @@ Future<void> useMyLocation(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      messenger.showSnackBar(const SnackBar(content: Text('Location is turned off on this device.')));
+      messenger.showOnly(const SnackBar(persist: false, content: Text('Location is turned off on this device.')));
       return;
     }
     var perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
     if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-      messenger.showSnackBar(const SnackBar(content: Text('Ember needs location permission for this.')));
+      messenger.showOnly(const SnackBar(persist: false, content: Text('Ember needs location permission for this.')));
       return;
     }
     final pos = await Geolocator.getCurrentPosition(
@@ -895,8 +897,9 @@ Future<void> useMyLocation(BuildContext context) async {
       await settings.setRaw('weather.city', '${added.id}');
     }
   } catch (e) {
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: Text(
           e is TimeoutException
               ? 'Finding your location took too long. Try again outside.'

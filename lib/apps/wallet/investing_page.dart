@@ -14,6 +14,8 @@ import 'broker_section.dart';
 import 'performance_section.dart';
 import 'savings_page.dart' show confirmDelete;
 
+import 'package:hub/core/snack.dart';
+
 const holdingKinds = {
   'etf': ('ETF', Color(0xFF3A78C9)),
   'stock': ('Stock', Color(0xFF6650AE)),
@@ -98,8 +100,9 @@ class _InvestingTabState extends State<InvestingTab> {
     final n = await PriceService.refreshAll(context.db, context.settings.currency);
     if (!mounted) return;
     setState(() => _refreshing = false);
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: Text(n == 0 ? 'No prices updated. Check the tickers or your connection.' : 'Updated $n prices'),
       ),
     );

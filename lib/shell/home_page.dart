@@ -35,6 +35,8 @@ import 'me_page.dart';
 import 'search_page.dart';
 import 'shell.dart' show Shell, ShellTab, navBarLift;
 
+import 'package:hub/core/snack.dart';
+
 /// How tall the ask bar (and, while arranging, the Add and Done bar) at the bottom of Home is.
 const homeAskHeight = 52.0;
 
@@ -103,8 +105,9 @@ class _HomePageState extends State<HomePage> {
     final db = context.db;
     final id = await db.addTodo(q.title, due: q.due, remindAt: q.remindAt, repeat: q.repeat, important: q.important);
     if (q.remindAt != null) await Reminders.instance.ensurePermission();
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: Text('Added "${q.title}"${q.due == null ? '' : ', ${friendlyDay(q.due!).toLowerCase()}'}'),
         action: SnackBarAction(label: 'Undo', onPressed: () => db.deleteTodo(id)),
       ),

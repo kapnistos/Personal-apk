@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:hub/core/snack.dart';
 
 /// Hands work to Claude through the official Claude apps, so it runs on the
 /// user's own Claude plan. No API key is used anywhere.
@@ -37,8 +38,9 @@ class ClaudeBridge {
     final opened = await open(text);
     messenger
       ..removeCurrentSnackBar()
-      ..showSnackBar(
+      ..showOnly(
         SnackBar(
+          persist: false,
           content: Text(
             !opened
                 ? 'Could not open Claude. The prompt is on your clipboard.'
@@ -92,8 +94,9 @@ mixin ClaudeAnswerWatcher<T extends StatefulWidget> on State<T>, WidgetsBindingO
     WidgetsBinding.instance.removeObserver(this);
     ScaffoldMessenger.of(context)
       ..removeCurrentSnackBar()
-      ..showSnackBar(
+      ..showOnly(
         SnackBar(
+          persist: false,
           duration: const Duration(seconds: 12),
           content: Text(answerQuestion),
           action: SnackBarAction(label: 'Use', onPressed: () => onClaudeAnswer(answer)),

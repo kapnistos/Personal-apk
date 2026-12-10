@@ -380,8 +380,43 @@ class ChatMemory {
     for (final agent in [false, true]) {
       if (settings.raw(currentKey(agent)) == id) pending.add(setCurrent(agent, null));
     }
+    if (isPinned(id)) pending.add(setPinned(id, false));
     await Future.wait(pending);
     return c;
+  }
+
+  static const pinnedKey = 'ai.chats.pinned';
+
+  /// Chats pinned to the top, in the order they were pinned.
+  List<String> pinnedIds() => [...?settings.raw(pinnedKey)?.split(',').where((x) => x.isNotEmpty)];
+
+  bool isPinned(String id) => pinnedIds().contains(id);
+
+  Future<void> setPinned(String id, bool pinned) {
+    final ids = pinnedIds()..remove(id);
+    if (pinned) ids.insert(0, id);
+    return settings.setRaw(pinnedKey, ids.join(','));
+  }
+
+  /// [list], pinned chats first.
+  List<ChatSummary> listPinnedFirst({bool? agent}) {
+    final pins = pinnedIds();
+    final all = list(agent: agent);
+    return [for (final id in pins) ...all.where((c) => c.id == id), ...all.where((c) => !pins.contains(c.id))];
+  }
+
+  /// The conversation as plain text, for export.
+  String exportText(String id) {
+    final c = open(id);
+    if (c == null) return '';
+    final b = StringBuffer('${c.title.trim().isEmpty ? Conversation.autoTitle(c.turns) : c.title}\n\n');
+    for (final t in c.turns) {
+      if (t.role == 'note') continue;
+      b.writeln(t.role == 'user' ? 'You:' : 'Ember:');
+      b.writeln(t.text.trim());
+      b.writeln();
+    }
+    return b.toString().trim();
   }
 
   Future<void> restore(Conversation c) async {

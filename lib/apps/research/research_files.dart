@@ -5,13 +5,11 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:hub/core/snack.dart';
 
 /// Replaces characters that are invalid in Windows/POSIX file or folder names.
 String sanitizeResearchName(String raw, {String fallback = 'file'}) {
-  final cleaned = raw
-      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
+  final cleaned = raw.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_').replaceAll(RegExp(r'\s+'), ' ').trim();
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') return fallback;
   return cleaned.length > 80 ? cleaned.substring(0, 80).trim() : cleaned;
 }
@@ -121,7 +119,7 @@ Future<bool> openResearchFile(BuildContext context, String? relPath, {Directory?
   final messenger = ScaffoldMessenger.maybeOf(context);
   final file = await resolveResearchFile(relPath, baseDir: baseDir);
   if (file == null) {
-    messenger?.showSnackBar(const SnackBar(content: Text('File not found on this device')));
+    messenger?.showOnly(const SnackBar(persist: false, content: Text('File not found on this device')));
     return false;
   }
   try {
@@ -134,7 +132,7 @@ Future<bool> openResearchFile(BuildContext context, String? relPath, {Directory?
       return true;
     } catch (_) {}
   }
-  messenger?.showSnackBar(const SnackBar(content: Text('No app available to open this file')));
+  messenger?.showOnly(const SnackBar(persist: false, content: Text('No app available to open this file')));
   return false;
 }
 

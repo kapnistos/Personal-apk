@@ -1,6 +1,8 @@
 import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter/material.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -12,6 +14,8 @@ import '../../core/widgets.dart';
 import '../claude/claude_bridge.dart';
 import 'account_setup.dart';
 import 'mail_service.dart';
+
+import 'package:hub/core/snack.dart';
 
 export 'account_setup.dart' show MailAccountsPage, openAccountSetup;
 
@@ -422,7 +426,8 @@ class _ComposeState extends State<_Compose> {
         .map((s) => MailAddress(null, s.trim()))
         .toList();
     if (recipients.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add at least one recipient.')));
+      ScaffoldMessenger.of(context)
+          .showOnly(const SnackBar(persist: false, content: Text('Add at least one recipient.')));
       return;
     }
     setState(() => _sending = true);
@@ -443,10 +448,10 @@ class _ComposeState extends State<_Compose> {
     try {
       await MailService.instance.send(_from, builder.buildMimeMessage());
       navigator.pop();
-      messenger.showSnackBar(const SnackBar(content: Text('Sent')));
+      messenger.showOnly(const SnackBar(persist: false, content: Text('Sent')));
     } catch (e) {
       if (mounted) setState(() => _sending = false);
-      messenger.showSnackBar(SnackBar(content: Text('Not sent: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Not sent: $e')));
     }
   }
 

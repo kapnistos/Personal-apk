@@ -14,6 +14,8 @@ import '../../core/widgets.dart';
 import 'insights.dart';
 import 'savings_page.dart' show GoalTrackLine, goalColors;
 
+import 'package:hub/core/snack.dart';
+
 /// Icons a purchase goal can wear, by the key stored on the goal.
 const purchaseIcons = <String, IconData>{
   'bag': Icons.shopping_bag_outlined,
@@ -427,8 +429,9 @@ Future<void> markBought(BuildContext context, SavingsGoal goal) async {
   await db.setGoalBought(goal.id, true);
   messenger
     ?..removeCurrentSnackBar()
-    ..showSnackBar(
+    ..showOnly(
       SnackBar(
+        persist: false,
         content: Text('${goal.name} moved to Bought'),
         action: SnackBarAction(label: 'Undo', onPressed: () => db.setGoalBought(goal.id, false)),
       ),
@@ -443,8 +446,9 @@ Future<void> deletePurchaseGoal(BuildContext context, SavingsGoal goal) async {
   await db.deleteGoal(goal.id);
   messenger
     ?..removeCurrentSnackBar()
-    ..showSnackBar(
+    ..showOnly(
       SnackBar(
+        persist: false,
         content: Text('${goal.name} deleted'),
         action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreGoal(goal, moves)),
       ),
@@ -668,8 +672,9 @@ class _GoalSheet extends StatelessWidget {
                   await db.deleteMove(m.id);
                   messenger
                     ?..removeCurrentSnackBar()
-                    ..showSnackBar(
+                    ..showOnly(
                       SnackBar(
+                        persist: false,
                         content: const Text('Removed from history'),
                         action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreMove(m)),
                       ),

@@ -14,6 +14,8 @@ import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// What the device calls its biometrics, as it reads mid-sentence.
 String biometricsName() {
   if (kIsWeb) return 'biometrics';
@@ -270,8 +272,11 @@ class DiagnosticsPage extends StatelessWidget {
                             TextButton(
                               onPressed: () {
                                 Clipboard.setData(ClipboardData(text: d.errors.map((e) => e.report).join('\n\n')));
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Copied. Paste it into a chat to get it fixed.')),
+                                ScaffoldMessenger.of(context).showOnly(
+                                  const SnackBar(
+                                    persist: false,
+                                    content: Text('Copied. Paste it into a chat to get it fixed.'),
+                                  ),
                                 );
                               },
                               child: const Text('Copy all'),

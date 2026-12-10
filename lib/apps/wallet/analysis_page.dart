@@ -18,6 +18,8 @@ import 'insights.dart' show WalletSection, paceAmber;
 import 'transactions_page.dart';
 import 'wallet_model.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Transfer-adjusted cash flow, category breakdown, month-over-month comparison,
 /// category budgets (with 80%/100% alerts), cash-flow forecast, detected transfers,
 /// and categorization rules editor.
@@ -66,12 +68,8 @@ class _AnalysisPageState extends State<AnalysisPage> {
           final allEntries = entrySnap.data ?? const <Entry>[];
           final transfers = detectTransfers(allEntries);
 
-          final thisEntries = allEntries
-              .where((e) => !e.date.isBefore(_month) && e.date.isBefore(nextMonth))
-              .toList();
-          final prevEntries = allEntries
-              .where((e) => !e.date.isBefore(prevMonth) && e.date.isBefore(_month))
-              .toList();
+          final thisEntries = allEntries.where((e) => !e.date.isBefore(_month) && e.date.isBefore(nextMonth)).toList();
+          final prevEntries = allEntries.where((e) => !e.date.isBefore(prevMonth) && e.date.isBefore(_month)).toList();
 
           final cur = _AdjustedSummary.from(thisEntries, transfers.matchedIds);
           final prev = _AdjustedSummary.from(prevEntries, transfers.matchedIds);
@@ -128,7 +126,12 @@ class _AnalysisPageState extends State<AnalysisPage> {
                               ),
                               const SizedBox(height: 16),
                               ContentWidth(
-                                child: _MonthComparisonCard(cur: cur, prev: prev, prevMonth: prevMonth, currency: currency),
+                                child: _MonthComparisonCard(
+                                  cur: cur,
+                                  prev: prev,
+                                  prevMonth: prevMonth,
+                                  currency: currency,
+                                ),
                               ),
                               const SizedBox(height: 16),
                               ContentWidth(
@@ -312,7 +315,7 @@ class _AnalysisPageState extends State<AnalysisPage> {
         pair.incoming.copyWith(kind: EntryKind.transfer, category: 'Transfer', categoryLocked: true),
       );
     });
-    messenger.showSnackBar(const SnackBar(content: Text('Marked both entries as Transfer')));
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Marked both entries as Transfer')));
   }
 
   Future<void> _deleteRule(BuildContext context, CategoryRule rule) async {
@@ -442,12 +445,7 @@ class _NetCashFlowCard extends StatelessWidget {
 }
 
 class _MonthComparisonCard extends StatelessWidget {
-  const _MonthComparisonCard({
-    required this.cur,
-    required this.prev,
-    required this.prevMonth,
-    required this.currency,
-  });
+  const _MonthComparisonCard({required this.cur, required this.prev, required this.prevMonth, required this.currency});
 
   final _AdjustedSummary cur;
   final _AdjustedSummary prev;
@@ -538,9 +536,9 @@ class _CategoryBarsCard extends StatelessWidget {
                   for (final entry in sorted)
                     InkWell(
                       borderRadius: BorderRadius.circular(8),
-                      onTap: () => Navigator.of(
-                        context,
-                      ).push(MaterialPageRoute(builder: (_) => TransactionsPage(initialCategory: entry.key))),
+                      onTap: () =>
+                          Navigator.of(context)
+                              .push(MaterialPageRoute(builder: (_) => TransactionsPage(initialCategory: entry.key))),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 7),
                         child: Column(
@@ -609,7 +607,11 @@ class _CategoryBudgetsCard extends StatelessWidget {
 
     return WalletSection(
       title: 'Category budgets',
-      trailing: TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add_rounded, size: 18), label: const Text('Add')),
+      trailing: TextButton.icon(
+        onPressed: onAdd,
+        icon: const Icon(Icons.add_rounded, size: 18),
+        label: const Text('Add'),
+      ),
       child: keys.isEmpty
           ? Padding(
               padding: const EdgeInsets.all(16),
@@ -649,7 +651,9 @@ class _CategoryBudgetsCard extends StatelessWidget {
                                 children: [
                                   Icon(categoryInfo(cat).icon, size: 18, color: categoryInfo(cat).color),
                                   const SizedBox(width: 8),
-                                  Expanded(child: Text(cat, style: const TextStyle(fontWeight: FontWeight.w500))),
+                                  Expanded(
+                                    child: Text(cat, style: const TextStyle(fontWeight: FontWeight.w500)),
+                                  ),
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                     decoration: BoxDecoration(
@@ -810,12 +814,7 @@ class _TransfersCard extends StatelessWidget {
 }
 
 class _CategoryRulesCard extends StatelessWidget {
-  const _CategoryRulesCard({
-    required this.rules,
-    required this.onAdd,
-    required this.onEdit,
-    required this.onDelete,
-  });
+  const _CategoryRulesCard({required this.rules, required this.onAdd, required this.onEdit, required this.onDelete});
 
   final List<CategoryRule> rules;
   final VoidCallback onAdd;
@@ -827,7 +826,11 @@ class _CategoryRulesCard extends StatelessWidget {
     final p = Palette.of(context);
     return WalletSection(
       title: 'Categorization rules',
-      trailing: TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add_rounded, size: 18), label: const Text('Add')),
+      trailing: TextButton.icon(
+        onPressed: onAdd,
+        icon: const Icon(Icons.add_rounded, size: 18),
+        label: const Text('Add'),
+      ),
       child: rules.isEmpty
           ? Padding(
               padding: const EdgeInsets.all(16),
@@ -876,8 +879,7 @@ class _RuleEditorSheet extends StatefulWidget {
 class _RuleEditorSheetState extends State<_RuleEditorSheet> {
   late final _pattern = TextEditingController(text: widget.rule?.pattern ?? '');
   late String _field = widget.rule?.field ?? 'any';
-  late EntryKind _kind =
-      EntryKind.values.where((k) => k.name == widget.rule?.kind).firstOrNull ?? EntryKind.expense;
+  late EntryKind _kind = EntryKind.values.where((k) => k.name == widget.rule?.kind).firstOrNull ?? EntryKind.expense;
   late String _category = widget.rule?.category ?? categoriesByKind[_kind]!.first.name;
   late final _priority = TextEditingController(text: '${widget.rule?.priority ?? 10}');
 

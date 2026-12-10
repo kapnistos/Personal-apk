@@ -13,6 +13,8 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
 
+import 'package:hub/core/snack.dart';
+
 final _dayFormat = DateFormat('d MMM y');
 
 /// Shared expenses: what each person owes you or you owe them, and the splits behind it.
@@ -515,7 +517,9 @@ Future<void> _settleUp(BuildContext context, String personId, String name, int b
       ),
     );
   }
-  messenger.showSnackBar(SnackBar(content: Text(balance > 0 ? 'Payment from $name saved' : 'Payment to $name saved')));
+  messenger.showOnly(
+    SnackBar(persist: false, content: Text(balance > 0 ? 'Payment from $name saved' : 'Payment to $name saved')),
+  );
 }
 
 class _SettleSheet extends StatefulWidget {
@@ -760,8 +764,9 @@ class _SplitSheetState extends State<SplitSheet> {
     final messenger = ScaffoldMessenger.of(context);
     await _store.update((b) => b.removeRecord(e.id));
     if (mounted) Navigator.pop(context);
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: const Text('Split removed'),
         action: SnackBarAction(label: 'Undo', onPressed: () => _store.update((b) => b.putRecord(e))),
       ),

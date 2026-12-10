@@ -174,7 +174,11 @@ export function emberTools(
       case 'income':
         return `${action.type === 'income' ? 'Income' : 'Expense'} ${m(Number(action.amount) * 100)} · ${action.category}`;
       case 'task':
-        return `Task “${action.title}”${action.due ? ` · due ${action.due}` : ''}`;
+        return `Task “${action.title}”${action.due ? ` · due ${action.due}` : ''}${action.remind ? ` · reminds ${action.remind}` : ''}`;
+      case 'alarm':
+        return `Alarm ${action.time}${action.label ? ` “${action.label}”` : ''}${action.days ? ` · ${action.days}` : ''}`;
+      case 'timer':
+        return `Timer ${action.minutes ?? 0} min${action.seconds ? ` ${action.seconds} s` : ''}${action.label ? ` “${action.label}”` : ''}`;
       case 'event':
         return `Event “${action.title}” · ${action.start}`;
       default:
@@ -804,10 +808,13 @@ export function emberTools(
 
     propose_task: createTool({
       id: 'propose-task',
-      description: 'Proposes a new to-do item.',
+      description:
+        'Proposes a new to-do item. Give remind to get a notification on the phone at that moment: this is how ' +
+        '"remind me at 5 to call mum" or "remind me tomorrow morning" is done.',
       inputSchema: z.object({
         title: z.string(),
         due: d.optional(),
+        remind: z.string().optional().describe('yyyy-mm-ddTHH:MM, local time, when the phone should notify.'),
         important: z.boolean().optional(),
         details: z.string().optional(),
       }),
@@ -816,6 +823,7 @@ export function emberTools(
           type: 'task',
           title: args.title,
           ...(args.due ? { due: args.due } : {}),
+          ...(args.remind ? { remind: args.remind } : {}),
           ...(args.important != null ? { important: args.important } : {}),
           ...(args.details ? { details: args.details } : {}),
         }),
@@ -864,6 +872,47 @@ export function emberTools(
         if (!taskExists(args.id)) return notFound('task');
         return propose({ type: 'delete_task', id: args.id, ...(args.title ? { title: args.title } : {}) });
       },
+    }),
+
+    propose_timer: createTool({
+      id: 'propose-timer',
+      description:
+        'Proposes a countdown timer on the phone that rings like an alarm. Use it for "remind me in 2 minutes", ' +
+        '"timer 10 minutes" or "focus 25": anything counted from now, up to a few hours.',
+      inputSchema: z.object({
+        minutes: z.number().int().min(0).optional(),
+        seconds: z.number().int().min(0).optional(),
+        label: z.string().optional().describe('Shown when it rings, such as "Check the weather".'),
+      }),
+      execute: async (args) => {
+        if (!args.minutes && !args.seconds) return { proposed: false, error: 'Give minutes or seconds.' };
+        return propose({
+          type: 'timer',
+          ...(args.minutes ? { minutes: args.minutes } : {}),
+          ...(args.seconds ? { seconds: args.seconds } : {}),
+          ...(args.label ? { label: args.label } : {}),
+        });
+      },
+    }),
+
+    propose_alarm: createTool({
+      id: 'propose-alarm',
+      description: 'Proposes an alarm on the phone ("wake me at 7", "alarm every weekday at 6:30").',
+      inputSchema: z.object({
+        time: z.string().describe('24-hour HH:MM.'),
+        label: z.string().optional(),
+        days: z
+          .string()
+          .optional()
+          .describe('Leave out for once; or "weekdays", "weekends", "daily", or day names like "mon wed fri".'),
+      }),
+      execute: async (args) =>
+        propose({
+          type: 'alarm',
+          time: args.time,
+          ...(args.label ? { label: args.label } : {}),
+          ...(args.days ? { days: args.days } : {}),
+        }),
     }),
 
     propose_event: createTool({

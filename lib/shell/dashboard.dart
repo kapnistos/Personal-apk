@@ -34,6 +34,8 @@ import '../core/widgets.dart';
 import 'home_page.dart';
 import 'shortcuts.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// How big a widget is: s takes half a phone row, m and l the whole row
 /// (on wide screens m is half and s a third).
 const dashSizes = ['s', 'm', 'l'];
@@ -418,8 +420,9 @@ class DashboardState extends State<Dashboard> {
     // Floats above Home's bottom bar, so Add and Done stay reachable while it shows.
     ScaffoldMessenger.of(context)
       ..removeCurrentSnackBar()
-      ..showSnackBar(
+      ..showOnly(
         SnackBar(
+          persist: false,
           behavior: SnackBarBehavior.floating,
           content: Text('${kindOf(item.type).title} removed'),
           action: SnackBarAction(label: 'Undo', onPressed: undo),

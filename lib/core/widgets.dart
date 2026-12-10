@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'settings.dart';
 import 'theme.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Caps content width so pages read well on a wide Windows window.
 class ContentWidth extends StatelessWidget {
   const ContentWidth({super.key, required this.child, this.maxWidth = 720});
@@ -193,8 +195,9 @@ class BigAmount extends StatelessWidget {
 void showUndo(BuildContext context, String message, VoidCallback onUndo) {
   ScaffoldMessenger.of(context)
     ..removeCurrentSnackBar()
-    ..showSnackBar(
+    ..showOnly(
       SnackBar(
+        persist: false,
         content: Text(message),
         action: SnackBarAction(label: 'Undo', onPressed: onUndo),
       ),

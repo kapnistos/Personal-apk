@@ -19,6 +19,7 @@ import '../core/glass.dart';
 import '../core/theme.dart';
 import 'apps_page.dart';
 import 'customize.dart';
+import 'menu_layout.dart';
 import 'nav_menu.dart';
 import 'search_page.dart';
 
@@ -255,6 +256,9 @@ class _ShellState extends State<Shell> {
     if (s == null || s == _settings) return;
     _settings?.removeListener(_settingsChanged);
     _settings = s..addListener(_settingsChanged);
+    // The side menu starts as a copy of the bar, then lives on its own: saved once, so changing the bar
+    // later never changes the menu.
+    if (s.raw(sideMenuKey) == null) s.setRaw(sideMenuKey, sideMenuIds(s).join(','), quiet: true);
     _order = [ShellTab.home, ...shownTabs(s)];
     _tab = startTab(s);
     _visited.add(_tab);
