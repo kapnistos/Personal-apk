@@ -15,6 +15,8 @@ import '../../core/finance/forecast.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/finance/splits_store.dart';
 import '../../core/format.dart';
+import '../../core/live_column.dart';
+import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
@@ -56,8 +58,12 @@ class WalletPage extends StatefulWidget {
 }
 
 class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(length: 4, vsync: this, initialIndex: widget.initialTab)
-    ..addListener(() => setState(() {}));
+  late final _tabs = TabController(
+    length: 4,
+    vsync: this,
+    initialIndex: widget.initialTab,
+    animationDuration: Motion.reduced(context) ? Duration.zero : Motion.move,
+  )..addListener(() => setState(() {}));
 
   @override
   void dispose() {
@@ -218,12 +224,7 @@ class _PressState extends State<_Press> {
       onTapUp: (_) => _set(false),
       onTapCancel: () => _set(false),
       onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _down ? 0.95 : 1,
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOut,
-        child: widget.child,
-      ),
+      child: AnimatedScale(scale: _down ? 0.95 : 1, duration: Motion.press, curve: Motion.out, child: widget.child),
     );
   }
 }
@@ -291,7 +292,8 @@ class _PillTabs extends StatelessWidget {
                   child: _Press(
                     onTap: () => controller.animateTo(i),
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
+                      duration: Motion.press,
+                      curve: Motion.out,
                       constraints: const BoxConstraints(minHeight: 44),
                       decoration: BoxDecoration(
                         border: Border(
@@ -578,6 +580,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                     final list = byDay[d]!;
                     final dayTotal = list.fold<int>(0, (s, e) => s + e.kind.sign * e.amountCents);
                     return ContentWidth(
+                      key: ValueKey(d),
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(16, 6, 16, i == days.length - 1 ? 40 : 6),
                         child: Column(
@@ -604,15 +607,20 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                               color: p.surface,
                               borderRadius: BorderRadius.circular(14),
                               clipBehavior: Clip.antiAlias,
-                              child: Column(
+                              child: LiveColumn(
                                 children: [
-                                  for (var j = 0; j < list.length; j++) ...[
-                                    if (j > 0) const Divider(indent: 68),
-                                    _SwipeToDelete(
-                                      entry: list[j],
-                                      child: EntryTile(entry: list[j], currency: currency),
+                                  for (final (j, e) in list.indexed)
+                                    Column(
+                                      key: ValueKey(e.id),
+                                      children: [
+                                        if (j > 0) const Divider(indent: 68),
+                                        _SwipeToDelete(
+                                          key: const ValueKey('entry'),
+                                          entry: e,
+                                          child: EntryTile(entry: e, currency: currency),
+                                        ),
+                                      ],
                                     ),
-                                  ],
                                 ],
                               ),
                             ),
@@ -1462,7 +1470,7 @@ class EntryTile extends StatelessWidget {
 
 /// Swipe an entry left to delete it, with a moment to undo.
 class _SwipeToDelete extends StatelessWidget {
-  const _SwipeToDelete({required this.entry, required this.child});
+  const _SwipeToDelete({super.key, required this.entry, required this.child});
   final Entry entry;
   final Widget child;
 

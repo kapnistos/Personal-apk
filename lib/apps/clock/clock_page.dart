@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/live_column.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
@@ -59,8 +61,8 @@ class _ClockPageState extends State<ClockPage> {
               onChanged: (v) => setState(() => _view = v),
             ),
             Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
+              child: SwapFade(
+                scale: 1,
                 child: switch (_view) {
                   ClockView.alarms => const _AlarmsView(key: ValueKey('alarms')),
                   ClockView.timer => const _TimerView(key: ValueKey('timer')),
@@ -120,7 +122,16 @@ class _AlarmsView extends StatelessWidget {
                 style: TextStyle(color: p.muted, fontSize: 14.5),
               ),
             ),
-            for (final a in alarms) ...[_AlarmTile(alarm: a, all: alarms, now: now), const SizedBox(height: 10)],
+            LiveColumn(
+              children: [
+                for (final a in alarms)
+                  Padding(
+                    key: ValueKey(a.id),
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _AlarmTile(alarm: a, all: alarms, now: now),
+                  ),
+              ],
+            ),
           ],
         );
       },
@@ -364,7 +375,8 @@ class _DayDot extends StatelessWidget {
               onTap();
             },
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
+              duration: Motion.press,
+              curve: Motion.out,
               width: 40,
               height: 40,
               alignment: Alignment.center,

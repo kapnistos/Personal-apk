@@ -51,6 +51,31 @@ class _PressState extends State<Press> {
   }
 }
 
+/// Shows a tick as soon as it is asked for, before the saved item comes back. The builder gets what to show and what to
+/// call when the owner ticks it.
+class Ticked extends StatefulWidget {
+  const Ticked({super.key, required this.value, required this.builder});
+  final bool value;
+  final Widget Function(BuildContext context, bool shown, VoidCallback ask) builder;
+
+  @override
+  State<Ticked> createState() => _TickedState();
+}
+
+class _TickedState extends State<Ticked> {
+  bool? _asked;
+
+  @override
+  void didUpdateWidget(Ticked old) {
+    super.didUpdateWidget(old);
+    _asked = null;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _asked ?? widget.value, () => setState(() => _asked = !widget.value));
+}
+
 /// A 44 px round icon button on the raised surface, as in the page headers.
 class RoundButton extends StatelessWidget {
   const RoundButton({super.key, required this.icon, required this.onPressed, this.tooltip, this.filled = false});

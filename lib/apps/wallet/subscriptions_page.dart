@@ -8,6 +8,7 @@ import '../../core/db/database.dart';
 import '../../core/finance/forecast.dart' show DetectedRecurring, RecurringCadenceX;
 import '../../core/finance/subscription_insights.dart';
 import '../../core/format.dart';
+import '../../core/live_column.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
@@ -303,18 +304,23 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
           ContentWidth(
             child: GroupSection(
               title: 'All items',
-              child: Column(
+              child: LiveColumn(
                 children: [
-                  for (var i = 0; i < subs.length; i++) ...[
-                    if (i > 0) Divider(height: 1, thickness: 0.6, indent: 68, color: p.line),
-                    _ItemTile(
-                      sub: subs[i],
-                      change: _changes[subs[i].id],
-                      trialEnd: ins.trialEnds[subs[i].id],
-                      today: _today,
-                      currency: currency,
+                  for (final (i, s) in subs.indexed)
+                    Column(
+                      key: ValueKey(s.id),
+                      children: [
+                        if (i > 0) Divider(height: 1, thickness: 0.6, indent: 68, color: p.line),
+                        _ItemTile(
+                          key: const ValueKey('item'),
+                          sub: s,
+                          change: _changes[s.id],
+                          trialEnd: ins.trialEnds[s.id],
+                          today: _today,
+                          currency: currency,
+                        ),
+                      ],
                     ),
-                  ],
                 ],
               ),
             ),
@@ -607,6 +613,7 @@ class _InfoRow extends StatelessWidget {
 /// One row of the full list.
 class _ItemTile extends StatelessWidget {
   const _ItemTile({
+    super.key,
     required this.sub,
     required this.change,
     required this.trialEnd,

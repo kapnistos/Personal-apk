@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
@@ -283,7 +284,19 @@ class _NotesPageState extends State<NotesPage> {
                         : SliverToBoxAdapter(
                             child: ContentWidth(
                               maxWidth: 960,
-                              child: _Masonry(columns: cols, notes: list),
+                              child: Masonry(
+                                columns: cols,
+                                gap: 10,
+                                // Results change with every letter.
+                                still: _query.isNotEmpty,
+                                children: [
+                                  for (final n in list)
+                                    RepaintBoundary(
+                                      key: ValueKey(n.id),
+                                      child: NoteCard(note: n),
+                                    ),
+                                ],
+                              ),
                             ),
                           );
                     Widget label(Widget child) => SliverToBoxAdapter(child: ContentWidth(maxWidth: 960, child: child));
@@ -340,51 +353,6 @@ class _GroupLabel extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// Cards in columns of different heights, filled left to right by shortest column.
-class _Masonry extends StatelessWidget {
-  const _Masonry({required this.columns, required this.notes});
-  final int columns;
-  final List<Note> notes;
-
-  static double _estimate(Note n) {
-    final lines = n.body.trim().isEmpty ? 0 : n.body.trim().split('\n').length.clamp(1, 8);
-    return 70.0 + lines * 20;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cols = List.generate(columns, (_) => <Note>[]);
-    final heights = List.filled(columns, 0.0);
-    for (final n in notes) {
-      var i = 0;
-      for (var c = 1; c < columns; c++) {
-        if (heights[c] < heights[i]) i = c;
-      }
-      cols[i].add(n);
-      heights[i] += _estimate(n);
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var c = 0; c < columns; c++) ...[
-          if (c > 0) const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              children: [
-                for (final n in cols[c])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: NoteCard(note: n),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
 }
 
 class NoteCard extends StatelessWidget {

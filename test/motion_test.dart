@@ -286,6 +286,69 @@ void main() {
     });
   });
 
+  testWidgets('the last row swiped away takes its group along', (t) async {
+    var groups = {
+      'Today': ['a'],
+      'Later': ['b'],
+    };
+    late StateSetter set;
+    await t.pumpWidget(
+      app(
+        Scaffold(
+          body: StatefulBuilder(
+            builder: (context, s) {
+              set = s;
+              return LiveColumn(
+                children: [
+                  for (final MapEntry(:key, :value) in groups.entries)
+                    Column(
+                      key: ValueKey(key),
+                      children: [
+                        Text(key),
+                        GroupCard(
+                          live: true,
+                          children: [
+                            for (final id in value)
+                              Dismissible(
+                                key: ValueKey(id),
+                                onDismissed: (_) => set(() => groups = {...groups}..remove(key)),
+                                child: SizedBox(height: 50, width: double.infinity, child: Text(id)),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await t.drag(find.text('a'), const Offset(600, 0));
+    await t.pumpAndSettle();
+    expect(find.text('Today'), findsNothing);
+    expect(t.getTopLeft(find.text('Later')).dy, 0);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a tick shows before it is saved, and goes by what is saved after that', (t) async {
+    Widget tick(bool saved) => app(
+      Ticked(
+        value: saved,
+        builder: (_, shown, ask) => GestureDetector(onTap: ask, child: Text(shown ? 'done' : 'open')),
+      ),
+    );
+    await t.pumpWidget(tick(false));
+    await t.tap(find.text('open'));
+    await t.pump();
+    expect(find.text('done'), findsOneWidget);
+    await t.pumpWidget(tick(true));
+    expect(find.text('done'), findsOneWidget);
+    await t.pumpWidget(tick(false));
+    expect(find.text('open'), findsOneWidget);
+  });
+
   testWidgets('a mark that is sent elsewhere halfway keeps its place', (t) async {
     var at = 0.0;
     Widget mark(double to) => app(
