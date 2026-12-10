@@ -90,7 +90,12 @@ void main() {
             await settle(600);
 
             // Profile and settings apply at once.
+            // The mascot opens Ember's page; All settings is under its last tab.
             await tap(find.descendant(of: find.byType(AiChatPage), matching: find.byType(CircleAvatar)).first);
+            await settle(800);
+            await tap(find.byTooltip('More settings'));
+            await settle();
+            await tap(find.text('All settings'));
             await settle(800);
             expect(find.text('Appearance'), findsOneWidget);
             await tap(find.byTooltip('Plum'));
@@ -107,6 +112,8 @@ void main() {
             await tap(find.text('Greeting'));
             await settle();
             await tester.pageBack();
+            await settle(800);
+            await tap(find.byTooltip('Close'));
             await settle(800);
             expect(find.textContaining('Good '), findsNothing);
             expect(Palette.of(tester.element(find.byType(NavigationBar))).accent, pink);

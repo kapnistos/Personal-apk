@@ -60,12 +60,7 @@ class AstryxNavSection extends StatelessWidget {
               title.toUpperCase(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.7,
-                color: p.muted,
-              ),
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.7, color: p.muted),
             ),
           ),
           if (actionLabel != null && onAction != null)
@@ -116,9 +111,7 @@ class AstryxNavItem extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final selectedFill = dark ? const Color(0xFF23272D) : const Color(0xFFE8EAEE);
     final activeIcon = selected ? (selectedIcon ?? icon) : icon;
-    final resolvedIconColor = selected
-        ? (iconColor ?? p.ink)
-        : (iconColor ?? p.muted);
+    final resolvedIconColor = selected ? (iconColor ?? p.ink) : (iconColor ?? p.muted);
 
     if (collapsed) {
       return Padding(
@@ -151,9 +144,9 @@ class AstryxNavItem extends StatelessWidget {
       child: Press(
         child: Material(
           color: selected ? selectedFill : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(999),
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(999),
             onTap: () {
               HapticFeedback.selectionClick();
               onTap();
@@ -194,13 +187,7 @@ class AstryxNavItem extends StatelessWidget {
 
 /// Compact Astryx-style status badge (border + dot + quiet label), used for sync status in the nav footer.
 class AstryxStatusPill extends StatelessWidget {
-  const AstryxStatusPill({
-    super.key,
-    required this.label,
-    required this.dotColor,
-    this.onTap,
-    this.collapsed = false,
-  });
+  const AstryxStatusPill({super.key, required this.label, required this.dotColor, this.onTap, this.collapsed = false});
 
   final String label;
   final Color dotColor;
