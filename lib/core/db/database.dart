@@ -934,6 +934,9 @@ class AppDatabase extends _$AppDatabase {
             ..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)]))
           .watch();
 
+  Stream<List<Entry>> watchAllEntries() =>
+      (select(entries)..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)])).watch();
+
   Future<List<Entry>> entriesFrom(DateTime from) =>
       (select(entries)..where((e) => e.date.isBiggerOrEqualValue(from))).get();
 

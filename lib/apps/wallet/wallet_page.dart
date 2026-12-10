@@ -15,7 +15,6 @@ import '../../core/finance/forecast.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/finance/splits_store.dart';
 import '../../core/format.dart';
-import '../../core/live_column.dart';
 import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
@@ -120,7 +119,8 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
         actions: [
           IconButton(
             tooltip: hidden ? 'Show amounts' : 'Hide amounts',
-            style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(48, 48)),
+            style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
+            iconSize: 20,
             icon: Icon(
               hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
               color: hidden ? p.accent : p.ink,
@@ -130,11 +130,11 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               context.settings.setHideAmounts(!hidden);
             },
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           PopupMenuButton<String>(
             tooltip: 'More',
-            style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(48, 48)),
-            icon: Icon(Icons.more_horiz_rounded, color: p.ink),
+            style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
+            icon: Icon(Icons.more_horiz_rounded, size: 20, color: p.ink),
             onSelected: (v) {
               if (v == 'transactions') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage()));
@@ -183,7 +183,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
           const SizedBox(width: 12),
         ],
         bottom: PreferredSize(
-          preferredSize: Size.fromHeight(MediaQuery.textScalerOf(context).scale(16) + 44),
+          preferredSize: Size.fromHeight(MediaQuery.textScalerOf(context).scale(16) + 36),
           child: _PillTabs(controller: _tabs, labels: const ['Spending', 'Savings', 'Investing', 'Goals']),
         ),
       ),
@@ -231,10 +231,11 @@ class _PressState extends State<_Press> {
 
 /// A round, flat button on the raised surface: back, menu, previous and next month.
 class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.icon, required this.tooltip, this.onTap});
+  const _RoundButton({required this.icon, required this.tooltip, this.onTap, this.size = 48});
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -249,14 +250,14 @@ class _RoundButton extends StatelessWidget {
         child: _Press(
           onTap: onTap,
           child: Container(
-            width: 48,
-            height: 48,
+            width: size,
+            height: size,
             decoration: BoxDecoration(
               color: p.surface,
               shape: BoxShape.circle,
               border: Border.all(color: p.line),
             ),
-            child: Icon(icon, size: 22, color: onTap == null ? p.muted.withValues(alpha: 0.5) : p.ink),
+            child: Icon(icon, size: size * 0.46, color: onTap == null ? p.muted.withValues(alpha: 0.5) : p.ink),
           ),
         ),
       ),
@@ -264,7 +265,7 @@ class _RoundButton extends StatelessWidget {
   }
 }
 
-/// Spending / Savings / Investing as large pills; the chosen one is solid ink.
+/// Spending / Savings / Investing / Goals as clean Revolut-style capsule pills.
 class _PillTabs extends StatelessWidget {
   const _PillTabs({required this.controller, required this.labels});
   final TabController controller;
@@ -273,48 +274,47 @@ class _PillTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    // Word tabs with a clay underline, the same as everywhere else in Hub.
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: p.line)),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (var i = 0; i < labels.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(right: 22),
-                child: Semantics(
-                  selected: controller.index == i,
-                  button: true,
-                  child: _Press(
-                    onTap: () => controller.animateTo(i),
-                    child: AnimatedContainer(
-                      duration: Motion.press,
-                      curve: Motion.out,
-                      constraints: const BoxConstraints(minHeight: 44),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: controller.index == i ? p.accent : Colors.transparent, width: 2),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (var i = 0; i < labels.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Semantics(
+                    selected: controller.index == i,
+                    button: true,
+                    child: _Press(
+                      onTap: () => controller.animateTo(i),
+                      child: AnimatedContainer(
+                        duration: Motion.press,
+                        curve: Motion.out,
+                        constraints: const BoxConstraints(minHeight: 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: controller.index == i ? p.ink : p.surface,
+                          borderRadius: BorderRadius.circular(999),
                         ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        labels[i],
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: controller.index == i ? FontWeight.w600 : FontWeight.w500,
-                          color: controller.index == i ? p.ink : p.muted,
+                        alignment: Alignment.center,
+                        child: Text(
+                          labels[i],
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: controller.index == i ? p.background : p.muted,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -332,6 +332,8 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   EntryKind? _filter;
   bool _searching = false;
+  bool _allTime = false;
+  bool _showMoreInsights = false;
   final _search = TextEditingController();
 
   @override
@@ -348,17 +350,18 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
     _search.clear();
   });
 
-  Widget _searchField(Palette p) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-    child: TextField(
-      controller: _search,
-      autofocus: true,
-      textInputAction: TextInputAction.search,
-      onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(
-        hintText: 'Search notes, categories or amounts',
-        prefixIcon: const Icon(Icons.search_rounded),
-        suffixIcon: IconButton(tooltip: 'Close search', icon: const Icon(Icons.close_rounded), onPressed: _closeSearch),
+  Widget _searchField(Palette p) => RepaintBoundary(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: TextField(
+        controller: _search,
+        autofocus: true,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: _allTime ? 'Search all transactions' : 'Search this month',
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: IconButton(tooltip: 'Close search', icon: const Icon(Icons.close_rounded), onPressed: _closeSearch),
+        ),
       ),
     ),
   );
@@ -371,11 +374,11 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
     setState(() => _month = target);
   }
 
-  /// Big month name with round previous / next buttons; tapping the name opens the month picker.
+  /// Compact month header with round previous / next buttons; tapping the name opens the month picker.
   Widget _monthRow(Palette p, bool isCurrent) {
     final next = DateTime(_month.year, _month.month + 1);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Row(
         children: [
           Expanded(
@@ -388,22 +391,29 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                 button: true,
                 hint: 'Pick a month',
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
+                  constraints: const BoxConstraints(minHeight: 40),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
-                      child: Text(
-                        DateFormat('MMMM y').format(_month),
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontFamily: display,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: -0.8,
-                          color: p.ink,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            DateFormat('MMMM y').format(_month),
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontFamily: display,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: -0.5,
+                              color: p.ink,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: p.muted),
+                        ],
                       ),
                     ),
                   ),
@@ -413,18 +423,24 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
           ),
           if (!isCurrent)
             TextButton(
-              style: TextButton.styleFrom(minimumSize: const Size(44, 44), foregroundColor: p.accent),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(38, 38),
+                foregroundColor: p.accent,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: () => _go(DateTime(DateTime.now().year, DateTime.now().month)),
               child: const Text('Now'),
             ),
           const SizedBox(width: 4),
           _RoundButton(
+            size: 38,
             icon: Icons.chevron_left_rounded,
             tooltip: 'Previous month',
             onTap: () => _go(DateTime(_month.year, _month.month - 1)),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           _RoundButton(
+            size: 38,
             icon: Icons.chevron_right_rounded,
             tooltip: 'Next month',
             onTap: next.isAfter(_latest) ? null : () => _go(next),
@@ -450,15 +466,8 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
             .where((e) => !e.date.isBefore(_month) && e.date.isBefore(next))
             .toList();
         final summary = MonthSummary(all);
-        final query = _search.text;
-        final shown = all.where((e) => (_filter == null || e.kind == _filter) && entryMatches(e, query)).toList();
         final p = Palette.of(context);
-        final byDay = <DateTime, List<Entry>>{};
-        for (final e in shown) {
-          (byDay[dateOnly(e.date)] ??= []).add(e);
-        }
-        final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
-        Widget block(Widget child, {double bottom = 16}) => SliverToBoxAdapter(
+        Widget block(Widget child, {double bottom = 14}) => SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, bottom),
             child: ContentWidth(child: child),
@@ -478,43 +487,52 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
               block(
                 _Press(
                   onTap: () => editSpendTarget(context),
-                  child: SpendingHero(month: _month, monthEntries: all, currency: currency),
+                  child: SpendingHero(month: _month, monthEntries: all, currency: currency, compact: true),
                 ),
-                bottom: 20,
+                bottom: 14,
               ),
-              block(const _Actions(), bottom: 20),
-              if (isCurrent) block(_AccountsList(currency: currency), bottom: 20),
-              block(PaceCard(month: _month, monthEntries: all, currency: currency), bottom: 20),
-              block(_InOut(summary: summary, currency: currency)),
-              block(_Trend(month: _month, currency: currency, onPick: _go)),
-              if (isCurrent) block(_Upcoming(currency: currency)),
-              block(_Breakdown(summary: summary, month: _month, currency: currency)),
-              block(InsightsCard(month: _month, thisMonth: summary.byCategory, currency: currency)),
-              block(PatternsCard(entries: all, currency: currency)),
-              if (isCurrent) block(_ForecastCard(currency: currency)),
+              block(const _Actions(), bottom: 14),
+              if (isCurrent) block(_AccountsList(currency: currency), bottom: 16),
               SliverToBoxAdapter(
                 child: ContentWidth(
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(20, 4, 12, 10),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
                     child: Row(
                       children: [
                         Expanded(
                           child: Text(
-                            'Entries',
+                            'Transactions',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontFamily: display,
-                              fontSize: 20,
+                              fontSize: 19,
                               fontWeight: FontWeight.w500,
                               letterSpacing: -0.4,
                               color: p.ink,
                             ),
                           ),
                         ),
+                        IconButton(
+                          tooltip: _searching ? 'Close search' : 'Search transactions',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded, size: 20),
+                          onPressed: () {
+                            if (_searching) {
+                              _closeSearch();
+                            } else {
+                              setState(() => _searching = true);
+                            }
+                          },
+                        ),
                         TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: p.accent,
+                          ),
                           onPressed: () =>
                               Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
-                          child: const Text('All transactions'),
+                          child: const Text('See all'),
                         ),
                       ],
                     ),
@@ -524,21 +542,16 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
               if (_searching) SliverToBoxAdapter(child: ContentWidth(child: _searchField(p))),
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height: 48,
+                  height: 44,
                   child: ContentWidth(
                     child: ListView(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       children: [
-                        if (!_searching)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ActionChip(
-                              avatar: const Icon(Icons.search_rounded, size: 18),
-                              label: const Text('Search'),
-                              onPressed: () => setState(() => _searching = true),
-                            ),
-                          ),
+                        Center(
+                          child: _ScopeSwitch(allTime: _allTime, onChanged: (v) => setState(() => _allTime = v)),
+                        ),
+                        const SizedBox(width: 8),
                         for (final k in [
                           null,
                           EntryKind.expense,
@@ -550,6 +563,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                             padding: const EdgeInsets.only(right: 8),
                             child: ChoiceChip(
                               showCheckmark: false,
+                              visualDensity: VisualDensity.compact,
                               label: Text(k == null ? 'All' : k.label),
                               selected: _filter == k,
                               onSelected: (_) => setState(() => _filter = k),
@@ -560,78 +574,73 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                   ),
                 ),
               ),
-              if (days.isEmpty)
+              if (summary.ownTransfers > 0 || !context.settings.leaveOutOwnTransfers)
                 SliverToBoxAdapter(
-                  child: EmptyState(
-                    icon: Icons.receipt_long_rounded,
-                    title: query.trim().isNotEmpty ? 'No matches' : 'No entries',
-                    message: all.isEmpty
-                        ? 'Add an expense, or import a CSV from Revolut, ABN AMRO or Eurobank.'
-                        : query.trim().isNotEmpty
-                        ? 'Nothing this month matches "${query.trim()}". Try another month or a shorter word.'
-                        : 'Nothing of this type this month',
-                  ),
-                )
-              else
-                SliverList.builder(
-                  itemCount: days.length,
-                  itemBuilder: (context, i) {
-                    final d = days[i];
-                    final list = byDay[d]!;
-                    final dayTotal = list.fold<int>(0, (s, e) => s + e.kind.sign * e.amountCents);
-                    return ContentWidth(
-                      key: ValueKey(d),
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(16, 6, 16, i == days.length - 1 ? 40 : 6),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      friendlyDay(d),
-                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.ink),
-                                    ),
-                                  ),
-                                  Text(
-                                    money(dayTotal, currency, signed: true),
-                                    style: TextStyle(fontSize: 14, color: p.muted),
-                                  ),
-                                ],
+                  child: ContentWidth(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () =>
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: p.line),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.swap_horiz_rounded, size: 16, color: p.muted),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  context.settings.leaveOutOwnTransfers
+                                      ? '${money(summary.ownTransfers, currency)} in own transfers left out'
+                                      : 'Own transfers counted in totals',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12.5, color: p.muted),
+                                ),
                               ),
-                            ),
-                            Material(
-                              color: p.surface,
-                              borderRadius: BorderRadius.circular(14),
-                              clipBehavior: Clip.antiAlias,
-                              child: LiveColumn(
-                                children: [
-                                  for (final (j, e) in list.indexed)
-                                    Column(
-                                      key: ValueKey(e.id),
-                                      children: [
-                                        if (j > 0) const Divider(indent: 68),
-                                        _SwipeToDelete(
-                                          key: const ValueKey('entry'),
-                                          entry: e,
-                                          child: EntryTile(entry: e, currency: currency),
-                                        ),
-                                      ],
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
+                              Icon(Icons.chevron_right_rounded, size: 17, color: p.muted),
+                            ],
+                          ),
                         ),
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
-              // Room for the system gesture bar, or the bottom bar when Wallet is a tab: the list scrolls on
-              // under the glass and its last day still comes clear of it.
+              SliverToBoxAdapter(
+                child: ContentWidth(
+                  child: RepaintBoundary(
+                    child: _TransactionsFeed(
+                      monthEntries: all,
+                      allTime: _allTime,
+                      filter: _filter,
+                      search: _search,
+                      currency: currency,
+                      hasAnyInMonth: all.isNotEmpty,
+                    ),
+                  ),
+                ),
+              ),
+              block(PaceCard(month: _month, monthEntries: all, currency: currency), bottom: 14),
+              block(
+                _MoreInsightsCard(
+                  expanded: _showMoreInsights,
+                  onToggle: () => setState(() => _showMoreInsights = !_showMoreInsights),
+                  summary: summary,
+                  month: _month,
+                  all: all,
+                  currency: currency,
+                  isCurrent: isCurrent,
+                  onPick: _go,
+                ),
+                bottom: 24,
+              ),
+              // Room for the system gesture bar, or the bottom bar when Wallet is a tab.
               SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
             ],
           ),
@@ -641,7 +650,274 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
   }
 }
 
-/// Add (solid), Recurring, Year and Import as round buttons with their names underneath.
+/// Compact This month | All toggle pill in the Transactions header.
+class _ScopeSwitch extends StatelessWidget {
+  const _ScopeSwitch({required this.allTime, required this.onChanged});
+  final bool allTime;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    Widget item(String label, bool active, bool value) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (allTime != value) onChanged(value);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? p.surface : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+            color: active ? p.ink : p.muted,
+          ),
+        ),
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: p.raised,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          item('This month', !allTime, false),
+          item('All time', allTime, true),
+        ],
+      ),
+    );
+  }
+}
+
+class _TransactionsFeed extends StatelessWidget {
+  const _TransactionsFeed({
+    required this.monthEntries,
+    required this.allTime,
+    required this.filter,
+    required this.search,
+    required this.currency,
+    required this.hasAnyInMonth,
+  });
+
+  final List<Entry> monthEntries;
+  final bool allTime;
+  final EntryKind? filter;
+  final TextEditingController search;
+  final String currency;
+  final bool hasAnyInMonth;
+
+  static const _allTimePreviewCap = 80;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!allTime) {
+      return _buildList(context, monthEntries, isCombined: false);
+    }
+    return WatchBuilder<List<Entry>>(
+      watch: () => context.db.watchAllEntries(),
+      builder: (context, snap) => _buildList(context, snap.data ?? monthEntries, isCombined: true),
+    );
+  }
+
+  Widget _buildList(BuildContext context, List<Entry> source, {required bool isCombined}) {
+    final p = Palette.of(context);
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: search,
+      builder: (context, searchVal, _) {
+        final query = searchVal.text;
+        final filtered = source.where((e) => (filter == null || e.kind == filter) && entryMatches(e, query)).toList();
+        final capped = isCombined && query.trim().isEmpty && filtered.length > _allTimePreviewCap;
+        final shown = capped ? filtered.take(_allTimePreviewCap).toList() : filtered;
+
+        final byDay = <DateTime, List<Entry>>{};
+        for (final e in shown) {
+          (byDay[dateOnly(e.date)] ??= []).add(e);
+        }
+        final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
+
+        if (days.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: EmptyState(
+              icon: Icons.receipt_long_rounded,
+              title: query.trim().isNotEmpty ? 'No matches' : 'No entries',
+              message: !hasAnyInMonth && !isCombined
+                  ? 'Add an expense, or import a CSV from Revolut, ABN AMRO or Eurobank.'
+                  : query.trim().isNotEmpty
+                  ? 'Nothing matches "${query.trim()}". Try another word or switch to All.'
+                  : 'Nothing of this type yet',
+            ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final d in days)
+                Padding(
+                  key: ValueKey(d),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                friendlyDay(d),
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
+                              ),
+                            ),
+                            Text(
+                              money(
+                                byDay[d]!.fold<int>(0, (s, e) => s + e.kind.sign * e.amountCents),
+                                currency,
+                                signed: true,
+                              ),
+                              style: TextStyle(fontSize: 13, color: p.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      RepaintBoundary(
+                        child: Material(
+                          color: p.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            children: [
+                              for (final (j, e) in byDay[d]!.indexed)
+                                Column(
+                                  key: ValueKey(e.id),
+                                  children: [
+                                    if (j > 0) const Divider(indent: 68, height: 1),
+                                    _SwipeToDelete(
+                                      key: const ValueKey('entry'),
+                                      entry: e,
+                                      child: EntryTile(entry: e, currency: currency),
+                                    ),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (capped)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: OutlinedButton(
+                    onPressed: () =>
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
+                    child: Text('View all ${filtered.length} transactions'),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MoreInsightsCard extends StatelessWidget {
+  const _MoreInsightsCard({
+    required this.expanded,
+    required this.onToggle,
+    required this.summary,
+    required this.month,
+    required this.all,
+    required this.currency,
+    required this.isCurrent,
+    required this.onPick,
+  });
+
+  final bool expanded;
+  final VoidCallback onToggle;
+  final MonthSummary summary;
+  final DateTime month;
+  final List<Entry> all;
+  final String currency;
+  final bool isCurrent;
+  final ValueChanged<DateTime> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onToggle,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: p.line),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.analytics_outlined, size: 20, color: p.accent),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'More insights & charts',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.ink),
+                      ),
+                      Text(
+                        '6-month trend, categories, patterns & forecast',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: p.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                  color: p.muted,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (expanded) ...[
+          const SizedBox(height: 14),
+          _Trend(month: month, currency: currency, onPick: onPick),
+          if (isCurrent) ...[const SizedBox(height: 14), _Upcoming(currency: currency)],
+          const SizedBox(height: 14),
+          _Breakdown(summary: summary, month: month, currency: currency),
+          const SizedBox(height: 14),
+          InsightsCard(month: month, thisMonth: summary.byCategory, currency: currency),
+          const SizedBox(height: 14),
+          PatternsCard(entries: all, currency: currency),
+          if (isCurrent) ...[const SizedBox(height: 14), _ForecastCard(currency: currency)],
+        ],
+      ],
+    );
+  }
+}
+
+/// Add (solid), Insights, Plan and Recurring as crisp Revolut-style circular quick actions.
 class _Actions extends StatelessWidget {
   const _Actions();
 
@@ -658,21 +934,21 @@ class _Actions extends StatelessWidget {
           child: Column(
             children: [
               Container(
-                width: 60,
-                height: 60,
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
                   color: primary ? p.accent : p.surface,
-                  borderRadius: BorderRadius.circular(16),
+                  shape: BoxShape.circle,
                   border: primary ? null : Border.all(color: p.line),
                 ),
-                child: Icon(icon, size: 24, color: primary ? p.onAccent : p.ink),
+                child: Icon(icon, size: 22, color: primary ? p.onAccent : p.ink),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.ink),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: p.ink),
               ),
             ],
           ),
@@ -708,7 +984,7 @@ class _Actions extends StatelessWidget {
   }
 }
 
-/// Every account in one card: bank circle, name, what is next on it, and the balance.
+/// Accounts header + sleek horizontal row of compact Revolut-style account cards.
 class _AccountsList extends StatelessWidget {
   const _AccountsList({required this.currency});
   final String currency;
@@ -717,6 +993,7 @@ class _AccountsList extends StatelessWidget {
   Widget build(BuildContext context) {
     final db = context.db;
     final p = Palette.of(context);
+    final stripHeight = 56 + MediaQuery.textScalerOf(context).scale(36);
     return WatchBuilder<List<Account>>(
       watch: () => db.watchAccounts(),
       builder: (context, snap) {
@@ -725,42 +1002,87 @@ class _AccountsList extends StatelessWidget {
           watch: () => db.watchSubscriptions(),
           builder: (context, subSnap) {
             final subs = subSnap.data ?? const <Subscription>[];
-            return WalletSection(
-              title: 'Accounts',
-              trailing: TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: p.accent,
-                  minimumSize: const Size(44, 44),
-                  textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 16, fontWeight: FontWeight.w600),
-                ),
-                onPressed: () => editAccount(context),
-                child: const Text('Add account'),
-              ),
-              child: accounts.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Text('Add your bank cards to see each balance here', style: TextStyle(color: p.muted)),
-                    )
-                  : Column(
-                      children: [
-                        // Tapping the total opens net worth over time.
-                        NetWorthRow(currency: currency),
-                        const Divider(height: 1),
-                        for (var i = 0; i < accounts.length; i++) ...[
-                          if (i > 0) const Divider(indent: 76),
-                          WatchBuilder<List<Entry>>(
-                            watch: () =>
-                                db.watchAccountEntries(accounts[i].name, from: AccountState.needsFrom(accounts[i])),
-                            args: (accounts[i].name, AccountState.needsFrom(accounts[i])),
-                            builder: (context, e) => _AccountRow(
-                              state: AccountState(accounts[i], e.data ?? const <Entry>[], subs),
-                              first: i == 0,
-                              currency: currency,
-                            ),
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Accounts',
+                          style: TextStyle(
+                            fontFamily: display,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: -0.3,
+                            color: p.ink,
                           ),
-                        ],
-                      ],
+                        ),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: p.muted,
+                          minimumSize: const Size(0, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                        ),
+                        onPressed: () =>
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NetWorthPage())),
+                        child: const Text('Net worth'),
+                      ),
+                      const SizedBox(width: 2),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: p.accent,
+                          minimumSize: const Size(0, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                        ),
+                        onPressed: () => editAccount(context),
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                ),
+                if (accounts.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: p.line),
                     ),
+                    child: Text(
+                      'Add your bank cards to see each balance here',
+                      style: TextStyle(fontSize: 13.5, color: p.muted),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: stripHeight,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: accounts.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 10),
+                      itemBuilder: (context, i) {
+                        final acc = accounts[i];
+                        return WatchBuilder<List<Entry>>(
+                          watch: () => db.watchAccountEntries(acc.name, from: AccountState.needsFrom(acc)),
+                          args: (acc.name, AccountState.needsFrom(acc)),
+                          builder: (context, e) => _AccountCard(
+                            state: AccountState(acc, e.data ?? const <Entry>[], subs),
+                            currency: currency,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
             );
           },
         );
@@ -769,173 +1091,76 @@ class _AccountsList extends StatelessWidget {
   }
 }
 
-class _AccountRow extends StatelessWidget {
-  const _AccountRow({required this.state, required this.first, required this.currency});
+class _AccountCard extends StatelessWidget {
+  const _AccountCard({required this.state, required this.currency});
   final AccountState state;
-  final bool first;
   final String currency;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final a = state.account;
-    final next = state.recurring.where((s) => s.kind.sign < 0).firstOrNull;
-    final sub = next != null
-        ? '${next.name} ${money(next.amountCents, currency)} on ${DateFormat('d MMM').format(next.nextDate)}'
-        : a.number.isNotEmpty
-        ? 'Card •••• ${a.number}'
-        : first
-        ? 'Main account'
-        : 'Account';
     final initial = a.name.trim().isEmpty ? '?' : a.name.trim().characters.first.toUpperCase();
     return InkWell(
+      borderRadius: BorderRadius.circular(16),
       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountPage(accountId: a.id))),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 18, 12),
-        child: Row(
+      child: Container(
+        width: 142,
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: p.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: Color(a.color), shape: BoxShape.circle),
-              child: Text(
-                initial,
-                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
+            Row(
+              children: [
+                Container(
+                  width: 26,
+                  height: 26,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: Color(a.color), shape: BoxShape.circle),
+                  child: Text(
+                    initial,
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
                     a.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: p.ink),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.ink),
                   ),
-                  const SizedBox(height: 1),
-                  Text(
-                    sub,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, color: p.muted),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 140),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: state.hasBalance
-                    ? Text(
-                        money(state.balance, currency),
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w700,
-                          color: p.ink,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      )
-                    : Text(
-                        'Set balance',
-                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.accent),
-                      ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Money in and out this month, side by side.
-class _InOut extends StatelessWidget {
-  const _InOut({required this.summary, required this.currency});
-  final MonthSummary summary;
-  final String currency;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    Widget stat(String label, String value, Color color) => Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: p.muted, fontSize: 14),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 18),
-            ),
-          ),
-        ],
-      ),
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Expanded(child: stat('Money in', money(summary.income, currency), p.positive)),
-            const SizedBox(width: 12),
-            Expanded(child: stat('Money out', money(summary.out, currency), p.ink)),
-          ],
-        ),
-        if (summary.ownTransfers > 0 || !context.settings.leaveOutOwnTransfers) ...[
-          const SizedBox(height: 8),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: p.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: p.line),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.swap_horiz_rounded, size: 17, color: p.muted),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      context.settings.leaveOutOwnTransfers
-                          ? '${money(summary.ownTransfers, currency)} in own transfers left out'
-                          : 'Own transfers counted in totals',
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: state.hasBalance
+                  ? Text(
+                      money(state.balance, currency),
                       maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: p.muted),
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.ink,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    )
+                  : Text(
+                      'Set balance',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.accent),
                     ),
-                  ),
-                  Icon(Icons.chevron_right_rounded, size: 18, color: p.muted),
-                ],
-              ),
             ),
-          ),
-        ],
-      ],
+          ],
+        ),
+      ),
     );
   }
 }

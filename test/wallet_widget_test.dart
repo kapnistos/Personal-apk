@@ -94,4 +94,68 @@ void main() {
       });
     });
   }
+
+  testWidgets('Wallet shows Transactions above analytics and All time combines months', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final db = AppDatabase(NativeDatabase.memory());
+    final settings = AppSettings(db);
+    final now = DateTime.now();
+    await tester.runAsync(() async {
+      await settings.load();
+      await db.saveAccount(AccountsCompanion.insert(name: 'Revolut', color: 0xFF3A78C9));
+      await db.addEntry(
+        EntriesCompanion.insert(
+          amountCents: 1450,
+          kind: EntryKind.expense,
+          category: 'Groceries',
+          note: const Value('This month shop'),
+          account: const Value('Revolut'),
+          date: DateTime(now.year, now.month, 1, 12),
+        ),
+      );
+      await db.addEntry(
+        EntriesCompanion.insert(
+          amountCents: 2800,
+          kind: EntryKind.expense,
+          category: 'Transport',
+          note: const Value('Old train ticket'),
+          account: const Value('Revolut'),
+          date: DateTime(now.year, now.month - 2, 10, 12),
+        ),
+      );
+    });
+
+    await tester.pumpWidget(
+      Hub(
+        db: db,
+        settings: settings,
+        child: const MaterialApp(home: WalletPage()),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Revolut'), findsWidgets);
+    expect(find.text('Transactions'), findsOneWidget);
+    expect(find.text('This month shop'), findsOneWidget);
+    expect(find.text('Old train ticket'), findsNothing);
+
+    await tester.tap(find.text('All time'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('This month shop'), findsOneWidget);
+    expect(find.text('Old train ticket'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 15));
+    await tester.runAsync(db.close);
+  });
 }

@@ -158,10 +158,17 @@ List<int> cumulativeSpend(List<Entry> entries, DateTime month, int lastDay) {
 /// The month at a glance: what is left of the budget (or the net when there is none) over a chart of
 /// spending day by day against an even pace.
 class SpendingHero extends StatelessWidget {
-  const SpendingHero({super.key, required this.month, required this.monthEntries, required this.currency});
+  const SpendingHero({
+    super.key,
+    required this.month,
+    required this.monthEntries,
+    required this.currency,
+    this.compact = false,
+  });
   final DateTime month;
   final List<Entry> monthEntries;
   final String currency;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -181,9 +188,10 @@ class SpendingHero extends StatelessWidget {
     final hasTarget = target != null && target > 0;
     if (!hasTarget || lastDay == 0) {
       return _HeroShell(
+        compact: compact,
         children: [
-          _NetHeader(entries: monthEntries, currency: currency, canSetBudget: !hasTarget),
-          if (spentSoFar > 0) ...[
+          _NetHeader(entries: monthEntries, currency: currency, canSetBudget: !hasTarget, compact: compact),
+          if (!compact && spentSoFar > 0) ...[
             const SizedBox(height: 20),
             _ChartBlock(
               month: month,
@@ -199,29 +207,37 @@ class SpendingHero extends StatelessWidget {
     }
     if (!isCurrent) {
       final diff = target - spentSoFar;
+      final s = MonthSummary(monthEntries);
       return _HeroShell(
+        compact: compact,
         children: [
           _HeroTop(left: 'Spent', right: 'of ${money(target, currency)}'),
           const SizedBox(height: 4),
-          _Amount(money(spentSoFar, currency)),
-          const SizedBox(height: 12),
+          _Amount(money(spentSoFar, currency), compact: compact),
+          const SizedBox(height: 10),
           _StatusLine(
             color: diff >= 0 ? Palette.of(context).positive : Palette.of(context).danger,
             icon: diff >= 0 ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded,
             strong: diff >= 0 ? '${money(diff, currency)} under budget' : '${money(-diff, currency)} over budget',
           ),
-          const SizedBox(height: 20),
-          _ChartBlock(
-            month: month,
-            cumulative: cumulative,
-            daysInMonth: daysInMonth,
-            budget: target,
-            currency: currency,
-            noSpendDays: free,
-          ),
+          if (compact) ...[
+            const SizedBox(height: 6),
+            _CashflowInline(summary: s, currency: currency),
+          ] else ...[
+            const SizedBox(height: 20),
+            _ChartBlock(
+              month: month,
+              cumulative: cumulative,
+              daysInMonth: daysInMonth,
+              budget: target,
+              currency: currency,
+              noSpendDays: free,
+            ),
+          ],
         ],
       );
     }
+    final monthSummary = MonthSummary(monthEntries);
     return StreamBuilder<List<Subscription>>(
       stream: context.db.watchSubscriptions(),
       builder: (context, snap) {
@@ -243,11 +259,12 @@ class SpendingHero extends StatelessWidget {
           SpendPace.over => (p.danger, 'Over budget'),
         };
         return _HeroShell(
+          compact: compact,
           children: [
             _HeroTop(left: plan.over ? 'Over budget by' : 'Left to spend', right: 'of ${money(target, currency)}'),
             const SizedBox(height: 4),
-            _Amount(money(plan.left.abs(), currency), color: plan.over ? p.danger : null),
-            const SizedBox(height: 12),
+            _Amount(money(plan.left.abs(), currency), color: plan.over ? p.danger : null, compact: compact),
+            const SizedBox(height: 10),
             _StatusLine(
               color: color,
               icon: plan.pace.index <= SpendPace.onTrack.index
@@ -259,16 +276,21 @@ class SpendingHero extends StatelessWidget {
                 if (plan.over && bills.cents > 0) '${money(bills.cents, currency)} in bills to come',
               ].join(' · '),
             ),
-            const SizedBox(height: 20),
-            _ChartBlock(
-              month: month,
-              cumulative: cumulative,
-              daysInMonth: daysInMonth,
-              budget: target,
-              currency: currency,
-              noSpendDays: free,
-              paceStart: plan.billsPaid,
-            ),
+            if (compact) ...[
+              const SizedBox(height: 6),
+              _CashflowInline(summary: monthSummary, currency: currency),
+            ] else ...[
+              const SizedBox(height: 20),
+              _ChartBlock(
+                month: month,
+                cumulative: cumulative,
+                daysInMonth: daysInMonth,
+                budget: target,
+                currency: currency,
+                noSpendDays: free,
+                paceStart: plan.billsPaid,
+              ),
+            ],
           ],
         );
       },
@@ -277,18 +299,19 @@ class SpendingHero extends StatelessWidget {
 }
 
 class _HeroShell extends StatelessWidget {
-  const _HeroShell({required this.children});
+  const _HeroShell({required this.children, this.compact = false});
   final List<Widget> children;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       color: Palette.of(context).surface,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(compact ? 18 : 14),
       border: Border.all(color: Palette.of(context).line),
     ),
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      padding: compact ? const EdgeInsets.fromLTRB(18, 16, 18, 16) : const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     ),
   );
@@ -329,9 +352,10 @@ class _HeroTop extends StatelessWidget {
 
 /// The huge figure, with muted cents.
 class _Amount extends StatelessWidget {
-  const _Amount(this.text, {this.color});
+  const _Amount(this.text, {this.color, this.compact = false});
   final String text;
   final Color? color;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -339,9 +363,9 @@ class _Amount extends StatelessWidget {
     final m = RegExp(r'^(.*?)([.,]\d{2})(\D*)$').firstMatch(text);
     final style = TextStyle(
       fontFamily: display,
-      fontSize: 56,
+      fontSize: compact ? 42 : 56,
       fontWeight: FontWeight.w400,
-      letterSpacing: -1.5,
+      letterSpacing: compact ? -1.2 : -1.5,
       height: 1.1,
       color: color ?? p.ink,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -358,7 +382,7 @@ class _Amount extends StatelessWidget {
                   TextSpan(
                     text: '${m[2]}${m[3]}',
                     style: style.copyWith(
-                      fontSize: 30,
+                      fontSize: compact ? 24 : 30,
                       letterSpacing: 0,
                       color: (color ?? p.muted).withValues(alpha: color == null ? 1 : 0.7),
                     ),
@@ -414,12 +438,39 @@ class _StatusLine extends StatelessWidget {
   }
 }
 
+class _CashflowInline extends StatelessWidget {
+  const _CashflowInline({required this.summary, required this.currency});
+  final MonthSummary summary;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '${money(summary.income, currency)} in',
+            style: TextStyle(color: p.positive, fontWeight: FontWeight.w600),
+          ),
+          TextSpan(
+            text: ' · ${money(summary.out, currency)} out',
+            style: TextStyle(color: p.muted),
+          ),
+        ],
+      ),
+      style: const TextStyle(fontSize: 13.5),
+    );
+  }
+}
+
 /// "Net this month" with money in and out, for months without a budget.
 class _NetHeader extends StatelessWidget {
-  const _NetHeader({required this.entries, required this.currency, required this.canSetBudget});
+  const _NetHeader({required this.entries, required this.currency, required this.canSetBudget, this.compact = false});
   final List<Entry> entries;
   final String currency;
   final bool canSetBudget;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -428,26 +479,33 @@ class _NetHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Net this month', style: TextStyle(color: p.muted, fontSize: 15)),
-        const SizedBox(height: 4),
-        _Amount(money(s.net, currency, signed: true)),
-        const SizedBox(height: 10),
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: '${money(s.income, currency)} in',
-                style: TextStyle(color: p.positive, fontWeight: FontWeight.w600),
+        Row(
+          children: [
+            Expanded(
+              child: Text('Net this month', style: TextStyle(color: p.muted, fontSize: compact ? 13.5 : 15)),
+            ),
+            if (canSetBudget && compact)
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: p.ink,
+                  backgroundColor: p.raised,
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: const StadiumBorder(),
+                  textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                onPressed: () => editSpendTarget(context),
+                icon: const Icon(Icons.flag_outlined, size: 15),
+                label: const Text('Set a budget'),
               ),
-              TextSpan(
-                text: ' · ${money(s.out, currency)} out',
-                style: TextStyle(color: p.muted),
-              ),
-            ],
-          ),
-          style: const TextStyle(fontSize: 15),
+          ],
         ),
-        if (canSetBudget) ...[
+        const SizedBox(height: 4),
+        _Amount(money(s.net, currency, signed: true), compact: compact),
+        SizedBox(height: compact ? 6 : 10),
+        _CashflowInline(summary: s, currency: currency),
+        if (canSetBudget && !compact) ...[
           const SizedBox(height: 14),
           Align(
             alignment: Alignment.centerLeft,
