@@ -6,6 +6,7 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'ai_widgets.dart';
+import 'chat_actions.dart';
 import 'chat_memory.dart';
 
 /// What the history list hands back: the mode, and the conversation to open (null for a new chat).
@@ -48,77 +49,13 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
     return d.year == now.year ? DateFormat.MMMM().format(d) : DateFormat.yMMMM().format(d);
   }
 
-  Future<void> _rename(ChatSummary c) async {
-    final title = await showDialog<String>(
-      context: context,
-      builder: (context) => _RenameDialog(initial: c.name),
-    );
-    if (title == null || !mounted) return;
-    await _memory.rename(c.id, title);
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _delete(ChatSummary c) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final memory = _memory;
-    final gone = await memory.delete(c.id);
-    if (!mounted) return;
-    setState(() {});
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: const Text('Chat deleted'),
-        action: gone == null
-            ? null
-            : SnackBarAction(
-                label: 'Undo',
-                onPressed: () async {
-                  await memory.restore(gone);
-                  if (mounted) setState(() {});
-                },
-              ),
-      ),
-    );
-  }
-
-  Future<void> _menu(ChatSummary c) async {
-    final p = Palette.of(context);
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                c.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.drive_file_rename_outline_rounded),
-              title: const Text('Rename'),
-              onTap: () => Navigator.pop(context, 'rename'),
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_outline_rounded, color: p.danger),
-              title: Text('Delete', style: TextStyle(color: p.danger)),
-              onTap: () => Navigator.pop(context, 'delete'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted) return;
-    if (choice == 'rename') await _rename(c);
-    if (choice == 'delete') await _delete(c);
-  }
+  Future<void> _menu(ChatSummary c) => showChatActions(
+    context,
+    c,
+    changed: () {
+      if (mounted) setState(() {});
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -128,11 +65,14 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
     final q = _query.trim().toLowerCase();
     final shown = q.isEmpty ? all : all.where((c) => '${c.name} ${c.preview}'.toLowerCase().contains(q)).toList();
     // Agent chats first by day; the old general chats are kept, together at the end.
-    final ordered = [...shown.where((c) => c.agent), ...shown.where((c) => !c.agent)];
+    final pins = _memory.pinnedIds();
+    final pinned = [for (final id in pins) ...shown.where((c) => c.id == id)];
+    final rest = shown.where((c) => !pins.contains(c.id));
+    final ordered = [...pinned, ...rest.where((c) => c.agent), ...rest.where((c) => !c.agent)];
     final rows = <Widget>[];
     String? group;
     for (final c in ordered) {
-      final g = c.agent ? _group(c.updated, now) : 'Older chats';
+      final g = pins.contains(c.id) ? 'Pinned' : (c.agent ? _group(c.updated, now) : 'Older chats');
       if (g != group) {
         group = g;
         rows.add(
@@ -292,36 +232,3 @@ class ChatRow extends StatelessWidget {
 }
 
 /// Asks for a new name; owns its text field, so nothing is used after the dialog closes.
-class _RenameDialog extends StatefulWidget {
-  const _RenameDialog({required this.initial});
-  final String initial;
-
-  @override
-  State<_RenameDialog> createState() => _RenameDialogState();
-}
-
-class _RenameDialogState extends State<_RenameDialog> {
-  late final _c = TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Rename chat'),
-    content: TextField(
-      controller: _c,
-      autofocus: true,
-      textCapitalization: TextCapitalization.sentences,
-      decoration: const InputDecoration(hintText: 'Name'),
-      onSubmitted: (v) => Navigator.pop(context, v),
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      TextButton(onPressed: () => Navigator.pop(context, _c.text), child: const Text('Save')),
-    ],
-  );
-}

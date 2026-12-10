@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,10 +14,10 @@ import 'package:hub/core/theme.dart';
 import 'package:hub/main.dart';
 import 'package:hub/shell/customize.dart';
 import 'package:hub/shell/home_page.dart';
-import 'package:hub/core/astryx.dart';
-import 'package:hub/apps/weather/weather_page.dart';
 import 'package:hub/apps/clock/clock_page.dart';
 import 'package:hub/shell/me_page.dart';
+import 'package:hub/shell/menu_editor_page.dart';
+import 'package:hub/shell/menu_layout.dart';
 import 'package:hub/shell/shell.dart';
 
 import 'widget_test.dart' show pumpWithDb;
@@ -79,30 +81,26 @@ void main() {
     });
   });
 
-  testWidgets('the tabs sheet opens from a long press on the bar and toggles a tab', (tester) async {
+  testWidgets('holding the bar opens the editor; removing and adding a tab sticks', (tester) async {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
       await tester.longPress(find.byType(NavigationBar));
       await settle(tester, 800);
-      expect(find.text('Bottom tabs'), findsOneWidget);
-      Finder row(String label) => find.ancestor(
-        of: find.descendant(of: find.byType(BottomSheet), matching: find.text(label)),
-        matching: find.byType(ListTile),
-      );
-      // Notes lives inside Lists now, so it has no switch of its own.
-      expect(row('Notes'), findsNothing);
-      // Turn Research off and turn Lists on, then open on Lists next time.
-      await tester.tap(find.descendant(of: row('Research'), matching: find.byType(Switch)));
+      expect(find.byType(MenuEditorPage), findsOneWidget);
+      // Notes lives inside Lists now, so it is not offered on its own.
+      expect(find.text('Notes'), findsNothing);
+      await tester.tap(find.byTooltip('Remove Research'));
       await settle(tester);
-      await tester.tap(find.descendant(of: row('Lists'), matching: find.byType(Switch)));
+      await tester.ensureVisible(find.text('Lists'));
       await settle(tester);
-      // Open on Lists next time (below the list of apps that can go on the bar too).
+      await tester.tap(find.text('Lists'));
+      await settle(tester);
       await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Lists'));
       await settle(tester);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Lists'));
       await settle(tester);
-      await tester.tapAt(const Offset(200, 60));
+      await tester.binding.handlePopRoute();
       await settle(tester, 800);
       expect(labels(tester), ['Ember', 'Today', 'Wallet', 'Apps & Spaces', 'Lists']);
       final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
@@ -225,19 +223,69 @@ void main() {
     );
   });
 
-  testWidgets('apps pinned to the menu show in the drawer and open', (tester) async {
+  testWidgets('the side menu and the bar are chosen separately and never change each other', (tester) async {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
       final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
-      await tester.runAsync(() => setPinnedMenuIds(s, ['app:weather', 'app:clock']));
+      // The menu starts as a saved copy of the bar.
+      expect(sideMenuIds(s), [
+        'calendar',
+        'research',
+        'wallet',
+        'apps',
+        'app:weather',
+        'app:clock',
+        'app:mail',
+        'app:spaces',
+      ]);
+      final barBefore = s.raw(tabsKey);
+
+      // Edit the menu: drop Today, add Convert.
+      // Not awaited: the route's future only completes when the page closes.
+      unawaited(openMenuEditor(tester.element(find.byType(Shell))));
+      await settle(tester, 800);
+      await tester.tap(find.byTooltip('Remove Today'));
+      await settle(tester);
+      await tester.ensureVisible(find.text('Convert'));
+      await settle(tester);
+      await tester.tap(find.text('Convert'));
+      await settle(tester);
+      expect(sideMenuIds(s), isNot(contains('calendar')));
+      expect(sideMenuIds(s).last, 'app:convert');
+      expect(s.raw(tabsKey), barBefore);
+
+      // Edit the bar: the menu stays as it is.
+      final menuBefore = sideMenuIds(s);
+      await tester.tap(find.text('Bottom bar'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Remove Research'));
+      await settle(tester);
+      await tester.ensureVisible(find.text('Weather'));
+      await settle(tester);
+      await tester.tap(find.text('Weather'));
+      await settle(tester);
+      expect(sideMenuIds(s), menuBefore);
+      await tester.binding.handlePopRoute();
+      await settle(tester, 800);
+      expect(labels(tester), ['Ember', 'Today', 'Wallet', 'Apps & Spaces', 'Weather']);
+
+      // The drawer lists the menu's own choice; Weather on the bar switches tab, Clock opens as a page.
       Shell.openMenu(tester.element(find.byType(NavigationBar)));
       await settle(tester, 800);
-      expect(find.text('PINNED'), findsOneWidget);
-      await tester.tap(find.text('Weather').last);
+      final drawer = find.byType(Drawer);
+      expect(find.descendant(of: drawer, matching: find.text('Today')), findsNothing);
+      expect(find.descendant(of: drawer, matching: find.text('Convert')), findsOneWidget);
+      await tester.tap(find.descendant(of: drawer, matching: find.text('Clock')));
       await settle(tester, 800);
-      expect(find.byType(WeatherPage), findsOneWidget);
+      expect(find.byType(ClockPage), findsOneWidget);
       expect(tester.takeException(), isNull);
+
+      // A restart reads both back unchanged.
+      final again = AppSettings(s.database);
+      await tester.runAsync(again.load);
+      expect(sideMenuIds(again), menuBefore);
+      expect(barIds(again), ['calendar', 'wallet', 'apps', 'app:weather']);
     });
   });
 }

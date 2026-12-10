@@ -321,6 +321,9 @@ class AgentAction {
   String? detailIn(String currency) {
     final parts = <String>[];
     switch (type) {
+      case 'task':
+        final at = date('remind');
+        if (at != null) parts.add('Reminds you ${HubDates.withTime(at)}');
       case 'edit_note':
         if (_has('title') && title != _s('target')) parts.add('Title: $title');
         if (_has('append')) parts.add('Adds: ${_clip(_s('append'), 120)}');
@@ -593,8 +596,13 @@ class AgentAction {
 
   /// The calendar a new or moved event goes to: the one the model named (or a space's), else the first own one.
   static Future<Calendar?> calendarNamed(AppDatabase db, String name) async {
-    final own = (await db.watchCalendars().first).where((c) => c.icsUrl == null).toList();
-    if (own.isEmpty) return null;
+    var own = (await db.watchCalendars().first).where((c) => c.icsUrl == null).toList();
+    if (own.isEmpty) {
+      // Only imported calendars (or none at all): make a Personal one rather than failing the card.
+      await db.into(db.calendars).insert(CalendarsCompanion.insert(name: 'Personal', color: 0xFFC96442));
+      own = (await db.watchCalendars().first).where((c) => c.icsUrl == null).toList();
+      if (own.isEmpty) return null;
+    }
     final want = name.trim().toLowerCase();
     if (want.isEmpty) return own.first;
     final hit =
@@ -719,7 +727,14 @@ class AgentAction {
         await db.saveNote(id: old.id, title: _has('title') ? title : old.title, body: body);
         return () => db.update(db.notes).replace(old);
       case 'task':
-        final rowId = await db.addTodo(title, due: date('due'), important: _bool('important') == true);
+        final remind = date('remind')?.toLocal();
+        final rowId = await db.addTodo(
+          title,
+          due: date('due') ?? (remind == null ? null : dateOnly(remind)),
+          remindAt: remind,
+          important: _bool('important') == true,
+          details: _s('details'),
+        );
         return () => db.deleteTodo(rowId);
       case 'edit_task':
         final old = await _findTask(db);
@@ -746,7 +761,7 @@ class AgentAction {
         await db.deleteTodo(old.id);
         return () => db.restoreTodo(old);
       case 'event':
-        final start = _start();
+        final start = _start().toLocal();
         final allDay = _allDay;
         var end = date('end');
         if (allDay && end != null && !end.isAfter(start)) end = addDays(dateOnly(end), 1);

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/ember_mascot.dart';
 import '../../core/format.dart';
 import '../../core/glass.dart';
+import '../../core/diagnostics.dart';
 import '../../core/settings.dart';
 import '../../core/sync/sync_service.dart';
 import '../../core/theme.dart';
@@ -523,9 +524,17 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     await askClaude(prompt);
   }
 
+  /// Cards being added right now, so a second tap while the first is still saving does nothing (it used to
+  /// log Job hours twice).
+  final _applying = <(_Turn, int)>{};
+
+  /// Why the last card failed, in words, when we know.
+  String? _whyFailed;
+
   /// Runs one card. Returns whether it went through.
   Future<bool> _apply(_Turn t, int i) async {
     final a = t.actions[i];
+    _whyFailed = null;
     try {
       final settings = context.settingsOnce;
       final undo = await a.apply(context.db, settings: settings);
@@ -533,7 +542,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       t.undo[i] = undo;
       t.done[i] = 'added';
       return true;
-    } catch (_) {
+    } catch (e, st) {
+      Diagnostics.instance.record(e, st, where: 'agent card ${a.type}');
+      _whyFailed = e is StateError ? e.message : null;
       return false;
     }
   }
@@ -546,13 +557,28 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   };
 
   Future<void> _act(_Turn t, int i, bool add) async {
-    if (t.done[i] != null) return;
+    if (t.done[i] != null || !_applying.add((t, i))) return;
+    try {
+      await _actOnce(t, i, add);
+    } finally {
+      _applying.remove((t, i));
+    }
+  }
+
+  Future<void> _actOnce(_Turn t, int i, bool add) async {
     final a = t.actions[i];
     final messenger = ScaffoldMessenger.of(context);
     if (add) {
       HapticFeedback.lightImpact();
       if (!await _apply(t, i)) {
-        messenger.showSnackBar(SnackBar(content: Text(_failed(a))));
+        final why = _whyFailed;
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              why == null || !_failed(a).startsWith('Could not do') ? _failed(a) : 'Could not do that ($why)',
+            ),
+          ),
+        );
         return;
       }
       messenger.hideCurrentSnackBar();
@@ -580,7 +606,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     HapticFeedback.lightImpact();
     final done = <int>[];
     for (final i in todo) {
-      if (await _apply(t, i)) done.add(i);
+      if (!_applying.add((t, i))) continue;
+      try {
+        if (await _apply(t, i)) done.add(i);
+      } finally {
+        _applying.remove((t, i));
+      }
     }
     if (!mounted) return;
     setState(() {});
