@@ -15,6 +15,8 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 | Investing prices refresh | Yahoo Finance | Ticker symbols you entered |
 | News refreshes | Each enabled feed's website | A normal web request |
 | Mail | Your mail provider (or Proton Mail Bridge) | Your login, over TLS |
+| Calendars on this phone (Android, when you switch one on) | The calendar storage of your phone | What you add, change or delete in that calendar. The account it belongs to, such as Google, then syncs it as always |
+| A connected app (Connections) | That app | What the assistant looks up or, after your tap, sends there. What it answers also goes to your AI provider |
 | Sync | Your own sync server | Changed rows, with your sync key |
 | Building or changing an app | The AI you picked under Building apps | What you asked for and the app's own code; when changing, the names of the fields it saved, never their contents |
 | An app Ember made, with a website you allowed | That website | What the app asks for; with parts of Ember also switched on, the app could include what it read there |

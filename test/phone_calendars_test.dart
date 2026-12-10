@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/calendar/event_series.dart';
 import 'package:hub/apps/calendar/phone_calendars.dart';
+import 'package:hub/core/backup.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/repeat.dart';
 import 'package:hub/core/sync/sync_engine.dart';
@@ -327,7 +328,7 @@ void main() {
     await quiet();
   });
 
-  test('phone calendars stay off other devices', () async {
+  test('phone calendars stay off other devices and out of backups', () async {
     phone.put({'title': 'Lunch', 'start': ms(11, 12), 'end': ms(11, 13)});
     await sync.add(phone.all.single);
     final own = (await db.allCalendars().get()).firstWhere((c) => !c.onPhone);
@@ -342,5 +343,13 @@ void main() {
     final sent = (await SyncEngine(db).collect(0))['rows'] as Map;
     expect((sent['events'] as List).map((e) => e['title']), ['Mine']);
     expect((sent['calendars'] as List).map((c) => c['name']), isNot(contains('Home')));
+    final kept = (await exportBackup(db))['tables'] as Map;
+    expect((kept['events'] as List).map((e) => e['title']), ['Mine']);
+    expect((kept['calendars'] as List).map((c) => c['name']), isNot(contains('Home')));
+
+    // Putting it back leaves the phone as it was.
+    await restoreBackup(db, await backupJson(db), replace: true);
+    await sync.sync();
+    expect(phone.rows.values.map((r) => r['title']), ['Lunch']);
   });
 }

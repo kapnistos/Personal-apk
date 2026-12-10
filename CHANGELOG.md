@@ -55,6 +55,8 @@ Builds are numbered by the CI run. Notable changes, newest first.
   times. Change or delete one date, that one and the ones after it, or all, and undo it.
 - **Year view**, week numbers, weeks that start on Saturday or Sunday, and a month that pulls down to show names.
 - **Type the time in the title** and tap the suggestion. A new event says what else is planned then.
+- **Your Google, Outlook and other calendars** (Android): switch them on under Calendars → Calendars on this phone. What
+  you change in Ember changes there, and the other way round. Your phone's calendar app keeps giving the alerts.
 - Tasks with a date show on their day. Events can have their own colour, a second alert, a Join button for online
   meetings and a map link.
 - The assistant can add such repeats, and change or cancel one date of a series.
