@@ -8,6 +8,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import 'calendar_model.dart';
 import 'feed_sync.dart';
 
@@ -302,18 +303,31 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
     );
   }
 
-  Future<void> _save(List<Calendar> cals) async {
-    _saved = true;
-    await _db.saveEvent(_companion(cals.where((c) => c.id == _calendarId).firstOrNull?.id ?? cals.first.id));
-    if (widget.event == null) _draft.clear(_settings);
-    if (mounted) Navigator.of(context).pop();
+  bool _saving = false;
+
+  /// Saves into the picked calendar, or the first of your own. Save never waits on the calendar list: if no
+  /// calendar of your own is left, "Personal" is made again rather than the button staying grey.
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final cal = await _db.ownCalendar(_calendarId ?? widget.event?.calendarId);
+      await _db.saveEvent(_companion(cal.id));
+      _saved = true;
+      if (widget.event == null) _draft.clear(_settings);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save the event: $e')));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return StreamBuilder<List<Calendar>>(
-      stream: context.db.watchCalendars(),
+    return WatchBuilder<List<Calendar>>(
+      watch: () => context.db.watchCalendars(),
       builder: (context, snap) {
         final cals = (snap.data ?? const <Calendar>[]).where((c) => c.icsUrl == null).toList();
         final cal = cals.where((c) => c.id == _calendarId).firstOrNull ?? cals.firstOrNull;
@@ -336,7 +350,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
               actions: [
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
-                  child: FilledButton(onPressed: cals.isEmpty ? null : () => _save(cals), child: const Text('Save')),
+                  child: FilledButton(onPressed: _saving ? null : _save, child: const Text('Save')),
                 ),
               ],
             ),
@@ -365,6 +379,12 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
                             onChanged: (v) => setState(() {
                               _allDay = v;
                               _remind = reminderAfterAllDayToggle(_remind, allDay: v);
+                              // An all-day event turned into a timed one gets real times, not 00:00 – 00:00.
+                              if (!v) {
+                                final (s, e) = timesAfterAllDayOff(_start, _end, DateTime.now());
+                                _start = s;
+                                _end = e;
+                              }
                             }),
                           ),
                           _DateTimeLine(
@@ -390,7 +410,11 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
                         isExpanded: true,
                         decoration: const InputDecoration(),
                         items: [
-                          for (final e in repeatLabels.entries)
+                          for (final e in {
+                            ...repeatLabels,
+                            // A repeat this version has no name for still shows, rather than an empty box.
+                            if (!repeatLabels.containsKey(_repeat)) _repeat: _repeat,
+                          }.entries)
                             DropdownMenuItem(
                               value: e.key,
                               child: Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -812,6 +836,24 @@ Future<void> editCalendar(BuildContext context, Calendar? cal) {
             TextButton(
               style: TextButton.styleFrom(foregroundColor: Palette.of(dialog).danger),
               onPressed: () async {
+                // New events need somewhere to go, so the last calendar of your own stays.
+                final own = (await db.watchCalendars().first).where((c) => c.icsUrl == null);
+                if (cal.icsUrl == null && own.length <= 1) {
+                  if (!dialog.mounted) return;
+                  await showDialog<void>(
+                    context: dialog,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Keep one calendar'),
+                      content: const Text(
+                        'This is your only calendar, so new events have nowhere else to go. '
+                        'Make another one first, or rename this one.',
+                      ),
+                      actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+                    ),
+                  );
+                  return;
+                }
+                if (!dialog.mounted) return;
                 final ok = await showDialog<bool>(
                   context: dialog,
                   builder: (c) => AlertDialog(
