@@ -10,6 +10,8 @@ import '../../core/format.dart';
 import '../../core/repeat.dart' show describeRepeat, occurrenceEnd, occurrences;
 import '../airpods/aap.dart' show BudPart, Ctl;
 import '../airpods/airpods_link.dart';
+import '../connect/connections.dart';
+import '../connect/mcp_client.dart';
 import '../habits/habits_page.dart' show habitDueOn, habitStreak;
 import '../made/made_builder.dart';
 import '../made/made_model.dart';
@@ -36,6 +38,7 @@ class HubTools {
     this.writes = true,
     this.blocked = const {},
     this.numbers = false,
+    this.connected,
   }) : clock = clock ?? DateTime.now;
 
   final AppDatabase db;
@@ -48,6 +51,13 @@ class HubTools {
 
   /// Parts of the app the owner said the assistant may not change (see agent_activity.dart).
   final Set<String> blocked;
+
+  /// The apps the owner connected, when they may be used here.
+  final Connections? connected;
+  late final _apps = [
+    for (final c in connected?.all ?? const <Connection>[])
+      if (!c.signedOut && c.usable.isNotEmpty) c,
+  ];
 
   /// What the model proposed during this answer, in order.
   final proposals = <AgentAction>[];
@@ -595,7 +605,48 @@ class HubTools {
     if (writes)
       for (final t in writeTools)
         if (!blocked.contains(agentAreaOf(_typeOfTool(t.name)))) t,
+    if (_apps.isNotEmpty) ...appTools,
   ];
+
+  static final appTools = [
+    AiTool(
+      McpForAgent.look,
+      'How to use an app the user connected: what an action does and the exact input it takes. Call it before '
+      '${McpForAgent.use}, with only the actions you need.',
+      _obj(
+        {
+          'app': {'type': 'string', 'description': 'The id of the connected app.'},
+          'actions': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': 'Names of actions from the list of connected apps.',
+          },
+        },
+        ['app', 'actions'],
+      ),
+    ),
+    AiTool(
+      McpForAgent.use,
+      'Does one thing in an app the user connected. Looking things up runs at once. Anything that changes or sends '
+      'something becomes a card that runs only when the user taps it. Send the app only what it needs for this.',
+      _obj(
+        {
+          'app': {'type': 'string'},
+          'action': {'type': 'string'},
+          'input': {'type': 'object', 'description': 'As ${McpForAgent.look} describes it.'},
+        },
+        ['app', 'action'],
+      ),
+    ),
+  ];
+
+  /// What is going on, for the line shown while the model works.
+  String doing(String tool, Map<String, dynamic> args) {
+    if (tool == McpForAgent.look || tool == McpForAgent.use) {
+      return _apps.where((c) => c.id == '${args['app']}').firstOrNull?.name ?? '';
+    }
+    return labelFor(tool);
+  }
 
   static String _typeOfTool(String name) {
     final what = name.startsWith('propose_') ? name.substring(8) : name;
@@ -606,6 +657,7 @@ class HubTools {
   static String labelFor(String tool) => switch (tool) {
     'get_calendar' => 'calendar',
     'get_tasks' => 'tasks',
+    McpForAgent.use => 'connected apps',
     'get_transactions' => 'transactions',
     'get_money_summary' => 'spending',
     'get_recurring' => 'recurring payments',
@@ -733,8 +785,36 @@ class HubTools {
       case 'get_airpods':
         return airPods();
     }
+    if (_apps.isNotEmpty && (name == McpForAgent.look || name == McpForAgent.use)) return await _connected(name, a);
     if (name.startsWith('propose_') && writes) return await _propose(name.substring(8), a);
     return {'error': 'There is no tool called $name.'};
+  }
+
+  Future<Map<String, Object?>> _connected(String tool, Map<String, dynamic> a) async {
+    final c = _apps.where((c) => c.id == '${a['app']}').firstOrNull;
+    if (c == null) return {'error': 'The connected apps are: ${_apps.map((c) => c.id).join(', ')}'};
+    if (tool == McpForAgent.look) {
+      final names = a['actions'];
+      return McpForAgent.details(c, [for (final n in names is List ? names : const []) '$n']);
+    }
+    final t = c.tool('${a['action']}');
+    if (t == null || c.useOf(t) == McpUse.off) return McpForAgent.details(c, const ['-']);
+    final input = a['input'] is Map ? (a['input'] as Map).cast<String, Object?>() : const <String, Object?>{};
+    if (c.useOf(t) == McpUse.ask) {
+      if (!writes) return {'error': 'This is only possible with Ember agent, where the user confirms it.'};
+      return _propose('connected_app', {
+        'app': c.id,
+        'action': t.name,
+        'input': input,
+        'app_name': c.name,
+        'what': t.label,
+      });
+    }
+    try {
+      return McpForAgent.answer(c, await connected!.run(c, t.name, input));
+    } on McpException catch (e) {
+      return {'from': c.name, 'error': e.message};
+    }
   }
 
   /// The card type each propose_ tool makes.

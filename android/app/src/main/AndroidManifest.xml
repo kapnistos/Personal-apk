@@ -41,12 +41,14 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- The bank consent comes back here: ember://eb-callback?code=... -->
+            <!-- The bank consent comes back here: ember://eb-callback?code=...
+                 Signing in to a connected app ends at ember://connected, which only brings Ember back. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="ember" android:host="eb-callback"/>
+                <data android:scheme="ember" android:host="connected"/>
             </intent-filter>
         </activity>
         <service

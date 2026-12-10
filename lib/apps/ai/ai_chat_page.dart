@@ -20,6 +20,8 @@ import '../../shell/shell.dart' show Shell, ShellTab;
 import '../../shell/wallet_inspector.dart';
 import '../calendar/calendar_page.dart';
 import '../calendar/event_editor.dart' show openEventEditor;
+import '../connect/connections.dart';
+import '../connect/mcp_client.dart' show McpException;
 import '../claude/claude_bridge.dart';
 import '../lists/lists_page.dart';
 import '../made/made_builder.dart' show MadeBuilds, MadeJob, MadeStage;
@@ -315,7 +317,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   /// The system prompt for a model that reads the app with tools, in two parts: the fixed instructions, which
   /// the provider can cache, and the time and today at a glance, which change on every call.
-  Future<(String, String)> _toolSystem(bool agent) async {
+  Future<(String, String)> _toolSystem(bool agent, String apps) async {
     final now = DateTime.now();
     final currency = context.settings.currency;
     final name = context.settings.name;
@@ -326,7 +328,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
               'more with the tools. Look before answering questions about their life. You cannot change anything '
               'from Chat; for that the user switches to Ember agent.';
     final when = hubWhen(now, currency: currency, name: name);
-    return (base, '$when\n\nToday at a glance (use the tools for anything more):\n$glance');
+    return (
+      apps.isEmpty ? base : '$base\n\n$apps',
+      '$when\n\nToday at a glance (use the tools for anything more):\n$glance',
+    );
   }
 
   /// The system prompt with the data written in, for setups that cannot call tools. Null for a plain chat.
@@ -444,7 +449,15 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     // Only the latest turns are sent: every call is billed for all of them, and older ones rarely matter.
     final history = _recent([
       for (final t in _turns)
-        if (!t.error && t.role != 'note') AiMessage(t.role, t.raw ?? t.text),
+        if (!t.error && t.role != 'note')
+          AiMessage(
+            t.role,
+            [
+              t.raw ?? t.text,
+              for (final (i, a) in t.actions.indexed)
+                if (t.done[i] == 'added') ?a.outcome,
+            ].join('\n'),
+          ),
     ]);
     final db = context.db;
     final currency = context.settings.currency;
@@ -463,16 +476,17 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         ];
         blocks = a.blocks;
       } else if (ai.canUseTools && (agent || _memory.shareContext)) {
-        final tools = HubTools(db, currency: currency, writes: agent, blocked: blocked);
+        final apps = Connections(context.settingsOnce);
+        final tools = HubTools(db, currency: currency, writes: agent, blocked: blocked, connected: apps);
         try {
-          final (system, systemTail) = await _toolSystem(agent);
+          final (system, systemTail) = await _toolSystem(agent, McpForAgent.summary(apps.all));
           reply = await ai.ask(
             history,
             system: system,
             systemTail: systemTail,
             tools: tools.tools,
             runTool: (name, args) {
-              final label = HubTools.labelFor(name);
+              final label = tools.doing(name, args);
               if (mounted && gen == _gen && label.isNotEmpty) setState(() => _activity = 'Looking at $label…');
               return tools.run(name, args);
             },
@@ -554,7 +568,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     try {
       final settings = context.settingsOnce;
       final undo = await a.apply(context.db, settings: settings);
-      t.undo[i] = undo;
+      if (a.undoable) t.undo[i] = undo;
       t.done[i] = 'added';
       // The activity log is a record only: if it cannot be written, what was added still counts.
       try {
@@ -565,7 +579,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       return true;
     } catch (e, st) {
       Diagnostics.instance.record(e, st, where: 'agent card ${a.type}');
-      _whyFailed = e is StateError ? e.message : null;
+      _whyFailed = switch (e) {
+        StateError(:final message) || McpException(:final message) => message,
+        _ => null,
+      };
       return false;
     }
   }
@@ -580,10 +597,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   Future<void> _act(_Turn t, int i, bool add) async {
     if (t.done[i] != null || !_applying.add((t, i))) return;
+    // Another app takes a moment to answer.
+    if (add && !t.actions[i].undoable) setState(() {});
     try {
       await _actOnce(t, i, add);
     } finally {
       _applying.remove((t, i));
+      if (mounted) setState(() {});
     }
   }
 
@@ -610,7 +630,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           persist: false,
           // A build needs no watching: its card shows how far it is, and a message says when it is done.
           content: Text(a.type == 'app' ? madeStarted : a.doneMessage),
-          action: SnackBarAction(label: 'Undo', onPressed: () => _undo(t, [i])),
+          action: a.undoable ? SnackBarAction(label: 'Undo', onPressed: () => _undo(t, [i])) : null,
         ),
       );
     } else {
@@ -620,11 +640,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     await _save();
   }
 
-  /// "Add all": every waiting card except deletes, which always get their own tap.
+  /// "Add all": every waiting card except deletes and what goes to another app, which always get their own tap.
   Future<void> _actAll(_Turn t) async {
     final todo = [
       for (final i in t.pending)
-        if (!t.actions[i].destructive) i,
+        if (!t.actions[i].alone) i,
     ];
     if (todo.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -1076,6 +1096,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                             currency: settings.currency,
                             museStyle: widget.museHome,
                             onAction: (j, add) => _act(t, j, add),
+                            working: (j) => _applying.contains((t, j)),
                             onAll: () => _actAll(t),
                             onUndo: (j) => _undo(t, [j]),
                             onCopy: () => _copy(t.text),
@@ -1476,6 +1497,7 @@ class _Bubble extends StatelessWidget {
     required this.turn,
     required this.currency,
     required this.onAction,
+    required this.working,
     required this.onAll,
     required this.onUndo,
     required this.onCopy,
@@ -1485,6 +1507,9 @@ class _Bubble extends StatelessWidget {
   final String currency;
   final bool museStyle;
   final void Function(int index, bool add) onAction;
+
+  /// Whether a card was tapped and is still being carried out.
+  final bool Function(int index) working;
   final VoidCallback onAll;
   final void Function(int index) onUndo;
   final VoidCallback onCopy;
@@ -1507,7 +1532,7 @@ class _Bubble extends StatelessWidget {
     final looked = [for (final t in turn.tools) HubTools.labelFor(t)].where((s) => s.isNotEmpty).toSet().toList();
     final allable = [
       for (final i in turn.pending)
-        if (!turn.actions[i].destructive) i,
+        if (!turn.actions[i].alone) i,
     ];
     return Padding(
       padding: EdgeInsets.only(top: mine ? 10 : 4, bottom: 4),
@@ -1560,6 +1585,7 @@ class _Bubble extends StatelessWidget {
               museStyle: museStyle,
               state: turn.done[i],
               canUndo: turn.undo.containsKey(i),
+              working: working(i) && !turn.actions[i].undoable,
               onAdd: () => onAction(i, true),
               onSkip: () => onAction(i, false),
               onUndo: () => onUndo(i),
@@ -1653,7 +1679,9 @@ class _ActionCard extends StatelessWidget {
     required this.onSkip,
     required this.onUndo,
     this.museStyle = false,
+    this.working = false,
   });
+  final bool working;
   final AgentAction action;
   final String currency;
   final bool museStyle;
@@ -1688,6 +1716,7 @@ class _ActionCard extends StatelessWidget {
     'habit' => Icons.local_fire_department_outlined,
     'airpods' => Icons.headphones_rounded,
     'app' || 'app_record' => Icons.widgets_outlined,
+    'connected_app' => Icons.power_outlined,
     'edit_app' => Icons.auto_awesome_rounded,
     _ => Icons.add_rounded,
   };
@@ -1728,7 +1757,12 @@ class _ActionCard extends StatelessWidget {
           ),
       ],
     );
-    final Widget buttons = state != null
+    final Widget buttons = working && state == null
+        ? const Padding(
+            padding: EdgeInsets.all(11),
+            child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)),
+          )
+        : state != null
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: [

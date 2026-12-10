@@ -293,7 +293,7 @@ class _EmberSheetState extends State<EmberSheet> {
             'Which AI Ember uses, usage and cost',
             () => showAiSettings(context),
           ),
-        _link(Icons.power_outlined, 'Connectors', 'Banks, mail and AI', () => _push(const ConnectorsPage())),
+        _link(Icons.power_outlined, 'Connections', 'Apps, banks, mail and AI', () => _push(const ConnectorsPage())),
         _link(
           Icons.settings_outlined,
           'All settings',

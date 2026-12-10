@@ -28,7 +28,8 @@ class MadeBuildService : Service() {
         private var text: String? = null
         private var started = false
 
-        /** The bridge from lib/apps/made/made_background.dart: the text to show, or null when nothing is building. */
+        /** The bridge from lib/apps/made/made_background.dart: the title and text to show, on two lines, or
+         * null when nothing is building. */
         fun connect(context: Context, engine: FlutterEngine) {
             val app = context.applicationContext
             MethodChannel(engine.dartExecutor.binaryMessenger, "ember/building").setMethodCallHandler { call, result ->
@@ -126,8 +127,8 @@ class MadeBuildService : Service() {
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else
             @Suppress("DEPRECATION") Notification.Builder(this)
         return b.setSmallIcon(R.drawable.ic_stat_hub)
-            .setContentTitle(line)
-            .setContentText("Ember tells you when it is ready")
+            .setContentTitle(line.substringBefore('\n'))
+            .setContentText(line.substringAfter('\n', ""))
             .setContentIntent(open)
             .setProgress(0, 0, true)
             .setOngoing(true)

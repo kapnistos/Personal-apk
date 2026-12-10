@@ -216,7 +216,7 @@ class _NavMenuBody extends StatelessWidget {
               if (!collapsed) _section(p, 'More'),
               AstryxNavItem(
                 icon: Icons.power_outlined,
-                label: 'Connectors',
+                label: 'Connections',
                 collapsed: collapsed,
                 onTap: () => _openPage(context, const ConnectorsPage()),
               ),

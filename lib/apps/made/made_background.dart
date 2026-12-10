@@ -25,6 +25,29 @@ abstract final class MadeBackground {
 
   static String? _shown;
 
+  /// Something short Ember waits for while another app is in front, such as a sign-in in the browser.
+  static String? _waiting;
+  static void wait(String? line) {
+    _waiting = line;
+    _tell();
+  }
+
+  static List<MadeJob> Function() _running = () => const [];
+
+  static void _tell() {
+    if (!Platform.isAndroid) return;
+    final jobs = _running();
+    final line = switch (jobs.length) {
+      0 => _waiting,
+      1 => '${jobs.first.change ? 'Changing' : 'Building'} ${jobs.first.name.isEmpty ? 'your app' : jobs.first.name}',
+      final n => 'Building $n apps',
+    };
+    if (line == _shown) return;
+    _shown = line;
+    final more = jobs.isEmpty ? 'Come back when you have signed in' : 'Ember tells you when it is ready';
+    unawaited(_channel.invokeMethod<void>('show', line == null ? null : '$line\n$more').catchError((_) {}));
+  }
+
   /// Follows the builds from here on. Only Android pauses an app that is not in front and lets it ask for more time;
   /// a computer keeps going, and on an iPhone a build that was cut short starts again when Ember opens.
   static void follow(MadeBuilds builds) {
@@ -38,20 +61,9 @@ abstract final class MadeBackground {
       unawaited(Reminders.instance.askToNotify().catchError((_) {}));
     });
     if (!Platform.isAndroid) return;
-    void tell() {
-      final jobs = builds.running;
-      final line = switch (jobs.length) {
-        0 => null,
-        1 => '${jobs.first.change ? 'Changing' : 'Building'} ${jobs.first.name.isEmpty ? 'your app' : jobs.first.name}',
-        final n => 'Building $n apps',
-      };
-      if (line == _shown) return;
-      _shown = line;
-      unawaited(_channel.invokeMethod<void>('show', line).catchError((_) {}));
-    }
-
-    builds.addListener(tell);
-    tell();
+    _running = () => builds.running;
+    builds.addListener(_tell);
+    _tell();
   }
 
   static Future<void> notify(MadeApp app, MadeJob job) => Reminders.instance.showNow(
