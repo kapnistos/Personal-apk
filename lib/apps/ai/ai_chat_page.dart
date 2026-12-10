@@ -1178,31 +1178,46 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         children: [
           if (!widget.museHome) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
               child: Row(
                 children: [
                   if (canPop) ...[
                     AiRoundButton(
+                      size: 40,
                       icon: Icons.arrow_back_rounded,
                       tooltip: 'Back',
                       onTap: () => Navigator.of(context).maybePop(),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 6),
                   ],
                   const EmberMascot(size: 26),
+                  if (!canPop || width >= 400) ...[
+                    const SizedBox(width: 6),
+                    Flexible(
+                      flex: 0,
+                      child: Text(
+                        'Ember',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                  ],
                   const SizedBox(width: 6),
-                  Text('Ember', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerRight,
-                      child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),
-                  AiRoundButton(icon: Icons.history_rounded, tooltip: 'History', onTap: _openHistory),
+                  AiRoundButton(size: 40, icon: Icons.history_rounded, tooltip: 'History', onTap: _openHistory),
                   const SizedBox(width: 6),
-                  AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
+                  AiRoundButton(size: 40, icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
                 ],
               ),
             ),
