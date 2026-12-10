@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../../core/db/database.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
 import 'wallet_logic.dart';
 import 'wallet_model.dart';
@@ -189,9 +190,12 @@ class MonthDays {
 
 /// Fixed costs already booked in the month up to [now]: everything going out that is not an everyday
 /// expense (recurring payments, taxes).
-int fixedCostsBooked(Iterable<Entry> monthEntries, DateTime now) => monthEntries
-    .where((e) => e.kind.sign < 0 && e.kind != EntryKind.expense && !e.date.isAfter(now))
-    .fold(0, (t, e) => t + e.amountCents);
+int fixedCostsBooked(Iterable<Entry> monthEntries, DateTime now) {
+  final skip = ownTransferIds(monthEntries.toList());
+  return monthEntries
+      .where((e) => e.kind.sign < 0 && e.kind != EntryKind.expense && !e.date.isAfter(now) && !skip.contains(e.id))
+      .fold(0, (t, e) => t + e.amountCents);
+}
 
 /// Everything gone out in [monthEntries] up to [now]: future-dated entries are plans, not spending yet.
 int spentSoFar(Iterable<Entry> monthEntries, DateTime now) =>

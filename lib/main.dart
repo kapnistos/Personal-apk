@@ -52,6 +52,8 @@ Future<void> main() async {
     if (!personalEdition) checkImportedApps(db).catchError((_) {}),
   ]);
   runApp(HubApp(db: db, settings: settings));
+  // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
+  settings.watchOwnTransfers();
   // How long until something is on screen, for Me → Usage and errors.
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   unawaited(firstFrame.then((_) => diag.startedIn(launch.elapsed)));

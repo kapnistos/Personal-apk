@@ -3,7 +3,8 @@ import 'dart:convert';
 import '../db/database.dart';
 import '../format.dart';
 import 'returns.dart' show snapshotTimeWeightedReturn;
-import 'transfers.dart';
+import 'own_transfers.dart';
+import 'transfers.dart' show normalizeEntryDescription;
 
 /// Raw AppSettings key storing per-category monthly budgets as a JSON map of `{category: cents}`.
 const categoryBudgetsKey = 'wallet.categoryBudgets';
@@ -212,7 +213,7 @@ List<CashFlowForecastMonth> buildCashFlowForecast(
   final ref = now ?? DateTime.now();
   final firstForecastMonth = DateTime(ref.year, ref.month + 1);
 
-  final transferIds = detectTransfers(entries).matchedIds;
+  final transferIds = ownTransferIds(entries);
   final histByMonth = <DateTime, List<Entry>>{};
   for (final e in entries) {
     if (e.kind == EntryKind.transfer || transferIds.contains(e.id)) continue;

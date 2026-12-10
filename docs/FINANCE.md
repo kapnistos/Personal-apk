@@ -68,7 +68,7 @@ update by hand.
 ### Provider notes
 
 - **ABN AMRO** (`NL`): Enable Banking consents typically last 90–180 days. Manual `.TXT` (tab-separated) exports imported earlier are matched against synced entries by account, date, and amount so nothing is doubled.
-- **Revolut** (`LT` in Enable Banking): multi-currency sub-accounts get their own cards (`Revolut USD`, etc.) and amounts are converted to EUR using ECB reference rates while keeping the original currency and amount. Top-ups / internal moves between ABN AMRO and Revolut are matched by `detectTransfers` (±3 days, 2% FX tolerance) and excluded from Analysis totals.
+- **Revolut** (`LT` in Enable Banking): multi-currency sub-accounts get their own cards (`Revolut USD`, etc.) and amounts are converted to EUR using ECB reference rates while keeping the original currency and amount. Top-ups / internal moves between ABN AMRO and Revolut are treated as transfers between your own accounts (see below).
 - **Eurobank** (`GR`): supports Enable Banking PSD2 sync as well as Greek-header CSV exports (UTF-8 or Windows-1252). Greek uppercase merchant names are accent-normalized when matching categorization rules.
 - **Trading 212**: read-only API key (account data, portfolio, history; leave order placing off). Daily `portfolio_snapshots` plus deposit/withdrawal `invest_activity` power the sub-period Time-Weighted Return (TWR) shown on Investing.
 
@@ -76,6 +76,20 @@ update by hand.
 
 - **All transactions** (`Wallet → ⋯ → All transactions`): search across all accounts, filter by account, category, direction (All / Expense / Income / Transfer), or source (All / Bank / Manual), hide near-duplicate entries, tap any row to override its category (optionally learning a `category_rules` rule for unlocked rows), and export the filtered rows to CSV.
 - **Analysis & budgets** (`Wallet → ⋯ → Analysis & budgets`): transfer-adjusted net cash flow, month-over-month comparison, paper-look category bars, per-category monthly budgets (`wallet.categoryBudgets`) with 80% warning and 100% over-limit alerts, detected recurring payments, a 1–3 month cash-flow forecast, detected own-account transfers, and a rule editor.
+
+## Transfers between your own accounts
+
+Money moved between your own accounts (ABN AMRO to Revolut, a Revolut top-up, a deposit at Trading 212, savings) is not income or spending. Every transaction stays visible as normal, but these are left out of income, spending, the monthly report, insights, budgets, the forecast, money alerts, the AI's answers and the MCP server. Code: `lib/core/finance/own_transfers.dart`; screen: `Wallet → ⋯ → Transfers between my accounts`.
+
+A transaction counts when any of these holds (in this order):
+
+1. You said so (`entries.transfer_mark = 'own'`), or the bank named one of your own accounts as the other side (`'iban'`, set when a bank sync stores it; matched on the last four digits Ember keeps of each account). `'not'` means you said it is real income or spending, and always wins.
+2. Its kind is Transfer.
+3. The same amount (2% FX tolerance) leaves one of your accounts and lands in another within ±3 days (`detectTransfers`). The full scan runs over every transaction, so pairs that cross a month end are found too.
+4. The other side is your own name as banks show it (set on the screen above; a relative with the same surname but another first name does not match).
+5. The other side is the bank or broker of another of your accounts (e.g. "Revolut Bank UAB" on ABN AMRO), or the bank words it as a move between own accounts ("eigen rekening"), or money comes in as a top-up ("Top-Up by *1234").
+
+Tap any transaction to switch "Transfer between your accounts" on or off, or "Let Ember decide" to go back to automatic. The whole thing can be switched off (`money.ownTransfers = off`), which counts them as income and spending again. The mark was added in schema 11 as a nullable column; it syncs like the rest of the row, and older devices simply ignore it.
 
 ## Read-only MCP server (Claude Desktop & Claude Code)
 

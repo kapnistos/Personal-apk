@@ -11,6 +11,7 @@ import 'forecast.dart'
     show BudgetAlert, budgetAlertLevel, categoryBudgetsKey, mergeCategoryBudgets, parseCategoryBudgets;
 import 'planner.dart';
 import 'subscription_insights.dart' show parseTrials, subscriptionGids, trialEndsById, trialsKey;
+import 'own_transfers.dart';
 import 'transfers.dart' show normalizeEntryDescription;
 
 /// Money alerts, in the spirit of a bank app's push messages: a large payment, an account running low,
@@ -202,8 +203,9 @@ List<MoneyAlert> evaluateMoneyAlerts({
 
   if (settings.large && settings.largeCents > 0) {
     final from = addDays(today, -2);
+    final own = ownTransferIds(entries);
     for (final e in entries) {
-      if (e.kind == EntryKind.transfer || e.amountCents < settings.largeCents) continue;
+      if (e.kind == EntryKind.transfer || own.contains(e.id) || e.amountCents < settings.largeCents) continue;
       if (e.date.isBefore(from) || e.date.isAfter(now)) continue;
       final who = e.counterparty.trim().isNotEmpty ? e.counterparty.trim() : e.note.trim();
       final incoming = e.kind == EntryKind.income;

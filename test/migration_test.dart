@@ -55,7 +55,7 @@ void main() {
     final file = File('${dir.path}/hub.db');
     File('test/fixtures/v6.db').copySync(file.path);
     final db = AppDatabase(NativeDatabase(file));
-    expect(db.schemaVersion, 10);
+    expect(db.schemaVersion, 11);
     final abn = (await db.watchAccounts().first).first;
     expect(abn.provider, '');
     expect(abn.kind, 'current');

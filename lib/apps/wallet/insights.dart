@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../core/db/database.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -58,9 +59,10 @@ List<CategoryInsight> categoryInsights(Map<String, int> thisMonth, List<Map<Stri
 /// Days so far this month without a single everyday expense.
 int noSpendDays(List<Entry> monthEntries, DateTime now) {
   final today = dateOnly(now);
+  final skip = ownTransferIds(monthEntries);
   final spentOn = {
     for (final e in monthEntries)
-      if (e.kind == EntryKind.expense) dateOnly(e.date),
+      if (e.kind == EntryKind.expense && !skip.contains(e.id)) dateOnly(e.date),
   };
   var n = 0;
   for (var d = DateTime(today.year, today.month); !d.isAfter(today); d = addDays(d, 1)) {
@@ -139,8 +141,10 @@ String moneyWhole(int cents, String currency) =>
 /// Running total of spending through each day of [month], up to [lastDay].
 List<int> cumulativeSpend(List<Entry> entries, DateTime month, int lastDay) {
   final perDay = List<int>.filled(lastDay, 0);
+  final skip = ownTransferIds(entries);
   for (final e in entries) {
     if (e.kind.sign >= 0 || e.date.year != month.year || e.date.month != month.month) continue;
+    if (skip.contains(e.id)) continue;
     if (e.date.day > lastDay) continue;
     perDay[e.date.day - 1] += e.amountCents;
   }
@@ -1045,7 +1049,8 @@ class PatternsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final expenses = entries.where((e) => e.kind == EntryKind.expense).toList();
+    final skip = ownTransferIds(entries);
+    final expenses = entries.where((e) => e.kind == EntryKind.expense && !skip.contains(e.id)).toList();
     if (expenses.length < 5) return const SizedBox.shrink();
     final p = Palette.of(context);
     final days = weekdayTotals(expenses);

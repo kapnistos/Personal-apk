@@ -6,7 +6,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../core/db/database.dart';
 import '../../core/finance/spending_insights.dart';
-import '../../core/finance/transfers.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -276,7 +276,7 @@ class _CategoryPageState extends State<CategoryPage> {
     final m = DateTime(widget.month.year, widget.month.month);
     _sub = context.db.watchEntries(DateTime(m.year, m.month - 11), DateTime(m.year, m.month + 1)).listen((all) {
       if (!mounted) return;
-      final skip = detectTransfers(all).matchedIds;
+      final skip = ownTransferIds(all);
       final h = spendHistory(all, m, (e) => e.category == widget.category, excludeIds: skip);
       setState(() => _history = h);
     });

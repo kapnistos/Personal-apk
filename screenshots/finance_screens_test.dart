@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -8,6 +9,7 @@ import 'package:hub/apps/wallet/holding_page.dart';
 import 'package:hub/apps/wallet/insights_page.dart';
 import 'package:hub/apps/wallet/monthly_report_page.dart';
 import 'package:hub/apps/wallet/net_worth_page.dart';
+import 'package:hub/apps/wallet/own_transfers_page.dart';
 import 'package:hub/apps/wallet/planner_page.dart';
 import 'package:hub/apps/wallet/splits_page.dart';
 import 'package:hub/apps/wallet/subscriptions_page.dart';
@@ -42,6 +44,7 @@ void main() {
     'net-worth': () => const NetWorthPage(),
     'account': () => const AccountPage(accountId: 1),
     'holding': () => const HoldingPage(ticker: 'VWCE_EQ'),
+    'own-transfers': () => const OwnTransfersPage(),
   };
   for (final dark in [false, true]) {
     for (final e in shots.entries) {
@@ -55,6 +58,7 @@ void main() {
           await settings.load();
           await seed(db, settings);
           await seedFinanceDemo(db);
+          if (e.key == 'own-transfers') await _seedOwnTransfers(db);
           await settings.setThemeMode(dark ? ThemeMode.dark : ThemeMode.light);
         });
         final app = Hub(
@@ -84,4 +88,25 @@ void main() {
       });
     }
   }
+}
+
+/// Money moved between the demo's own accounts this month.
+Future<void> _seedOwnTransfers(AppDatabase db) async {
+  final n = DateTime.now();
+  Future<void> add(EntryKind k, int cents, String note, int day, String account, {String? mark}) => db.addEntry(
+    EntriesCompanion.insert(
+      amountCents: cents,
+      kind: k,
+      category: 'Other',
+      note: Value(note),
+      account: Value(account),
+      date: DateTime(n.year, n.month, day.clamp(1, n.day)),
+      transferMark: Value(mark),
+    ),
+  );
+  await add(EntryKind.expense, 30000, 'To Revolut', 2, 'ABN AMRO');
+  await add(EntryKind.income, 30000, 'Payment from ABN AMRO', 2, 'Revolut');
+  await add(EntryKind.income, 5000, 'Top-Up by *4821', 5, 'Revolut');
+  await add(EntryKind.expense, 50000, 'Savings', 9, 'ABN AMRO', mark: 'own');
+  await add(EntryKind.income, 12000, 'Tikkie from Sam', 10, 'ABN AMRO', mark: 'not');
 }

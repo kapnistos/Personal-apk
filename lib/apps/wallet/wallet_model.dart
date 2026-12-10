@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/db/database.dart';
+import '../../core/finance/own_transfers.dart';
 
 class CategoryInfo {
   const CategoryInfo(this.name, this.icon, this.color);
@@ -77,8 +78,15 @@ extension EntryKindX on EntryKind {
 }
 
 class MonthSummary {
+  /// Transfers between the person's own accounts are left out (see own_transfers.dart) unless
+  /// they switched that off; [ownTransfers] holds what was left out.
   MonthSummary(List<Entry> entries) {
+    final skip = ownTransferIds(entries);
     for (final e in entries) {
+      if (skip.contains(e.id)) {
+        if (e.kind.sign < 0) ownTransfers += e.amountCents;
+        continue;
+      }
       final s = e.kind.sign;
       if (s > 0) {
         income += e.amountCents;
@@ -92,6 +100,9 @@ class MonthSummary {
 
   int income = 0;
   int out = 0;
+
+  /// Money that left an account for another of the person's own accounts in these entries.
+  int ownTransfers = 0;
   final byKind = <EntryKind, int>{};
   final byCategory = <String, int>{};
 

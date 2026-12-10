@@ -271,6 +271,11 @@ class Entries extends Table {
 
   /// Set when the person picked the category by hand; rules then leave it alone.
   BoolColumn get categoryLocked => boolean().withDefault(const Constant(false))();
+
+  /// Whether this is money moving between the person's own accounts: null lets Ember decide,
+  /// 'own' and 'not' are the person's own choice, 'iban' means the bank named one of their own
+  /// accounts as the other side. See lib/core/finance/own_transfers.dart.
+  TextColumn get transferMark => text().nullable()();
 }
 
 /// Recurring payments (Netflix, rent, insurance) and recurring income.
@@ -396,7 +401,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? openDefaultDb('hub'));
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -514,6 +519,7 @@ class AppDatabase extends _$AppDatabase {
         }
       }
       if (from < 10) await _ensureResearch(m);
+      if (from < 11) await _addMissingColumns(m, entries, [entries.transferMark]);
     },
     beforeOpen: (details) async {
       // Sync triggers assume this stays off (it is SQLite's default).

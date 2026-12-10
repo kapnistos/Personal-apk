@@ -2,13 +2,14 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:csv/csv.dart';
-import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/finance/categorize.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/finance/transfers.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
@@ -16,6 +17,7 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'wallet_logic.dart';
+import 'own_transfers_page.dart';
 import 'wallet_model.dart';
 import 'wallet_page.dart' show editEntry;
 
@@ -114,7 +116,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
       builder: (context, entrySnap) {
         final all = entrySnap.data ?? const <Entry>[];
         final dedup = dedupEntries(all);
-        final transfers = detectTransfers(all);
+        final ownIds = findOwnTransfers(all, hints: currentTransferHints);
+        final skipIds = ownTransferIds(all);
 
         return StreamBuilder<List<Account>>(
           stream: db.watchAccounts(),
@@ -137,7 +140,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
             for (final e in baseList) {
               if (_account != null && e.account.trim().toLowerCase() != _account!.toLowerCase()) continue;
               if (_category != null && e.category.trim().toLowerCase() != _category!.toLowerCase()) continue;
-              final isTransfer = e.kind == EntryKind.transfer || transfers.matchedIds.contains(e.id);
+              final isTransfer = ownIds.contains(e.id);
               final dirOk = switch (_direction) {
                 TxDirectionFilter.all => true,
                 TxDirectionFilter.expense => !isTransfer && e.kind.sign < 0,
@@ -164,7 +167,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
             var totalIn = 0;
             var totalOut = 0;
             for (final e in filtered) {
-              if (e.kind == EntryKind.transfer || transfers.matchedIds.contains(e.id)) continue;
+              if (skipIds.contains(e.id)) continue;
               if (e.kind == EntryKind.income) {
                 totalIn += e.amountCents;
               } else {
@@ -345,7 +348,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                       _TransactionRow(
                                         entry: e,
                                         currency: currency,
-                                        isMatchedTransfer: transfers.matchedIds.contains(e.id),
+                                        isMatchedTransfer: ownIds.contains(e.id),
                                         isDuplicate: dedup.duplicateIds.contains(e.id),
                                         onTap: () => _openQuickSheet(context, e),
                                       ),
@@ -457,7 +460,7 @@ class _TransactionRow extends StatelessWidget {
       entry.category,
       if (entry.account.trim().isNotEmpty) entry.account.trim(),
       if (entry.source != 'manual') entry.source,
-      if (isMatchedTransfer && entry.kind != EntryKind.transfer) 'Own transfer',
+      if (isMatchedTransfer && entry.kind != EntryKind.transfer) 'Between your accounts',
       if (isDuplicate) 'Possible dup',
     ];
 
@@ -511,6 +514,7 @@ class _QuickCategorySheetState extends State<_QuickCategorySheet> {
   late String _category = widget.entry.category;
   bool _learnRule = true;
   bool _saving = false;
+  late String? _mark = widget.entry.transferMark;
 
   String get _merchantHint {
     if (widget.entry.counterparty.trim().isNotEmpty) return widget.entry.counterparty.trim();
@@ -524,7 +528,9 @@ class _QuickCategorySheetState extends State<_QuickCategorySheet> {
     final targetKind = kind ?? _kind;
     final messenger = ScaffoldMessenger.of(context);
 
-    await db.updateEntry(widget.entry.copyWith(category: category, kind: targetKind, categoryLocked: true));
+    await db.updateEntry(
+      widget.entry.copyWith(category: category, kind: targetKind, categoryLocked: true, transferMark: Value(_mark)),
+    );
 
     var learnedCount = 0;
     if (_learnRule && _merchantHint.isNotEmpty) {
@@ -623,8 +629,10 @@ class _QuickCategorySheetState extends State<_QuickCategorySheet> {
                   ),
               ],
             ),
+            const SizedBox(height: 8),
+            OwnTransferTile(entry: widget.entry, padding: EdgeInsets.zero, onChanged: (m) => _mark = m),
             if (merchant.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 4),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text('Always categorize "$merchant" this way', style: const TextStyle(fontSize: 14.5)),

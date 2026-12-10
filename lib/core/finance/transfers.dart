@@ -103,7 +103,8 @@ class TransferMatchResult {
 }
 
 /// Matches opposite-sign transactions of equal (or FX-equivalent within 2%) amount
-/// across different accounts within ±3 calendar days.
+/// across different accounts within ±3 calendar days. Entries the person marked as not a transfer
+/// ('not' in [Entry.transferMark]) never pair.
 ///
 /// [fxToEur] optionally maps non-EUR currency codes to EUR multipliers (`1 unit = rate EUR`)
 /// when [Entry.originalCents] is set; otherwise [Entry.amountCents] (already in EUR) is used.
@@ -120,14 +121,16 @@ TransferMatchResult detectTransfers(List<Entry> entries, {Map<String, double>? f
       e.kind == EntryKind.expense || e.kind == EntryKind.subscription || e.kind == EntryKind.tax;
 
   final outgoingIndices = <int>[];
-  final incomingIndices = <int>[];
+  // Incoming ones by calendar day, so each outgoing one only looks at the week around it.
+  final incomingByDay = <int, List<int>>{};
+  int dayNo(DateTime d) => DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/ 86400000;
   for (var i = 0; i < entries.length; i++) {
     final e = entries[i];
-    if (e.account.trim().isEmpty || e.amountCents <= 0) continue;
+    if (e.account.trim().isEmpty || e.amountCents <= 0 || e.transferMark == 'not') continue;
     if (isOutgoing(e)) {
       outgoingIndices.add(i);
     } else if (e.kind == EntryKind.income) {
-      incomingIndices.add(i);
+      (incomingByDay[dayNo(e.date)] ??= []).add(i);
     }
   }
 
@@ -135,21 +138,21 @@ TransferMatchResult detectTransfers(List<Entry> entries, {Map<String, double>? f
   for (final oi in outgoingIndices) {
     final out = entries[oi];
     final outAcc = out.account.trim().toLowerCase();
-    final outDay = dateOnly(out.date);
+    final outDay = dayNo(out.date);
     final outEur = eurCents(out);
     if (outEur <= 0) continue;
 
-    for (final ii in incomingIndices) {
-      final inc = entries[ii];
-      final incAcc = inc.account.trim().toLowerCase();
-      if (incAcc == outAcc) continue;
-      final dayDiff = daysBetween(outDay, dateOnly(inc.date)).abs();
-      if (dayDiff > 3) continue;
-      final incEur = eurCents(inc);
-      if (incEur <= 0) continue;
-      final relDiff = (outEur - incEur).abs() / math.max(outEur, incEur);
-      if (relDiff <= 0.02) {
-        candidates.add((outIdx: oi, inIdx: ii, dayDiff: dayDiff, relDiff: relDiff));
+    for (var d = -3; d <= 3; d++) {
+      for (final ii in incomingByDay[outDay + d] ?? const <int>[]) {
+        final inc = entries[ii];
+        final incAcc = inc.account.trim().toLowerCase();
+        if (incAcc == outAcc) continue;
+        final incEur = eurCents(inc);
+        if (incEur <= 0) continue;
+        final relDiff = (outEur - incEur).abs() / math.max(outEur, incEur);
+        if (relDiff <= 0.02) {
+          candidates.add((outIdx: oi, inIdx: ii, dayDiff: d.abs(), relDiff: relDiff));
+        }
       }
     }
   }

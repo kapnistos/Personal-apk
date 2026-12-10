@@ -7,7 +7,7 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/categorize.dart';
 import '../../core/finance/spending_insights.dart';
-import '../../core/finance/transfers.dart';
+import '../../core/finance/own_transfers.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -71,7 +71,7 @@ class _MerchantPageState extends State<MerchantPage> {
     // All of it, so "first seen" is true; the filter runs once per change, not per frame.
     _sub = context.db.watchEntries(DateTime(1970), DateTime(m.year, m.month + 1)).listen((all) {
       if (!mounted) return;
-      final skip = detectTransfers(all).matchedIds;
+      final skip = ownTransferIds(all);
       final h = spendHistory(all, m, (e) => merchantKey(e) == widget.merchantKey, excludeIds: skip);
       final s = merchantStats(all, widget.merchantKey, m, excludeIds: skip);
       setState(() {

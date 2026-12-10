@@ -7,7 +7,7 @@ import '../db/database.dart';
 import '../format.dart';
 import 'forecast.dart';
 import 'fx.dart' show dayKey;
-import 'transfers.dart';
+import 'own_transfers.dart';
 
 /// Read-only JSON-RPC 2.0 Model Context Protocol (MCP) server exposing Ember's
 /// local finance database (`entries`, `accounts`, `subscriptions`, `budgets`,
@@ -242,6 +242,8 @@ class EmberFinanceMcpServer {
   };
 
   Future<Map<String, dynamic>> _callTool(String name, Map<String, dynamic> args) async {
+    // Which transactions are moves between the person's own accounts, and whether they want them left out.
+    await refreshOwnTransfers(db);
     return switch (name) {
       'get_overview' => _getOverview(args),
       'list_accounts' => _listAccounts(),
@@ -309,14 +311,14 @@ class EmberFinanceMcpServer {
     final windowEntries = allEntries
         .where((e) => !e.date.isBefore(paddedStart) && e.date.isBefore(paddedEnd))
         .toList();
-    final transfers = detectTransfers(windowEntries);
+    final transferIds = ownTransferIds(windowEntries);
     final monthEntries = windowEntries.where((e) => !e.date.isBefore(month) && e.date.isBefore(nextMonth)).toList();
 
     var incomeCents = 0;
     var expenseCents = 0;
     var excludedTransfers = 0;
     for (final e in monthEntries) {
-      if (e.kind == EntryKind.transfer || transfers.matchedIds.contains(e.id)) {
+      if (e.kind == EntryKind.transfer || transferIds.contains(e.id)) {
         excludedTransfers++;
         continue;
       }
@@ -419,7 +421,7 @@ class EmberFinanceMcpServer {
     final all = await (db.select(
       db.entries,
     )..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)])).get();
-    final transferIds = excludeTransfers ? detectTransfers(all).matchedIds : const <int>{};
+    final transferIds = excludeTransfers ? ownTransferIds(all, enabled: true) : const <int>{};
 
     final filtered = <Entry>[];
     for (final e in all) {
@@ -459,6 +461,7 @@ class EmberFinanceMcpServer {
             'note': e.note,
             'source': e.source,
             'categoryLocked': e.categoryLocked,
+            'betweenOwnAccounts': isOwnTransfer(e),
           },
       ],
     };
@@ -484,7 +487,7 @@ class EmberFinanceMcpServer {
     final window = await (db.select(
       db.entries,
     )..where((e) => e.date.isBiggerOrEqualValue(paddedFrom) & e.date.isSmallerThanValue(paddedTo))).get();
-    final transferIds = detectTransfers(window).matchedIds;
+    final transferIds = ownTransferIds(window);
 
     final totals = <String, int>{};
     final counts = <String, int>{};
@@ -529,7 +532,7 @@ class EmberFinanceMcpServer {
     final window = await (db.select(
       db.entries,
     )..where((e) => e.date.isBiggerOrEqualValue(paddedFrom) & e.date.isSmallerThanValue(paddedTo))).get();
-    final transferIds = detectTransfers(window).matchedIds;
+    final transferIds = ownTransferIds(window);
 
     final spentByCat = <String, int>{};
     var totalSpent = 0;
