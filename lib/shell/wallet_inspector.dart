@@ -176,10 +176,7 @@ class WalletInspectorPanel extends StatelessWidget {
                                                   left >= 0
                                                       ? '${money(left, currency)} left'
                                                       : '${money(-left, currency)} over',
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    color: left < 0 ? p.danger : p.muted,
-                                                  ),
+                                                  style: TextStyle(fontSize: 13, color: left < 0 ? p.danger : p.muted),
                                                 ),
                                               ],
                                             ),

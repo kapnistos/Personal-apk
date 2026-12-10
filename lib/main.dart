@@ -28,6 +28,7 @@ import 'core/sync/sync_service.dart';
 import 'core/edition.dart';
 import 'core/escape_to_close.dart';
 import 'core/theme.dart';
+import 'apps/clock/clock_page.dart';
 import 'shell/shell.dart';
 
 Future<void> main() async {
@@ -101,6 +102,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       'application' => const InternshipsPage(),
       'wallet' => const WalletPage(),
       'habit' => const HabitsPage(),
+      'alarm' => const ClockPage(),
+      'timer' => const ClockPage(initial: ClockView.timer),
       _ => null, // "today" (briefing, weekly review) opens Home.
     };
     // Start from Home so taps on several notifications don't pile pages up.

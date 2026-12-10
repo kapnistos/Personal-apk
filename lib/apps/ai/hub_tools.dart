@@ -13,6 +13,7 @@ import '../wallet/pace.dart';
 import '../wallet/wallet_model.dart';
 import '../weather/weather_service.dart';
 import 'ai_service.dart';
+import 'agent_activity.dart' show agentAreaOf;
 import 'hub_agent.dart';
 
 /// Reads weather for a city; swapped in tests so nothing goes to the network.
@@ -22,8 +23,14 @@ typedef WeatherLookup = Future<Forecast> Function(City city);
 /// cards the user confirms. Nothing here writes to the database; [proposals] collects what the model
 /// suggested, and only the user's Add runs [AgentAction.apply].
 class HubTools {
-  HubTools(this.db, {this.currency = 'EUR', DateTime Function()? clock, this.weather, this.writes = true})
-    : clock = clock ?? DateTime.now;
+  HubTools(
+    this.db, {
+    this.currency = 'EUR',
+    DateTime Function()? clock,
+    this.weather,
+    this.writes = true,
+    this.blocked = const {},
+  }) : clock = clock ?? DateTime.now;
 
   final AppDatabase db;
   final String currency;
@@ -32,6 +39,9 @@ class HubTools {
 
   /// Whether the propose tools are offered (the agent), or only reading (Chat with "Use my Hub").
   final bool writes;
+
+  /// Parts of the app the owner said the assistant may not change (see agent_activity.dart).
+  final Set<String> blocked;
 
   /// What the model proposed during this answer, in order.
   final proposals = <AgentAction>[];
@@ -436,6 +446,30 @@ class HubTools {
       ),
     ),
     AiTool(
+      'propose_alarm',
+      'Proposes an alarm on this device ("wake me at 7", "alarm every weekday at 6:30"). $_saved',
+      _obj(
+        {
+          'time': {'type': 'string', 'description': '24-hour HH:MM.'},
+          'label': {'type': 'string'},
+          'days': {
+            'type': 'string',
+            'description': 'Empty for once; or "weekdays", "weekends", "daily", or day names like "mon wed fri".',
+          },
+        },
+        ['time'],
+      ),
+    ),
+    AiTool(
+      'propose_timer',
+      'Proposes starting a countdown timer ("timer 10 minutes", "focus 25"). $_saved',
+      _obj({
+        'minutes': {'type': 'integer'},
+        'seconds': {'type': 'integer'},
+        'label': {'type': 'string', 'description': 'Shown when it rings, such as "Pasta".'},
+      }, []),
+    ),
+    AiTool(
       'propose_habit_done',
       'Proposes ticking a habit off for a day. $_saved',
       _obj(
@@ -448,7 +482,17 @@ class HubTools {
     ),
   ];
 
-  List<AiTool> get tools => [...readTools, if (writes) ...writeTools];
+  List<AiTool> get tools => [
+    ...readTools,
+    if (writes)
+      for (final t in writeTools)
+        if (!blocked.contains(agentAreaOf(_typeOfTool(t.name)))) t,
+  ];
+
+  static String _typeOfTool(String name) {
+    final what = name.startsWith('propose_') ? name.substring(8) : name;
+    return _proposeTypes[what] ?? what;
+  }
 
   /// A few words for the "Looked at" line under an answer.
   static String labelFor(String tool) => switch (tool) {
@@ -562,6 +606,9 @@ class HubTools {
     if (fields.containsKey('next_date')) fields['next'] = fields.remove('next_date');
     if (fields.containsKey('period_months')) fields['period'] = fields.remove('period_months');
     final action = AgentAction(type, fields);
+    if (blocked.contains(agentAreaOf(type))) {
+      return {'proposed': false, 'error': 'The owner switched off changes to this part of the app.'};
+    }
     if (!AgentAction.types.contains(type) || !action.valid) {
       return {'proposed': false, 'error': 'Something needed is missing, so nothing was proposed.'};
     }

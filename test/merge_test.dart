@@ -123,4 +123,30 @@ void main() {
   test('not a Hub file is refused', () async {
     expect(() => mergeBackup(pc, jsonEncode({'hello': 1})), throwsFormatException);
   });
+
+  test('replacing everything from another device keeps this device\'s sync, menu, bar and alarms', () async {
+    await pc.writeSetting('syncMode', 'server');
+    await pc.writeSetting('syncToken', 'pc-key');
+    await pc.writeSetting('shell.tabs', 'app:weather,wallet');
+    await pc.writeSetting('clock.alarms', '[]');
+    await phone.writeSetting('syncMode', 'client');
+    await phone.writeSetting('syncUrl', 'http://10.0.0.197:8787');
+    await phone.writeSetting('shell.tabs', 'calendar');
+    await phone.writeSetting('weather.city', 'Eindhoven');
+    await restoreBackup(pc, await backupJson(phone), replace: true);
+    final s = await pc.readSettings();
+    expect(s['syncMode'], 'server');
+    expect(s['syncToken'], 'pc-key');
+    expect(s['syncUrl'], isNull);
+    expect(s['shell.tabs'], 'app:weather,wallet');
+    expect(s['clock.alarms'], '[]');
+    // Everything else comes across as before.
+    expect(s['weather.city'], 'Eindhoven');
+
+    // A brand-new device takes the layout too, since it has none of its own.
+    final fresh = AppDatabase(NativeDatabase.memory());
+    addTearDown(fresh.close);
+    await restoreBackup(fresh, await backupJson(phone), replace: true);
+    expect((await fresh.readSettings())['shell.tabs'], 'calendar');
+  });
 }

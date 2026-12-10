@@ -358,6 +358,8 @@ class _BackupPageState extends State<BackupPage> {
       await autoBackup(db);
       await safetyBackup(db, replace ? 'replace' : 'merge');
       final n = replace ? await restoreBackup(db, json, replace: true) : await mergeBackup(db, json);
+      // The import may have brought settings; the app must show them now, not after a restart.
+      if (mounted) await context.settingsOnce.reload();
       messenger.showSnackBar(
         SnackBar(content: Text(replace ? 'Imported $n items' : 'Merged: $n items added or updated')),
       );

@@ -23,6 +23,9 @@ class AppSettings extends ChangeNotifier {
 
   final AppDatabase _db;
 
+  /// The database these settings live in.
+  AppDatabase get database => _db;
+
   ThemeMode themeMode = ThemeMode.system;
   TempUnit tempUnit = TempUnit.celsius;
   String currency = 'EUR';
@@ -74,6 +77,12 @@ class AppSettings extends ChangeNotifier {
     syncToken = s['syncToken'] ?? '';
   }
 
+  /// Reads everything again after the database changed under the app (an import), and redraws.
+  Future<void> reload() async {
+    await load();
+    notifyListeners();
+  }
+
   Future<void> setSync({required String mode, String? url, String? token}) async {
     syncMode = mode;
     if (url != null) syncUrl = url.trim();
@@ -119,4 +128,7 @@ class Hub extends InheritedNotifier<AppSettings> {
 extension HubContext on BuildContext {
   AppDatabase get db => getInheritedWidgetOfExactType<Hub>()!.db;
   AppSettings get settings => Hub.of(this).settings;
+
+  /// The settings without subscribing to their changes: for initState, callbacks and dispose.
+  AppSettings get settingsOnce => getInheritedWidgetOfExactType<Hub>()!.settings;
 }

@@ -98,9 +98,7 @@ class PrivacySection extends StatelessWidget {
             secondary: RowIcon(s.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined),
             title: const Text('Hide financial amounts'),
             subtitle: Text(
-              s.hideAmounts
-                  ? 'Balances and transactions are masked as ••••'
-                  : 'Mask balances and transactions as ••••',
+              s.hideAmounts ? 'Balances and transactions are masked as ••••' : 'Mask balances and transactions as ••••',
               style: TextStyle(color: p.muted),
             ),
             value: s.hideAmounts,

@@ -23,18 +23,15 @@ class AgentBlock {
     if (title.isEmpty) return null;
     final days = [
       if (j['days'] is List)
-        for (final d in j['days'] as List)
-          ?AgentDay.fromJson(d),
+        for (final d in j['days'] as List) ?AgentDay.fromJson(d),
     ];
     final rows = [
       if (j['rows'] is List)
-        for (final r in j['rows'] as List)
-          ?AgentRow.fromJson(r),
+        for (final r in j['rows'] as List) ?AgentRow.fromJson(r),
     ];
     final items = [
       if (j['items'] is List)
-        for (final i in j['items'] as List)
-          ?AgentItem.fromJson(i),
+        for (final i in j['items'] as List) ?AgentItem.fromJson(i),
     ];
     final filled = switch (kind) {
       'agenda' => days.isNotEmpty,
@@ -66,8 +63,7 @@ class AgentDay {
     if (date.isEmpty) return null;
     final items = [
       if (j['items'] is List)
-        for (final i in j['items'] as List)
-          ?AgentItem.fromJson(i),
+        for (final i in j['items'] as List) ?AgentItem.fromJson(i),
     ];
     return items.isEmpty ? null : AgentDay(date, items);
   }
@@ -134,7 +130,11 @@ class AgentBlocks extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (final b in blocks) Padding(padding: const EdgeInsets.only(top: 10), child: _Block(block: b)),
+      for (final b in blocks)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: _Block(block: b),
+        ),
     ],
   );
 }
@@ -210,7 +210,10 @@ class _Agenda extends StatelessWidget {
                         text: item.title,
                         children: [
                           if (item.place.isNotEmpty)
-                            TextSpan(text: '  ${item.place}', style: TextStyle(color: p.muted)),
+                            TextSpan(
+                              text: '  ${item.place}',
+                              style: TextStyle(color: p.muted),
+                            ),
                         ],
                       ),
                     ),
@@ -247,8 +250,7 @@ class _Rows extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(rows[i].label),
-                      if (rows[i].hint.isNotEmpty)
-                        Text(rows[i].hint, style: TextStyle(color: p.muted, fontSize: 12.5)),
+                      if (rows[i].hint.isNotEmpty) Text(rows[i].hint, style: TextStyle(color: p.muted, fontSize: 12.5)),
                     ],
                   ),
                 ),
@@ -299,8 +301,7 @@ class _Checklist extends StatelessWidget {
                             ? TextStyle(color: p.muted, decoration: TextDecoration.lineThrough)
                             : null,
                       ),
-                      if (item.detail.isNotEmpty)
-                        Text(item.detail, style: TextStyle(color: p.muted, fontSize: 12.5)),
+                      if (item.detail.isNotEmpty) Text(item.detail, style: TextStyle(color: p.muted, fontSize: 12.5)),
                     ],
                   ),
                 ),
