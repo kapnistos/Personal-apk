@@ -44,6 +44,8 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- main.dart reads the links; Flutter itself would open a second Home for each one. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
             <!-- The bank consent comes back here: ember://eb-callback?code=...
                  Signing in to a connected app ends at ember://connected, which only brings Ember back. -->
             <intent-filter>
