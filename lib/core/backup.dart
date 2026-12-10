@@ -15,6 +15,18 @@ import 'sync/sync_schema.dart';
 const _skipTables = {'sync_state', 'sync_tombstones', 'sqlite_sequence'};
 const _skipSettings = {'news.cache', 'ai.openrouter.models'};
 
+const _syncSettings = {'syncMode', 'syncUrl', 'syncToken'};
+
+/// Settings that belong to one device: how it syncs, its menu and bar, its look, its alarms and its lock.
+/// Restoring another device's backup never overwrites them here (a new, empty device still takes them).
+bool deviceSetting(String key) =>
+    _syncSettings.contains(key) ||
+    const {'themeMode', 'asked-notifications'}.contains(key) ||
+    key.startsWith('shell.') ||
+    key.startsWith('look.') ||
+    key.startsWith('clock.') ||
+    key.startsWith('lock.');
+
 /// Everything in the database as JSON: every table, every row, including the
 /// sync ids, so a restored row is the same row on every device.
 ///
@@ -65,9 +77,24 @@ Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) a
   };
   var count = 0;
   await db.transaction(() async {
+    // This device's own settings (sync, menu and bar, look, alarms) stay, whatever the backup holds.
+    final keep = <String>{
+      if (existing.contains('settings'))
+        for (final r in await db.customSelect('SELECT "key" FROM settings').get())
+          if (deviceSetting(r.read<String>('key'))) r.read<String>('key'),
+    };
     if (replace) {
       for (final name in tables.keys) {
-        if (existing.contains(name) && !_skipTables.contains(name)) await db.customStatement('DELETE FROM "$name"');
+        if (!existing.contains(name) || _skipTables.contains(name)) continue;
+        if (name == 'settings') {
+          final kept = keep.toList();
+          await db.customStatement(
+            'DELETE FROM settings${kept.isEmpty ? '' : ' WHERE "key" NOT IN (${List.filled(kept.length, '?').join(', ')})'}',
+            kept,
+          );
+        } else {
+          await db.customStatement('DELETE FROM "$name"');
+        }
       }
     }
     for (final entry in tables.entries) {
@@ -78,6 +105,8 @@ Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) a
       for (final raw in entry.value as List) {
         final row = (raw as Map).cast<String, dynamic>()..removeWhere((k, _) => !columns.contains(k));
         if (row.isEmpty) continue;
+        // How a device syncs is never copied from another one: a laptop server must not turn into a client.
+        if (entry.key == 'settings' && (keep.contains(row['key']) || _syncSettings.contains(row['key']))) continue;
         final keys = row.keys.toList();
         await db.customStatement(
           'INSERT OR REPLACE INTO "${entry.key}" (${keys.map((k) => '"$k"').join(', ')}) '
@@ -167,7 +196,7 @@ Future<int> mergeBackup(AppDatabase db, String json) async {
 
   await db.transaction(() async {
     for (final r in rowsOf('settings')) {
-      if (r['key'] == null || _skipSettings.contains(r['key'])) continue;
+      if (r['key'] == null || _skipSettings.contains(r['key']) || _syncSettings.contains(r['key'])) continue;
       count += await db.customUpdate(
         'INSERT OR IGNORE INTO settings ("key", "value") VALUES (?, ?)',
         variables: [Variable.withString('${r['key']}'), Variable.withString('${r['value']}')],

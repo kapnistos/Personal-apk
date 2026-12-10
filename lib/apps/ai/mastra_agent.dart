@@ -118,7 +118,8 @@ class MastraAgent {
           for (final a in j['actions'] as List) ?AgentAction.fromJson(a),
       ];
       final blocks = <AgentBlock>[
-        if (j['ui'] is List) for (final b in j['ui'] as List) ?AgentBlock.fromJson(b),
+        if (j['ui'] is List)
+          for (final b in j['ui'] as List) ?AgentBlock.fromJson(b),
       ];
       return MastraAnswer(
         AiReply(
@@ -127,7 +128,9 @@ class MastraAgent {
           outputTokens: (j['output_tokens'] as num?)?.toInt() ?? 0,
           model: j['model'] as String?,
           toolsUsed: [
-            if (j['tools'] is List) for (final t in j['tools'] as List) if (t is String) t,
+            if (j['tools'] is List)
+              for (final t in j['tools'] as List)
+                if (t is String) t,
           ],
         ),
         actions: actions,

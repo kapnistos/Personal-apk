@@ -11,8 +11,11 @@ import '../apps/calendar/calendar_page.dart';
 import '../apps/lists/lists_page.dart';
 import '../apps/research/research_page.dart';
 import '../apps/wallet/wallet_page.dart';
+import '../apps/registry.dart';
 import '../core/diagnostics.dart';
+import '../core/mini_app.dart';
 import '../core/settings.dart';
+import '../core/glass.dart';
 import '../core/theme.dart';
 import 'apps_page.dart';
 import 'customize.dart';
@@ -103,7 +106,47 @@ final tabSpecs = <TabSpec>[
   ),
 ];
 
-TabSpec tabSpec(int tab) => tabSpecs.firstWhere((t) => t.tab == tab);
+/// Mini-apps on the bar get ids from here up, handed out as they are first seen this session; settings keep
+/// them by name ('app:weather'), so the numbers never need to stay the same between runs.
+const appTabBase = 1000;
+final _appTabIds = <String, int>{};
+final _appTabApps = <int, String>{};
+
+/// The bar id for the mini-app [appId].
+int appTab(String appId) => _appTabIds.putIfAbsent(appId, () {
+  final n = appTabBase + _appTabIds.length;
+  _appTabApps[n] = appId;
+  return n;
+});
+
+/// Mini-apps that can sit on the bar: every app except the ones that already are tabs of their own.
+List<MiniApp> barApps() {
+  final tabIds = {for (final t in tabSpecs) t.id};
+  return [
+    for (final a in miniApps)
+      if (!tabIds.contains(a.id)) a,
+  ];
+}
+
+MiniApp? _barApp(String id) {
+  for (final a in barApps()) {
+    if (a.id == id) return a;
+  }
+  return null;
+}
+
+final _appSpecs = <int, TabSpec>{};
+
+/// The tab with this id: a built-in tab, or a mini-app pinned to the bar.
+TabSpec tabSpec(int tab) {
+  if (tab < appTabBase) return tabSpecs.firstWhere((t) => t.tab == tab);
+  return _appSpecs.putIfAbsent(tab, () {
+    final id = _appTabApps[tab] ?? '';
+    final app = _barApp(id);
+    if (app == null) return TabSpec(tab, 'app:$id', Icons.apps_rounded, Icons.apps_rounded, id, () => const SizedBox());
+    return TabSpec(tab, 'app:$id', app.icon, app.icon, app.title, () => Builder(builder: app.builder));
+  });
+}
 
 /// Which tabs follow Ember on the bar, in order, and which one opens on start.
 const tabsKey = 'shell.tabs';
@@ -122,7 +165,7 @@ List<int> barTabs(AppSettings s) {
   final byId = {for (final t in tabSpecs.skip(1)) t.id: t.tab, 'notes': ShellTab.todo};
   final out = <int>[];
   for (final id in raw.split(',')) {
-    final t = byId[id];
+    final t = id.startsWith('app:') ? (_barApp(id.substring(4)) == null ? null : appTab(id.substring(4))) : byId[id];
     if (t != null && !out.contains(t) && out.length < maxExtraTabs) out.add(t);
   }
   return out.isEmpty ? defaultTabs : out;
@@ -191,16 +234,18 @@ class _ShellState extends State<Shell> {
   final _visited = <int>{ShellTab.home};
 
   // Made once, so a redraw of the shell (a tab added, say) does not rebuild the pages under it.
-  late final Map<int, Widget> _pages = {
-    for (final t in tabSpecs)
-      t.tab: KeyedSubtree(
-        key: ValueKey(t.id),
-        child: switch (t.tab) {
-          ShellTab.home => AiChatPage(agent: true, inTab: true, museHome: true, onOpenTab: openTab),
-          _ => t.page(),
-        },
-      ),
-  };
+  final _pages = <int, Widget>{};
+
+  Widget _page(int tab) => _pages.putIfAbsent(tab, () {
+    final t = tabSpec(tab);
+    return KeyedSubtree(
+      key: ValueKey(t.id),
+      child: switch (t.tab) {
+        ShellTab.home => AiChatPage(agent: true, inTab: true, museHome: true, onOpenTab: openTab),
+        _ => t.page(),
+      },
+    );
+  });
 
   @override
   void didChangeDependencies() {
@@ -275,7 +320,7 @@ class _ShellState extends State<Shell> {
           index: _order.indexOf(_tab),
           children: [
             for (final t in _order)
-              _visited.contains(t) ? _pages[t]! : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
+              _visited.contains(t) ? _page(t) : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
           ],
         ),
       ),
@@ -412,43 +457,24 @@ class _FloatingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
     final narrow = MediaQuery.sizeOf(context).width < 360;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: navBarMargin),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 16),
-        child: Container(
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: chromeBorder),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: dark ? 0.34 : 0.06),
-                blurRadius: 20,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          // A solid pill, no backdrop blur: the fill is opaque, so a blur showed nothing and cost a pass on
-          // every scrolled frame.
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 6),
-              child: LayoutBuilder(
-                builder: (context, box) => box.maxWidth < 312
-                    ? FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.center,
-                        child: SizedBox(width: 312, child: child),
-                      )
-                    : child,
-              ),
+        // See-through glass, like Home's top buttons and message bar: the page runs on beneath it.
+        child: Glass(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: narrow ? 2 : 6),
+            child: LayoutBuilder(
+              builder: (context, box) => box.maxWidth < 312
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.center,
+                      child: SizedBox(width: 312, child: child),
+                    )
+                  : child,
             ),
           ),
         ),

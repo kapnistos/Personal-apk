@@ -304,7 +304,7 @@ class _HomePageState extends State<HomePage> {
       builder: (context, showToday) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-            const SizedBox(height: 8),
+          const SizedBox(height: 8),
           if (greet) ...[
             ClockBuilder(
               builder: (context, now) => Align(
@@ -365,7 +365,8 @@ class _HomePageState extends State<HomePage> {
                 _MuseActionPill(
                   icon: Icons.chat_bubble_outline_rounded,
                   label: 'Ask Ember',
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AiChatPage(agent: true))),
+                  onTap: () =>
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AiChatPage(agent: true))),
                 ),
             ],
           ),
@@ -430,58 +431,58 @@ class _HomePageState extends State<HomePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                  ContentWidth(
-                    maxWidth: 680,
-                    child: SettingSelector<(String, bool, bool)>(
-                      select: (s) => (s.name, s.raw(homeGreetingKey) != 'off', s.hideAmounts),
-                      builder: (context, v) => _header(context, v.$1, v.$2, v.$3),
-                    ),
-                  ),
-                  if (!_editing)
                     ContentWidth(
                       maxWidth: 680,
-                      child: SettingSelector<(String, bool)>(
-                        select: (s) => (s.name, s.raw(homeGreetingKey) != 'off'),
-                        builder: (context, v) => _museStream(context, v.$1, v.$2),
+                      child: SettingSelector<(String, bool, bool)>(
+                        select: (s) => (s.name, s.raw(homeGreetingKey) != 'off', s.hideAmounts),
+                        builder: (context, v) => _header(context, v.$1, v.$2, v.$3),
                       ),
                     ),
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_editing)
-                          ContentWidth(
-                            maxWidth: 960,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 10),
-                              child: Text(
-                                'Hold and drag a widget to move it. Tap one to change its size, shape and colour.',
-                                style: TextStyle(color: p.muted),
+                    if (!_editing)
+                      ContentWidth(
+                        maxWidth: 680,
+                        child: SettingSelector<(String, bool)>(
+                          select: (s) => (s.name, s.raw(homeGreetingKey) != 'off'),
+                          builder: (context, v) => _museStream(context, v.$1, v.$2),
+                        ),
+                      ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_editing)
+                            ContentWidth(
+                              maxWidth: 960,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Text(
+                                  'Hold and drag a widget to move it. Tap one to change its size, shape and colour.',
+                                  style: TextStyle(color: p.muted),
+                                ),
                               ),
                             ),
+                          // Hidden while arranging but kept alive, so the weather and the apps (your spaces
+                          // among them) are all there the moment you press Done, instead of loading again
+                          // and shifting under your finger.
+                          Offstage(
+                            offstage: _editing,
+                            child: TickerMode(
+                              enabled: !_editing,
+                              child: ContentWidth(maxWidth: 960, child: _hero(context)),
+                            ),
                           ),
-                        // Hidden while arranging but kept alive, so the weather and the apps (your spaces
-                        // among them) are all there the moment you press Done, instead of loading again
-                        // and shifting under your finger.
-                        Offstage(
-                          offstage: _editing,
-                          child: TickerMode(
-                            enabled: !_editing,
-                            child: ContentWidth(maxWidth: 960, child: _hero(context)),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  ContentWidth(
-                    maxWidth: 960,
-                    child: Dashboard(key: _dash, editing: _editing, onEditing: (v) => setState(() => _editing = v)),
-                  ),
-                ],
+                    const SizedBox(height: 16),
+                    ContentWidth(
+                      maxWidth: 960,
+                      child: Dashboard(key: _dash, editing: _editing, onEditing: (v) => setState(() => _editing = v)),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -752,7 +753,10 @@ class _MuseActionPill extends StatelessWidget {
             children: [
               Icon(icon, size: 17, color: p.muted),
               const SizedBox(width: 7),
-              Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: p.ink)),
+              Text(
+                label,
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: p.ink),
+              ),
             ],
           ),
         ),
@@ -808,11 +812,11 @@ class MuseSummaryCard extends StatelessWidget {
                 builder: (context, snap) {
                   final next =
                       expand(
-                        snap.data ?? const [],
-                        cals,
-                        today,
-                        tomorrow,
-                      ).where((o) => !o.allDay && o.start.isAfter(now)).toList()
+                          snap.data ?? const [],
+                          cals,
+                          today,
+                          tomorrow,
+                        ).where((o) => !o.allDay && o.start.isAfter(now)).toList()
                         ..sort((a, b) => a.start.compareTo(b.start));
                   final o = next.firstOrNull;
                   final sub = o == null
@@ -887,12 +891,7 @@ class MuseSummaryCard extends StatelessWidget {
 }
 
 class _MuseListRow extends StatelessWidget {
-  const _MuseListRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
+  const _MuseListRow({required this.icon, required this.title, required this.subtitle, required this.onTap});
 
   final IconData icon;
   final String title;
@@ -979,11 +978,7 @@ Future<void> showMuseSpendingSheet(
                   child: InkWell(
                     customBorder: const CircleBorder(),
                     onTap: () => Navigator.of(ctx).pop(),
-                    child: SizedBox(
-                      width: 34,
-                      height: 34,
-                      child: Icon(Icons.close_rounded, size: 18, color: p.ink),
-                    ),
+                    child: SizedBox(width: 34, height: 34, child: Icon(Icons.close_rounded, size: 18, color: p.ink)),
                   ),
                 ),
               ),
@@ -1963,7 +1958,12 @@ Future<void> pickVisibleApps(BuildContext context) async {
                 children: [
                   const Text(
                     'Apps on Home',
-                    style: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
+                    style: TextStyle(
+                      fontFamily: display,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: -0.4,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(

@@ -522,9 +522,7 @@ class AiSetup {
   /// True when calls are answered inside Hub: API mode with a key (or a keyless Llama), or
   /// the Claude plan, which throws [ClaudePlanUnavailable] from [ask] when it cannot answer.
   Future<bool> apiReady() async =>
-      useMastra ||
-      usePlan ||
-      (useApi && (model.provider.keyOptional || (await keyFor(model.provider)).isNotEmpty));
+      useMastra || usePlan || (useApi && (model.provider.keyOptional || (await keyFor(model.provider)).isNotEmpty));
 
   /// Sends [messages] to the chosen model. This is the one place every AI request goes through.
   /// With [tools] and [runTool] (API keys only, see [canUseTools]) the model may look things up first.

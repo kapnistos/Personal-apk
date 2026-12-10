@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../apps/clock/alarms.dart';
 import 'automations.dart';
 import 'db/database.dart';
 import 'format.dart';
@@ -70,6 +71,46 @@ class Reminders {
     windows: WindowsNotificationDetails(),
   );
 
+  static const _alarmActions = [
+    AndroidNotificationAction('stop', 'Stop', showsUserInterface: true, cancelNotification: true),
+    AndroidNotificationAction(
+      'snooze',
+      'Snooze $snoozeMinutes min',
+      showsUserInterface: true,
+      cancelNotification: true,
+    ),
+  ];
+
+  /// Alarms and the timer: the alarm sound, on the alarm volume, ringing until Stop or Snooze.
+  static final _alarmDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'alarms',
+      'Alarms and timers',
+      channelDescription: 'Your alarms and the timer. They ring on the alarm volume until you stop them.',
+      importance: Importance.max,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.alarm,
+      audioAttributesUsage: AudioAttributesUsage.alarm,
+      // FLAG_INSISTENT: the sound repeats until the notification is answered.
+      additionalFlags: Int32List.fromList(const [4]),
+      autoCancel: false,
+      ongoing: true,
+      // Stops on its own after ten minutes, like a clock app's alarm.
+      timeoutAfter: 10 * 60 * 1000,
+      icon: 'ic_stat_hub',
+      color: const Color(0xFFC96442),
+      actions: _alarmActions,
+    ),
+    iOS: const DarwinNotificationDetails(interruptionLevel: InterruptionLevel.timeSensitive),
+    windows: const WindowsNotificationDetails(
+      scenario: WindowsNotificationScenario.alarm,
+      actions: [
+        WindowsAction(content: 'Stop', arguments: 'stop'),
+        WindowsAction(content: 'Snooze $snoozeMinutes min', arguments: 'snooze'),
+      ],
+    ),
+  );
+
   bool get supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isWindows);
 
   Future<void> init(AppDatabase db) async {
@@ -125,7 +166,34 @@ class Reminders {
       await db.snoozeTodo(todoId, const Duration(minutes: 10));
       return;
     }
+    if (payload.startsWith('alarm') || payload == 'timer') {
+      if (db != null) await _answerAlarm(db, payload, action, r.id);
+      if (action == 'snooze' || action == 'stop') return;
+    }
     if (payload.isNotEmpty) onOpen?.call(payload);
+  }
+
+  /// Stop or Snooze on a ringing alarm. A timer that rang is cleared, so it does not ring again.
+  Future<void> _answerAlarm(AppDatabase db, String payload, String action, int? id) async {
+    try {
+      if (id != null) await _plugin.cancel(id: id);
+      final s = await db.readSettings();
+      if (payload == 'timer') await db.writeSetting(timerKey, '');
+      if (action == 'snooze') {
+        var label = 'Alarm';
+        final alarmId = int.tryParse(payload.split(':').last);
+        for (final a in readAlarms(s[alarmsKey])) {
+          if (a.id == alarmId && a.label.isNotEmpty) label = a.label;
+        }
+        if (payload == 'timer') label = 'Timer';
+        await db.writeSetting(snoozeKey, snoozeJson(DateTime.now().add(const Duration(minutes: snoozeMinutes)), label));
+      } else if (payload == 'alarm:snooze') {
+        await db.writeSetting(snoozeKey, '');
+      }
+      await resync(db);
+    } catch (e) {
+      debugPrint('Could not answer alarm: $e');
+    }
   }
 
   Future<void> _refreshExact() async {
@@ -219,7 +287,16 @@ class Reminders {
         await _plugin.cancelAll();
         _lastPlan = null;
         for (final r in plan) {
-          await _schedule(r.id, r.at, r.title, r.body, payload: r.payload, todo: r.todo, quiet: r.quiet);
+          await _schedule(
+            r.id,
+            r.at,
+            r.title,
+            r.body,
+            payload: r.payload,
+            todo: r.todo,
+            quiet: r.quiet,
+            alarm: r.alarm,
+          );
         }
         _lastPlan = key;
       } catch (e) {
@@ -256,11 +333,15 @@ class Reminders {
     String? payload,
     bool todo = false,
     bool quiet = false,
+    bool alarm = false,
   }) => _plugin.zonedSchedule(
     id: id,
     scheduledDate: tz.TZDateTime.from(at, tz.local),
-    notificationDetails: quiet ? _automationDetails : _details(todo: todo),
-    androidScheduleMode: _exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle,
+    notificationDetails: alarm ? _alarmDetails : (quiet ? _automationDetails : _details(todo: todo)),
+    // Alarms use the alarm clock slot: always on time, even in battery saver, with the alarm icon in the status bar.
+    androidScheduleMode: alarm && _exact
+        ? AndroidScheduleMode.alarmClock
+        : (_exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle),
     title: title,
     body: body,
     payload: payload,
@@ -269,7 +350,16 @@ class Reminders {
 
 /// One notification to schedule.
 class PlannedReminder {
-  const PlannedReminder(this.id, this.at, this.title, this.body, this.payload, {this.todo = false, this.quiet = false});
+  const PlannedReminder(
+    this.id,
+    this.at,
+    this.title,
+    this.body,
+    this.payload, {
+    this.todo = false,
+    this.quiet = false,
+    this.alarm = false,
+  });
   final int id;
   final DateTime at;
   final String title;
@@ -278,8 +368,11 @@ class PlannedReminder {
   final bool todo;
   final bool quiet;
 
+  /// Rings like an alarm clock (alarms and the timer).
+  final bool alarm;
+
   @override
-  String toString() => '$id $at $title $body $payload $todo $quiet';
+  String toString() => '$id $at $title $body $payload $todo $quiet $alarm';
 }
 
 String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -338,7 +431,12 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
 
   // Briefings, bill reminders, low-balance warnings, weekly review, habits. Inside quiet hours they wait
   // until the morning, unless you picked that time yourself (a briefing at 06:30 still comes at 06:30).
-  final quiet = AutomationSettings(await db.readSettings()).quiet;
+  final settings = await db.readSettings();
+  final quiet = AutomationSettings(settings).quiet;
+  // Alarms ring when you set them, quiet hours or not.
+  for (final r in planAlarms(settings, now)) {
+    out.add(PlannedReminder(r.id, r.at, r.title, r.body, r.payload, alarm: true));
+  }
   for (final p in await planAutomations(db, now: now)) {
     final own = p.payload == 'today' || p.payload == 'habit';
     out.add(PlannedReminder(p.id, own ? p.at : afterQuietHours(p.at, quiet), p.title, p.body, p.payload, quiet: true));

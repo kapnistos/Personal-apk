@@ -7,6 +7,8 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/clock/clock_page.dart';
+import 'package:hub/apps/convert/convert_page.dart';
 import 'package:hub/core/diagnostics.dart';
 import 'package:hub/core/lock/lock_screen.dart';
 import 'package:hub/shell/privacy_page.dart';
@@ -40,6 +42,7 @@ import 'package:hub/core/format.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/core/theme.dart';
 import 'package:hub/main.dart';
+import 'package:hub/shell/ember_sheet.dart';
 import 'package:hub/shell/me_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -604,6 +607,10 @@ void main() {
     'shopping': () => const ListsPage(initial: ListsView.shopping),
     'dashboard': null,
     'menu': null,
+    'ember': () => const EmberSheet(),
+    'clock': () => const ClockPage(),
+    'timer': () => const ClockPage(initial: ClockView.timer),
+    'convert': () => const ConvertPage(),
     'search': () => const SearchPage(initialQuery: 'rent'),
     'lock': () => PinEntry(
       title: 'Ember is locked',
@@ -632,7 +639,6 @@ void main() {
     for (final dark in [false, true]) {
       for (final e in shots.entries) {
         if (device == 'desktop' && !['home', 'calendar', 'wallet', 'weather'].contains(e.key)) continue;
-        if (e.key == 'menu' && dark) continue;
         if (e.key == 'dashboard' && device == 'desktop') continue;
         if (dark &&
             ![
@@ -653,6 +659,9 @@ void main() {
               'savings',
               'lock',
               'search',
+              'menu',
+              'ember',
+              'clock',
             ].contains(e.key)) {
           continue;
         }

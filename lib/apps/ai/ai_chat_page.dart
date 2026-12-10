@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/ember_mascot.dart';
 import '../../core/format.dart';
+import '../../core/glass.dart';
 import '../../core/settings.dart';
 import '../../core/sync/sync_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../shell/dashboard.dart' show homeGreetingKey;
 import '../../shell/home_page.dart' show MuseSummaryCard, showMuseSpendingSheet;
-import '../../shell/me_page.dart';
+import '../../shell/ember_sheet.dart';
 import '../../shell/search_page.dart';
 import '../../shell/shell.dart' show Shell, ShellTab;
 import '../../shell/wallet_inspector.dart';
@@ -22,6 +22,7 @@ import '../notes/notes_page.dart' show openNote;
 import '../research/research_page.dart';
 import '../wallet/wallet_page.dart';
 import 'ai_blocks.dart';
+import 'agent_activity.dart';
 import 'ai_service.dart';
 import 'ai_settings_sheet.dart';
 import 'ai_usage.dart';
@@ -147,6 +148,9 @@ class AiChatPage extends StatefulWidget {
 abstract final class HomeChat {
   static VoidCallback? newChat;
   static VoidCallback? history;
+
+  /// Opens one saved conversation by its id, from the side menu or Ember's page.
+  static void Function(String id)? open;
 }
 
 class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, ClaudeAnswerWatcher {
@@ -177,6 +181,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (widget.museHome) {
       HomeChat.newChat = _newChat;
       HomeChat.history = _openHistory;
+      HomeChat.open = _openById;
     }
     _agent = _baseAgent;
     final first = widget.initialText?.trim() ?? '';
@@ -259,6 +264,18 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _toBottom(jump: true);
   }
 
+  void _openById(String id) {
+    final c = _memory.open(id);
+    if (c == null || !mounted) return;
+    _stop(note: false);
+    _memory.setCurrent(c.agent, c.id);
+    setState(() {
+      _agent = c.agent;
+      _openConv(c);
+    });
+    _toBottom(jump: true);
+  }
+
   /// Drops the answer still on its way. With [note], the chat says so.
   void _stop({bool note = true}) {
     if (!_busy) return;
@@ -325,6 +342,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   void dispose() {
     if (HomeChat.newChat == _newChat) HomeChat.newChat = null;
     if (HomeChat.history == _openHistory) HomeChat.history = null;
+    if (HomeChat.open == _openById) HomeChat.open = null;
     _running?.close();
     _input.dispose();
     _scroll.dispose();
@@ -418,6 +436,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final db = context.db;
     final currency = context.settings.currency;
     final usage = AiUsage(context.settings);
+    final blocked = blockedAgentAreas(context.settingsOnce);
     try {
       AiReply? reply;
       var proposed = const <AgentAction>[];
@@ -425,10 +444,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (ai.useMastra) {
         final a = await MastraAgent.ask(context.settings, history, agent: agent);
         reply = a.reply;
-        proposed = a.actions;
+        proposed = [
+          for (final x in a.actions)
+            if (!blocked.contains(agentAreaOf(x.type))) x,
+        ];
         blocks = a.blocks;
       } else if (ai.canUseTools && (agent || _memory.shareContext)) {
-        final tools = HubTools(db, currency: currency, writes: agent);
+        final tools = HubTools(db, currency: currency, writes: agent, blocked: blocked);
         try {
           final (system, systemTail) = await _toolSystem(agent);
           reply = await ai.ask(
@@ -505,7 +527,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<bool> _apply(_Turn t, int i) async {
     final a = t.actions[i];
     try {
-      final undo = await a.apply(context.db, settings: context.settings);
+      final settings = context.settingsOnce;
+      final undo = await a.apply(context.db, settings: settings);
+      await recordAgentAction(settings, a);
       t.undo[i] = undo;
       t.done[i] = 'added';
       return true;
@@ -599,73 +623,47 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   Widget _museHeader(BuildContext context, AppSettings settings, AiSetup ai, bool wide, bool showDesktopPanel) {
     final p = Palette.of(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final hidden = settings.hideAmounts;
-    final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
-    final shadow = [
-      BoxShadow(
-        color: Colors.black.withValues(alpha: dark ? 0.30 : 0.06),
-        blurRadius: 16,
-        offset: const Offset(0, 4),
-      ),
-    ];
-    Widget pill({required Widget child}) => Container(
-      height: 44,
-      decoration: BoxDecoration(
-        color: p.surface.withValues(alpha: dark ? 0.94 : 0.96),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: chromeBorder),
-        boxShadow: shadow,
-      ),
-      child: child,
-    );
+    Widget pill({required Widget child}) => SizedBox(height: 44, child: Glass(child: child));
 
     if (wide) {
+      // Same as the phone: the menu holds everything else, so only the eye and New chat sit up here.
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: Row(
           children: [
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: p.raised,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: p.line),
-              ),
-              child: Text(
-                'Today · ${DateFormat('d MMM').format(DateTime.now())}',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.muted),
-              ),
-            ),
+            const SizedBox(width: 94),
             Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Flexible(
-                    child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
-                  ),
-                  const SizedBox(width: 6),
-                  AiRoundButton(
-                    icon: hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                    tooltip: hidden ? 'Show amounts' : 'Hide amounts',
-                    onTap: () => settings.setHideAmounts(!hidden),
-                  ),
-                  const SizedBox(width: 6),
-                  AiRoundButton(icon: Icons.history_rounded, tooltip: 'History', onTap: _openHistory),
-                  const SizedBox(width: 6),
-                  AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
-                  if (showDesktopPanel && !_showInspector) ...[
-                    const SizedBox(width: 6),
-                    AiRoundButton(
-                      icon: Icons.account_balance_wallet_outlined,
-                      tooltip: 'Show Wallet overview',
-                      onTap: () => setState(() => _showInspector = true),
+              child: Center(
+                child: Tooltip(
+                  message: 'Ember',
+                  child: Semantics(
+                    button: true,
+                    label: 'Me and settings',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => showEmberSheet(context),
+                      child: const Pressable(child: EmberMascot(size: 38)),
                     ),
-                  ],
-                ],
+                  ),
+                ),
               ),
             ),
+            AiRoundButton(
+              icon: hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+              tooltip: hidden ? 'Show amounts' : 'Hide amounts',
+              onTap: () => settings.setHideAmounts(!hidden),
+            ),
+            const SizedBox(width: 6),
+            AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
+            if (showDesktopPanel && !_showInspector) ...[
+              const SizedBox(width: 6),
+              AiRoundButton(
+                icon: Icons.account_balance_wallet_outlined,
+                tooltip: 'Show Wallet overview',
+                onTap: () => setState(() => _showInspector = true),
+              ),
+            ],
           ],
         ),
       );
@@ -705,7 +703,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 label: 'Me and settings',
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MePage())),
+                  onTap: () => showEmberSheet(context),
                   child: Pressable(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -744,17 +742,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                         ),
                         Transform.translate(
                           offset: const Offset(0, -6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: p.surface,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: chromeBorder),
-                              boxShadow: shadow,
-                            ),
-                            child: Text(
-                              'Ember',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.ink),
+                          child: Glass(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
+                              child: Text(
+                                'Ember',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.ink),
+                              ),
                             ),
                           ),
                         ),
@@ -906,15 +900,34 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final wide = width >= 840;
     final showDesktopPanel = widget.museHome && width >= 1080;
     final conv = _conv;
+    // Home runs edge to edge: the chat scrolls on under its see-through top buttons and message bar.
+    final topInset = MediaQuery.paddingOf(context).top;
+    final bottomInset = bottom;
+
+    // Home keeps the bar a little narrower and more centred than a full-width field.
+    final side = widget.museHome ? (width >= 520 ? 28.0 : 22.0) : 16.0;
+    final composer = Padding(
+      padding: EdgeInsets.fromLTRB(side, 4, side, 10 + bottom),
+      child: _Composer(
+        compact: widget.museHome,
+        controller: _input,
+        hint: widget.museHome
+            ? (wide ? 'Message Ember…' : 'Message')
+            : (_agent ? 'Ask, or add something' : 'Ask anything'),
+        busy: _busy,
+        inApp: ai.inApp,
+        onAttach: widget.museHome ? () => showQuickAdd(context) : null,
+        onSend: _send,
+        onStop: _stop,
+      ),
+    );
 
     final mainColumn = ContentWidth(
-      maxWidth: 760,
+      maxWidth: widget.museHome ? 680 : 760,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.museHome)
-            _museHeader(context, settings, ai, wide, showDesktopPanel)
-          else ...[
+          if (!widget.museHome) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               child: Row(
@@ -978,7 +991,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                   )
                 : ListView.builder(
                     controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    padding: widget.museHome
+                        ? EdgeInsets.fromLTRB(20, topInset + (wide ? 64 : 80), 20, bottomInset + 80)
+                        : const EdgeInsets.fromLTRB(16, 8, 16, 16),
                     itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
                     itemBuilder: (context, idx) {
                       if (widget.museHome && idx == 0) {
@@ -1006,31 +1021,71 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                     },
                   ),
           ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottom),
-            child: _Composer(
-              controller: _input,
-              hint: widget.museHome
-                  ? (wide ? 'Message Ember…' : 'Message')
-                  : (_agent ? 'Ask, or add something' : 'Ask anything'),
-              busy: _busy,
-              inApp: ai.inApp,
-              onAttach: widget.museHome ? () => showQuickAdd(context) : null,
-              onSend: _send,
-              onStop: _stop,
-            ),
-          ),
+          if (!widget.museHome) composer,
         ],
       ),
     );
 
+    final p = Palette.of(context);
+    final Widget mainArea = !widget.museHome
+        ? mainColumn
+        : Stack(
+            children: [
+              Positioned.fill(child: mainColumn),
+              // A light fade under the status bar and above the message bar keeps both readable while
+              // the chat runs on beneath them.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    height: topInset + (wide ? 56 : 64),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [p.background.withValues(alpha: 0.92), p.background.withValues(alpha: 0)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    height: bottomInset + 60,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [p.background.withValues(alpha: 0.85), p.background.withValues(alpha: 0)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: topInset,
+                left: 0,
+                right: 0,
+                child: ContentWidth(maxWidth: 760, child: _museHeader(context, settings, ai, wide, showDesktopPanel)),
+              ),
+              Positioned(left: 0, right: 0, bottom: 0, child: ContentWidth(maxWidth: 640, child: composer)),
+            ],
+          );
+
     return Scaffold(
       body: SafeArea(
+        top: !widget.museHome,
         bottom: false,
         child: showDesktopPanel
             ? Row(
                 children: [
-                  Expanded(child: mainColumn),
+                  Expanded(child: mainArea),
                   if (_showInspector)
                     WalletInspectorPanel(
                       onClose: () => setState(() => _showInspector = false),
@@ -1044,7 +1099,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                     ),
                 ],
               )
-            : mainColumn,
+            : mainArea,
       ),
     );
   }
@@ -1187,7 +1242,11 @@ class _Composer extends StatelessWidget {
     required this.onSend,
     required this.onStop,
     this.onAttach,
+    this.compact = false,
   });
+
+  /// Home's slimmer bar.
+  final bool compact;
   final TextEditingController controller;
   final String hint;
   final bool busy;
@@ -1199,69 +1258,61 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    // The same pill as the floating tab bar under it: one surface, one hairline, one soft shadow.
-    return Container(
-      constraints: const BoxConstraints(minHeight: 50),
-      padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 4, 4, 5, 4),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(25),
-        border: Border.all(color: dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.30 : 0.05),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (onAttach != null) ...[
-            IconButton(
-              tooltip: 'Add',
-              onPressed: onAttach,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.add_rounded, color: p.ink, size: 22),
-            ),
-          ],
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              child: TextField(
-                controller: controller,
-                minLines: 1,
-                maxLines: 5,
-                textCapitalization: TextCapitalization.sentences,
-                style: const TextStyle(fontSize: 15.5),
-                decoration: InputDecoration(
-                  hintText: hint,
-                  hintMaxLines: 1,
-                  hintStyle: TextStyle(color: p.muted, fontSize: 15.5, overflow: TextOverflow.ellipsis),
-                  filled: false,
-                  isCollapsed: true,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
+    // The same glass as the floating tab bar under it: the chat shows through, softly blurred.
+    final button = compact ? 36.0 : 40.0;
+    final font = compact ? 15.0 : 15.5;
+    return Glass(
+      radius: compact ? 22 : 25,
+      child: Container(
+        constraints: BoxConstraints(minHeight: compact ? 44 : 50),
+        padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 4, 4, 5, 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (onAttach != null) ...[
+              IconButton(
+                tooltip: 'Add',
+                onPressed: onAttach,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.add_rounded, color: p.ink, size: compact ? 20 : 22),
+              ),
+            ],
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: compact ? 7 : 9),
+                child: TextField(
+                  controller: controller,
+                  minLines: 1,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: TextStyle(fontSize: font),
+                  decoration: InputDecoration(
+                    hintText: hint,
+                    hintMaxLines: 1,
+                    hintStyle: TextStyle(color: p.muted, fontSize: font, overflow: TextOverflow.ellipsis),
+                    filled: false,
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                  ),
+                  onSubmitted: (_) => onSend(),
                 ),
-                onSubmitted: (_) => onSend(),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          if (busy)
-            AiRoundButton(icon: Icons.stop_rounded, tooltip: 'Stop', filled: true, size: 40, onTap: onStop)
-          else
-            AiRoundButton(
-              icon: inApp ? Icons.arrow_upward_rounded : Icons.north_east_rounded,
-              tooltip: 'Send',
-              filled: true,
-              size: 40,
-              onTap: onSend,
-            ),
-        ],
+            const SizedBox(width: 8),
+            if (busy)
+              AiRoundButton(icon: Icons.stop_rounded, tooltip: 'Stop', filled: true, size: button, onTap: onStop)
+            else
+              AiRoundButton(
+                icon: inApp ? Icons.arrow_upward_rounded : Icons.north_east_rounded,
+                tooltip: 'Send',
+                filled: true,
+                size: button,
+                onTap: onSend,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1521,6 +1572,8 @@ class _ActionCard extends StatelessWidget {
     'edit_event' => Icons.edit_calendar_rounded,
     'delete_event' || 'delete_task' => Icons.delete_outline_rounded,
     'shopping' => Icons.shopping_basket_outlined,
+    'alarm' => Icons.alarm_rounded,
+    'timer' => Icons.timer_outlined,
     'recurring' || 'edit_recurring' => Icons.autorenew_rounded,
     'saving' => Icons.savings_outlined,
     'purchase_goal' => Icons.shopping_bag_outlined,

@@ -8,6 +8,8 @@ import 'airpods/airpods_link.dart';
 import 'airpods/airpods_page.dart';
 import 'calendar/calendar_page.dart';
 import 'claude/claude_page.dart';
+import 'clock/clock_page.dart';
+import 'convert/convert_page.dart';
 import 'habits/habits_page.dart';
 import 'internships/internships_page.dart';
 import 'lists/lists_page.dart';
@@ -44,6 +46,14 @@ final _allApps = <MiniApp>[
     icon: Icons.calendar_month_rounded,
     color: const Color(0xFF2D8C9E),
     builder: (_) => const CalendarPage(),
+  ),
+  MiniApp(
+    id: 'clock',
+    title: 'Clock',
+    subtitle: 'Alarms, timer and stopwatch',
+    icon: Icons.alarm_rounded,
+    color: clockColor,
+    builder: (_) => const ClockPage(),
   ),
   MiniApp(
     id: 'todo',
@@ -124,6 +134,14 @@ final _allApps = <MiniApp>[
     icon: Icons.badge_rounded,
     color: internshipColor,
     builder: (_) => const InternshipsPage(),
+  ),
+  MiniApp(
+    id: 'convert',
+    title: 'Convert',
+    subtitle: 'Currency and units, works offline',
+    icon: Icons.currency_exchange_rounded,
+    color: convertColor,
+    builder: (_) => const ConvertPage(),
   ),
   MiniApp(
     id: 'news',

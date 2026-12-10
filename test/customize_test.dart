@@ -12,6 +12,9 @@ import 'package:hub/core/theme.dart';
 import 'package:hub/main.dart';
 import 'package:hub/shell/customize.dart';
 import 'package:hub/shell/home_page.dart';
+import 'package:hub/core/astryx.dart';
+import 'package:hub/apps/weather/weather_page.dart';
+import 'package:hub/apps/clock/clock_page.dart';
 import 'package:hub/shell/me_page.dart';
 import 'package:hub/shell/shell.dart';
 
@@ -60,7 +63,10 @@ void main() {
       expect(selected(tester), 0);
 
       // Wallet is off the bar: tapping Monthly spending opens the Spending sheet, and Open in Wallet opens Wallet as a page.
-      final cell = find.descendant(of: find.byType(AiChatPage), matching: find.textContaining(RegExp('Spent|To spend')));
+      final cell = find.descendant(
+        of: find.byType(AiChatPage),
+        matching: find.textContaining(RegExp('Spent|To spend')),
+      );
       await tester.ensureVisible(cell.first);
       await tester.pump();
       await tester.tap(cell.first);
@@ -91,7 +97,9 @@ void main() {
       await settle(tester);
       await tester.tap(find.descendant(of: row('Lists'), matching: find.byType(Switch)));
       await settle(tester);
-      // Open on Lists next time.
+      // Open on Lists next time (below the list of apps that can go on the bar too).
+      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Lists'));
+      await settle(tester);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Lists'));
       await settle(tester);
       await tester.tapAt(const Offset(200, 60));
@@ -134,30 +142,40 @@ void main() {
     phone(tester);
     await pumpWithDb(
       tester,
-      (db, s) => Hub(db: db, settings: s, child: MaterialApp(home: HomePage(onOpenTab: (_) {}))),
+      (db, s) => Hub(
+        db: db,
+        settings: s,
+        child: MaterialApp(home: HomePage(onOpenTab: (_) {})),
+      ),
       (_) async {
         await settle(tester);
         expect(find.byType(AppGrid), findsOneWidget);
         final s = tester.element(find.byType(HomePage)).getInheritedWidgetOfExactType<Hub>()!.settings;
-      await tester.runAsync(() => setHomeShows(s, 'apps', false));
-      await tester.runAsync(() => setHomeShows(s, 'today', false));
-      await settle(tester);
-      expect(find.byType(AppGrid), findsNothing);
-      expect(find.textContaining(RegExp('Spent|To spend')), findsNothing);
-      await tester.runAsync(() => setHomeShows(s, 'apps', true));
-      await tester.runAsync(() => s.setRaw(homeAppGroupsKey, 'off'));
-      await settle(tester);
-      expect(find.byType(AppGrid), findsOneWidget);
-      expect(find.text('Plan'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        await tester.runAsync(() => setHomeShows(s, 'apps', false));
+        await tester.runAsync(() => setHomeShows(s, 'today', false));
+        await settle(tester);
+        expect(find.byType(AppGrid), findsNothing);
+        expect(find.textContaining(RegExp('Spent|To spend')), findsNothing);
+        await tester.runAsync(() => setHomeShows(s, 'apps', true));
+        await tester.runAsync(() => s.setRaw(homeAppGroupsKey, 'off'));
+        await settle(tester);
+        expect(find.byType(AppGrid), findsOneWidget);
+        expect(find.text('Plan'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   testWidgets('Me shows the new options, and a larger text size scales text app-wide', (tester) async {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
       await settle(tester);
+      // The mascot opens Ember's page; All settings is under its last tab.
       await tester.tap(find.descendant(of: find.byType(AiChatPage), matching: find.byType(CircleAvatar)).first);
+      await settle(tester, 800);
+      await tester.tap(find.byTooltip('More settings'));
+      await settle(tester);
+      await tester.tap(find.text('All settings'));
       await settle(tester, 800);
       expect(find.byType(MePage), findsOneWidget);
       await tester.tap(find.text('Largest'));
@@ -173,6 +191,53 @@ void main() {
       final backup = (await tester.runAsync(() => exportBackup(db)))!;
       final keys = [for (final r in backup['tables']['settings'] as List) r['key']];
       expect(keys, contains(textSizeKey));
+    });
+  });
+
+  testWidgets('any app can sit on the bar, and the choice survives a restart', (tester) async {
+    phone(tester);
+    late AppDatabase saved;
+    await pumpWithDb(
+      tester,
+      (db, s) {
+        saved = db;
+        return HubApp(db: db, settings: s);
+      },
+      (_) async {
+        await settle(tester);
+        final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
+        await tester.runAsync(() => setBarTabs(s, [appTab('weather'), ShellTab.wallet, appTab('clock')]));
+        await settle(tester);
+        expect(labels(tester), ['Ember', 'Weather', 'Wallet', 'Clock']);
+        expect(s.raw(tabsKey), 'app:weather,wallet,app:clock');
+        await tester.tap(find.byTooltip('Clock').last);
+        await settle(tester);
+        expect(find.byType(ClockPage), findsOneWidget);
+
+        // A fresh start reads the same bar back.
+        final again = AppSettings(saved);
+        await tester.runAsync(again.load);
+        expect(barTabs(again), [appTab('weather'), ShellTab.wallet, appTab('clock')]);
+        // An app this build doesn't have is skipped, the rest stay.
+        await tester.runAsync(() => again.setRaw(tabsKey, 'app:nope,app:weather'));
+        expect(barTabs(again), [appTab('weather')]);
+      },
+    );
+  });
+
+  testWidgets('apps pinned to the menu show in the drawer and open', (tester) async {
+    phone(tester);
+    await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
+      await settle(tester);
+      final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
+      await tester.runAsync(() => setPinnedMenuIds(s, ['app:weather', 'app:clock']));
+      Shell.openMenu(tester.element(find.byType(NavigationBar)));
+      await settle(tester, 800);
+      expect(find.text('PINNED'), findsOneWidget);
+      await tester.tap(find.text('Weather').last);
+      await settle(tester, 800);
+      expect(find.byType(WeatherPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

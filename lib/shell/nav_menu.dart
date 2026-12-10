@@ -4,17 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../apps/ai/ai_chat_page.dart' show HomeChat;
-import '../apps/ai/ai_settings_sheet.dart' show showAiSettings;
+import '../apps/ai/chat_memory.dart';
 import '../apps/registry.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../core/astryx.dart';
 import '../core/db/database.dart';
+import '../core/diagnostics.dart';
 import '../core/ember_mascot.dart';
 import '../core/mini_app.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
+import '../core/watch_builder.dart';
 import '../core/widgets.dart';
+import 'connectors_page.dart';
 import 'customize.dart';
 import 'me_page.dart';
 import 'search_page.dart';
@@ -45,7 +48,10 @@ class AstryxSideNav extends StatelessWidget {
     final collapsed = isSidebarCollapsed(s);
 
     return GestureDetector(
-      onLongPress: onCustomize,
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        showNavMenuSheet(context);
+      },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
@@ -101,7 +107,12 @@ class AstryxMobileDrawer extends StatelessWidget {
       ),
       child: SafeArea(
         child: GestureDetector(
-          onLongPress: onCustomize,
+          // Holding the menu edits it: what is pinned here, and the bar.
+          onLongPress: () {
+            HapticFeedback.mediumImpact();
+            Navigator.of(context).pop();
+            showNavMenuSheet(hostContext);
+          },
           child: _NavMenuBody(
             order: order,
             activeTab: activeTab,
@@ -157,31 +168,17 @@ class _NavMenuBody extends StatelessWidget {
       WidgetsBinding.instance.addPostFrameCallback((_) => action()?.call());
     }
 
+    final chats = context.settings.aiEnabled ? ChatMemory(context.settings).list().take(8).toList() : null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(context, p),
-        _searchButton(context, p),
-        const SizedBox(height: 8),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.only(bottom: 12),
             children: [
-              if (context.settings.aiEnabled) ...[
-                AstryxNavItem(
-                  icon: Icons.edit_square,
-                  label: 'New chat',
-                  collapsed: collapsed,
-                  onTap: () => toHomeThen(() => HomeChat.newChat),
-                ),
-                AstryxNavItem(
-                  icon: Icons.history_rounded,
-                  label: 'Chats',
-                  collapsed: collapsed,
-                  onTap: () => toHomeThen(() => HomeChat.history),
-                ),
-                if (!collapsed) _section(p, 'Tabs') else const SizedBox(height: 8),
-              ],
+              if (collapsed) ...[_searchIcon(context, p), const SizedBox(height: 8)] else _section(p, 'Tabs'),
               for (final (i, t) in tabs.indexed)
                 AstryxNavItem(
                   icon: t.icon,
@@ -194,20 +191,83 @@ class _NavMenuBody extends StatelessWidget {
                     onSelect(i);
                   },
                 ),
+              _PinnedItems(order: order, collapsed: collapsed, open: (page) => _openPage(context, page)),
+              _divider(p),
+              if (!collapsed) _section(p, 'More'),
+              AstryxNavItem(
+                icon: Icons.power_outlined,
+                label: 'Connectors',
+                collapsed: collapsed,
+                onTap: () => _openPage(context, const ConnectorsPage()),
+              ),
+              AstryxNavItem(
+                icon: Icons.add_box_outlined,
+                label: 'Create a space',
+                collapsed: collapsed,
+                onTap: () {
+                  _closeIfDrawer(context);
+                  editSpace(hostContext);
+                },
+              ),
+              AstryxNavItem(
+                icon: Icons.tune_rounded,
+                label: 'Edit menu and bar',
+                collapsed: collapsed,
+                onTap: () {
+                  _closeIfDrawer(context);
+                  showNavMenuSheet(hostContext);
+                },
+              ),
+              if (!collapsed)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 6, 22, 4),
+                  child: Text(
+                    'Make Ember yours. Pin any app here or on the bar, reorder them, or add a space for anything '
+                    'you care about.',
+                    style: TextStyle(fontSize: 13.5, height: 1.35, color: p.muted),
+                  ),
+                ),
+              if (chats != null && !collapsed) ...[
+                _divider(p),
+                _section(p, 'Chats'),
+                if (chats.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 2, 22, 4),
+                    child: Text(
+                      'Will appear here once you start one',
+                      style: TextStyle(fontSize: 13.5, color: p.muted),
+                    ),
+                  )
+                else
+                  for (final c in chats)
+                    AstryxNavItem(
+                      icon: Icons.chat_bubble_outline_rounded,
+                      label: c.name,
+                      collapsed: false,
+                      onTap: () => toHomeThen(() {
+                        final open = HomeChat.open;
+                        return open == null ? null : () => open(c.id);
+                      }),
+                    ),
+              ],
             ],
           ),
         ),
-        Divider(height: 1, color: p.line),
-        _footer(context, p),
+        _bottomRow(context, p, aiOn: context.settings.aiEnabled, newChat: () => toHomeThen(() => HomeChat.newChat)),
       ],
     );
   }
 
+  Widget _divider(Palette p) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: collapsed ? 16 : 20, vertical: 10),
+    child: Divider(height: 1, color: p.line),
+  );
+
   Widget _section(Palette p, String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+    padding: const EdgeInsets.fromLTRB(22, 6, 20, 6),
     child: Text(
       title.toUpperCase(),
-      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: p.muted),
+      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: p.muted),
     ),
   );
 
@@ -230,11 +290,9 @@ class _NavMenuBody extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 16, 8, 10),
+      padding: const EdgeInsets.fromLTRB(22, 18, 8, 10),
       child: Row(
         children: [
-          const EmberMascot(size: 30),
-          const SizedBox(width: 10),
           Expanded(
             child: Text(
               'Ember',
@@ -242,14 +300,13 @@ class _NavMenuBody extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: display,
-                fontSize: 19,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -0.2,
+                fontSize: 30,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.6,
                 color: p.ink,
               ),
             ),
           ),
-          _SettingsButton(onTap: () => _openPage(context, const MePage())),
           if (!isDrawer && onToggleCollapse != null)
             IconButton(
               tooltip: 'Collapse menu',
@@ -261,109 +318,151 @@ class _NavMenuBody extends StatelessWidget {
     );
   }
 
-  Widget _searchButton(BuildContext context, Palette p) {
+  Widget _searchIcon(BuildContext context, Palette p) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+    child: Tooltip(
+      message: 'Search (Ctrl+K)',
+      child: Material(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () => _openPage(context, const SearchPage()),
+          child: Container(
+            height: 40,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: p.line),
+            ),
+            alignment: Alignment.center,
+            child: Icon(Icons.search_rounded, size: 20, color: p.muted),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// Settings, Search and New chat along the bottom, in reach of a thumb.
+  Widget _bottomRow(BuildContext context, Palette p, {required bool aiOn, required VoidCallback newChat}) {
+    final settings = _RoundButton(
+      icon: Icons.settings_outlined,
+      tooltip: 'Settings',
+      onTap: () => _openPage(context, const MePage()),
+    );
+    final chat = _RoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: newChat);
     if (collapsed) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-        child: Tooltip(
-          message: 'Search (Ctrl+K)',
-          child: Material(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => _openPage(context, const SearchPage()),
-              child: Container(
-                height: 40,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.line),
-                ),
-                alignment: Alignment.center,
-                child: Icon(Icons.search_rounded, size: 20, color: p.muted),
-              ),
-            ),
-          ),
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (aiOn) ...[chat, const SizedBox(height: 8)],
+            settings,
+          ],
         ),
       );
     }
-
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Press(
-        child: Material(
-          color: p.surface,
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => _openPage(context, const SearchPage()),
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: p.line),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.search_rounded, size: 18, color: p.muted),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Search',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 14, color: p.muted),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+      child: Row(
+        children: [
+          settings,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Press(
+              child: Material(
+                color: p.raised,
+                shape: StadiumBorder(side: BorderSide(color: p.line)),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () => _openPage(context, const SearchPage()),
+                  child: Container(
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Search',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.muted),
+                          ),
+                        ),
+                        if (!isDrawer)
+                          Text(
+                            'Ctrl K',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: p.muted),
+                          ),
+                      ],
                     ),
                   ),
-                  if (!isDrawer)
-                    Text(
-                      'Ctrl K',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: p.muted),
-                    ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+          if (aiOn) ...[const SizedBox(width: 8), chat],
+        ],
       ),
     );
   }
+}
 
-  Widget _footer(BuildContext context, Palette p) {
+/// The apps and spaces pinned to the menu, under the tabs. Ones already on the bar are left out.
+class _PinnedItems extends StatelessWidget {
+  const _PinnedItems({required this.order, required this.collapsed, required this.open});
+  final List<int> order;
+  final bool collapsed;
+  final ValueChanged<Widget> open;
+
+  @override
+  Widget build(BuildContext context) {
     final s = context.settings;
-    final hidden = s.hideAmounts;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: collapsed ? CrossAxisAlignment.center : CrossAxisAlignment.stretch,
+    final pins = pinnedMenuIds(s);
+    if (pins.isEmpty) return const SizedBox.shrink();
+    final onBar = {for (final t in order) tabSpec(t).id};
+    Widget list(List<Space> spaces) {
+      final byId = {for (final a in miniApps) 'app:${a.id}': a, for (final a in customSpaceApps(spaces)) a.id: a};
+      final apps = [
+        for (final id in pins)
+          if (byId[id] case final app? when !onBar.contains(id) && !onBar.contains(app.id)) app,
+      ];
+      if (apps.isEmpty) return const SizedBox.shrink();
+      final p = Palette.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AstryxNavItem(
-            icon: hidden ? Icons.visibility_off_rounded : Icons.visibility_outlined,
-            selectedIcon: Icons.visibility_off_rounded,
-            label: hidden ? 'Amounts hidden' : 'Hide amounts',
-            selected: hidden,
-            collapsed: collapsed,
-            iconColor: hidden ? p.accent : null,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              s.setHideAmounts(!hidden);
-            },
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: collapsed ? 16 : 20, vertical: 10),
+            child: Divider(height: 1, color: p.line),
           ),
-          if (s.aiEnabled)
+          if (!collapsed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 6, 20, 6),
+              child: Text(
+                'PINNED',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: p.muted),
+              ),
+            ),
+          for (final a in apps)
             AstryxNavItem(
-              icon: Icons.auto_awesome_outlined,
-              label: 'AI settings',
+              icon: a.icon,
+              label: a.title,
               collapsed: collapsed,
               onTap: () {
-                _closeIfDrawer(context);
-                showAiSettings(hostContext);
+                Diagnostics.instance.opened('app:${a.id}');
+                open(Builder(builder: a.builder));
               },
             ),
-          if (collapsed) _SettingsButton(onTap: () => _openPage(context, const MePage())),
         ],
-      ),
+      );
+    }
+
+    // Spaces only need reading when one of your own is pinned.
+    if (!pins.any((id) => id.startsWith('space:'))) return list(const []);
+    return WatchBuilder<List<Space>>(
+      watch: context.db.watchSpaces,
+      builder: (context, snap) => list(snap.data ?? const []),
     );
   }
 }
@@ -408,8 +507,8 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
       initialChildSize: 0.72,
       minChildSize: 0.45,
       maxChildSize: 0.92,
-      builder: (context, controller) => StreamBuilder<List<Space>>(
-        stream: context.db.watchSpaces(),
+      builder: (context, controller) => WatchBuilder<List<Space>>(
+        watch: context.db.watchSpaces,
         builder: (context, snap) {
           final all = <(String, MiniApp)>[
             for (final a in miniApps) ('app:${a.id}', a),
@@ -445,7 +544,7 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Pin spaces and mini-apps to the sidebar and drawer, or drag to reorder.',
+                      'Pin any app or space to the menu, or drag to reorder. To put one on the bar, use Bottom tabs.',
                       style: TextStyle(color: p.muted, height: 1.35),
                     ),
                   ],
@@ -544,19 +643,21 @@ class _NavMenuSheetState extends State<_NavMenuSheet> {
   }
 }
 
-/// Settings, as a round chip with a gear: the way into Me, sync, privacy and everything else.
-class _SettingsButton extends StatelessWidget {
-  const _SettingsButton({required this.onTap});
+/// A round chip for the menu's bottom row: Settings and New chat.
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({required this.icon, required this.tooltip, required this.onTap});
+  final IconData icon;
+  final String tooltip;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Tooltip(
-      message: 'Settings',
+      message: tooltip,
       child: Semantics(
         button: true,
-        label: 'Settings',
+        label: tooltip,
         excludeSemantics: true,
         child: Press(
           child: Material(
@@ -568,7 +669,7 @@ class _SettingsButton extends StatelessWidget {
                 HapticFeedback.selectionClick();
                 onTap();
               },
-              child: SizedBox(width: 40, height: 40, child: Icon(Icons.settings_outlined, size: 20, color: p.ink)),
+              child: SizedBox(width: 46, height: 46, child: Icon(icon, size: 20, color: p.ink)),
             ),
           ),
         ),

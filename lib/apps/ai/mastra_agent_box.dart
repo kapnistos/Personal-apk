@@ -55,10 +55,7 @@ class _MastraAgentBoxState extends State<MastraAgentBox> {
         if (!ready)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              MastraAgent.setupHelp,
-              style: TextStyle(color: p.muted, height: 1.4),
-            ),
+            child: Text(MastraAgent.setupHelp, style: TextStyle(color: p.muted, height: 1.4)),
           ),
         if (_status != null)
           Padding(
