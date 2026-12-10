@@ -323,7 +323,6 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
                 PopupMenuButton<CalView>(
                   tooltip: 'View',
                   icon: const Icon(Icons.view_agenda_outlined),
-                  initialValue: view,
                   onSelected: _setView,
                   itemBuilder: (_) => [
                     for (final v in [
@@ -334,7 +333,7 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
                       CalView.year,
                       CalView.agenda,
                     ])
-                      PopupMenuItem(value: v, child: Text(v.label)),
+                      CheckedPopupMenuItem(value: v, checked: v == view, child: Text(v.label)),
                   ],
                 ),
               ],
@@ -482,8 +481,20 @@ class _Pager extends StatefulWidget {
 }
 
 class _PagerState extends State<_Pager> {
+  /// The pages on both sides are made ready before a swipe shows them, but only once this one has come in: three pages
+  /// at once would hold up its first frame.
+  bool _near = false;
+  late final Timer _later;
+
+  @override
+  void initState() {
+    super.initState();
+    _later = Timer(Motion.page, () => setState(() => _near = true));
+  }
+
   @override
   void dispose() {
+    _later.cancel();
     widget.controller.dispose();
     super.dispose();
   }
@@ -492,8 +503,7 @@ class _PagerState extends State<_Pager> {
   Widget build(BuildContext context) => PageView.builder(
     controller: widget.controller,
     onPageChanged: widget.onPage,
-    // The pages on both sides are ready before a swipe shows them.
-    allowImplicitScrolling: true,
+    allowImplicitScrolling: _near,
     itemBuilder: (context, i) => RepaintBoundary(child: widget.builder(i)),
   );
 }
@@ -838,12 +848,16 @@ class _MonthView extends StatelessWidget {
                 child: _Slid(
                   by: open,
                   distance: full - half,
-                  child: RepaintBoundary(
-                    child: DayAgenda(
-                      day: selected,
-                      occ: occ.where((o) => o.touches(selected)).toList(),
-                      tasks: tasks.where((t) => dateOnly(t.due!) == selected).toList(),
-                      onNew: () => onNewOn(selected),
+                  // It leaves before it would show through the bar below.
+                  child: FadeTransition(
+                    opacity: open.drive(_MonthCell._gone),
+                    child: RepaintBoundary(
+                      child: DayAgenda(
+                        day: selected,
+                        occ: occ.where((o) => o.touches(selected)).toList(),
+                        tasks: tasks.where((t) => dateOnly(t.due!) == selected).toList(),
+                        onNew: () => onNewOn(selected),
+                      ),
                     ),
                   ),
                 ),
@@ -1194,6 +1208,7 @@ const _tabular = [FontFeature.tabularFigures()];
 class _MonthCell extends StatelessWidget {
   /// The dots are gone before the names come, so they never show through each other.
   static final _early = Tween(begin: 1.0, end: 0.0).chain(CurveTween(curve: const Interval(0, 0.3)));
+  static final _gone = Tween(begin: 1.0, end: 0.0).chain(CurveTween(curve: const Interval(0.3, 0.9)));
   static final _late = CurveTween(curve: const Interval(0.25, 0.85));
 
   const _MonthCell({

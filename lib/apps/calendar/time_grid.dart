@@ -373,20 +373,37 @@ class _TimeGridState extends State<TimeGrid> {
                         SizedBox(
                           width: _gutter,
                           child: Stack(
+                            clipBehavior: Clip.none,
                             children: [
                               for (var h = 1; h < 24; h++)
-                                Positioned(
-                                  top: h * _hour - 8,
-                                  right: 8,
-                                  child: Text(
-                                    '${h.toString().padLeft(2, '0')}:00',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: p.muted,
-                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                if (!_covered(h))
+                                  Positioned(
+                                    top: h * _hour - 8,
+                                    right: 8,
+                                    child: Text(
+                                      '${h.toString().padLeft(2, '0')}:00',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: p.muted,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
                                     ),
                                   ),
-                                ),
+                              if (held != null)
+                                for (final t in [held.start, held.end])
+                                  Positioned(
+                                    top: _top(t, after: held.start) - 9,
+                                    right: 6,
+                                    child: Text(
+                                      DateFormat.Hm().format(t),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.accent,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                  ),
                             ],
                           ),
                         ),
@@ -455,6 +472,13 @@ class _TimeGridState extends State<TimeGrid> {
     );
   }
 
+  /// Whether the time of what is being moved stands where the label of hour [h] would be.
+  bool _covered(int h) {
+    final held = _held;
+    if (held == null) return false;
+    return [_top(held.start), _top(held.end, after: held.start)].any((y) => (y - h * _hour).abs() < 15);
+  }
+
   double _top(DateTime t, {DateTime? after}) {
     final minutes = t.hour * 60 + t.minute;
     // The end of a late event is past midnight, below the last line.
@@ -462,7 +486,7 @@ class _TimeGridState extends State<TimeGrid> {
   }
 }
 
-/// The event in the hand, with the time it would get.
+/// The event in the hand. The times it would get stand next to the hours.
 class _Ghost extends StatelessWidget {
   const _Ghost({required this.held});
   final _Held held;
@@ -488,10 +512,7 @@ class _Ghost extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 2, 4, 0),
             child: Text(
-              [
-                '${DateFormat.Hm().format(held.start)} – ${DateFormat.Hm().format(held.end)}',
-                held.o?.event.title ?? 'New event',
-              ].join('\n'),
+              held.o?.event.title ?? 'New event',
               overflow: TextOverflow.fade,
               style: TextStyle(
                 fontSize: 12.5,
@@ -575,14 +596,14 @@ class _DayColumn extends StatelessWidget {
                     left: 2 + col * colW,
                     width: colW - 2,
                     height: height - 2,
-                    child: _EventBlock(grid: grid, o: o, past: o.end.isBefore(now), height: height - 2),
+                    child: _EventBlock(grid: grid, o: o, past: o.end.isBefore(now), height: height - 2, width: colW),
                   );
                 },
               ),
             if (isToday)
               Positioned(
                 top: (now.hour * 60 + now.minute) / 60 * hour - 4,
-                left: -4,
+                left: 0,
                 right: 0,
                 child: IgnorePointer(
                   child: Row(
@@ -605,11 +626,17 @@ class _DayColumn extends StatelessWidget {
 }
 
 class _EventBlock extends StatelessWidget {
-  const _EventBlock({required this.grid, required this.o, required this.past, required this.height});
+  const _EventBlock({
+    required this.grid,
+    required this.o,
+    required this.past,
+    required this.height,
+    required this.width,
+  });
   final _TimeGridState grid;
   final Occurrence o;
   final bool past;
-  final double height;
+  final double height, width;
 
   @override
   Widget build(BuildContext context) {
@@ -668,7 +695,8 @@ class _EventBlock extends StatelessWidget {
                           ),
                           if (minutes >= 45)
                             Text(
-                              '${DateFormat.Hm().format(o.start)} – ${DateFormat.Hm().format(o.end)}'
+                              // A week on a phone has room for the start alone.
+                              '${DateFormat.Hm().format(o.start)}${width < 96 ? '' : ' – ${DateFormat.Hm().format(o.end)}'}'
                               '${o.event.location.isNotEmpty ? ' · ${o.event.location}' : ''}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
