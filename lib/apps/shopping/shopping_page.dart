@@ -18,6 +18,8 @@ import 'offers.dart';
 import 'shelf_prices.dart';
 import 'shopping_model.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// One list for everything, grouped by the shop where each item is cheapest.
 class ShoppingPage extends StatefulWidget {
   const ShoppingPage({super.key, this.title});
@@ -85,7 +87,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     if (!mounted) return;
     setState(() => _byShop = true);
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Sorted by the cheapest shop for each item')));
+        .showOnly(const SnackBar(persist: false, content: Text('Sorted by the cheapest shop for each item')));
   }
 
   /// Real offers first: this week's folder deals from PrijsProfeet move each item to the chain where it is on offer
@@ -98,7 +100,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     final settings = context.settings;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _checking = true);
-    messenger.showSnackBar(const SnackBar(content: Text('Comparing prices at Dutch supermarkets')));
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Comparing prices at Dutch supermarkets')));
     final api = PrijsProfeet();
     // This week's offers and the regular shelf prices, side by side; either one alone is still useful.
     final (dealsResult, shelfResult) = await (
@@ -153,8 +155,9 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     }
     messenger
       ..removeCurrentSnackBar()
-      ..showSnackBar(
+      ..showOnly(
         SnackBar(
+          persist: false,
           content: Text(
             priced == 0
                 ? 'No prices found for your list'
@@ -181,8 +184,9 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     setState(() => _checking = true);
     messenger
       ..removeCurrentSnackBar()
-      ..showSnackBar(
+      ..showOnly(
         SnackBar(
+          persist: false,
           content: Text('${offersFound > 0 ? '$offersFound on offer. ' : ''}Checking the rest with ${ai.modelName}'),
         ),
       );
@@ -194,11 +198,11 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
       if (mounted) await askClaude(prompt);
       messenger
         ..removeCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('${e.note}. The list is on your clipboard.')));
+        ..showOnly(SnackBar(persist: false, content: Text('${e.note}. The list is on your clipboard.')));
     } on AiException catch (e) {
       messenger
         ..removeCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(e.message)));
+        ..showOnly(SnackBar(persist: false, content: Text(e.message)));
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -246,8 +250,9 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     if (mounted) setState(() => _byShop = true);
     messenger
       ..removeCurrentSnackBar()
-      ..showSnackBar(
+      ..showOnly(
         SnackBar(
+          persist: false,
           content: Text(
             plan.isEmpty ? 'Could not read any shops in that text' : 'Moved ${plan.length} items to their shops',
           ),
@@ -457,11 +462,11 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                         ),
                         if (open.isNotEmpty)
                           TextButton.icon(
-                            onPressed: _checking ? null : () => _bestPrices(items),
+                            onPressed: _checking ? null : () => _bestPrices(items, askAi: false),
                             icon: _checking
                                 ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                                : const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-                            label: const Text('Best prices'),
+                                : const Icon(Icons.sell_outlined, size: 18),
+                            label: const Text('Check prices'),
                           ),
                       ],
                     ),
@@ -680,8 +685,7 @@ class _ShopRulesPageState extends State<ShopRulesPage> {
           ContentWidth(
             child: Text(
               'New items go to the shop set here for their kind, unless you moved that item before. '
-              '"Best prices" checks current offers with the AI you chose: in the Claude app on your plan, '
-              'or right here on your API key.',
+              '"Check prices" looks up this week\'s shelf prices and offers. To ask Ember about it, use the main chat.',
               style: TextStyle(color: p.muted),
             ),
           ),

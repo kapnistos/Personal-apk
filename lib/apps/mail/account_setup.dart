@@ -14,6 +14,8 @@ import '../../core/widgets.dart';
 import 'mail_service.dart';
 import 'microsoft_auth.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Adds a new account (starting with the provider) or edits [existing].
 Future<void> openAccountSetup(BuildContext context, {MailboxAccount? existing}) => Navigator.of(context).push(
   MaterialPageRoute(
@@ -31,7 +33,9 @@ Future<void> _openLink(BuildContext context, String url) async {
   } catch (_) {}
   if (!ok) {
     await Clipboard.setData(ClipboardData(text: url));
-    messenger.showSnackBar(const SnackBar(content: Text('Couldn\'t open the browser. The link is copied instead.')));
+    messenger.showOnly(
+      const SnackBar(persist: false, content: Text('Couldn\'t open the browser. The link is copied instead.')),
+    );
   }
 }
 
@@ -473,7 +477,9 @@ class _MailAccountFormState extends State<MailAccountForm> {
       });
       return;
     }
-    messenger.showSnackBar(SnackBar(content: Text(widget.existing == null ? 'Account added' : 'Account saved')));
+    messenger.showOnly(
+      SnackBar(persist: false, content: Text(widget.existing == null ? 'Account added' : 'Account saved')),
+    );
     navigator.pop(true);
   }
 

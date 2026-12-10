@@ -11,10 +11,11 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
-import '../ai/ask_agent.dart';
 import '../research/research_steps.dart';
 import '../research/research_store.dart';
 import '../spaces/space_model.dart';
+
+import 'package:hub/core/snack.dart';
 
 enum TodoFilter { open, today, important, done }
 
@@ -59,7 +60,6 @@ class _TodoPageState extends State<TodoPage> {
       appBar: HubBar(
         title: widget.title ?? const Text('To-do'),
         actions: [
-          const AskAgentButton(label: 'Prioritise', prompt: AgentPrompts.prioritise),
           PopupMenuButton<TodoSort>(
             tooltip: 'Sort',
             icon: const Icon(Icons.sort_rounded),
@@ -87,8 +87,9 @@ class _TodoPageState extends State<TodoPage> {
                 if (sure != true) return;
                 final n = await db.clearCompletedTodos();
                 if (context.mounted && n > 0) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text('Cleared $n completed ${n == 1 ? 'task' : 'tasks'}')));
+                  ScaffoldMessenger.of(context).showOnly(
+                    SnackBar(persist: false, content: Text('Cleared $n completed ${n == 1 ? 'task' : 'tasks'}')),
+                  );
                 }
               },
               child: const Text('Clear all'),
@@ -334,8 +335,9 @@ Future<void> toggleTodoDone(BuildContext context, Todo todo) async {
   if (!done || messenger == null) return;
   messenger
     ..removeCurrentSnackBar()
-    ..showSnackBar(
+    ..showOnly(
       SnackBar(
+        persist: false,
         content: Text(
           todo.repeat != 'none'
               ? 'Done. It repeats ${todoRepeatLabels[todo.repeat]!.toLowerCase()}.'
@@ -423,8 +425,9 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
       await db.updateTodo(moveTodoTo(todo, day));
       messenger
         ?..removeCurrentSnackBar()
-        ..showSnackBar(
+        ..showOnly(
           SnackBar(
+            persist: false,
             content: Text(day == null ? 'Date removed' : 'Moved to ${friendlyDay(day).toLowerCase()}'),
             action: SnackBarAction(label: 'Undo', onPressed: () => db.updateTodo(todo)),
           ),
@@ -447,8 +450,9 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
       await db.deleteTodo(todo.id);
       messenger
         ?..removeCurrentSnackBar()
-        ..showSnackBar(
+        ..showOnly(
           SnackBar(
+            persist: false,
             content: const Text('Task deleted'),
             action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreTodo(todo)),
           ),
@@ -1163,8 +1167,9 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
                     Navigator.of(context).pop();
                     messenger
                       ..removeCurrentSnackBar()
-                      ..showSnackBar(
+                      ..showOnly(
                         SnackBar(
+                          persist: false,
                           content: const Text('Task deleted'),
                           action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreTodo(widget.todo)),
                         ),

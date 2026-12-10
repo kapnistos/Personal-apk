@@ -214,11 +214,14 @@ class HubTools {
     ),
     AiTool(
       'propose_task',
-      'Proposes a new to-do. $_saved',
+      'Proposes a new to-do. Give remind for a notification at that moment: this is how "remind me at 5" or '
+          '"remind me tomorrow" is done. For "remind me in 10 minutes" use propose_timer instead. Reminders are '
+          'never calendar events. $_saved',
       _obj(
         {
           'title': {'type': 'string'},
           'due': _date,
+          'remind': {'type': 'string', 'description': 'YYYY-MM-DDTHH:MM, local time.'},
           'important': {'type': 'boolean'},
         },
         ['title'],
@@ -469,7 +472,7 @@ class HubTools {
     ),
     AiTool(
       'propose_timer',
-      'Proposes starting a countdown timer ("timer 10 minutes", "focus 25"). $_saved',
+      'Proposes starting a countdown timer that rings like an alarm ("timer 10 minutes", "focus 25", "remind me in 2 minutes"). $_saved',
       _obj({
         'minutes': {'type': 'integer'},
         'seconds': {'type': 'integer'},

@@ -12,6 +12,8 @@ import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
 import 'alarms.dart';
 
+import 'package:hub/core/snack.dart';
+
 const clockColor = Color(0xFF3E6A9A);
 
 enum ClockView { alarms, timer, stopwatch }
@@ -183,7 +185,9 @@ class _AlarmTile extends StatelessWidget {
                     );
                     ScaffoldMessenger.of(context)
                       ..removeCurrentSnackBar()
-                      ..showSnackBar(SnackBar(content: Text(skipped ? 'Next alarm back on' : 'Next alarm skipped')));
+                      ..showOnly(
+                        SnackBar(persist: false, content: Text(skipped ? 'Next alarm back on' : 'Next alarm skipped')),
+                      );
                   }
                 : null,
             child: Padding(
@@ -331,7 +335,7 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
     if (at != null) {
       ScaffoldMessenger.of(context)
         ..removeCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('Alarm set for ${ringsIn(at, DateTime.now())}')));
+        ..showOnly(SnackBar(persist: false, content: Text('Alarm set for ${ringsIn(at, DateTime.now())}')));
     }
   }
 }
@@ -717,13 +721,14 @@ class _StopwatchViewState extends State<_StopwatchView> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             OutlinedButton(
-              onPressed: elapsed == 0
+              // While running, Lap always works (the first frame after Start can still read 0 ms).
+              onPressed: elapsed == 0 && !running
                   ? null
                   : () {
                       HapticFeedback.selectionClick();
                       setState(() {
                         if (running) {
-                          _laps.insert(0, elapsed);
+                          _laps.insert(0, _elapsed);
                         } else {
                           _before = 0;
                           _laps = [];

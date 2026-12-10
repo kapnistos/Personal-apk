@@ -5,7 +5,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -16,7 +18,6 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
-import '../ai/ask_agent.dart';
 import 'account_page.dart';
 import 'accounts_page.dart';
 import 'analysis_page.dart';
@@ -38,6 +39,8 @@ import 'year_page.dart';
 import 'subscriptions_page.dart';
 import 'wallet_logic.dart';
 import 'wallet_model.dart';
+
+import 'package:hub/core/snack.dart';
 
 class WalletPage extends StatefulWidget {
   const WalletPage({super.key, this.initialTab = 0});
@@ -147,7 +150,6 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'year') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YearPage()));
               if (v == 'export') exportEntries(context);
               if (v == 'budget') editSpendTarget(context);
-              if (v == 'ai') openAgentWith(context, AgentPrompts.explainMonth);
               if (v == 'planner') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage()));
               if (v == 'splits') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SplitsPage()));
             },
@@ -159,7 +161,6 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               const PopupMenuItem(value: 'analysis', child: Text('Analysis and budgets')),
               const PopupMenuItem(value: 'transactions', child: Text('All transactions')),
               const PopupMenuItem(value: 'splits', child: Text('Shared expenses')),
-              if (context.settings.aiEnabled) const PopupMenuItem(value: 'ai', child: Text('Explain my month')),
               const PopupMenuItem(value: 'recurring', child: Text('Recurring payments')),
               const PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
               const PopupMenuItem(value: 'year', child: Text('Year overview and taxes')),
@@ -1678,7 +1679,7 @@ Future<void> importBankFile(BuildContext context) async {
   try {
     picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['csv', 'txt', 'tab']);
   } catch (_) {
-    messenger.showSnackBar(const SnackBar(content: Text('Could not open the file picker')));
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Could not open the file picker')));
     return;
   }
   final file = picked.firstOrNull;
@@ -1689,12 +1690,12 @@ Future<void> importBankFile(BuildContext context) async {
     final text = _decode(await file.xFile.readAsBytes());
     result = parseBankExport(text, fileName: file.name);
   } on ImportException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    messenger.showOnly(SnackBar(persist: false, content: Text(e.message)));
     return;
   }
   if (!context.mounted) return;
   if (result.rows.isEmpty) {
-    messenger.showSnackBar(const SnackBar(content: Text('No completed transactions in that file.')));
+    messenger.showOnly(const SnackBar(persist: false, content: Text('No completed transactions in that file.')));
     return;
   }
   final ok = await showDialog<bool>(
@@ -1726,7 +1727,7 @@ Future<void> importBankFile(BuildContext context) async {
         importKey: Value(r.key),
       ),
   ]);
-  messenger.showSnackBar(SnackBar(content: Text('Imported from ${result.format}')));
+  messenger.showOnly(SnackBar(persist: false, content: Text('Imported from ${result.format}')));
 }
 
 String _decode(List<int> bytes) {

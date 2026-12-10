@@ -17,6 +17,8 @@ import 'accounts_page.dart';
 import 'wallet_logic.dart';
 import 'wallet_model.dart';
 
+import 'package:hub/core/snack.dart';
+
 class SubscriptionsPage extends StatefulWidget {
   const SubscriptionsPage({super.key});
 
@@ -105,8 +107,9 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
     final messenger = ScaffoldMessenger.of(context);
     await db.saveSubscription(s.toCompanion(false).copyWith(active: Value(active)));
     if (active) return;
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: Text('${s.name} marked as stopped'),
         action: SnackBarAction(label: 'Undo', onPressed: () => db.saveSubscription(s.toCompanion(false))),
       ),
@@ -130,8 +133,9 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
             onSelected: (_) async {
               final messenger = ScaffoldMessenger.of(context);
               final n = await context.db.restoreRecurring();
-              messenger.showSnackBar(
+              messenger.showOnly(
                 SnackBar(
+                  persist: false,
                   content: Text(n == 0 ? 'All your usual payments are already here' : 'Added $n missing payments'),
                 ),
               );
@@ -881,8 +885,11 @@ class _SubscriptionEditorState extends State<_SubscriptionEditor> {
           if (remind.isBefore(now)) remind = now.add(const Duration(hours: 1));
           await context.db.addTodo('Cancel ${s.name}', due: due, remindAt: remind, important: true);
           await settings.setRaw(key, due.toIso8601String());
-          messenger.showSnackBar(
-            SnackBar(content: Text('Added to your to-dos. Ember will remind you on ${friendlyDay(remind)}.')),
+          messenger.showOnly(
+            SnackBar(
+              persist: false,
+              content: Text('Added to your to-dos. Ember will remind you on ${friendlyDay(remind)}.'),
+            ),
           );
           if (mounted) setState(() {});
         },

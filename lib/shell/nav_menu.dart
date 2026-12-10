@@ -4,22 +4,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../apps/ai/ai_chat_page.dart' show HomeChat;
+import '../apps/ai/chat_actions.dart';
 import '../apps/ai/chat_memory.dart';
-import '../apps/registry.dart';
 import '../apps/spaces/my_spaces.dart';
 import '../core/astryx.dart';
 import '../core/db/database.dart';
 import '../core/diagnostics.dart';
 import '../core/ember_mascot.dart';
-import '../core/mini_app.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/watch_builder.dart';
-import '../core/widgets.dart';
 import 'connectors_page.dart';
-import 'customize.dart';
 import 'me_page.dart';
+import 'menu_editor_page.dart';
+import 'menu_layout.dart';
 import 'search_page.dart';
 import 'shell.dart';
 
@@ -47,11 +46,7 @@ class AstryxSideNav extends StatelessWidget {
     final p = Palette.of(context);
     final collapsed = isSidebarCollapsed(s);
 
-    return GestureDetector(
-      onLongPress: () {
-        HapticFeedback.mediumImpact();
-        showNavMenuSheet(context);
-      },
+    return RepaintBoundary(
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
@@ -106,13 +101,8 @@ class AstryxMobileDrawer extends StatelessWidget {
         side: BorderSide(color: p.line),
       ),
       child: SafeArea(
-        child: GestureDetector(
-          // Holding the menu edits it: what is pinned here, and the bar.
-          onLongPress: () {
-            HapticFeedback.mediumImpact();
-            Navigator.of(context).pop();
-            showNavMenuSheet(hostContext);
-          },
+        child: KeyedSubtree(
+          // Holding a chat opens its options; the menu itself is edited from the pencil by TABS.
           child: _NavMenuBody(
             order: order,
             activeTab: activeTab,
@@ -168,7 +158,8 @@ class _NavMenuBody extends StatelessWidget {
       WidgetsBinding.instance.addPostFrameCallback((_) => action()?.call());
     }
 
-    final chats = context.settings.aiEnabled ? ChatMemory(context.settings).list().take(8).toList() : null;
+    final memory = ChatMemory(context.settings);
+    final chats = context.settings.aiEnabled ? memory.listPinnedFirst().take(8).toList() : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,20 +169,47 @@ class _NavMenuBody extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.only(bottom: 12),
             children: [
-              if (collapsed) ...[_searchIcon(context, p), const SizedBox(height: 8)] else _section(p, 'Tabs'),
-              for (final (i, t) in tabs.indexed)
-                AstryxNavItem(
-                  icon: t.icon,
-                  selectedIcon: t.selectedIcon,
-                  label: t.label,
-                  selected: t.tab == activeTab,
-                  collapsed: collapsed,
-                  onTap: () {
-                    _closeIfDrawer(context);
-                    onSelect(i);
-                  },
+              if (collapsed) ...[
+                _searchIcon(context, p),
+                const SizedBox(height: 8),
+              ] else
+                _section(
+                  p,
+                  'Tabs',
+                  action: IconButton(
+                    tooltip: 'Edit menu and bar',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    color: p.muted,
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () {
+                      _closeIfDrawer(context);
+                      openMenuEditor(hostContext);
+                    },
+                  ),
                 ),
-              _PinnedItems(order: order, collapsed: collapsed, open: (page) => _openPage(context, page)),
+              // Ember first, then exactly what the owner chose for the menu (independent of the bar).
+              AstryxNavItem(
+                icon: tabs.first.icon,
+                selectedIcon: tabs.first.selectedIcon,
+                label: tabs.first.label,
+                selected: activeTab == ShellTab.home,
+                collapsed: collapsed,
+                onTap: () {
+                  _closeIfDrawer(context);
+                  if (homePos >= 0) onSelect(homePos);
+                },
+              ),
+              _SideMenuItems(
+                order: order,
+                activeTab: activeTab,
+                collapsed: collapsed,
+                onSelect: (i) {
+                  _closeIfDrawer(context);
+                  onSelect(i);
+                },
+                open: (page) => _openPage(context, page),
+              ),
               _divider(p),
               if (!collapsed) _section(p, 'More'),
               AstryxNavItem(
@@ -215,7 +233,7 @@ class _NavMenuBody extends StatelessWidget {
                 collapsed: collapsed,
                 onTap: () {
                   _closeIfDrawer(context);
-                  showNavMenuSheet(hostContext);
+                  openMenuEditor(hostContext);
                 },
               ),
               if (!collapsed)
@@ -241,9 +259,10 @@ class _NavMenuBody extends StatelessWidget {
                 else
                   for (final c in chats)
                     AstryxNavItem(
-                      icon: Icons.chat_bubble_outline_rounded,
+                      icon: memory.isPinned(c.id) ? Icons.push_pin_outlined : Icons.chat_bubble_outline_rounded,
                       label: c.name,
                       collapsed: false,
+                      onLongPress: () => showChatActions(context, c),
                       onTap: () => toHomeThen(() {
                         final open = HomeChat.open;
                         return open == null ? null : () => open(c.id);
@@ -263,13 +282,22 @@ class _NavMenuBody extends StatelessWidget {
     child: Divider(height: 1, color: p.line),
   );
 
-  Widget _section(Palette p, String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(22, 6, 20, 6),
-    child: Text(
+  Widget _section(Palette p, String title, {Widget? action}) {
+    final text = Text(
       title.toUpperCase(),
       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: p.muted),
-    ),
-  );
+    );
+    if (action == null) return Padding(padding: const EdgeInsets.fromLTRB(22, 6, 20, 6), child: text);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 0, 10, 0),
+      child: Row(
+        children: [
+          Expanded(child: text),
+          action,
+        ],
+      ),
+    );
+  }
 
   Widget _header(BuildContext context, Palette p) {
     if (collapsed) {
@@ -408,58 +436,55 @@ class _NavMenuBody extends StatelessWidget {
   }
 }
 
-/// The apps and spaces pinned to the menu, under the tabs. Ones already on the bar are left out.
-class _PinnedItems extends StatelessWidget {
-  const _PinnedItems({required this.order, required this.collapsed, required this.open});
+/// The side menu's own entries ([sideMenuIds]): a tab that is on the bar switches to it, anything else opens
+/// as a page. Choosing them never touches the bar.
+class _SideMenuItems extends StatelessWidget {
+  const _SideMenuItems({
+    required this.order,
+    required this.activeTab,
+    required this.collapsed,
+    required this.onSelect,
+    required this.open,
+  });
   final List<int> order;
+  final int activeTab;
   final bool collapsed;
+  final ValueChanged<int> onSelect;
   final ValueChanged<Widget> open;
 
   @override
   Widget build(BuildContext context) {
     final s = context.settings;
-    final pins = pinnedMenuIds(s);
-    if (pins.isEmpty) return const SizedBox.shrink();
-    final onBar = {for (final t in order) tabSpec(t).id};
+    final ids = sideMenuIds(s);
+    if (ids.isEmpty) return const SizedBox.shrink();
     Widget list(List<Space> spaces) {
-      final byId = {for (final a in miniApps) 'app:${a.id}': a, for (final a in customSpaceApps(spaces)) a.id: a};
-      final apps = [
-        for (final id in pins)
-          if (byId[id] case final app? when !onBar.contains(id) && !onBar.contains(app.id)) app,
-      ];
-      if (apps.isEmpty) return const SizedBox.shrink();
-      final p = Palette.of(context);
+      final byId = {for (final c in menuChoices(s, spaces)) c.id: c};
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: collapsed ? 16 : 20, vertical: 10),
-            child: Divider(height: 1, color: p.line),
-          ),
-          if (!collapsed)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 6, 20, 6),
-              child: Text(
-                'PINNED',
-                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: p.muted),
+          for (final id in ids)
+            if (byId[id] case final c?)
+              AstryxNavItem(
+                icon: c.icon,
+                label: c.title,
+                selected: c.tab != null && c.tab == activeTab,
+                collapsed: collapsed,
+                onTap: () {
+                  final pos = c.tab == null ? -1 : order.indexOf(c.tab!);
+                  if (pos >= 0) {
+                    onSelect(pos);
+                  } else if (c.page != null) {
+                    Diagnostics.instance.opened(id.startsWith('app:') ? id : 'menu:$id');
+                    open(Builder(builder: c.page!));
+                  }
+                },
               ),
-            ),
-          for (final a in apps)
-            AstryxNavItem(
-              icon: a.icon,
-              label: a.title,
-              collapsed: collapsed,
-              onTap: () {
-                Diagnostics.instance.opened('app:${a.id}');
-                open(Builder(builder: a.builder));
-              },
-            ),
         ],
       );
     }
 
-    // Spaces only need reading when one of your own is pinned.
-    if (!pins.any((id) => id.startsWith('space:'))) return list(const []);
+    // Spaces only need reading when one of your own is in the menu.
+    if (!ids.any((id) => id.startsWith('space:'))) return list(const []);
     return WatchBuilder<List<Space>>(
       watch: context.db.watchSpaces,
       builder: (context, snap) => list(snap.data ?? const []),
@@ -467,181 +492,8 @@ class _PinnedItems extends StatelessWidget {
   }
 }
 
-/// Bottom sheet to pin, unpin, and reorder Spaces and mini-apps in the sidebar/drawer,
-/// or jump to bottom tab customization.
-Future<void> showNavMenuSheet(BuildContext context) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  builder: (_) => const SafeArea(child: _NavMenuSheet()),
-);
-
-class _NavMenuSheet extends StatefulWidget {
-  const _NavMenuSheet();
-
-  @override
-  State<_NavMenuSheet> createState() => _NavMenuSheetState();
-}
-
-class _NavMenuSheetState extends State<_NavMenuSheet> {
-  late final AppSettings _s = context.getInheritedWidgetOfExactType<Hub>()!.settings;
-  late List<String> _pinned = List.of(pinnedMenuIds(_s));
-
-  void _toggle(String pinId, bool add) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      if (add) {
-        if (!_pinned.contains(pinId)) _pinned.add(pinId);
-      } else {
-        _pinned.remove(pinId);
-      }
-    });
-    setPinnedMenuIds(_s, _pinned);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.72,
-      minChildSize: 0.45,
-      maxChildSize: 0.92,
-      builder: (context, controller) => WatchBuilder<List<Space>>(
-        watch: context.db.watchSpaces,
-        builder: (context, snap) {
-          final all = <(String, MiniApp)>[
-            for (final a in miniApps) ('app:${a.id}', a),
-            for (final s in customSpaceApps(snap.data ?? const <Space>[])) (s.id, s),
-          ];
-          final byId = {for (final e in all) e.$1: e.$2};
-          final pinnedItems = [
-            for (final id in _pinned)
-              if (byId[id] case final app?) (id, app),
-          ];
-          final unpinnedItems = [
-            for (final e in all)
-              if (!_pinned.contains(e.$1)) e,
-          ];
-
-          return ListView(
-            controller: controller,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Pinned menu',
-                      style: TextStyle(
-                        fontFamily: display,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: -0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Pin any app or space to the menu, or drag to reorder. To put one on the bar, use Bottom tabs.',
-                      style: TextStyle(color: p.muted, height: 1.35),
-                    ),
-                  ],
-                ),
-              ),
-              Card(
-                child: ListTile(
-                  leading: const RowIcon(Icons.view_carousel_outlined),
-                  title: const Text('Bottom tabs'),
-                  subtitle: Text(tabsSummary(_s)),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () {
-                    Navigator.pop(context);
-                    showTabsSheet(context);
-                  },
-                ),
-              ),
-              if (pinnedItems.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                const Padding(padding: EdgeInsets.only(left: 4, bottom: 6), child: SectionLabel('Pinned')),
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: ReorderableListView(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    buildDefaultDragHandles: false,
-                    onReorderItem: (from, to) {
-                      HapticFeedback.selectionClick();
-                      setState(() {
-                        final moved = pinnedItems.removeAt(from);
-                        pinnedItems.insert(to, moved);
-                        _pinned = [for (final e in pinnedItems) e.$1];
-                      });
-                      setPinnedMenuIds(_s, _pinned);
-                    },
-                    children: [
-                      for (final (i, (id, app)) in pinnedItems.indexed)
-                        ListTile(
-                          key: ValueKey('pin-$id'),
-                          leading: Icon(app.icon, color: dark ? Color.lerp(app.color, Colors.white, 0.35)! : app.color),
-                          title: Text(app.title),
-                          subtitle: Text(app.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'Unpin',
-                                icon: Icon(Icons.remove_circle_outline_rounded, color: p.muted),
-                                onPressed: () => _toggle(id, false),
-                              ),
-                              ReorderableDragStartListener(
-                                index: i,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(left: 4),
-                                  child: Icon(Icons.drag_handle_rounded, color: p.muted),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-              if (unpinnedItems.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                const Padding(padding: EdgeInsets.only(left: 4, bottom: 6), child: SectionLabel('Available')),
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final (i, (id, app)) in unpinnedItems.indexed) ...[
-                        if (i > 0) Divider(height: 1, color: p.line),
-                        ListTile(
-                          leading: Icon(app.icon, color: dark ? Color.lerp(app.color, Colors.white, 0.35)! : app.color),
-                          title: Text(app.title),
-                          subtitle: Text(app.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          trailing: IconButton(
-                            tooltip: 'Pin',
-                            icon: Icon(Icons.add_circle_outline_rounded, color: p.accent),
-                            onPressed: () => _toggle(id, true),
-                          ),
-                          onTap: () => _toggle(id, true),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
+/// Opens the menu and bar editor on the side menu (kept for older callers).
+Future<void> showNavMenuSheet(BuildContext context) => openMenuEditor(context);
 
 /// A round chip for the menu's bottom row: Settings and New chat.
 class _RoundButton extends StatelessWidget {

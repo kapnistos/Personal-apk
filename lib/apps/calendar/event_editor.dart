@@ -11,6 +11,8 @@ import '../../core/theme.dart';
 import 'calendar_model.dart';
 import 'feed_sync.dart';
 
+import 'package:hub/core/snack.dart';
+
 Future<void> openEventEditor(
   BuildContext context, {
   Event? event,
@@ -586,8 +588,9 @@ Future<void> deleteEventWithUndo(BuildContext context, Event e) async {
   await db.deleteEvent(e.id);
   messenger
     ..removeCurrentSnackBar()
-    ..showSnackBar(
+    ..showOnly(
       SnackBar(
+        persist: false,
         content: const Text('Event deleted'),
         action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreEvent(e)),
       ),
@@ -1024,7 +1027,7 @@ Future<void> showCalendarsSheet(BuildContext context) {
                           try {
                             await FeedSync.instance.sync(db, c);
                           } catch (e) {
-                            messenger.showSnackBar(SnackBar(content: Text('$e')));
+                            messenger.showOnly(SnackBar(persist: false, content: Text('$e')));
                           }
                         }
                       },

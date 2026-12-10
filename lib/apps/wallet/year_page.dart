@@ -13,6 +13,8 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'wallet_model.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Twelve months side by side: what came in, what went out, taxes and savings rate.
 class YearPage extends StatefulWidget {
   const YearPage({super.key});
@@ -195,8 +197,8 @@ Future<void> exportEntries(BuildContext context) async {
       mimeType: 'text/csv',
     );
     if (saved == null) return;
-    messenger.showSnackBar(SnackBar(content: Text('Saved ${entries.length} entries')));
+    messenger.showOnly(SnackBar(persist: false, content: Text('Saved ${entries.length} entries')));
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+    messenger.showOnly(SnackBar(persist: false, content: Text('Could not save: $e')));
   }
 }

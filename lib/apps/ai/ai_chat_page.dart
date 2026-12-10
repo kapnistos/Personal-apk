@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/ember_mascot.dart';
 import '../../core/format.dart';
 import '../../core/glass.dart';
+import '../../core/diagnostics.dart';
 import '../../core/settings.dart';
 import '../../core/sync/sync_service.dart';
 import '../../core/theme.dart';
@@ -33,6 +34,8 @@ import 'claude_code.dart' show ClaudePlanUnavailable;
 import 'hub_agent.dart';
 import 'mastra_agent.dart';
 import 'hub_tools.dart';
+
+import 'package:hub/core/snack.dart';
 
 class _Turn {
   _Turn(
@@ -484,7 +487,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (!mounted || gen != _gen) return;
       await usage.record(reply.model ?? ai.modelId, reply.inputTokens, reply.outputTokens, reply.cost);
       if (!mounted || gen != _gen) return;
-      setState(() => _turns.add(_assistant(reply!, agent: agent, proposed: proposed, blocks: blocks)));
+      setState(() {
+        // An answer came through, so earlier "could not reach the agent" errors are out of date: drop them.
+        _turns.removeWhere((t) => t.error);
+        _turns.add(_assistant(reply!, agent: agent, proposed: proposed, blocks: blocks));
+      });
     } on ClaudePlanUnavailable catch (e) {
       // Claude Code could not be reached: ask in the Claude app instead.
       if (mounted && gen == _gen) await _handOff(text, agent, why: e.note);
@@ -523,9 +530,17 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     await askClaude(prompt);
   }
 
+  /// Cards being added right now, so a second tap while the first is still saving does nothing (it used to
+  /// log Job hours twice).
+  final _applying = <(_Turn, int)>{};
+
+  /// Why the last card failed, in words, when we know.
+  String? _whyFailed;
+
   /// Runs one card. Returns whether it went through.
   Future<bool> _apply(_Turn t, int i) async {
     final a = t.actions[i];
+    _whyFailed = null;
     try {
       final settings = context.settingsOnce;
       final undo = await a.apply(context.db, settings: settings);
@@ -533,7 +548,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       t.undo[i] = undo;
       t.done[i] = 'added';
       return true;
-    } catch (_) {
+    } catch (e, st) {
+      Diagnostics.instance.record(e, st, where: 'agent card ${a.type}');
+      _whyFailed = e is StateError ? e.message : null;
       return false;
     }
   }
@@ -546,18 +563,35 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   };
 
   Future<void> _act(_Turn t, int i, bool add) async {
-    if (t.done[i] != null) return;
+    if (t.done[i] != null || !_applying.add((t, i))) return;
+    try {
+      await _actOnce(t, i, add);
+    } finally {
+      _applying.remove((t, i));
+    }
+  }
+
+  Future<void> _actOnce(_Turn t, int i, bool add) async {
     final a = t.actions[i];
     final messenger = ScaffoldMessenger.of(context);
     if (add) {
       HapticFeedback.lightImpact();
       if (!await _apply(t, i)) {
-        messenger.showSnackBar(SnackBar(content: Text(_failed(a))));
+        final why = _whyFailed;
+        messenger.showOnly(
+          SnackBar(
+            persist: false,
+            content: Text(
+              why == null || !_failed(a).startsWith('Could not do') ? _failed(a) : 'Could not do that ($why)',
+            ),
+          ),
+        );
         return;
       }
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
+      messenger.showOnly(
         SnackBar(
+          persist: false,
           content: Text(a.doneMessage),
           action: SnackBarAction(label: 'Undo', onPressed: () => _undo(t, [i])),
         ),
@@ -580,14 +614,20 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     HapticFeedback.lightImpact();
     final done = <int>[];
     for (final i in todo) {
-      if (await _apply(t, i)) done.add(i);
+      if (!_applying.add((t, i))) continue;
+      try {
+        if (await _apply(t, i)) done.add(i);
+      } finally {
+        _applying.remove((t, i));
+      }
     }
     if (!mounted) return;
     setState(() {});
     final failed = todo.length - done.length;
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: Text(failed == 0 ? 'All ${done.length} done' : '${done.length} done, $failed could not be added'),
         action: done.isEmpty ? null : SnackBarAction(label: 'Undo', onPressed: () => _undo(t, done)),
       ),
@@ -612,13 +652,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     setState(() {});
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(ok ? 'Undone' : 'Could not undo all of it')));
+      ..showOnly(SnackBar(persist: false, content: Text(ok ? 'Undone' : 'Could not undo all of it')));
     await _save();
   }
 
   Future<void> _copy(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
+    if (mounted) ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
   }
 
   Widget _museHeader(BuildContext context, AppSettings settings, AiSetup ai, bool wide, bool showDesktopPanel) {
@@ -905,7 +945,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final bottomInset = bottom;
 
     // Home keeps the bar a little narrower and more centred than a full-width field.
-    final side = widget.museHome ? (width >= 520 ? 28.0 : 22.0) : 16.0;
+    final side = widget.museHome ? (width >= 520 ? 32.0 : 26.0) : 16.0;
     final composer = Padding(
       padding: EdgeInsets.fromLTRB(side, 4, side, 10 + bottom),
       child: _Composer(
@@ -992,7 +1032,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 : ListView.builder(
                     controller: _scroll,
                     padding: widget.museHome
-                        ? EdgeInsets.fromLTRB(20, topInset + (wide ? 64 : 80), 20, bottomInset + 80)
+                        ? EdgeInsets.fromLTRB(20, topInset + (wide ? 72 : 92), 20, bottomInset + 80)
                         : const EdgeInsets.fromLTRB(16, 8, 16, 16),
                     itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
                     itemBuilder: (context, idx) {
@@ -1038,16 +1078,29 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 top: 0,
                 left: 0,
                 right: 0,
+                // Nearly solid behind the buttons and the mascot, then a short fade, so messages scrolling up
+                // slip away under the header instead of showing through the buttons.
                 child: IgnorePointer(
-                  child: Container(
-                    height: topInset + (wide ? 56 : 64),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [p.background.withValues(alpha: 0.92), p.background.withValues(alpha: 0)],
-                      ),
-                    ),
+                  child: Builder(
+                    builder: (context) {
+                      final solid = topInset + (wide ? 60.0 : 76.0);
+                      final height = solid + 28;
+                      return Container(
+                        height: height,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0, solid / height, 1],
+                            colors: [
+                              p.background,
+                              p.background.withValues(alpha: 0.94),
+                              p.background.withValues(alpha: 0),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -1074,7 +1127,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 right: 0,
                 child: ContentWidth(maxWidth: 760, child: _museHeader(context, settings, ai, wide, showDesktopPanel)),
               ),
-              Positioned(left: 0, right: 0, bottom: 0, child: ContentWidth(maxWidth: 640, child: composer)),
+              Positioned(left: 0, right: 0, bottom: 0, child: ContentWidth(maxWidth: 600, child: composer)),
             ],
           );
 
@@ -1259,13 +1312,13 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     // The same glass as the floating tab bar under it: the chat shows through, softly blurred.
-    final button = compact ? 36.0 : 40.0;
-    final font = compact ? 15.0 : 15.5;
+    final button = compact ? 34.0 : 40.0;
+    final font = compact ? 14.5 : 15.5;
     return Glass(
-      radius: compact ? 22 : 25,
+      radius: compact ? 21 : 25,
       child: Container(
-        constraints: BoxConstraints(minHeight: compact ? 44 : 50),
-        padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 4, 4, 5, 4),
+        constraints: BoxConstraints(minHeight: compact ? 42 : 50),
+        padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 2, 3, 4, 3),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -1274,7 +1327,7 @@ class _Composer extends StatelessWidget {
                 tooltip: 'Add',
                 onPressed: onAttach,
                 visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.add_rounded, color: p.ink, size: compact ? 20 : 22),
+                icon: Icon(Icons.add_rounded, color: p.ink, size: compact ? 19 : 22),
               ),
             ],
             Expanded(

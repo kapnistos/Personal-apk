@@ -17,6 +17,8 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Where banks and the broker are linked, synced and checked: keys on this device, the state of
 /// each link, a Sync now button and the log of recent runs with their errors.
 class ConnectionsPage extends StatefulWidget {
@@ -55,8 +57,9 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
     final messenger = ScaffoldMessenger.of(context);
     final r = await FinanceSync(context.db, secrets: _secrets).run();
     if (!mounted) return;
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: Text(
           r.ok
               ? (r.added == 0 ? 'Up to date' : '${r.added} new ${r.added == 1 ? 'item' : 'items'}')
@@ -427,7 +430,7 @@ Future<void> linkBank(BuildContext context, FinanceSecrets secrets, {FinConnecti
   try {
     url = await linker.start(bank, reconnect: reconnect?.id);
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(e is BankException ? e.message : 'Could not start: $e')));
+    messenger.showOnly(SnackBar(persist: false, content: Text(e is BankException ? e.message : 'Could not start: $e')));
     return;
   }
   BankLinker.lastResult.value = null;
@@ -438,7 +441,7 @@ Future<void> linkBank(BuildContext context, FinanceSecrets secrets, {FinConnecti
     barrierDismissible: false,
     builder: (_) => _WaitForBank(linker: linker, bank: bank!.name),
   );
-  if (result != null) messenger.showSnackBar(SnackBar(content: Text(result)));
+  if (result != null) messenger.showOnly(SnackBar(persist: false, content: Text(result)));
 }
 
 class _BankPicker extends StatefulWidget {

@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:path_provider/path_provider.dart';
 
@@ -17,15 +19,15 @@ import 'research_files.dart';
 import 'research_store.dart';
 import 'research_windows.dart';
 
+import 'package:hub/core/snack.dart';
+
 const testStatuses = ['Planned', 'Running', 'Done', 'Failed', 'Repeat needed'];
 const defaultTeffTypes = ['Set (nominal)', 'Calculated (Arrhenius)', 'Measured', 'DSC / fictive'];
 
 const _defaultParamsTemplate =
     'Test temperature, °C\nLoading mode\nStrain rate, 1/s\nSpecimen dimensions, mm\nConditioning';
-const _defaultResultsTemplate =
-    'Yield stress, MPa\nStrain at yield, %\nStrain softening, MPa\nModulus, MPa';
-const _defaultMachineTemplate =
-    'Load cell, kN\nControl mode\nCrosshead speed, mm/min\nData acquisition rate, Hz';
+const _defaultResultsTemplate = 'Yield stress, MPa\nStrain at yield, %\nStrain softening, MPa\nModulus, MPa';
+const _defaultMachineTemplate = 'Load cell, kN\nControl mode\nCrosshead speed, mm/min\nData acquisition rate, Hz';
 const _defaultChecklist = [
   'Specimen dimensions measured',
   'Chamber / fixture equilibrated',
@@ -95,11 +97,7 @@ List<Map<String, dynamic>> _mergeTemplateRows(List<Map<String, dynamic>> tpl, Li
     for (final p in tpl)
       () {
         final match = old.where((o) => o['n'] == p['n']).firstOrNull;
-        return {
-          'n': p['n'],
-          'u': p['u'],
-          'v': match != null ? '${match['v'] ?? ''}' : '${p['v'] ?? ''}',
-        };
+        return {'n': p['n'], 'u': p['u'], 'v': match != null ? '${match['v'] ?? ''}' : '${p['v'] ?? ''}'};
       }(),
   ];
   for (final o in old) {
@@ -127,12 +125,7 @@ String _nextTestCode(List<ResearchItem> existing) {
 
 /// A named curve series for [ResearchCurveChart].
 class CurveSeries {
-  const CurveSeries({
-    required this.label,
-    required this.curve,
-    required this.color,
-    this.analysis,
-  });
+  const CurveSeries({required this.label, required this.curve, required this.color, this.analysis});
 
   final String label;
   final ResearchCurve curve;
@@ -143,12 +136,7 @@ class CurveSeries {
 /// Interactive `CustomPainter` curve chart supporting single-curve markers
 /// (peak/yield and post-yield softening minimum) and multi-curve comparison.
 class ResearchCurveChart extends StatefulWidget {
-  const ResearchCurveChart({
-    super.key,
-    required this.series,
-    this.height = 240,
-    this.showMarkers = true,
-  });
+  const ResearchCurveChart({super.key, required this.series, this.height = 240, this.showMarkers = true});
 
   final List<CurveSeries> series;
   final double height;
@@ -182,9 +170,7 @@ class _ResearchCurveChartState extends State<ResearchCurveChart> {
     for (final s in widget.series.take(4)) {
       final idx = _nearestXIndex(s.curve.x, hx);
       if (idx >= 0) {
-        parts.add(
-          '${s.label}: (${formatCsvNum(s.curve.x[idx], 4)}, ${formatCsvNum(s.curve.y[idx], 4)})',
-        );
+        parts.add('${s.label}: (${formatCsvNum(s.curve.x[idx], 4)}, ${formatCsvNum(s.curve.y[idx], 4)})');
       }
     }
     if (widget.series.length > 4) parts.add('+${widget.series.length - 4} more');
@@ -482,12 +468,7 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
   Future<void> _openEditor([ResearchItem? row, List<ResearchItem> allTests = const []]) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => TestEditorPage(
-          row: row,
-          allTests: allTests,
-          types: _types,
-          machines: _machines,
-        ),
+        builder: (_) => TestEditorPage(row: row, allTests: allTests, types: _types, machines: _machines),
       ),
     );
     await _loadMeta();
@@ -559,25 +540,31 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
 
   Widget _buildTestsList(BuildContext context, List<ResearchItem> rows, Palette p) {
     final q = _search.text.trim().toLowerCase();
-    final filtered = rows.where((r) {
-      final m = researchFields(r);
-      final st = '${m['status'] ?? 'Planned'}';
-      final ty = '${m['specimenType'] ?? m['type'] ?? ''}';
-      if (_statusFilter.isNotEmpty && st != _statusFilter) return false;
-      if (_typeFilter.isNotEmpty && ty != _typeFilter) return false;
-      if (q.isEmpty) return true;
-      final hay = [r.title, m['code'], m['specimen'], m['condition'], _typeName(ty), m['obs'], m['concl']]
-          .join(' ')
-          .toLowerCase();
-      return hay.contains(q);
-    }).toList()
-      ..sort((a, b) {
-        final am = researchFields(a);
-        final bm = researchFields(b);
-        final dc = '${bm['date'] ?? ''}'.compareTo('${am['date'] ?? ''}');
-        if (dc != 0) return dc;
-        return '${bm['code'] ?? b.title}'.compareTo('${am['code'] ?? a.title}');
-      });
+    final filtered =
+        rows.where((r) {
+          final m = researchFields(r);
+          final st = '${m['status'] ?? 'Planned'}';
+          final ty = '${m['specimenType'] ?? m['type'] ?? ''}';
+          if (_statusFilter.isNotEmpty && st != _statusFilter) return false;
+          if (_typeFilter.isNotEmpty && ty != _typeFilter) return false;
+          if (q.isEmpty) return true;
+          final hay = [
+            r.title,
+            m['code'],
+            m['specimen'],
+            m['condition'],
+            _typeName(ty),
+            m['obs'],
+            m['concl'],
+          ].join(' ').toLowerCase();
+          return hay.contains(q);
+        }).toList()..sort((a, b) {
+          final am = researchFields(a);
+          final bm = researchFields(b);
+          final dc = '${bm['date'] ?? ''}'.compareTo('${am['date'] ?? ''}');
+          if (dc != 0) return dc;
+          return '${bm['code'] ?? b.title}'.compareTo('${am['code'] ?? a.title}');
+        });
 
     return Column(
       children: [
@@ -812,9 +799,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
     _testKey = widget.row != null ? 'test-${widget.row!.id}' : newResearchUid('t');
 
     final defaultCode = _nextTestCode(widget.allTests);
-    _code = TextEditingController(
-      text: widget.duplicateFrom != null ? defaultCode : '${src?['code'] ?? defaultCode}',
-    );
+    _code = TextEditingController(text: widget.duplicateFrom != null ? defaultCode : '${src?['code'] ?? defaultCode}');
     _title = TextEditingController(text: '${src?['title'] ?? ''}');
     _specimen = TextEditingController(text: '${src?['specimen'] ?? ''}');
     _condition = TextEditingController(text: '${src?['condition'] ?? ''}');
@@ -833,7 +818,8 @@ class _TestEditorPageState extends State<TestEditorPage> {
     _status = widget.duplicateFrom != null ? 'Planned' : '${src?['status'] ?? 'Planned'}';
     if (!testStatuses.contains(_status)) _status = 'Planned';
 
-    _specimenType = '${src?['specimenType'] ?? src?['type'] ?? (widget.types.isNotEmpty ? widget.types.first['id'] : '')}';
+    _specimenType =
+        '${src?['specimenType'] ?? src?['type'] ?? (widget.types.isNotEmpty ? widget.types.first['id'] : '')}';
     _machine = '${src?['machine'] ?? (widget.machines.isNotEmpty ? widget.machines.first['id'] : '')}';
     _teffAuto = src?['effectiveTempAuto'] == true;
     final rawTeffType = '${src?['teffType'] ?? ''}';
@@ -865,8 +851,8 @@ class _TestEditorPageState extends State<TestEditorPage> {
       final rawAtt = (src?['attachments'] as List?) ?? (src?['files'] as List?) ?? const [];
       _attachments = rawAtt.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
       _curve = ResearchCurve.fromJson(src?['curve']);
-      _curveSummary = CurveAnalysis.fromJson(src?['curveSummary']) ??
-          (_curve != null ? analyzeResearchCurve(_curve!) : null);
+      _curveSummary =
+          CurveAnalysis.fromJson(src?['curveSummary']) ?? (_curve != null ? analyzeResearchCurve(_curve!) : null);
       _rawCsv = src?['rawCsv'] as String?;
     }
 
@@ -924,17 +910,9 @@ class _TestEditorPageState extends State<TestEditorPage> {
     setState(() {
       _annealBatches = batches;
       if (profile is Map) {
-        final cl = '${profile['checklist'] ?? ''}'
-            .split('\n')
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
+        final cl = '${profile['checklist'] ?? ''}'.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
         if (cl.isNotEmpty) _checklistItems = cl;
-        final tt = '${profile['teffTypes'] ?? ''}'
-            .split('\n')
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
+        final tt = '${profile['teffTypes'] ?? ''}'.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
         if (tt.isNotEmpty) {
           _teffTypes = tt;
           if (!_teffTypes.contains(_teffType)) _teffType = _teffTypes.first;
@@ -959,7 +937,9 @@ class _TestEditorPageState extends State<TestEditorPage> {
 
   void _recomputeAutoTeff() {
     if (!_teffAuto) return;
-    final tempRow = _params.where((p) => RegExp(r'test temp|temperature', caseSensitive: false).hasMatch('${p['n']}')).firstOrNull;
+    final tempRow = _params
+        .where((p) => RegExp(r'test temp|temperature', caseSensitive: false).hasMatch('${p['n']}'))
+        .firstOrNull;
     final testT = parseResearchNum(tempRow?['v']);
     final rate = parseResearchNum(_strainRate.text);
     final ref = parseResearchNum(_refRate.text);
@@ -1035,7 +1015,8 @@ class _TestEditorPageState extends State<TestEditorPage> {
   Future<void> _save() async {
     final data = _collect();
     if ('${data['code']}'.isEmpty && '${data['title']}'.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Give the test a code or title')));
+      ScaffoldMessenger.of(context)
+          .showOnly(const SnackBar(persist: false, content: Text('Give the test a code or title')));
       return;
     }
     _saved = true;
@@ -1054,12 +1035,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
       final text = utf8.decode(bytes, allowMalformed: true);
       final parsed = parseResearchCsv(text);
       final docs = await getApplicationDocumentsDirectory();
-      final att = await saveTestAttachmentBytes(
-        testKey: _testKey,
-        fileName: f.name,
-        bytes: bytes,
-        baseDir: docs,
-      );
+      final att = await saveTestAttachmentBytes(testKey: _testKey, fileName: f.name, bytes: bytes, baseDir: docs);
       if (!mounted) return;
       setState(() {
         _pendingCsv = parsed;
@@ -1072,7 +1048,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
         }
       });
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Could not read CSV: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Could not read CSV: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1115,7 +1091,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
         _rawCsv = raw.length <= 200000 ? raw : null;
       });
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not parse CSV: $e')));
+      ScaffoldMessenger.of(context).showOnly(SnackBar(persist: false, content: Text('Could not parse CSV: $e')));
     }
   }
 
@@ -1136,7 +1112,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
     if (curve == null) return;
     final a = _curveSummary ?? analyzeResearchCurve(curve);
     if (a == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Not enough curve points')));
+      ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Not enough curve points')));
       return;
     }
     var filled = 0;
@@ -1167,8 +1143,9 @@ class _TestEditorPageState extends State<TestEditorPage> {
       setMatch(RegExp(r'modulus|stiffness', caseSensitive: false), a.modulus!);
     }
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context).showOnly(
       SnackBar(
+        persist: false,
         content: Text(
           filled > 0
               ? 'Filled $filled ${filled == 1 ? 'result' : 'results'} from curve'
@@ -1188,20 +1165,13 @@ class _TestEditorPageState extends State<TestEditorPage> {
       final added = <Map<String, dynamic>>[];
       for (final f in files) {
         final bytes = await f.xFile.readAsBytes();
-        added.add(
-          await saveTestAttachmentBytes(
-            testKey: _testKey,
-            fileName: f.name,
-            bytes: bytes,
-            baseDir: docs,
-          ),
-        );
+        added.add(await saveTestAttachmentBytes(testKey: _testKey, fileName: f.name, bytes: bytes, baseDir: docs));
       }
       if (mounted) {
         setState(() => _attachments = [..._attachments, ...added]);
       }
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Could not attach file: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Could not attach file: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1220,7 +1190,13 @@ class _TestEditorPageState extends State<TestEditorPage> {
       },
       child: Scaffold(
         appBar: HubBar(
-          title: Text(widget.row == null ? 'New test' : _code.text.trim().isEmpty ? 'Test' : _code.text.trim()),
+          title: Text(
+            widget.row == null
+                ? 'New test'
+                : _code.text.trim().isEmpty
+                ? 'Test'
+                : _code.text.trim(),
+          ),
           actions: [
             if (isWindowsResearchHost)
               IconButton(
@@ -1231,9 +1207,9 @@ class _TestEditorPageState extends State<TestEditorPage> {
                   try {
                     final docs = await getApplicationDocumentsDirectory();
                     final dir = await openTestFolderWindows(_collect(), filesBaseDir: docs);
-                    messenger.showSnackBar(SnackBar(content: Text('Opened ${dir.path}')));
+                    messenger.showOnly(SnackBar(persist: false, content: Text('Opened ${dir.path}')));
                   } catch (e) {
-                    messenger.showSnackBar(SnackBar(content: Text('Could not open folder: $e')));
+                    messenger.showOnly(SnackBar(persist: false, content: Text('Could not open folder: $e')));
                   }
                 },
               ),
@@ -1312,7 +1288,10 @@ class _TestEditorPageState extends State<TestEditorPage> {
                             }
                           },
                           child: InputDecorator(
-                            decoration: const InputDecoration(labelText: 'Date', suffixIcon: Icon(Icons.event_outlined)),
+                            decoration: const InputDecoration(
+                              labelText: 'Date',
+                              suffixIcon: Icon(Icons.event_outlined),
+                            ),
                             child: Text(_date),
                           ),
                         ),
@@ -1410,11 +1389,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  _KeyValueSection(
-                    title: 'Machine options',
-                    rows: _mopts,
-                    onChanged: () => setState(() {}),
-                  ),
+                  _KeyValueSection(title: 'Machine options', rows: _mopts, onChanged: () => setState(() {})),
                   const SizedBox(height: 16),
                   _KeyValueSection(
                     title: 'Parameters',
@@ -1426,11 +1401,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
                     },
                   ),
                   const SizedBox(height: 16),
-                  _KeyValueSection(
-                    title: 'Results',
-                    rows: _results,
-                    onChanged: () => setState(() {}),
-                  ),
+                  _KeyValueSection(title: 'Results', rows: _results, onChanged: () => setState(() {})),
                   const SizedBox(height: 18),
 
                   // Raw CSV & Curve section
@@ -1754,11 +1725,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
 }
 
 class _KeyValueSection extends StatelessWidget {
-  const _KeyValueSection({
-    required this.title,
-    required this.rows,
-    required this.onChanged,
-  });
+  const _KeyValueSection({required this.title, required this.rows, required this.onChanged});
 
   final String title;
   final List<Map<String, dynamic>> rows;
@@ -1803,12 +1770,7 @@ class _KeyValueSection extends StatelessWidget {
 }
 
 class _KeyValueRow extends StatefulWidget {
-  const _KeyValueRow({
-    super.key,
-    required this.row,
-    required this.onChanged,
-    required this.onRemove,
-  });
+  const _KeyValueRow({super.key, required this.row, required this.onChanged, required this.onRemove});
 
   final Map<String, dynamic> row;
   final VoidCallback onChanged;
@@ -1905,11 +1867,7 @@ class _KeyValueRowState extends State<_KeyValueRow> {
             decoration: const InputDecoration(isDense: true, hintText: 'Value'),
           ),
         ),
-        IconButton(
-          tooltip: 'Remove',
-          icon: const Icon(Icons.close_rounded, size: 18),
-          onPressed: widget.onRemove,
-        ),
+        IconButton(tooltip: 'Remove', icon: const Icon(Icons.close_rounded, size: 18), onPressed: widget.onRemove),
       ],
     );
   }
@@ -1917,12 +1875,7 @@ class _KeyValueRowState extends State<_KeyValueRow> {
 
 /// Multi-curve comparison chart + Results comparison table across selected tests.
 class _TestCompareView extends StatefulWidget {
-  const _TestCompareView({
-    required this.rows,
-    required this.types,
-    required this.typeName,
-    required this.onOpenTest,
-  });
+  const _TestCompareView({required this.rows, required this.types, required this.typeName, required this.onOpenTest});
 
   final List<ResearchItem> rows;
   final List<Map<String, dynamic>> types;
@@ -1955,7 +1908,15 @@ class _TestCompareViewState extends State<_TestCompareView> {
       return RegExp(r'[",\n;]').hasMatch(s) ? '"${s.replaceAll('"', '""')}"' : s;
     }
 
-    final header = ['Code', 'Title', 'Specimen type', 'Date', 'Status', 'Teff (°C)', ...resultCols.map((c) => c.$2.isEmpty ? c.$1 : '${c.$1} (${c.$2})')];
+    final header = [
+      'Code',
+      'Title',
+      'Specimen type',
+      'Date',
+      'Status',
+      'Teff (°C)',
+      ...resultCols.map((c) => c.$2.isEmpty ? c.$1 : '${c.$1} (${c.$2})'),
+    ];
     final lines = <String>[header.map(esc).join(',')];
     for (final r in selected) {
       final m = researchFields(r);
@@ -1978,7 +1939,7 @@ class _TestCompareViewState extends State<_TestCompareView> {
       fileName: 'research-results-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.csv',
       bytes: bytes,
     );
-    messenger.showSnackBar(SnackBar(content: Text(where == null ? 'Not saved' : 'Exported CSV')));
+    messenger.showOnly(SnackBar(persist: false, content: Text(where == null ? 'Not saved' : 'Exported CSV')));
   }
 
   @override
@@ -2131,10 +2092,7 @@ class _TestCompareViewState extends State<_TestCompareView> {
                             const DataColumn(label: Text('Type')),
                             const DataColumn(label: Text('Teff °C'), numeric: true),
                             for (final c in resultCols)
-                              DataColumn(
-                                label: Text(c.$2.isEmpty ? c.$1 : '${c.$1} (${c.$2})'),
-                                numeric: true,
-                              ),
+                              DataColumn(label: Text(c.$2.isEmpty ? c.$1 : '${c.$1} (${c.$2})'), numeric: true),
                           ],
                           rows: [
                             for (final r in selected)
@@ -2287,11 +2245,7 @@ Future<void> _openMetaManager(BuildContext context, AppDatabase db) async {
                     );
                     if (edited != null && edited.$1.isNotEmpty) {
                       setState(() {
-                        machines.add({
-                          'id': newResearchUid('mc'),
-                          'name': edited.$1,
-                          'options': edited.$2,
-                        });
+                        machines.add({'id': newResearchUid('mc'), 'name': edited.$1, 'options': edited.$2});
                       });
                     }
                   },
@@ -2340,7 +2294,11 @@ Future<(String, String, String)?> _editTemplateItem(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: n, autofocus: name.isEmpty, decoration: const InputDecoration(labelText: 'Name')),
+              TextField(
+                controller: n,
+                autofocus: name.isEmpty,
+                decoration: const InputDecoration(labelText: 'Name'),
+              ),
               const SizedBox(height: 10),
               TextField(
                 controller: f1,

@@ -189,6 +189,18 @@ describe('proposals', () => {
     expect(proposals).toEqual([]);
   });
 
+  it('turns "remind me" into a timer, a reminder or an alarm, never an event', async () => {
+    expect((await run('propose_timer', { minutes: 2, label: 'Check the weather' })).proposed).toBe(true);
+    expect((await run('propose_task', { title: 'Call mum', remind: '2026-12-10T17:00' })).proposed).toBe(true);
+    expect((await run('propose_alarm', { time: '07:00', days: 'weekdays' })).proposed).toBe(true);
+    expect((await run('propose_timer', {})).proposed).toBe(false);
+    expect(proposals).toEqual([
+      { type: 'timer', minutes: 2, label: 'Check the weather' },
+      { type: 'task', title: 'Call mum', remind: '2026-12-10T17:00' },
+      { type: 'alarm', time: '07:00', days: 'weekdays' },
+    ]);
+  });
+
   it('proposes ticking off a real task', async () => {
     const out = await run('propose_complete_task', { id: 1 });
     expect(out.proposed).toBe(true);
