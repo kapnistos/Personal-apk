@@ -717,13 +717,14 @@ class _StopwatchViewState extends State<_StopwatchView> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             OutlinedButton(
-              onPressed: elapsed == 0
+              // While running, Lap always works (the first frame after Start can still read 0 ms).
+              onPressed: elapsed == 0 && !running
                   ? null
                   : () {
                       HapticFeedback.selectionClick();
                       setState(() {
                         if (running) {
-                          _laps.insert(0, elapsed);
+                          _laps.insert(0, _elapsed);
                         } else {
                           _before = 0;
                           _laps = [];
