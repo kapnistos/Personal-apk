@@ -4,6 +4,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Answers you can see and tap
+- **The chat draws its answers** when that says more than words: key figures, bar, line and ring charts, progress to a
+  target, tables, your week, lists, steps, and two or three options side by side. A simple answer stays plain text.
+- **Your own things are live**: tap a task, event, note or app in an answer to open it, and tick a task off right there,
+  with Undo. Tasks show how they are now, also in an older chat.
+- **Answer with a tap**: a question comes with its choices, or with a small form to fill in and send.
+- Tap or drag on a chart to read a value. Copy also copies what was drawn, and hidden amounts stay hidden in it.
+- Works with every AI you can pick, your Claude plan included, and is saved with the chat.
+
 ### Apps Ember makes for you
 - **Describe an app and Ember builds it**: a gym log, a word game, a budget view, a packing list. Ask in the chat
   ("make me an app to track my workouts"), or tap New app in Apps. It is a real app with its own screens, data and
