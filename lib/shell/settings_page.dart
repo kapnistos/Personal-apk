@@ -387,16 +387,11 @@ class AboutPage extends StatelessWidget {
         children: [
           ListTile(
             title: const Text('Version'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(appVersionLabel, style: TextStyle(fontSize: 15, color: Palette.of(context).muted)),
-                IconButton(
-                  tooltip: 'Copy version',
-                  icon: const Icon(Icons.copy_rounded, size: 18),
-                  onPressed: () => Clipboard.setData(ClipboardData(text: '$appName $appVersionLabel')),
-                ),
-              ],
+            subtitle: Text('$appVersion (build $appBuild)'),
+            trailing: IconButton(
+              tooltip: 'Copy version',
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              onPressed: () => Clipboard.setData(ClipboardData(text: '$appName $appVersionLabel')),
             ),
           ),
           Press(

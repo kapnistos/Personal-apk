@@ -74,7 +74,8 @@ void main() {
               ),
             );
       await tester.pumpWidget(app);
-      for (var i = 0; i < 6; i++) {
+      // Notifications works out a week ahead, one question to the database after the other.
+      for (var i = 0; i < (e.key == 'notifications' ? 60 : 6); i++) {
         await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
         await tester.pump(const Duration(milliseconds: 100));
       }
