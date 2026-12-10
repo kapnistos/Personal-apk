@@ -9,6 +9,7 @@ import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../calendar/calendar_model.dart' show Occurrence, expand;
 import '../wallet/wallet_model.dart';
+import 'ai_blocks.dart';
 
 /// One saved line of a conversation. API keys never pass through here.
 class SavedTurn {
@@ -416,7 +417,10 @@ class ChatMemory {
     for (final t in c.turns) {
       if (t.role == 'note') continue;
       b.writeln(t.role == 'user' ? 'You:' : 'Ember:');
-      b.writeln(t.text.trim());
+      if (t.text.trim().isNotEmpty) b.writeln(t.text.trim());
+      for (final x in t.blocks) {
+        if (AgentBlock.fromJson(x) case final drawn?) b.writeln(drawn.asText());
+      }
       b.writeln();
     }
     return b.toString().trim();
