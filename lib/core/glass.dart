@@ -40,17 +40,19 @@ class Glass extends StatelessWidget {
         child: child,
       );
     }
-    return ClipRRect(
-      borderRadius: shape,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: tint(context),
-            borderRadius: shape,
-            border: Border.all(color: edge(context)),
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: shape,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: tint(context),
+              borderRadius: shape,
+              border: Border.all(color: edge(context)),
+            ),
+            child: child,
           ),
-          child: child,
         ),
       ),
     );

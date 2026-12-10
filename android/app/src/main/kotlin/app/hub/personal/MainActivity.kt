@@ -7,11 +7,13 @@ import io.flutter.embedding.engine.FlutterEngine
 class MainActivity : FlutterFragmentActivity() {
     private var airPods: AirPodsPlugin? = null
     private var calendars: PhoneCalendarPlugin? = null
+    private var voice: VoicePlugin? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         airPods = AirPodsPlugin(this, flutterEngine)
         calendars = PhoneCalendarPlugin(this, flutterEngine)
+        voice = VoicePlugin(this, flutterEngine)
         MadeBuildService.connect(this, flutterEngine)
     }
 
@@ -20,6 +22,8 @@ class MainActivity : FlutterFragmentActivity() {
         airPods = null
         calendars?.dispose()
         calendars = null
+        voice?.dispose()
+        voice = null
         // The build runs in this engine, which goes with the activity.
         if (isFinishing) MadeBuildService.show(this, null)
         super.onDestroy()
@@ -29,6 +33,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (airPods?.onPermissionResult(requestCode, grantResults) == true) return
         if (calendars?.onPermissionResult(requestCode) == true) return
+        if (voice?.onPermissionResult(requestCode, grantResults) == true) return
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 }

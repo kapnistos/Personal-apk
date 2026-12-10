@@ -333,7 +333,13 @@ class _ShellState extends State<Shell> {
           children: [
             for (final t in _order)
               _visited.contains(t)
-                  ? HubWhenShown(key: ValueKey('tab-$t'), shown: t == _tab, child: _page(t))
+                  ? RepaintBoundary(
+                      key: ValueKey('tab-$t'),
+                      child: TickerMode(
+                        enabled: t == _tab,
+                        child: HubWhenShown(shown: t == _tab, child: _page(t)),
+                      ),
+                    )
                   : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
           ],
         ),
@@ -615,55 +621,58 @@ class _FloatingBarState extends State<_FloatingBar> with SingleTickerProviderSta
           builder: (context, box) {
             const inset = 4.0;
             final tab = math.min(navBarTab, (box.maxWidth - 2 * 16 - 2 * inset) / widget.tabs);
-            return Glass(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: inset),
-                child: SizedBox(
-                  width: tab * widget.tabs,
-                  child: Listener(
-                    onPointerCancel: (_) => _lost = true,
-                    child: GestureDetector(
-                      excludeFromSemantics: true,
-                      onHorizontalDragStart: (d) => _start(d, tab),
-                      onHorizontalDragUpdate: (d) => _move(d, tab),
-                      onHorizontalDragEnd: (d) => _end(d, tab),
-                      child: Stack(
-                        children: [
-                          PositionedDirectional(
-                            start: 0,
-                            width: tab,
-                            top: inset,
-                            bottom: inset,
-                            child: AnimatedBuilder(
-                              animation: _off,
-                              builder: (context, mark) =>
-                                  Transform.translate(offset: Offset(_at * tab * way, 0), child: mark),
-                              // Lifted off the glass while a finger has it.
-                              child: TweenAnimationBuilder<double>(
-                                tween: Tween(end: _finger == null ? 0 : 1),
-                                duration: Motion.press,
-                                curve: Motion.out,
-                                builder: (context, up, _) => Transform.scale(
-                                  scale: Motion.reduced(context) ? 1 : 1 + 0.06 * up,
-                                  child: RepaintBoundary(
-                                    child: DecoratedBox(
-                                      key: const ValueKey('bar-mark'),
-                                      decoration: ShapeDecoration(
-                                        color: Color.lerp(
-                                          fill,
-                                          Color.alphaBlend(p.ink.withValues(alpha: 0.1), fill),
-                                          up,
+            return RepaintBoundary(
+              child: Glass(
+                blur: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: inset),
+                  child: SizedBox(
+                    width: tab * widget.tabs,
+                    child: Listener(
+                      onPointerCancel: (_) => _lost = true,
+                      child: GestureDetector(
+                        excludeFromSemantics: true,
+                        onHorizontalDragStart: (d) => _start(d, tab),
+                        onHorizontalDragUpdate: (d) => _move(d, tab),
+                        onHorizontalDragEnd: (d) => _end(d, tab),
+                        child: Stack(
+                          children: [
+                            PositionedDirectional(
+                              start: 0,
+                              width: tab,
+                              top: inset,
+                              bottom: inset,
+                              child: AnimatedBuilder(
+                                animation: _off,
+                                builder: (context, mark) =>
+                                    Transform.translate(offset: Offset(_at * tab * way, 0), child: mark),
+                                // Lifted off the glass while a finger has it.
+                                child: TweenAnimationBuilder<double>(
+                                  tween: Tween(end: _finger == null ? 0 : 1),
+                                  duration: Motion.press,
+                                  curve: Motion.out,
+                                  builder: (context, up, _) => Transform.scale(
+                                    scale: Motion.reduced(context) ? 1 : 1 + 0.06 * up,
+                                    child: RepaintBoundary(
+                                      child: DecoratedBox(
+                                        key: const ValueKey('bar-mark'),
+                                        decoration: ShapeDecoration(
+                                          color: Color.lerp(
+                                            fill,
+                                            Color.alphaBlend(p.ink.withValues(alpha: 0.1), fill),
+                                            up,
+                                          ),
+                                          shape: const StadiumBorder(),
                                         ),
-                                        shape: const StadiumBorder(),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                          RepaintBoundary(child: widget.builder(_lit ?? widget.selected)),
-                        ],
+                            RepaintBoundary(child: widget.builder(_lit ?? widget.selected)),
+                          ],
+                        ),
                       ),
                     ),
                   ),

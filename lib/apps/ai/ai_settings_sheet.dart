@@ -13,6 +13,7 @@ import 'ai_usage_sheet.dart';
 import 'ai_widgets.dart';
 import 'claude_plan_box.dart';
 import 'mastra_agent_box.dart';
+import 'voice_service.dart';
 
 /// Opens AI settings: the Ember agent or your own API key (and its model), usage and cost, and
 /// other ways to answer.
@@ -85,6 +86,8 @@ class AiSettingsSheet extends StatelessWidget {
                   ],
                   const AiLabel('Building apps'),
                   MadeModelRow(settings: settings),
+                  const AiLabel('Voice messages'),
+                  _VoiceSettingsBox(settings: settings),
                   const AiLabel('Usage and cost'),
                   _UsageRow(settings: settings),
                   const AiLabel('Your Claude plan'),
@@ -588,4 +591,119 @@ class _OpenRouterModelSheetState extends State<OpenRouterModelSheet> {
 
   Widget _row(OpenRouterModel m, String chosen) =>
       AiCheckRow(title: m.name, subtitle: m.details, selected: m.id == chosen, onTap: () => _pick(m.id));
+}
+
+class _VoiceSettingsBox extends StatefulWidget {
+  const _VoiceSettingsBox({required this.settings});
+  final AppSettings settings;
+
+  @override
+  State<_VoiceSettingsBox> createState() => _VoiceSettingsBoxState();
+}
+
+class _VoiceSettingsBoxState extends State<_VoiceSettingsBox> {
+  final _key = TextEditingController();
+  bool _hasKey = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final k = (await AiSetup.store.read(geminiVoiceKeyName))?.trim() ?? '';
+    if (!mounted) return;
+    setState(() {
+      _key.text = k;
+      _hasKey = k.isNotEmpty;
+    });
+  }
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pasteKey() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (!mounted || text.isEmpty) return;
+    _key.text = text;
+    await AiSetup.store.write(geminiVoiceKeyName, text);
+    if (mounted) setState(() => _hasKey = true);
+  }
+
+  Future<void> _clearKey() async {
+    _key.clear();
+    await AiSetup.store.delete(geminiVoiceKeyName);
+    if (mounted) setState(() => _hasKey = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final s = widget.settings;
+    final mode = voiceMode(s);
+    final auto = voiceAutoSend(s);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AiCheckRow(
+          title: 'Free on-device dictation',
+          subtitle: 'Uses Android speech recognition at \$0 extra cost.',
+          selected: mode == 'device',
+          onTap: () => s.setRaw(voiceModeKey, 'device'),
+        ),
+        AiCheckRow(
+          title: 'Gemini Voice',
+          subtitle:
+              'Records voice notes for Gemini 2.5 Flash (mixed languages & lab terms). '
+              'Uses your Google Gemini key or OpenRouter key (~\$0.0005 per 30s note).',
+          selected: mode == 'gemini',
+          onTap: () => s.setRaw(voiceModeKey, 'gemini'),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Send voice message immediately'),
+          subtitle: Text(
+            auto ? 'Sends right after you finish speaking' : 'Drops text into the box first so you can edit it',
+            style: TextStyle(color: p.muted, fontSize: 13),
+          ),
+          value: auto,
+          onChanged: (v) => s.setRaw(voiceAutoSendKey, v ? 'on' : 'off'),
+        ),
+        if (mode == 'gemini') ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _key,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: 'Google Gemini API key (optional)',
+                    hintText: 'Leave empty to use OpenRouter key',
+                    helperText: _hasKey ? 'Google Gemini key saved on this device' : null,
+                  ),
+                  onSubmitted: (v) async {
+                    final clean = v.trim();
+                    if (clean.isEmpty) {
+                      await AiSetup.store.delete(geminiVoiceKeyName);
+                    } else {
+                      await AiSetup.store.write(geminiVoiceKeyName, clean);
+                    }
+                    if (mounted) setState(() => _hasKey = clean.isNotEmpty);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              AiPill(label: _hasKey ? 'Clear' : 'Paste', onTap: _hasKey ? _clearKey : _pasteKey),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
 }
