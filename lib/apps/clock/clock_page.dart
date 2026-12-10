@@ -12,6 +12,8 @@ import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
 import 'alarms.dart';
 
+import 'package:hub/core/snack.dart';
+
 const clockColor = Color(0xFF3E6A9A);
 
 enum ClockView { alarms, timer, stopwatch }
@@ -183,7 +185,9 @@ class _AlarmTile extends StatelessWidget {
                     );
                     ScaffoldMessenger.of(context)
                       ..removeCurrentSnackBar()
-                      ..showSnackBar(SnackBar(content: Text(skipped ? 'Next alarm back on' : 'Next alarm skipped')));
+                      ..showOnly(
+                        SnackBar(persist: false, content: Text(skipped ? 'Next alarm back on' : 'Next alarm skipped')),
+                      );
                   }
                 : null,
             child: Padding(
@@ -331,7 +335,7 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
     if (at != null) {
       ScaffoldMessenger.of(context)
         ..removeCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('Alarm set for ${ringsIn(at, DateTime.now())}')));
+        ..showOnly(SnackBar(persist: false, content: Text('Alarm set for ${ringsIn(at, DateTime.now())}')));
     }
   }
 }

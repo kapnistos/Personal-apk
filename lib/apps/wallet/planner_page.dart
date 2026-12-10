@@ -15,6 +15,8 @@ import '../../core/theme.dart';
 import 'insights.dart' show WalletSection;
 import 'subscriptions_page.dart' show editRecurring;
 
+import 'package:hub/core/snack.dart';
+
 /// Plan ahead: what is left to spend until payday, what is coming in the next 30 days, and the alerts.
 class PlannerPage extends StatefulWidget {
   const PlannerPage({super.key});
@@ -93,8 +95,9 @@ class _PlannerPageState extends State<PlannerPage> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final fresh = await checkMoneyAlerts(context.db);
-      messenger.showSnackBar(
+      messenger.showOnly(
         SnackBar(
+          persist: false,
           content: Text(
             fresh.isEmpty
                 ? 'Nothing new'

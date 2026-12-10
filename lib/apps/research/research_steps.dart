@@ -11,6 +11,8 @@ import 'research_page.dart';
 import 'research_schema.dart';
 import 'research_store.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Research next steps that belong under a To-do filter, most urgent first.
 List<ResearchItem> researchStepsFor(List<ResearchItem> rows, TodoFilter filter, {DateTime? now}) {
   final today = DateFormat('yyyy-MM-dd').format(now ?? DateTime.now());
@@ -73,8 +75,9 @@ class ResearchStepTile extends StatelessWidget {
     if (done || messenger == null) return;
     messenger
       ..removeCurrentSnackBar()
-      ..showSnackBar(
+      ..showOnly(
         SnackBar(
+          persist: false,
           content: Text('Done: ${row.title}'),
           action: SnackBarAction(
             label: 'Undo',

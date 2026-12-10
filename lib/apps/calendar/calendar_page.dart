@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -16,6 +18,8 @@ import '../../core/widgets.dart';
 import 'calendar_model.dart';
 import 'event_editor.dart';
 import 'feed_sync.dart';
+
+import 'package:hub/core/snack.dart';
 
 enum CalView { month, week, threeDay, day, agenda }
 
@@ -1515,6 +1519,6 @@ Future<void> _refreshFeeds(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
   final problem = await FeedSync.instance.syncAll(context.db);
   if (problem != null && FeedSync.instance.problem.value == null) {
-    messenger.showSnackBar(SnackBar(content: Text(problem)));
+    messenger.showOnly(SnackBar(persist: false, content: Text(problem)));
   }
 }

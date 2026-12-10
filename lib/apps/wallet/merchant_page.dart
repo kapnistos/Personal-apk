@@ -16,6 +16,8 @@ import '../../core/widgets.dart';
 import 'category_page.dart';
 import 'wallet_model.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Puts every transaction from one merchant in [category]: adds (or updates) a rule so future
 /// synced payments land there too, and moves past ones that came from a bank or an import.
 /// Entries typed in by hand and categories picked by hand are left alone.
@@ -122,8 +124,9 @@ class _MerchantPageState extends State<MerchantPage> {
     final db = context.db;
     final messenger = ScaffoldMessenger.of(context);
     final changed = await applyMerchantCategory(db, name: s.name, key: s.key, category: picked);
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: Text(
           changed == 0
               ? 'New payments to ${s.name} will go to $picked'

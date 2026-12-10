@@ -13,6 +13,8 @@ import '../ai/ai_chat_page.dart';
 import 'research_files.dart';
 import 'research_store.dart';
 
+import 'package:hub/core/snack.dart';
+
 const pdfCategories = ['Paper', 'Thesis', 'Standard', 'Datasheet', 'Manual', 'Slides', 'Report', 'Notes', 'Other'];
 
 String guessPdfCategory(String fileName) {
@@ -69,7 +71,7 @@ Future<void> openAskAiAboutPapers(BuildContext context, AppDatabase db) async {
   final papers = await db.watchResearch('papers').first;
   if (!context.mounted) return;
   if (papers.isEmpty) {
-    messenger.showSnackBar(const SnackBar(content: Text('Add at least one paper first')));
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Add at least one paper first')));
     return;
   }
 
@@ -101,10 +103,7 @@ Future<void> openAskAiAboutPapers(BuildContext context, AppDatabase db) async {
               minLines: 2,
               maxLines: 4,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Question',
-                hintText: 'What would you like to know?',
-              ),
+              decoration: const InputDecoration(labelText: 'Question', hintText: 'What would you like to know?'),
               onSubmitted: (v) => Navigator.pop(dialog, v),
             ),
             const SizedBox(height: 10),
@@ -151,22 +150,14 @@ class AskAiPapersButton extends StatelessWidget {
 
 /// Picks PDF/document files from the device, copies them into
 /// `<appDocs>/research_files/pdfs/`, and inserts `section: 'pdfs'` records.
-Future<List<int>> addPdfsToLibrary(
-  AppDatabase db, {
-  String? paperRef,
-  Directory? baseDir,
-}) async {
+Future<List<int>> addPdfsToLibrary(AppDatabase db, {String? paperRef, Directory? baseDir}) async {
   final files = await FilePicker.pickFiles(type: FileType.any);
   if (files.isEmpty) return const [];
   final inserted = <int>[];
   final now = DateTime.now().millisecondsSinceEpoch;
   for (final f in files) {
     final bytes = await f.xFile.readAsBytes();
-    final saved = await savePdfFileBytes(
-      fileName: f.name,
-      bytes: bytes,
-      baseDir: baseDir,
-    );
+    final saved = await savePdfFileBytes(fileName: f.name, bytes: bytes, baseDir: baseDir);
     final stem = f.name.replaceFirst(RegExp(r'\.[^.]+$'), '').replaceAll('_', ' ').trim();
     final id = await db.saveResearch('pdfs', {
       'title': stem.isEmpty ? f.name : stem,
@@ -188,9 +179,7 @@ Future<Map<int, String>> _loadPaperGids(AppDatabase db) async {
   final rows = await db
       .customSelect("SELECT id, gid FROM research_items WHERE section = 'papers' AND gid IS NOT NULL")
       .get();
-  return {
-    for (final r in rows) r.read<int>('id'): r.read<String>('gid'),
-  };
+  return {for (final r in rows) r.read<int>('id'): r.read<String>('gid')};
 }
 
 bool pdfMatchesPaper(Map<String, dynamic> pdfFields, int paperId, String? paperGid) {
@@ -205,11 +194,7 @@ bool pdfMatchesPaper(Map<String, dynamic> pdfFields, int paperId, String? paperG
   return false;
 }
 
-String _resolvePaperTitle(
-  String ref,
-  List<ResearchItem> papers,
-  Map<int, String> gids,
-) {
+String _resolvePaperTitle(String ref, List<ResearchItem> papers, Map<int, String> gids) {
   if (ref.isEmpty) return '';
   for (final p in papers) {
     if ('${p.id}' == ref) return p.title;
@@ -228,10 +213,7 @@ class PdfLibraryPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: HubBar(
-        title: const Text('PDF library'),
-        actions: const [AskAiPapersButton()],
-      ),
+      appBar: HubBar(title: const Text('PDF library'), actions: const [AskAiPapersButton()]),
       body: const PdfLibraryView(),
     );
   }
@@ -275,12 +257,15 @@ class _PdfLibraryViewState extends State<PdfLibraryView> {
     try {
       final added = await addPdfsToLibrary(db);
       if (added.isNotEmpty) {
-        messenger.showSnackBar(
-          SnackBar(content: Text('Added ${added.length} ${added.length == 1 ? 'file' : 'files'} to PDF library')),
+        messenger.showOnly(
+          SnackBar(
+            persist: false,
+            content: Text('Added ${added.length} ${added.length == 1 ? 'file' : 'files'} to PDF library'),
+          ),
         );
       }
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Could not add PDF: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Could not add PDF: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -308,8 +293,7 @@ class _PdfLibraryViewState extends State<PdfLibraryView> {
               final linked = _resolvePaperTitle('${m['paperId'] ?? m['paper'] ?? ''}', papers, _paperGids);
               final hay = [row.title, m['name'], m['tags'], m['notes'], cat, linked].join(' ').toLowerCase();
               return hay.contains(q);
-            }).toList()
-              ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+            }).toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
             return Column(
               children: [
@@ -398,7 +382,11 @@ class _PdfLibraryViewState extends State<PdfLibraryView> {
                             final m = researchFields(row);
                             final cat = '${m['category'] ?? m['cat'] ?? 'Paper'}';
                             final size = formatResearchBytes((m['size'] as num?)?.toInt());
-                            final linked = _resolvePaperTitle('${m['paperId'] ?? m['paper'] ?? ''}', papers, _paperGids);
+                            final linked = _resolvePaperTitle(
+                              '${m['paperId'] ?? m['paper'] ?? ''}',
+                              papers,
+                              _paperGids,
+                            );
                             final subParts = [
                               cat,
                               if (size.isNotEmpty) size,
@@ -412,18 +400,11 @@ class _PdfLibraryViewState extends State<PdfLibraryView> {
                                   leading: Container(
                                     width: 38,
                                     height: 38,
-                                    decoration: BoxDecoration(
-                                      color: p.raised,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
+                                    decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10)),
                                     alignment: Alignment.center,
                                     child: Text(
                                       _extBadge('${m['name'] ?? row.title}'),
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: p.accent,
-                                      ),
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: p.accent),
                                     ),
                                   ),
                                   title: Text(
@@ -542,18 +523,14 @@ class _PdfEditorPageState extends State<_PdfEditorPage> {
   Future<void> _save() async {
     final db = context.db;
     final title = _title.text.trim();
-    await db.saveResearch(
-      'pdfs',
-      {
-        ..._fields,
-        'title': title.isEmpty ? '${_fields['name'] ?? 'Untitled'}' : title,
-        'category': _category,
-        'paperId': _paperId,
-        'tags': _tags.text.trim(),
-        'notes': _notes.text.trim(),
-      },
-      id: widget.row.id,
-    );
+    await db.saveResearch('pdfs', {
+      ..._fields,
+      'title': title.isEmpty ? '${_fields['name'] ?? 'Untitled'}' : title,
+      'category': _category,
+      'paperId': _paperId,
+      'tags': _tags.text.trim(),
+      'notes': _notes.text.trim(),
+    }, id: widget.row.id);
     if (mounted) Navigator.pop(context);
   }
 
@@ -567,20 +544,16 @@ class _PdfEditorPageState extends State<_PdfEditorPage> {
       'tags': _tags.text.trim(),
       'notes': _notes.text.trim(),
     });
-    await db.saveResearch(
-      'pdfs',
-      {
-        ..._fields,
-        'title': title,
-        'category': _category,
-        'paperId': '$newPaperId',
-        'tags': _tags.text.trim(),
-        'notes': _notes.text.trim(),
-      },
-      id: widget.row.id,
-    );
+    await db.saveResearch('pdfs', {
+      ..._fields,
+      'title': title,
+      'category': _category,
+      'paperId': '$newPaperId',
+      'tags': _tags.text.trim(),
+      'notes': _notes.text.trim(),
+    }, id: widget.row.id);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Created paper "$title"')));
+      ScaffoldMessenger.of(context).showOnly(SnackBar(persist: false, content: Text('Created paper "$title"')));
       Navigator.pop(context);
     }
   }
@@ -727,10 +700,7 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
 
   Future<void> _loadGid() async {
     final row = await context.db
-        .customSelect(
-          'SELECT gid FROM research_items WHERE id = ?',
-          variables: [Variable.withInt(widget.paper.id)],
-        )
+        .customSelect('SELECT gid FROM research_items WHERE id = ?', variables: [Variable.withInt(widget.paper.id)])
         .getSingleOrNull();
     if (mounted) setState(() => _paperGid = row?.readNullable<String>('gid'));
   }
@@ -783,12 +753,7 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
     );
   }
 
-  Future<void> _pickExisting(
-    BuildContext context,
-    AppDatabase db,
-    List<ResearchItem> all,
-    String paperRef,
-  ) async {
+  Future<void> _pickExisting(BuildContext context, AppDatabase db, List<ResearchItem> all, String paperRef) async {
     final picked = await showDialog<ResearchItem>(
       context: context,
       builder: (dialog) => SimpleDialog(

@@ -31,6 +31,8 @@ import 'core/theme.dart';
 import 'apps/clock/clock_page.dart';
 import 'shell/shell.dart';
 
+import 'package:hub/core/snack.dart';
+
 Future<void> main() async {
   final launch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
@@ -86,7 +88,9 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     BankLinker.lastResult.addListener(() {
       final msg = BankLinker.lastResult.value;
       final ctx = navigatorKey.currentContext;
-      if (msg != null && ctx != null) ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(SnackBar(content: Text(msg)));
+      if (msg != null && ctx != null) {
+        ScaffoldMessenger.maybeOf(ctx)?.showOnly(SnackBar(persist: false, content: Text(msg)));
+      }
     });
   } catch (_) {}
   // A copy of everything, once a day, kept for two weeks (Me → Backup).

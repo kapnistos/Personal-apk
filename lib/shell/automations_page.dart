@@ -13,6 +13,8 @@ import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Things Hub does on its own: briefings, alerts, reviews, backups.
 class AutomationsPage extends StatefulWidget {
   const AutomationsPage({super.key});
@@ -321,9 +323,9 @@ class _BackupPageState extends State<BackupPage> {
         fileName: backupFileName(),
         bytes: bytes,
       );
-      messenger.showSnackBar(SnackBar(content: Text(where == null ? 'Not saved' : 'Exported everything')));
+      messenger.showOnly(SnackBar(persist: false, content: Text(where == null ? 'Not saved' : 'Exported everything')));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Could not save: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -360,12 +362,12 @@ class _BackupPageState extends State<BackupPage> {
       final n = replace ? await restoreBackup(db, json, replace: true) : await mergeBackup(db, json);
       // The import may have brought settings; the app must show them now, not after a restart.
       if (mounted) await context.settingsOnce.reload();
-      messenger.showSnackBar(
-        SnackBar(content: Text(replace ? 'Imported $n items' : 'Merged: $n items added or updated')),
+      messenger.showOnly(
+        SnackBar(persist: false, content: Text(replace ? 'Imported $n items' : 'Merged: $n items added or updated')),
       );
       await _refresh();
     } catch (e) {
-      messenger.showSnackBar(const SnackBar(content: Text('That file is not an Ember export')));
+      messenger.showOnly(const SnackBar(persist: false, content: Text('That file is not an Ember export')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

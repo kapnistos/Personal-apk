@@ -26,6 +26,8 @@ import '../research/research_page.dart';
 import 'space_model.dart';
 import 'work_log.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// Opens a space by its fixed id (seed-job, seed-lab, seed-uni) or by name.
 class SpaceLauncher extends StatefulWidget {
   const SpaceLauncher({super.key, required this.gid, required this.fallbackName});
@@ -178,7 +180,7 @@ class SpacePage extends StatelessWidget {
     try {
       await FeedSync.instance.sync(db, cal!);
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('$e')));
     }
   }
 
@@ -712,8 +714,11 @@ class _SavedState extends State<_Saved> {
     }
     final uri = i.kind == 'file' ? Uri.file(i.url) : Uri.tryParse(i.url.contains('://') ? i.url : 'https://${i.url}');
     if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(i.kind == 'file' ? 'That file is not on this device.' : 'Could not open the link.')),
+      messenger.showOnly(
+        SnackBar(
+          persist: false,
+          content: Text(i.kind == 'file' ? 'That file is not on this device.' : 'Could not open the link.'),
+        ),
       );
     }
   }
@@ -726,7 +731,7 @@ Future<void> pickSpaceFile(BuildContext context, Space space) async {
   try {
     res = await FilePicker.pickFiles();
   } catch (_) {
-    messenger?.showSnackBar(const SnackBar(content: Text('Could not open the file picker')));
+    messenger?.showOnly(const SnackBar(persist: false, content: Text('Could not open the file picker')));
     return;
   }
   final f = res.firstOrNull;

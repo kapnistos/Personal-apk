@@ -13,6 +13,8 @@ import 'pace.dart';
 import 'wallet_logic.dart';
 import 'wallet_model.dart';
 
+import 'package:hub/core/snack.dart';
+
 export 'pace.dart';
 
 /// Raw settings keys for the wallet's targets.
@@ -275,7 +277,11 @@ class _HeroShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: Palette.of(context).surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: Palette.of(context).line)),
+    decoration: BoxDecoration(
+      color: Palette.of(context).surface,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: Palette.of(context).line),
+    ),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
@@ -729,7 +735,13 @@ class WalletSection extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4, color: p.ink),
+                  style: TextStyle(
+                    fontFamily: display,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: -0.4,
+                    color: p.ink,
+                  ),
                 ),
               ),
               ?trailing,
@@ -996,7 +1008,8 @@ class RoundUpTile extends StatelessWidget {
             if (!on) return settings.setRaw(roundUpKey, '');
             final active = goals.where((g) => !g.archived).toList();
             if (active.isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Make a savings goal first')));
+              ScaffoldMessenger.of(context)
+                  .showOnly(const SnackBar(persist: false, content: Text('Make a savings goal first')));
               return;
             }
             final pick = active.length == 1
@@ -1190,8 +1203,11 @@ class PaydayTile extends StatelessWidget {
                             onPressed: () async {
                               await db.addMove(goal.id, rule.cents, note: 'Payday');
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('${money(rule.cents, currency)} put into ${goal.name}')),
+                                ScaffoldMessenger.of(context).showOnly(
+                                  SnackBar(
+                                    persist: false,
+                                    content: Text('${money(rule.cents, currency)} put into ${goal.name}'),
+                                  ),
                                 );
                               }
                             },
@@ -1217,7 +1233,8 @@ class PaydayTile extends StatelessWidget {
     final settings = context.settings;
     final active = goals.where((g) => !g.archived).toList();
     if (active.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Make a savings goal first')));
+      ScaffoldMessenger.of(context)
+          .showOnly(const SnackBar(persist: false, content: Text('Make a savings goal first')));
       return;
     }
     final rule = parsePaydayRule(settings.raw(paydayKey));

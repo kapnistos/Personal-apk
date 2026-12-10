@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'diagnostics.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// A mini-app is one tile on the home screen and the page it opens.
 ///
 /// To add a new mini-app, create a folder under lib/apps, describe it with a
@@ -31,7 +33,7 @@ class MiniApp {
     if (!available) {
       ScaffoldMessenger.of(context)
         ..removeCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('$title is coming in a later phase.')));
+        ..showOnly(SnackBar(persist: false, content: Text('$title is coming in a later phase.')));
       return;
     }
     Diagnostics.instance.opened('app:$id');

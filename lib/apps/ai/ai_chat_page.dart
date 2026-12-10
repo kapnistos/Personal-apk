@@ -35,6 +35,8 @@ import 'hub_agent.dart';
 import 'mastra_agent.dart';
 import 'hub_tools.dart';
 
+import 'package:hub/core/snack.dart';
+
 class _Turn {
   _Turn(
     this.role,
@@ -576,8 +578,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       HapticFeedback.lightImpact();
       if (!await _apply(t, i)) {
         final why = _whyFailed;
-        messenger.showSnackBar(
+        messenger.showOnly(
           SnackBar(
+            persist: false,
             content: Text(
               why == null || !_failed(a).startsWith('Could not do') ? _failed(a) : 'Could not do that ($why)',
             ),
@@ -586,8 +589,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         return;
       }
       messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
+      messenger.showOnly(
         SnackBar(
+          persist: false,
           content: Text(a.doneMessage),
           action: SnackBarAction(label: 'Undo', onPressed: () => _undo(t, [i])),
         ),
@@ -621,8 +625,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     setState(() {});
     final failed = todo.length - done.length;
     messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: Text(failed == 0 ? 'All ${done.length} done' : '${done.length} done, $failed could not be added'),
         action: done.isEmpty ? null : SnackBarAction(label: 'Undo', onPressed: () => _undo(t, done)),
       ),
@@ -647,13 +652,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     setState(() {});
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(ok ? 'Undone' : 'Could not undo all of it')));
+      ..showOnly(SnackBar(persist: false, content: Text(ok ? 'Undone' : 'Could not undo all of it')));
     await _save();
   }
 
   Future<void> _copy(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
+    if (mounted) ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
   }
 
   Widget _museHeader(BuildContext context, AppSettings settings, AiSetup ai, bool wide, bool showDesktopPanel) {

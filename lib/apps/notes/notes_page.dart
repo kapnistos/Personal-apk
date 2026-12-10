@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:flutter/services.dart';
 
 import '../../core/db/database.dart';
@@ -11,6 +13,8 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../claude/claude_bridge.dart';
+
+import 'package:hub/core/snack.dart';
 
 /// Soft card colours for notes, light and dark. Index 0 is the normal card.
 const noteColors = <(Color, Color)>[
@@ -191,24 +195,26 @@ class _NotesPageState extends State<NotesPage> {
           const SizedBox(width: 4),
         ],
       ),
-      floatingActionButton: aboveBar(Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FloatingActionButton.small(
-            heroTag: 'checklist',
-            tooltip: 'New checklist',
-            onPressed: () => openNote(context, startWith: '- [ ] '),
-            child: const Icon(Icons.checklist_rounded),
-          ),
-          const SizedBox(height: 10),
-          FloatingActionButton(
-            heroTag: 'note',
-            tooltip: 'New note',
-            onPressed: () => openNote(context),
-            child: const Icon(Icons.edit_rounded),
-          ),
-        ],
-      )),
+      floatingActionButton: aboveBar(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FloatingActionButton.small(
+              heroTag: 'checklist',
+              tooltip: 'New checklist',
+              onPressed: () => openNote(context, startWith: '- [ ] '),
+              child: const Icon(Icons.checklist_rounded),
+            ),
+            const SizedBox(height: 10),
+            FloatingActionButton(
+              heroTag: 'note',
+              tooltip: 'New note',
+              onPressed: () => openNote(context),
+              child: const Icon(Icons.edit_rounded),
+            ),
+          ],
+        ),
+      ),
       body: Column(
         children: [
           Padding(
@@ -573,13 +579,14 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
   } else if (action == 'copy') {
     final text = [note.title.trim(), note.body.trim()].where((s) => s.isNotEmpty).join('\n\n');
     await Clipboard.setData(ClipboardData(text: text));
-    messenger?.showSnackBar(const SnackBar(content: Text('Copied')));
+    messenger?.showOnly(const SnackBar(persist: false, content: Text('Copied')));
   } else if (action == 'delete') {
     await db.deleteNote(note.id);
     messenger
       ?..removeCurrentSnackBar()
-      ..showSnackBar(
+      ..showOnly(
         SnackBar(
+          persist: false,
           content: const Text('Note deleted'),
           action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreNote(note)),
         ),
@@ -828,8 +835,9 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       await _db.deleteNote(id);
       messenger
         ..removeCurrentSnackBar()
-        ..showSnackBar(
+        ..showOnly(
           SnackBar(
+            persist: false,
             content: const Text('Note deleted'),
             action: SnackBarAction(label: 'Undo', onPressed: () => _db.restoreNote(snapshot)),
           ),
@@ -1005,7 +1013,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               if (v == 'copy') {
                 await Clipboard.setData(ClipboardData(text: '${_title.text}\n\n${_body.text}'.trim()));
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
+                  ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
                 }
               }
               if (v == 'untick') _setBody(untickAll(_body.text));

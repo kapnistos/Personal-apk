@@ -15,6 +15,8 @@ import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 
+import 'package:hub/core/snack.dart';
+
 const habitColor = Color(0xFFD9822B);
 
 const habitIcons = <String, IconData>{
@@ -488,8 +490,9 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
     await db.deleteHabit(habit.id);
     messenger
       ?..removeCurrentSnackBar()
-      ..showSnackBar(
+      ..showOnly(
         SnackBar(
+          persist: false,
           content: Text('${habit.name} deleted'),
           action: SnackBarAction(
             label: 'Undo',

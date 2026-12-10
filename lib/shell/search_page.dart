@@ -31,6 +31,8 @@ import 'customize.dart';
 import 'me_page.dart';
 import 'privacy_page.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// A place Search can jump to: a mini-app or a settings page.
 class GoTo {
   const GoTo(this.id, this.title, this.subtitle, this.icon, this.words, this.open, {this.color});
@@ -630,8 +632,9 @@ class _SearchPageState extends State<SearchPage> {
             if (q.remindAt != null) await Reminders.instance.ensurePermission();
             _controller.clear();
             _run('');
-            messenger.showSnackBar(
+            messenger.showOnly(
               SnackBar(
+                persist: false,
                 content: Text('Added "${q.title}"'),
                 action: SnackBarAction(label: 'Undo', onPressed: () => db.deleteTodo(id)),
               ),

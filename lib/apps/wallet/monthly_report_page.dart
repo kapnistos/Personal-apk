@@ -21,6 +21,8 @@ import 'month_bar.dart';
 import 'pace.dart' show isBought;
 import 'wallet_model.dart' show categoryInfo;
 
+import 'package:hub/core/snack.dart';
+
 /// The month in one page, like a bank's monthly statement summary. The rows are read once when
 /// the data changes and the report is worked out when they or the month change, never while drawing.
 class MonthlyReportPage extends StatefulWidget {
@@ -174,7 +176,7 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
   Future<void> _share(MonthlyReport r) async {
     final messenger = ScaffoldMessenger.of(context);
     await Clipboard.setData(ClipboardData(text: r.shareText(DateFormat('MMMM y').format(r.month))));
-    messenger.showSnackBar(const SnackBar(content: Text('Summary copied')));
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Summary copied')));
   }
 
   @override

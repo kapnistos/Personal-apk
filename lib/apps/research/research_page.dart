@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -21,6 +23,8 @@ import 'research_tests_page.dart';
 import 'research_windows.dart';
 import 'ro_export.dart';
 import 'ro_import.dart';
+
+import 'package:hub/core/snack.dart';
 
 /// Research: tests with raw curves, PDF library, and the eight organizer sections
 /// ported from Research Organizer.
@@ -74,9 +78,11 @@ class ResearchPage extends StatelessWidget {
         fileName: 'research-backup-$day.json',
         bytes: utf8.encode(jsonText),
       );
-      messenger.showSnackBar(SnackBar(content: Text(where == null ? 'Not saved' : 'Exported RO v2 backup')));
+      messenger.showOnly(
+        SnackBar(persist: false, content: Text(where == null ? 'Not saved' : 'Exported RO v2 backup')),
+      );
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Export failed: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Export failed: $e')));
     }
   }
 
@@ -86,9 +92,9 @@ class ResearchPage extends StatelessWidget {
     try {
       final docs = await getApplicationDocumentsDirectory();
       final file = await writeRollingResearchBackup(db, filesBaseDir: docs);
-      messenger.showSnackBar(SnackBar(content: Text('Saved daily backup: ${file.uri.pathSegments.last}')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Saved daily backup: ${file.uri.pathSegments.last}')));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Daily backup failed: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Daily backup failed: $e')));
     }
   }
 
@@ -476,8 +482,9 @@ class _ResearchEditorState extends State<ResearchEditor> {
   Future<void> _save() async {
     final values = _collect();
     if ('${values['title'] ?? ''}'.trim().isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Give the ${s.one} a ${s.fields.first.label.toLowerCase()}.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showOnly(SnackBar(persist: false, content: Text('Give the ${s.one} a ${s.fields.first.label.toLowerCase()}.')));
       return;
     }
     _saved = true;

@@ -19,6 +19,8 @@ import 'wallet_logic.dart';
 import 'wallet_model.dart';
 import 'wallet_page.dart' show editEntry;
 
+import 'package:hub/core/snack.dart';
+
 enum TxDirectionFilter { all, expense, income, transfer }
 
 enum TxSourceFilter { all, bank, manual }
@@ -93,9 +95,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
         mimeType: 'text/csv',
       );
       if (saved == null) return;
-      messenger.showSnackBar(SnackBar(content: Text('Exported ${rows.length} transactions')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Exported ${rows.length} transactions')));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Could not export: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Could not export: $e')));
     }
   }
 
@@ -488,10 +490,7 @@ class _TransactionRow extends StatelessWidget {
               ),
             ),
             if (entry.currency != 'EUR' && entry.originalCents != null)
-              Text(
-                money(entry.originalCents!, entry.currency),
-                style: TextStyle(fontSize: 11.5, color: p.muted),
-              ),
+              Text(money(entry.originalCents!, entry.currency), style: TextStyle(fontSize: 11.5, color: p.muted)),
           ],
         ),
       ),
@@ -525,25 +524,19 @@ class _QuickCategorySheetState extends State<_QuickCategorySheet> {
     final targetKind = kind ?? _kind;
     final messenger = ScaffoldMessenger.of(context);
 
-    await db.updateEntry(
-      widget.entry.copyWith(category: category, kind: targetKind, categoryLocked: true),
-    );
+    await db.updateEntry(widget.entry.copyWith(category: category, kind: targetKind, categoryLocked: true));
 
     var learnedCount = 0;
     if (_learnRule && _merchantHint.isNotEmpty) {
-      final res = await learnCategoryRule(
-        db,
-        merchant: _merchantHint,
-        category: category,
-        kind: targetKind.name,
-      );
+      final res = await learnCategoryRule(db, merchant: _merchantHint, category: category, kind: targetKind.name);
       learnedCount = res.updatedCount;
     }
 
     if (!mounted) return;
     Navigator.pop(context);
-    messenger.showSnackBar(
+    messenger.showOnly(
       SnackBar(
+        persist: false,
         content: Text(
           learnedCount > 0
               ? 'Categorized as $category (+$learnedCount matching entries updated)'

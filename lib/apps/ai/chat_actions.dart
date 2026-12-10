@@ -8,6 +8,8 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import 'chat_memory.dart';
 
+import 'package:hub/core/snack.dart';
+
 /// What a long press on a past chat offers: pin, rename, export, delete (with Undo). Used by the side menu
 /// and the chat history. [changed] runs after anything changed, so the caller can redraw.
 Future<void> showChatActions(BuildContext context, ChatSummary c, {VoidCallback? changed}) async {
@@ -80,7 +82,7 @@ Future<void> showChatActions(BuildContext context, ChatSummary c, {VoidCallback?
       await memory.rename(c.id, title);
     case 'copy':
       await Clipboard.setData(ClipboardData(text: memory.exportText(c.id)));
-      messenger.showSnackBar(const SnackBar(content: Text('Chat copied')));
+      messenger.showOnly(const SnackBar(persist: false, content: Text('Chat copied')));
     case 'export':
       try {
         final safe = c.name.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '').trim();
@@ -89,16 +91,17 @@ Future<void> showChatActions(BuildContext context, ChatSummary c, {VoidCallback?
           fileName: '${safe.isEmpty ? 'chat' : safe}.txt',
           bytes: utf8.encode(memory.exportText(c.id)),
         );
-        messenger.showSnackBar(SnackBar(content: Text(where == null ? 'Not saved' : 'Chat exported')));
+        messenger.showOnly(SnackBar(persist: false, content: Text(where == null ? 'Not saved' : 'Chat exported')));
       } catch (e) {
-        messenger.showSnackBar(SnackBar(content: Text('Could not save: $e')));
+        messenger.showOnly(SnackBar(persist: false, content: Text('Could not save: $e')));
       }
     case 'delete':
       final gone = await memory.delete(c.id);
       messenger
         ..hideCurrentSnackBar()
-        ..showSnackBar(
+        ..showOnly(
           SnackBar(
+            persist: false,
             content: const Text('Chat deleted'),
             action: gone == null
                 ? null
