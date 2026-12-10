@@ -215,7 +215,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - The AI tab is the chat: switch between **Chat** (a general assistant) and the **Ember agent** (adds expenses,
   notes, to-dos, events and shopping after you tap Add on each change). Starter suggestions, Stop while it thinks,
   copy under each answer, New chat. The model chip at the top opens **AI settings**.
-- **How it answers**: **Claude Code (my plan)**, **Claude app (my plan)** or **API key**.
+- **How it answers**: **Claude Code (your plan)**, **Claude app (your plan)** or **Your own key**.
 - **API key**: paste any key and Ember works out whose it is from how it starts (`sk-or-` OpenRouter, `sk-ant-`
   Anthropic, `sk-proj-` OpenAI, `gsk_` Groq; a plain `sk-` is tried on OpenAI, then DeepSeek), checks it and shows
   Connected or a plain error. Keys live only in the device's secure storage, never in settings, backups or sync.
@@ -224,7 +224,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   Chat, the Ember agent and the shopping price check all work through it.
 - Rate limits and server errors are retried once or twice, then shown in plain words (wrong key, no credit, model not
   available, no connection, too slow).
-- **Claude Code (my plan)** answers with your own Claude plan through Claude Code (`claude -p`) on your computer, or on
+- **Claude Code (your plan)** answers with your own Claude plan through Claude Code (`claude -p`) on your computer, or on
   the laptop running Ember in Server mode when you are on your phone, with Haiku, Sonnet or Opus. You sign in by running
   `claude` once yourself; Ember never handles the login. Setup is in `server/README.md`.
 - **The Ember agent reads all your data** through tools: calendar for any dates, recurring payments and subscriptions,

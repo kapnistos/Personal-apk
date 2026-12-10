@@ -90,7 +90,7 @@ class _WeatherPageState extends State<WeatherPage> {
               ? EmptyState(
                   icon: Icons.location_city_rounded,
                   title: 'No cities yet',
-                  message: 'Add a city to see its forecast.',
+                  message: 'Add a city to see its forecast',
                   action: FilledButton.icon(
                     onPressed: () => showCityManager(context),
                     icon: const Icon(Icons.add_rounded),

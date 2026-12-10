@@ -115,7 +115,7 @@ class AccountsStrip extends StatelessWidget {
                         ),
                     ];
                     if (accounts.isEmpty) {
-                      return Text('Add your bank cards to see each balance here.', style: TextStyle(color: p.muted));
+                      return Text('Add your bank cards to see each balance here', style: TextStyle(color: p.muted));
                     }
                     return SizedBox(
                       height: 196,
@@ -325,7 +325,7 @@ Future<void> setAccountBalance(BuildContext context, Account a) async {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('What your banking app shows right now.', style: TextStyle(color: Palette.of(context).muted)),
+          Text('What your banking app shows right now', style: TextStyle(color: Palette.of(context).muted)),
           const SizedBox(height: 12),
           TextField(
             controller: c,

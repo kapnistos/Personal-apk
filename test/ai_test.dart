@@ -747,8 +747,8 @@ Sure!
         // Two clear choices: the Ember agent, or your own API key.
         expect(find.text('Ember agent'), findsOneWidget);
         expect(find.text('Usage and cost'), findsOneWidget);
-        expect(find.text('Other ways'), findsOneWidget);
-        await tester.tap(find.text('My API key'));
+        expect(find.text('Your Claude plan'), findsOneWidget);
+        await tester.tap(find.text('Your own key'));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Paste'));
         for (var i = 0; i < 6; i++) {

@@ -650,7 +650,7 @@ class _GoalSheet extends StatelessWidget {
           if (moves.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text('Nothing put aside yet.', style: TextStyle(color: p.muted)),
+              child: Text('Nothing put aside yet', style: TextStyle(color: p.muted)),
             ),
           for (final m in moves)
             ListTile(

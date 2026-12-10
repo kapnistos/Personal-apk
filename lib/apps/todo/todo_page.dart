@@ -165,10 +165,10 @@ class _TodoPageState extends State<TodoPage> {
                                     TodoFilter.open => 'All clear',
                                   },
                                   message: switch (_filter) {
-                                    TodoFilter.done => 'Finished tasks show up here.',
+                                    TodoFilter.done => 'Finished tasks show up here',
                                     TodoFilter.important =>
                                       'Tap the star on a task, or end it with "!" when you add it.',
-                                    TodoFilter.today => 'Enjoy the rest of the day.',
+                                    TodoFilter.today => 'Enjoy the rest of the day',
                                     TodoFilter.open => 'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
                                   },
                                 )

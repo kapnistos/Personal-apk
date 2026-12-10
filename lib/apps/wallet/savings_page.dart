@@ -363,7 +363,7 @@ void showGoal(BuildContext context, SavingsGoal goal) {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (moves.isEmpty) Text('No money moved yet.', style: TextStyle(color: p.muted)),
+                if (moves.isEmpty) Text('No money moved yet', style: TextStyle(color: p.muted)),
                 for (final m in moves)
                   ListTile(
                     contentPadding: EdgeInsets.zero,

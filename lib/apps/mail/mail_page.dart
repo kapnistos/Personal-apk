@@ -165,7 +165,7 @@ class _MailPageState extends State<MailPage> {
                           child: EmptyState(
                             icon: Icons.inbox_outlined,
                             title: 'Inbox zero',
-                            message: 'Nothing here right now.',
+                            message: 'Nothing here right now',
                           ),
                         ),
                       for (final item in items)

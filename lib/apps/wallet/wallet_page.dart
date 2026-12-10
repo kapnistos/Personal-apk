@@ -569,7 +569,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                         ? 'Add an expense, or import a CSV from Revolut, ABN AMRO or Eurobank.'
                         : query.trim().isNotEmpty
                         ? 'Nothing this month matches "${query.trim()}". Try another month or a shorter word.'
-                        : 'Nothing of this type this month.',
+                        : 'Nothing of this type this month',
                   ),
                 )
               else
@@ -739,7 +739,7 @@ class _AccountsList extends StatelessWidget {
               child: accounts.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.all(18),
-                      child: Text('Add your bank cards to see each balance here.', style: TextStyle(color: p.muted)),
+                      child: Text('Add your bank cards to see each balance here', style: TextStyle(color: p.muted)),
                     )
                   : Column(
                       children: [

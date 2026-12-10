@@ -74,7 +74,7 @@ class _SpaceLauncherState extends State<SpaceLauncher> {
             body: const EmptyState(
               icon: Icons.folder_off_outlined,
               title: 'Not found',
-              message: 'This space was removed.',
+              message: 'This space was removed',
             ),
           );
         }

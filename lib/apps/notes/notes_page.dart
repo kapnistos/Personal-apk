@@ -260,7 +260,7 @@ class _NotesPageState extends State<NotesPage> {
                       : const EmptyState(
                           icon: Icons.search_off_rounded,
                           title: 'Nothing found',
-                          message: 'No note matches that search.',
+                          message: 'No note matches that search',
                         );
                 }
                 final pinned = notes.where((n) => n.pinned).toList();

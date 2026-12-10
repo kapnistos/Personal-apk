@@ -402,7 +402,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'sort', child: Text('Sort by cheapest shop')),
-                  PopupMenuItem(value: 'claude', child: Text('Check the best prices')),
+                  PopupMenuItem(value: 'claude', child: Text('Check prices')),
                   PopupMenuItem(value: 'paste', child: Text("Use Claude's answer")),
                   PopupMenuItem(value: 'copy', child: Text('Copy list')),
                   PopupMenuItem(value: 'clear', child: Text('Clear bought items')),
