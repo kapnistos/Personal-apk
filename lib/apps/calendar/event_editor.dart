@@ -1223,24 +1223,24 @@ Future<void> showCalendarsSheet(BuildContext context) {
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    builder: (sheet) => StreamBuilder<List<Calendar>>(
-      stream: db.watchCalendars(),
+    builder: (sheet) => WatchBuilder<List<Calendar>>(
+      watch: () => db.watchCalendars(),
       builder: (sheet, snap) {
         final p = Palette.of(sheet);
         final cals = snap.data ?? const <Calendar>[];
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+        Widget action(IconData icon, String title, VoidCallback onTap) => Press(
+          child: ListTile(leading: Icon(icon), title: Text(title), onTap: onTap),
+        );
+        return CalendarSheet(
+          title: 'Calendars',
+          children: [
+            GroupCard(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                  child: Text('Calendars', style: Theme.of(sheet).textTheme.titleLarge),
-                ),
                 for (final c in cals)
                   ListTile(
+                    contentPadding: const EdgeInsets.only(left: 8, right: 4),
+                    horizontalTitleGap: 6,
+                    onTap: () => db.saveCalendar(c.toCompanion(false).copyWith(visible: Value(!c.visible))),
                     leading: Checkbox(
                       value: c.visible,
                       activeColor: Color(c.color),
@@ -1251,58 +1251,38 @@ Future<void> showCalendarsSheet(BuildContext context) {
                     subtitle: c.icsUrl == null
                         ? null
                         : Text(
-                            c.syncedAt == null
-                                ? 'Subscribed'
-                                : 'Subscribed · updated ${DateFormat.Hm().format(c.syncedAt!)}',
+                            c.syncedAt == null ? 'Subscribed' : 'Updated ${DateFormat.Hm().format(c.syncedAt!)}',
                             style: TextStyle(color: p.muted, fontSize: 13),
                           ),
                     trailing: IconButton(
+                      tooltip: 'Edit ${c.name}',
                       icon: const Icon(Icons.more_horiz_rounded),
                       onPressed: () => editCalendar(context, c),
                     ),
                   ),
-                const Divider(),
-                Press(
-                  child: ListTile(
-                    leading: const Icon(Icons.tune_rounded),
-                    title: const Text('Calendar settings'),
-                    onTap: () => showCalendarOptions(context),
-                  ),
-                ),
-                Press(
-                  child: ListTile(
-                    leading: const Icon(Icons.add_rounded),
-                    title: const Text('New calendar'),
-                    onTap: () => editCalendar(context, null),
-                  ),
-                ),
-                Press(
-                  child: ListTile(
-                    leading: const Icon(Icons.link_rounded),
-                    title: const Text('Subscribe by link (Proton, Google, Outlook)'),
-                    onTap: () => subscribeCalendar(context),
-                  ),
-                ),
-                if (cals.any((c) => c.icsUrl != null))
-                  Press(
-                    child: ListTile(
-                      leading: const Icon(Icons.sync_rounded),
-                      title: const Text('Refresh subscribed calendars'),
-                      onTap: () async {
-                        final messenger = ScaffoldMessenger.of(context);
-                        for (final c in cals.where((c) => c.icsUrl != null)) {
-                          try {
-                            await FeedSync.instance.sync(db, c);
-                          } catch (e) {
-                            messenger.showOnly(SnackBar(persist: false, content: Text('$e')));
-                          }
-                        }
-                      },
-                    ),
-                  ),
               ],
             ),
-          ),
+            const SizedBox(height: 14),
+            GroupCard(
+              indent: 56,
+              children: [
+                action(Icons.add_rounded, 'New calendar', () => editCalendar(context, null)),
+                action(Icons.link_rounded, 'Subscribe by link', () => subscribeCalendar(context)),
+                if (cals.any((c) => c.icsUrl != null))
+                  action(Icons.sync_rounded, 'Update subscribed calendars', () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    for (final c in cals.where((c) => c.icsUrl != null)) {
+                      try {
+                        await FeedSync.instance.sync(db, c);
+                      } catch (e) {
+                        messenger.showOnly(SnackBar(persist: false, content: Text('$e')));
+                      }
+                    }
+                  }),
+                action(Icons.tune_rounded, 'Calendar settings', () => showCalendarOptions(context)),
+              ],
+            ),
+          ],
         );
       },
     ),

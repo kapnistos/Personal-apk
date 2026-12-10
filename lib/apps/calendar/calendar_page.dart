@@ -575,10 +575,15 @@ class _Sidebar extends StatelessWidget {
               PopupMenuButton<String>(
                 tooltip: 'Add calendar',
                 icon: const Icon(Icons.add_rounded, size: 20),
-                onSelected: (v) => v == 'new' ? editCalendar(context, null) : subscribeCalendar(context),
+                onSelected: (v) => switch (v) {
+                  'new' => editCalendar(context, null),
+                  'link' => subscribeCalendar(context),
+                  _ => showCalendarOptions(context),
+                },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'new', child: Text('New calendar')),
                   PopupMenuItem(value: 'link', child: Text('Subscribe by link')),
+                  PopupMenuItem(value: 'settings', child: Text('Calendar settings')),
                 ],
               ),
             ],

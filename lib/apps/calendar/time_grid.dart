@@ -642,6 +642,8 @@ class _EventBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final minutes = o.end.difference(o.start).inMinutes;
+    // A week on a phone.
+    final narrow = width < 96;
     final held = grid._held?.o;
     final lifted = held != null && held.event.id == o.event.id && held.start == o.start;
     // The lower edge makes it longer, when there is room for both.
@@ -680,7 +682,7 @@ class _EventBlock extends StatelessWidget {
                     decoration: BoxDecoration(
                       border: Border(left: BorderSide(color: o.color, width: 3)),
                     ),
-                    padding: const EdgeInsets.fromLTRB(6, 3, 4, 2),
+                    padding: narrow ? const EdgeInsets.fromLTRB(4, 3, 1, 2) : const EdgeInsets.fromLTRB(6, 3, 4, 2),
                     // Short events cut their text off rather than spill out of the block.
                     child: SingleChildScrollView(
                       physics: const NeverScrollableScrollPhysics(),
@@ -691,16 +693,21 @@ class _EventBlock extends StatelessWidget {
                             o.event.title,
                             maxLines: minutes >= 60 ? 2 : 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.ink, height: 1.2),
+                            style: TextStyle(
+                              fontSize: narrow ? 11.5 : 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.ink,
+                              height: 1.2,
+                            ),
                           ),
                           if (minutes >= 45)
                             Text(
-                              // A week on a phone has room for the start alone.
-                              '${DateFormat.Hm().format(o.start)}${width < 96 ? '' : ' – ${DateFormat.Hm().format(o.end)}'}'
+                              '${DateFormat.Hm().format(o.start)}${narrow ? '' : ' – ${DateFormat.Hm().format(o.end)}'}'
                               '${o.event.location.isNotEmpty ? ' · ${o.event.location}' : ''}',
                               maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12, color: p.muted),
+                              softWrap: false,
+                              overflow: narrow ? TextOverflow.clip : TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: narrow ? 11 : 12, color: p.muted),
                             ),
                         ],
                       ),
