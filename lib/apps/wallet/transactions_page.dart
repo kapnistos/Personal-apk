@@ -253,14 +253,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                     onSelected: (on) => setState(() => _source = on ? s : TxSourceFilter.all),
                                   ),
                                 ),
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: FilterChip(
-                                label: Text(leaveOut ? 'Own transfers left out' : 'Own transfers counted'),
-                                selected: leaveOut,
-                                onSelected: (on) => context.settingsOnce.setLeaveOutOwnTransfers(on),
-                              ),
-                            ),
                             if (dedup.duplicates.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(right: 8),
@@ -311,7 +303,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
                         child: Wrap(
                           spacing: 12,
-                          runSpacing: 4,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               '${filtered.length} ${filtered.length == 1 ? 'entry' : 'entries'}',
@@ -327,6 +320,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                 'Out ${money(totalOut, currency)}',
                                 style: TextStyle(color: p.ink, fontSize: 13.5, fontWeight: FontWeight.w600),
                               ),
+                            FilterChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(leaveOut ? 'Own transfers left out' : 'Own transfers counted'),
+                              selected: leaveOut,
+                              onSelected: (on) => context.settingsOnce.setLeaveOutOwnTransfers(on),
+                            ),
                           ],
                         ),
                       ),

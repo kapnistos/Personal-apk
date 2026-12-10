@@ -186,7 +186,7 @@ class _ResearchPageState extends State<ResearchPage> {
             children: [
               ContentWidth(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 2, 0, 10),
+                  padding: const EdgeInsets.fromLTRB(0, 2, 0, 8),
                   child: TextField(
                     controller: _search,
                     onChanged: (_) => setState(() {}),
@@ -207,35 +207,6 @@ class _ResearchPageState extends State<ResearchPage> {
                               onPressed: () => setState(() => _search.clear()),
                             ),
                     ),
-                  ),
-                ),
-              ),
-              ContentWidth(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Row(
-                    children: [
-                      ActionChip(
-                        avatar: const Icon(Icons.add_rounded, size: 17),
-                        label: const Text('Test'),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => TestEditorPage(allTests: testRows)),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      for (final (id, label) in [('next', 'Next step'), ('papers', 'Paper'), ('notes', 'Note')]) ...[
-                        ActionChip(
-                          avatar: const Icon(Icons.add_rounded, size: 17),
-                          label: Text(label),
-                          onPressed: () {
-                            final sec = researchSection(id);
-                            if (sec != null) openResearchEditor(context, sec);
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                    ],
                   ),
                 ),
               ),
@@ -318,7 +289,38 @@ class _ResearchPageState extends State<ResearchPage> {
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              ContentWidth(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(top: 10, bottom: 2),
+                  child: Row(
+                    children: [
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('Test'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => TestEditorPage(allTests: testRows)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      for (final (id, label) in [('next', 'Next step'), ('papers', 'Paper'), ('notes', 'Note')]) ...[
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: const Icon(Icons.add_rounded, size: 17),
+                          label: Text(label),
+                          onPressed: () {
+                            final sec = researchSection(id);
+                            if (sec != null) openResearchEditor(context, sec);
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
               ContentWidth(
                 child: GroupSection(
                   title: 'Sections',

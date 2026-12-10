@@ -86,8 +86,6 @@ class AiSettingsSheet extends StatelessWidget {
                   ],
                   const AiLabel('Building apps'),
                   MadeModelRow(settings: settings),
-                  const AiLabel('Voice messages'),
-                  _VoiceSettingsBox(settings: settings),
                   const AiLabel('Usage and cost'),
                   _UsageRow(settings: settings),
                   const AiLabel('Your Claude plan'),
@@ -116,6 +114,8 @@ class AiSettingsSheet extends StatelessWidget {
                     const SizedBox(height: 12),
                     const ClaudePlanBox(),
                   ],
+                  const AiLabel('Voice messages'),
+                  _VoiceSettingsBox(settings: settings),
                   const SizedBox(height: 20),
                   Text(
                     'Coming soon: your own agents, such as Instinct, working on your data.',
