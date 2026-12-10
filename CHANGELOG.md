@@ -31,6 +31,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
   account.
 - Fixed: with the other device out of reach, every sync try left a "before first sync" copy and pushed out useful ones.
 
+### A quicker Ember
+- **Saving is faster on phones**: a change takes one write to storage instead of several.
+- **Wallet opens without reading every transaction you ever had**: balances and net worth read only what they need.
+- **Ember starts with less to do**: finding transfers between your own accounts waits until the first page is there, and
+  takes less than half the time.
+- Changing a setting redraws only the tab you are looking at. The others catch up when you open them.
+- With Ember in the background, a phone no longer asks your computer for changes every two minutes. It still sends what
+  changed, and syncs as soon as you come back.
+
 ### AirPods, without the LibrePods app (Android)
 - **AirPods** (Apps): battery of each bud and the case, which bud is in an ear, and the listening mode (Off,
   Noise cancellation, Transparency, Adaptive, with the Adaptive strength slider).
