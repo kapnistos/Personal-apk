@@ -55,7 +55,11 @@ void main() {
     final file = File('${dir.path}/hub.db');
     File('test/fixtures/v6.db').copySync(file.path);
     final db = AppDatabase(NativeDatabase(file));
-    expect(db.schemaVersion, 12);
+    // The columns of later versions are there too.
+    expect(
+      (await db.customSelect("SELECT name FROM pragma_table_info('events')").get()).map((r) => r.data['name']),
+      contains('skips'),
+    );
     final abn = (await db.watchAccounts().first).first;
     expect(abn.provider, '');
     expect(abn.kind, 'current');

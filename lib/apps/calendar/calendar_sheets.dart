@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/repeat.dart';
 import '../../core/settings.dart';
@@ -26,19 +27,17 @@ class CalendarSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ConstrainedBox(
     constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
-    child: SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        16 + MediaQuery.paddingOf(context).bottom + MediaQuery.viewInsetsOf(context).bottom,
-      ),
+    child: AnimatedSize(
+      // Grows when more choices appear.
+      duration: Motion.reduced(context) ? Duration.zero : Motion.move,
+      curve: Motion.out,
+      alignment: Alignment.topCenter,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 4, 12),
+            padding: const EdgeInsets.fromLTRB(24, 0, 20, 12),
             child: Row(
               children: [
                 Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
@@ -46,7 +45,17 @@ class CalendarSheet extends StatelessWidget {
               ],
             ),
           ),
-          ...children,
+          Flexible(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                16 + MediaQuery.paddingOf(context).bottom + MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+            ),
+          ),
         ],
       ),
     ),

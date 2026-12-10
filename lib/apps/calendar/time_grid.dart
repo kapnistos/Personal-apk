@@ -373,20 +373,37 @@ class _TimeGridState extends State<TimeGrid> {
                         SizedBox(
                           width: _gutter,
                           child: Stack(
+                            clipBehavior: Clip.none,
                             children: [
                               for (var h = 1; h < 24; h++)
-                                Positioned(
-                                  top: h * _hour - 8,
-                                  right: 8,
-                                  child: Text(
-                                    '${h.toString().padLeft(2, '0')}:00',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: p.muted,
-                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                if (!_covered(h))
+                                  Positioned(
+                                    top: h * _hour - 8,
+                                    right: 8,
+                                    child: Text(
+                                      '${h.toString().padLeft(2, '0')}:00',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: p.muted,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
                                     ),
                                   ),
-                                ),
+                              if (held != null)
+                                for (final t in [held.start, held.end])
+                                  Positioned(
+                                    top: _top(t, after: held.start) - 9,
+                                    right: 6,
+                                    child: Text(
+                                      DateFormat.Hm().format(t),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.accent,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                  ),
                             ],
                           ),
                         ),
@@ -455,6 +472,13 @@ class _TimeGridState extends State<TimeGrid> {
     );
   }
 
+  /// Whether the time of what is being moved stands where the label of hour [h] would be.
+  bool _covered(int h) {
+    final held = _held;
+    if (held == null) return false;
+    return [_top(held.start), _top(held.end, after: held.start)].any((y) => (y - h * _hour).abs() < 15);
+  }
+
   double _top(DateTime t, {DateTime? after}) {
     final minutes = t.hour * 60 + t.minute;
     // The end of a late event is past midnight, below the last line.
@@ -462,7 +486,7 @@ class _TimeGridState extends State<TimeGrid> {
   }
 }
 
-/// The event in the hand, with the time it would get.
+/// The event in the hand. The times it would get stand next to the hours.
 class _Ghost extends StatelessWidget {
   const _Ghost({required this.held});
   final _Held held;
@@ -488,10 +512,7 @@ class _Ghost extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 2, 4, 0),
             child: Text(
-              [
-                '${DateFormat.Hm().format(held.start)} – ${DateFormat.Hm().format(held.end)}',
-                held.o?.event.title ?? 'New event',
-              ].join('\n'),
+              held.o?.event.title ?? 'New event',
               overflow: TextOverflow.fade,
               style: TextStyle(
                 fontSize: 12.5,
@@ -575,14 +596,14 @@ class _DayColumn extends StatelessWidget {
                     left: 2 + col * colW,
                     width: colW - 2,
                     height: height - 2,
-                    child: _EventBlock(grid: grid, o: o, past: o.end.isBefore(now), height: height - 2),
+                    child: _EventBlock(grid: grid, o: o, past: o.end.isBefore(now), height: height - 2, width: colW),
                   );
                 },
               ),
             if (isToday)
               Positioned(
                 top: (now.hour * 60 + now.minute) / 60 * hour - 4,
-                left: -4,
+                left: 0,
                 right: 0,
                 child: IgnorePointer(
                   child: Row(
@@ -605,16 +626,24 @@ class _DayColumn extends StatelessWidget {
 }
 
 class _EventBlock extends StatelessWidget {
-  const _EventBlock({required this.grid, required this.o, required this.past, required this.height});
+  const _EventBlock({
+    required this.grid,
+    required this.o,
+    required this.past,
+    required this.height,
+    required this.width,
+  });
   final _TimeGridState grid;
   final Occurrence o;
   final bool past;
-  final double height;
+  final double height, width;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final minutes = o.end.difference(o.start).inMinutes;
+    // A week on a phone.
+    final narrow = width < 96;
     final held = grid._held?.o;
     final lifted = held != null && held.event.id == o.event.id && held.start == o.start;
     // The lower edge makes it longer, when there is room for both.
@@ -653,7 +682,7 @@ class _EventBlock extends StatelessWidget {
                     decoration: BoxDecoration(
                       border: Border(left: BorderSide(color: o.color, width: 3)),
                     ),
-                    padding: const EdgeInsets.fromLTRB(6, 3, 4, 2),
+                    padding: narrow ? const EdgeInsets.fromLTRB(4, 3, 1, 2) : const EdgeInsets.fromLTRB(6, 3, 4, 2),
                     // Short events cut their text off rather than spill out of the block.
                     child: SingleChildScrollView(
                       physics: const NeverScrollableScrollPhysics(),
@@ -664,15 +693,21 @@ class _EventBlock extends StatelessWidget {
                             o.event.title,
                             maxLines: minutes >= 60 ? 2 : 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.ink, height: 1.2),
+                            style: TextStyle(
+                              fontSize: narrow ? 11.5 : 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.ink,
+                              height: 1.2,
+                            ),
                           ),
                           if (minutes >= 45)
                             Text(
-                              '${DateFormat.Hm().format(o.start)} – ${DateFormat.Hm().format(o.end)}'
+                              '${DateFormat.Hm().format(o.start)}${narrow ? '' : ' – ${DateFormat.Hm().format(o.end)}'}'
                               '${o.event.location.isNotEmpty ? ' · ${o.event.location}' : ''}',
                               maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12, color: p.muted),
+                              softWrap: false,
+                              overflow: narrow ? TextOverflow.clip : TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: narrow ? 11 : 12, color: p.muted),
                             ),
                         ],
                       ),
