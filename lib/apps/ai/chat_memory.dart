@@ -256,9 +256,22 @@ class ChatMemory {
   static String newId(DateTime at) =>
       '${at.microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 20).toRadixString(36)}';
 
+  // The last list read and the text it came from: the open chat looks its own line up at every redraw.
+  static String _indexText = '';
+  static List<Map<String, dynamic>> _indexRows = const [];
+
+  /// The saved lines, as a list of the caller's own. The lines themselves are never changed, only replaced.
   List<Map<String, dynamic>> _index() {
     final s = settings.raw(indexKey);
     if (s == null || s.isEmpty) return [];
+    if (!identical(s, _indexText)) {
+      _indexRows = _readIndex(s);
+      _indexText = s;
+    }
+    return [..._indexRows];
+  }
+
+  static List<Map<String, dynamic>> _readIndex(String s) {
     try {
       final j = jsonDecode(s);
       return j is List
@@ -266,9 +279,9 @@ class ChatMemory {
               for (final x in j)
                 if (x is Map && x['id'] is String) x.cast<String, dynamic>(),
             ]
-          : [];
+          : const [];
     } catch (_) {
-      return [];
+      return const [];
     }
   }
 
