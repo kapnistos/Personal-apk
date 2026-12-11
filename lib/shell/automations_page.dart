@@ -557,12 +557,14 @@ class _BackupPageState extends State<BackupPage> {
   }
 
   Future<void> _pick() async {
-    final files = await FilePicker.pickFiles(type: FileType.any);
-    final f = files.firstOrNull;
-    if (f == null) return;
-    final bytes = await f.xFile.readAsBytes();
-    if (!mounted) return;
-    await _restoreText(utf8.decode(bytes, allowMalformed: true));
+    try {
+      final files = await FilePicker.pickFiles(type: FileType.any);
+      final f = files.firstOrNull;
+      if (f == null) return;
+      final bytes = await f.xFile.readAsBytes();
+      if (!mounted) return;
+      await _restoreText(utf8.decode(bytes, allowMalformed: true));
+    } catch (_) {}
   }
 
   Future<void> _verifyLatest() async {

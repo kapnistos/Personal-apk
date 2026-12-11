@@ -846,10 +846,12 @@ Future<bool> _editEnableBanking(BuildContext context, FinanceSecrets secrets) as
                   ),
                   TextButton(
                     onPressed: () async {
-                      final f = (await FilePicker.pickFiles(type: FileType.any)).firstOrNull;
-                      if (f == null) return;
-                      final bytes = await f.xFile.readAsBytes();
-                      set(() => pem.text = String.fromCharCodes(bytes));
+                      try {
+                        final f = (await FilePicker.pickFiles(type: FileType.any)).firstOrNull;
+                        if (f == null) return;
+                        final bytes = await f.xFile.readAsBytes();
+                        set(() => pem.text = String.fromCharCodes(bytes));
+                      } catch (_) {}
                     },
                     child: const Text('Choose .pem file'),
                   ),
