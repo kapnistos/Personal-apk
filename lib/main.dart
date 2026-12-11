@@ -17,6 +17,7 @@ import 'apps/lists/lists_page.dart';
 import 'apps/wallet/wallet_page.dart';
 import 'core/automations.dart';
 import 'core/backup.dart';
+import 'core/drive_backup.dart';
 import 'core/db/database.dart';
 import 'core/db/demo_seed.dart';
 import 'core/diagnostics.dart';
@@ -46,6 +47,10 @@ Future<void> main() async {
   final diag = Diagnostics.instance..install();
   // The demo build opens on a made-up life the first time; a real build does nothing here.
   await seedDemoDatabase().catchError((Object e, StackTrace s) => diag.record(e, s, where: 'demo'));
+  // Snapshot the database right before any schema migration alters tables.
+  AppDatabase.onBeforeUpgrade = (db, from, to) async {
+    await safetyBackup(db, 'upgrade-v$from-to-v$to');
+  };
   final db = AppDatabase();
   final settings = AppSettings(db);
   // Everything the first frame needs reads at the same time: the error log (a small file), the settings (the
@@ -102,8 +107,17 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       }
     });
   } catch (_) {}
-  // A copy of everything, once a day, kept for two weeks (Settings → Backup and export).
-  if (settings.raw('auto.backup') != 'off') unawaited(autoBackup(db));
+  // A copy of everything, once a day, kept for two weeks (Settings → Backup and export),
+  // verified with a dry-run restore and optionally uploaded to Google Drive.
+  if (settings.raw('auto.backup') != 'off') {
+    unawaited(
+      autoBackup(db, settings: settings)
+          .then((_) => DriveBackupService.instance.syncDailyIfNeeded(db, settings))
+          .catchError((_) => null),
+    );
+  } else {
+    unawaited(DriveBackupService.instance.syncDailyIfNeeded(db, settings).catchError((_) => null));
+  }
   unawaited(FeedSync.instance.syncStale(db));
   Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
   if (const PhoneCalendarStore().here) {

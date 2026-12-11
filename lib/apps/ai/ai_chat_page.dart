@@ -192,10 +192,14 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   final _voice = VoiceService();
   bool _voiceActive = false;
+  bool _voiceLocked = false;
   bool _voiceBusy = false;
+  bool _voiceStarting = false;
+  bool _voiceReleasedEarly = false;
   int _voiceSecs = 0;
   Timer? _voiceTimer;
   String _voiceLive = '';
+  final ValueNotifier<Offset> _voiceDrag = ValueNotifier<Offset>(Offset.zero);
 
   @override
   void initState() {
@@ -208,18 +212,22 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (!mounted) return;
       final active = _voiceActive;
       _stopVoiceTimer();
+      _voiceDrag.value = Offset.zero;
       setState(() {
         _voiceActive = false;
+        _voiceLocked = false;
         _voiceLive = '';
       });
-      if (active && text.trim().isNotEmpty) await _applyTranscript(text.trim());
+      if (active && text.trim().isNotEmpty) await _applyTranscript(text.trim(), forceSend: true);
     };
     _voice.onError = (msg) {
       if (!mounted) return;
       final wasActive = _voiceActive;
       _stopVoiceTimer();
+      _voiceDrag.value = Offset.zero;
       setState(() {
         _voiceActive = false;
+        _voiceLocked = false;
         _voiceBusy = false;
         _voiceLive = '';
       });
@@ -234,8 +242,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _voiceTimer = null;
   }
 
-  Future<void> _applyTranscript(String transcript) async {
-    final auto = voiceAutoSend(context.settings);
+  Future<void> _applyTranscript(String transcript, {bool forceSend = false}) async {
+    final auto = forceSend || voiceAutoSend(context.settings);
     if (auto) {
       await _send(transcript);
       return;
@@ -245,10 +253,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _input.selection = TextSelection.collapsed(offset: _input.text.length);
   }
 
-  Future<void> _startVoice() async {
-    if (_busy || _voiceActive || _voiceBusy) return;
+  Future<void> _startVoice({bool locked = false}) async {
+    if (_busy || _voiceActive || _voiceBusy || _voiceStarting) return;
     final settings = context.settings;
     final mode = voiceMode(settings);
+    _voiceStarting = true;
+    _voiceReleasedEarly = false;
+    _voiceDrag.value = Offset.zero;
     HapticFeedback.mediumImpact();
     try {
       if (mode == 'device') {
@@ -256,10 +267,20 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       } else {
         await _voice.startRecording();
       }
-      if (!mounted) return;
+      _voiceStarting = false;
+      if (!mounted) {
+        await _voice.cancel();
+        return;
+      }
+      if (_voiceReleasedEarly && !locked) {
+        _voiceReleasedEarly = false;
+        await _voice.cancel();
+        return;
+      }
       _stopVoiceTimer();
       setState(() {
         _voiceActive = true;
+        _voiceLocked = locked;
         _voiceSecs = 0;
         _voiceLive = '';
       });
@@ -267,15 +288,35 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         if (mounted && _voiceActive) setState(() => _voiceSecs++);
       });
     } on AiException catch (e) {
+      _voiceStarting = false;
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      _voiceStarting = false;
     }
   }
 
-  Future<void> _finishVoice() async {
+  void _lockVoice() {
+    if (!_voiceActive || _voiceLocked) return;
+    HapticFeedback.heavyImpact();
+    _voiceDrag.value = Offset.zero;
+    setState(() => _voiceLocked = true);
+  }
+
+  void _releaseVoice() {
+    if (_voiceStarting) {
+      _voiceReleasedEarly = true;
+      return;
+    }
+    if (!_voiceActive || _voiceLocked) return;
+    _finishVoice(forceSend: true);
+  }
+
+  Future<void> _finishVoice({bool forceSend = true}) async {
     if (!_voiceActive) return;
     final settings = context.settings;
     final mode = voiceMode(settings);
     _stopVoiceTimer();
+    _voiceDrag.value = Offset.zero;
     HapticFeedback.selectionClick();
     if (mode == 'device') {
       final live = _voiceLive.trim();
@@ -286,15 +327,17 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (mounted && _voiceActive) {
         setState(() {
           _voiceActive = false;
+          _voiceLocked = false;
           _voiceLive = '';
         });
-        if (live.isNotEmpty) await _applyTranscript(live);
+        if (live.isNotEmpty) await _applyTranscript(live, forceSend: forceSend);
       }
       return;
     }
 
     setState(() {
       _voiceActive = false;
+      _voiceLocked = false;
       _voiceBusy = true;
       _voiceLive = '';
     });
@@ -307,7 +350,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       final transcript = await VoiceService.transcribeAudio(bytes: res.$1, format: res.$2, ai: ai);
       if (!mounted) return;
       setState(() => _voiceBusy = false);
-      await _applyTranscript(transcript);
+      await _applyTranscript(transcript, forceSend: forceSend);
     } on AiException catch (e) {
       if (mounted) {
         setState(() => _voiceBusy = false);
@@ -326,11 +369,16 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 
   Future<void> _cancelVoice() async {
+    _voiceReleasedEarly = false;
+    _voiceStarting = false;
     _stopVoiceTimer();
+    _voiceDrag.value = Offset.zero;
+    HapticFeedback.lightImpact();
     await _voice.cancel();
     if (!mounted) return;
     setState(() {
       _voiceActive = false;
+      _voiceLocked = false;
       _voiceBusy = false;
       _voiceSecs = 0;
       _voiceLive = '';
@@ -518,6 +566,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (HomeChat.history == _openHistory) HomeChat.history = null;
     if (HomeChat.open == _openById) HomeChat.open = null;
     _stopVoiceTimer();
+    _voiceDrag.dispose();
     _voice.dispose();
     _running?.close();
     _input.dispose();
@@ -1159,11 +1208,16 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         busy: _busy,
         inApp: ai.inApp,
         voiceActive: _voiceActive,
+        voiceLocked: _voiceLocked,
         voiceBusy: _voiceBusy,
         voiceSeconds: _voiceSecs,
         voiceLive: _voiceLive,
-        onVoiceStart: _startVoice,
-        onVoiceStop: _finishVoice,
+        voiceDrag: _voiceDrag,
+        onVoiceHoldStart: () => _startVoice(),
+        onVoiceTapDesktop: () => _startVoice(locked: true),
+        onVoiceLock: _lockVoice,
+        onVoiceRelease: _releaseVoice,
+        onVoiceSendLocked: () => _finishVoice(forceSend: true),
         onVoiceCancel: _cancelVoice,
         onAttach: widget.museHome ? () => showQuickAdd(context) : null,
         onSend: _send,
@@ -1510,11 +1564,16 @@ class _Composer extends StatelessWidget {
     required this.onSend,
     required this.onStop,
     this.voiceActive = false,
+    this.voiceLocked = false,
     this.voiceBusy = false,
     this.voiceSeconds = 0,
     this.voiceLive = '',
-    this.onVoiceStart,
-    this.onVoiceStop,
+    this.voiceDrag,
+    this.onVoiceHoldStart,
+    this.onVoiceTapDesktop,
+    this.onVoiceLock,
+    this.onVoiceRelease,
+    this.onVoiceSendLocked,
     this.onVoiceCancel,
     this.onAttach,
     this.compact = false,
@@ -1529,13 +1588,21 @@ class _Composer extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onStop;
   final bool voiceActive;
+  final bool voiceLocked;
   final bool voiceBusy;
   final int voiceSeconds;
   final String voiceLive;
-  final VoidCallback? onVoiceStart;
-  final VoidCallback? onVoiceStop;
+  final ValueNotifier<Offset>? voiceDrag;
+  final VoidCallback? onVoiceHoldStart;
+  final VoidCallback? onVoiceTapDesktop;
+  final VoidCallback? onVoiceLock;
+  final VoidCallback? onVoiceRelease;
+  final VoidCallback? onVoiceSendLocked;
   final VoidCallback? onVoiceCancel;
   final VoidCallback? onAttach;
+
+  static const _lockThresholdY = -56.0;
+  static const _cancelThresholdX = -90.0;
 
   String _clock(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
@@ -1544,139 +1611,269 @@ class _Composer extends StatelessWidget {
     final p = Palette.of(context);
     final button = compact ? 34.0 : 40.0;
     final font = compact ? 14.5 : 15.5;
-    if (voiceActive) {
-      return RepaintBoundary(
-        child: Glass(
-          blur: false,
-          radius: compact ? 40 : 25,
-          child: Container(
-            constraints: BoxConstraints(minHeight: compact ? 42 : 50),
-            padding: const EdgeInsets.fromLTRB(4, 3, 4, 3),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Cancel voice message',
-                  onPressed: onVoiceCancel,
-                  icon: Icon(Icons.close_rounded, color: p.muted, size: 20),
-                ),
+    final platform = Theme.of(context).platform;
+    final isTouch = platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+
+    Widget buildMicHoldButton() => GestureDetector(
+      key: const ValueKey('voice-mic-hold'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (voiceActive) return;
+        if (isTouch) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                duration: Duration(seconds: 2),
+                content: Text('Hold mic to record · slide up to lock · release to send'),
+              ),
+            );
+        } else {
+          onVoiceTapDesktop?.call();
+        }
+      },
+      onLongPressStart: (_) => onVoiceHoldStart?.call(),
+      onLongPressMoveUpdate: (details) {
+        if (!voiceActive || voiceLocked) return;
+        final delta = details.offsetFromOrigin;
+        voiceDrag?.value = delta;
+        if (delta.dy <= _lockThresholdY) {
+          onVoiceLock?.call();
+        } else if (delta.dx <= _cancelThresholdX) {
+          onVoiceCancel?.call();
+        }
+      },
+      onLongPressEnd: (_) => onVoiceRelease?.call(),
+      onLongPressCancel: () => onVoiceRelease?.call(),
+      child: Tooltip(
+        message: 'Hold to record voice message',
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: voiceActive && !voiceLocked ? button + 6 : button,
+          height: voiceActive && !voiceLocked ? button + 6 : button,
+          decoration: BoxDecoration(
+            color: voiceActive && !voiceLocked ? p.accent : Colors.transparent,
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            voiceActive && !voiceLocked ? Icons.mic_rounded : Icons.mic_none_rounded,
+            color: voiceActive && !voiceLocked ? p.onAccent : p.muted,
+            size: compact ? 20 : 22,
+          ),
+        ),
+      ),
+    );
+
+    final bar = RepaintBoundary(
+      child: Glass(
+        blur: false,
+        radius: compact ? 40 : 25,
+        child: Container(
+          constraints: BoxConstraints(minHeight: compact ? 42 : 50),
+          padding: EdgeInsets.fromLTRB(voiceActive ? 6 : (onAttach == null ? 18 : 2), 3, 4, 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (voiceActive) ...[
+                if (voiceLocked)
+                  IconButton(
+                    tooltip: 'Cancel voice message',
+                    onPressed: onVoiceCancel,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: BoxConstraints.tightFor(width: button, height: button),
+                    icon: Icon(Icons.delete_outline_rounded, color: p.danger, size: 20),
+                  ),
+                const SizedBox(width: 6),
                 Container(
                   width: 8,
                   height: 8,
                   decoration: BoxDecoration(color: p.danger, shape: BoxShape.circle),
                 ),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    voiceLive.isNotEmpty
-                        ? voiceLive
-                        : 'Listening… ${_clock(voiceSeconds)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: font, color: p.ink),
+                Text(
+                  _clock(voiceSeconds),
+                  style: TextStyle(
+                    fontSize: font,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: voiceDrag != null && !voiceLocked
+                      ? ValueListenableBuilder<Offset>(
+                          valueListenable: voiceDrag!,
+                          builder: (context, drag, _) {
+                            final shift = drag.dx.clamp(-40.0, 0.0);
+                            return Transform.translate(
+                              offset: Offset(shift, 0),
+                              child: Text(
+                                voiceLive.isNotEmpty ? voiceLive : '← Slide to cancel',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: font - 1, color: p.muted),
+                              ),
+                            );
+                          },
+                        )
+                      : Text(
+                          voiceLive.isNotEmpty ? voiceLive : 'Recording… tap send when done',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: font - 1, color: p.muted),
+                        ),
+                ),
+              ] else ...[
+                if (onAttach != null) ...[
+                  IconButton(
+                    tooltip: 'Add',
+                    onPressed: onAttach,
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: compact ? const BoxConstraints.tightFor(width: 38, height: 36) : null,
+                    icon: Icon(Icons.add_rounded, color: p.ink, size: compact ? 19 : 22),
+                  ),
+                ],
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: compact ? 7 : 9),
+                    child: TextField(
+                      controller: controller,
+                      minLines: 1,
+                      maxLines: 5,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: TextStyle(fontSize: font),
+                      decoration: InputDecoration(
+                        hintText: voiceBusy ? 'Transcribing voice…' : hint,
+                        hintMaxLines: 1,
+                        hintStyle: TextStyle(color: p.muted, fontSize: font, overflow: TextOverflow.ellipsis),
+                        filled: false,
+                        isCollapsed: true,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                      ),
+                      onSubmitted: (_) => onSend(),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 4),
+              if (voiceActive && voiceLocked)
                 AiRoundButton(
-                  icon: Icons.check_rounded,
-                  tooltip: 'Done',
+                  icon: Icons.arrow_upward_rounded,
+                  tooltip: 'Send voice message',
                   filled: true,
                   size: button,
-                  onTap: onVoiceStop ?? () {},
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return RepaintBoundary(
-      child: Glass(
-        blur: false,
-        radius: compact ? 40 : 25,
-        child: Container(
-          constraints: BoxConstraints(minHeight: compact ? 42 : 50),
-          padding: EdgeInsets.fromLTRB(onAttach == null ? 18 : 2, 3, 4, 3),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (onAttach != null) ...[
-                IconButton(
-                  tooltip: 'Add',
-                  onPressed: onAttach,
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: compact ? const BoxConstraints.tightFor(width: 38, height: 36) : null,
-                  icon: Icon(Icons.add_rounded, color: p.ink, size: compact ? 19 : 22),
-                ),
-              ],
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: compact ? 7 : 9),
-                  child: TextField(
-                    controller: controller,
-                    minLines: 1,
-                    maxLines: 5,
-                    textCapitalization: TextCapitalization.sentences,
-                    style: TextStyle(fontSize: font),
-                    decoration: InputDecoration(
-                      hintText: voiceBusy ? 'Transcribing voice…' : hint,
-                      hintMaxLines: 1,
-                      hintStyle: TextStyle(color: p.muted, fontSize: font, overflow: TextOverflow.ellipsis),
-                      filled: false,
-                      isCollapsed: true,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                    ),
-                    onSubmitted: (_) => onSend(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: controller,
-                builder: (context, val, _) {
-                  if (busy) {
-                    return AiRoundButton(icon: Icons.stop_rounded, tooltip: 'Stop', filled: true, size: button, onTap: onStop);
-                  }
-                  if (voiceBusy) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
-                      ),
-                    );
-                  }
-                  final hasText = val.text.trim().isNotEmpty;
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!hasText && onVoiceStart != null)
-                        IconButton(
-                          tooltip: 'Voice message',
-                          onPressed: onVoiceStart,
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: BoxConstraints.tightFor(width: button, height: button),
-                          icon: Icon(Icons.mic_none_rounded, color: p.muted, size: compact ? 20 : 22),
-                        ),
-                      AiRoundButton(
-                        icon: inApp ? Icons.arrow_upward_rounded : Icons.north_east_rounded,
-                        tooltip: 'Send',
+                  onTap: onVoiceSendLocked ?? () {},
+                )
+              else
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller,
+                  builder: (context, val, _) {
+                    if (busy) {
+                      return AiRoundButton(
+                        icon: Icons.stop_rounded,
+                        tooltip: 'Stop',
                         filled: true,
                         size: button,
-                        onTap: onSend,
-                      ),
-                    ],
-                  );
-                },
-              ),
+                        onTap: onStop,
+                      );
+                    }
+                    if (voiceBusy) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
+                        ),
+                      );
+                    }
+                    final hasText = val.text.trim().isNotEmpty;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if ((!hasText || voiceActive) && onVoiceHoldStart != null) buildMicHoldButton(),
+                        if (!voiceActive)
+                          AiRoundButton(
+                            icon: inApp ? Icons.arrow_upward_rounded : Icons.north_east_rounded,
+                            tooltip: 'Send',
+                            filled: true,
+                            size: button,
+                            onTap: onSend,
+                          ),
+                      ],
+                    );
+                  },
+                ),
             ],
           ),
         ),
+      ),
+    );
+
+    if (!voiceActive || voiceLocked) return bar;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        bar,
+        Positioned(
+          right: 4,
+          bottom: (compact ? 50.0 : 58.0),
+          child: voiceDrag == null
+              ? _VoiceLockPill(progress: 0)
+              : ValueListenableBuilder<Offset>(
+                  valueListenable: voiceDrag!,
+                  builder: (context, drag, _) {
+                    final progress = ((-drag.dy) / (-_lockThresholdY)).clamp(0.0, 1.0);
+                    return Transform.translate(
+                      offset: Offset(0, -12 * progress),
+                      child: _VoiceLockPill(progress: progress),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _VoiceLockPill extends StatelessWidget {
+  const _VoiceLockPill({required this.progress});
+  final double progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final nearlyLocked = progress >= 0.7;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: nearlyLocked ? p.accent : p.surface,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: nearlyLocked ? p.accent : p.line),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 10, offset: const Offset(0, 3))],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            nearlyLocked ? Icons.lock_rounded : Icons.lock_open_rounded,
+            size: 18,
+            color: nearlyLocked ? p.onAccent : p.ink,
+          ),
+          const SizedBox(height: 2),
+          Icon(
+            Icons.keyboard_arrow_up_rounded,
+            size: 14,
+            color: nearlyLocked ? p.onAccent : p.muted,
+          ),
+        ],
       ),
     );
   }

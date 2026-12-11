@@ -3,9 +3,13 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/automations.dart';
 import '../core/backup.dart';
+import '../core/backup_crypto.dart';
+import '../core/drive_backup.dart';
 import '../core/format.dart';
 import '../core/press.dart';
 import '../core/reminders.dart';
@@ -305,6 +309,10 @@ class BackupPage extends StatefulWidget {
 class _BackupPageState extends State<BackupPage> {
   List<File> _auto = const [];
   bool _busy = false;
+  bool _hasPassword = false;
+  DriveCredentials? _driveCreds;
+  List<DriveBackupFile> _driveFiles = const [];
+  String? _driveError;
 
   @override
   void initState() {
@@ -315,34 +323,202 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _refresh() async {
     try {
       final dir = await backupFolder();
-      if (mounted) setState(() => _auto = listBackupsSync(dir));
+      final pw = await BackupPasswordStore.instance.read();
+      final creds = await DriveBackupService.instance.credentials();
+      if (mounted) {
+        setState(() {
+          _auto = listBackupsSync(dir);
+          _hasPassword = pw != null && pw.isNotEmpty;
+          _driveCreds = creds;
+        });
+      }
+      if (creds != null) {
+        try {
+          final files = await DriveBackupService.instance.listBackups();
+          if (mounted) {
+            setState(() {
+              _driveFiles = files;
+              _driveError = null;
+            });
+          }
+        } catch (e) {
+          if (mounted) setState(() => _driveError = '$e');
+        }
+      } else if (mounted) {
+        setState(() {
+          _driveFiles = const [];
+          _driveError = null;
+        });
+      }
     } catch (_) {}
+  }
+
+  Future<String?> _promptPassword({required String title, String? hint, bool confirm = false}) async {
+    final c1 = TextEditingController();
+    final c2 = TextEditingController();
+    String? err;
+    return showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setD) => AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hint != null) ...[
+                Text(hint, style: TextStyle(fontSize: 13.5, color: Palette.of(context).muted)),
+                const SizedBox(height: 12),
+              ],
+              TextField(
+                controller: c1,
+                obscureText: true,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Backup password'),
+              ),
+              if (confirm) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: c2,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Confirm password'),
+                ),
+              ],
+              if (err != null) ...[
+                const SizedBox(height: 8),
+                Text(err!, style: TextStyle(fontSize: 13, color: Palette.of(context).danger)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (c1.text.isEmpty) {
+                  setD(() => err = 'Enter a password');
+                  return;
+                }
+                if (confirm && c1.text.length < 6) {
+                  setD(() => err = 'Use at least 6 characters');
+                  return;
+                }
+                if (confirm && c1.text != c2.text) {
+                  setD(() => err = 'Passwords do not match');
+                  return;
+                }
+                Navigator.pop(context, c1.text);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _managePassword() async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (_hasPassword) {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Backup encryption'),
+          content: const Text(
+            'New backups (local, exported, and Google Drive) are encrypted with AES-256-GCM using your password. '
+            'Remember your password—restoring on another device requires it.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+            TextButton(onPressed: () => Navigator.pop(context, 'remove'), child: const Text('Turn off')),
+            FilledButton(onPressed: () => Navigator.pop(context, 'change'), child: const Text('Change password')),
+          ],
+        ),
+      );
+      if (!mounted || choice == null) return;
+      if (choice == 'remove') {
+        await BackupPasswordStore.instance.write(null);
+        await _refresh();
+        messenger.showOnly(const SnackBar(persist: false, content: Text('Backup password removed')));
+        return;
+      }
+    }
+    final pw = await _promptPassword(
+      title: _hasPassword ? 'Change backup password' : 'Set backup password',
+      hint: 'Encrypts your backups with AES-256-GCM. Keep this password safe—it cannot be recovered.',
+      confirm: true,
+    );
+    if (pw == null || !mounted) return;
+    await BackupPasswordStore.instance.write(pw);
+    await _refresh();
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Backup encryption enabled (AES-256-GCM)')));
   }
 
   Future<void> _save() async {
     final db = context.db;
+    final settings = context.settings;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
-      final bytes = utf8.encode(await backupJson(db, withFiles: true));
+      final pw = await BackupPasswordStore.instance.read();
+      final content = await backupJson(db, withFiles: true, password: pw);
+      final bytes = utf8.encode(content);
       final where = await FilePicker.saveFile(
         dialogTitle: 'Export Ember data',
         fileName: backupFileName(),
         bytes: bytes,
       );
-      messenger.showOnly(SnackBar(persist: false, content: Text(where == null ? 'Not saved' : 'Exported everything')));
+      messenger.showOnly(
+        SnackBar(
+          persist: false,
+          content: Text(
+            where == null ? 'Not saved' : (pw != null ? 'Exported encrypted backup' : 'Exported everything'),
+          ),
+        ),
+      );
     } catch (e) {
       messenger.showOnly(SnackBar(persist: false, content: Text('Could not save: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-    await autoBackup(db);
+    await autoBackup(db, settings: settings);
     await _refresh();
   }
 
-  Future<void> _restoreText(String json) async {
+  Future<String?> _decryptIfNeeded(String raw) async {
+    if (!isEncryptedBackup(raw)) return raw;
+    final stored = await BackupPasswordStore.instance.read();
+    if (stored != null && stored.isNotEmpty) {
+      try {
+        return await decryptBackupJson(raw, stored);
+      } on BackupWrongPasswordException {
+        // Fall through and ask the user for the password used when this file was created.
+      }
+    }
+    if (!mounted) return null;
+    while (mounted) {
+      final pw = await _promptPassword(
+        title: 'Encrypted backup',
+        hint: 'Enter the password that was used to encrypt this backup.',
+      );
+      if (pw == null) return null;
+      try {
+        return await decryptBackupJson(raw, pw);
+      } on BackupWrongPasswordException {
+        if (!mounted) return null;
+        ScaffoldMessenger.of(context).showOnly(
+          const SnackBar(persist: false, content: Text('Wrong backup password. Try again.')),
+        );
+      }
+    }
+    return null;
+  }
+
+  Future<void> _restoreText(String raw) async {
     final db = context.db;
+    final settings = context.settings;
     final messenger = ScaffoldMessenger.of(context);
+    final json = await _decryptIfNeeded(raw);
+    if (json == null || !mounted) return;
     final replace = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -364,7 +540,7 @@ class _BackupPageState extends State<BackupPage> {
     setState(() => _busy = true);
     try {
       // Keep a copy of how things are now, in case the restore was a mistake.
-      await autoBackup(db);
+      await autoBackup(db, settings: settings);
       await safetyBackup(db, replace ? 'replace' : 'merge');
       final n = replace ? await restoreBackup(db, json, replace: true) : await mergeBackup(db, json);
       // The import may have brought settings; the app must show them now, not after a restart.
@@ -389,9 +565,140 @@ class _BackupPageState extends State<BackupPage> {
     await _restoreText(utf8.decode(bytes, allowMalformed: true));
   }
 
+  Future<void> _verifyLatest() async {
+    final db = context.db;
+    final settings = context.settings;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      final pw = await BackupPasswordStore.instance.read();
+      final content = _auto.isNotEmpty ? await _auto.first.readAsString() : await backupJson(db, password: pw);
+      final res = await verifyBackup(content, password: pw);
+      await saveBackupVerification(settings, res);
+      if (mounted) setState(() {});
+      messenger.showOnly(
+        SnackBar(
+          persist: false,
+          content: Text(
+            res.ok
+                ? 'Verified: ${res.rows} rows across ${res.tables} tables (integrity OK)'
+                : 'Verification failed: ${res.error ?? 'unknown error'}',
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showOnly(SnackBar(persist: false, content: Text('Could not verify backup: $e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _connectDrive() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final idCtrl = TextEditingController();
+    final secretCtrl = TextEditingController();
+    final credsInput = await showDialog<(String, String)>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Connect Google Drive'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '1. Open Google Cloud Console → APIs & Services → enable Google Drive API.\n'
+                '2. Credentials → Create OAuth client ID → Desktop app.\n'
+                '3. Paste your Client ID (and Client Secret if shown) below. Backups stay in a private app-only Drive folder.',
+                style: TextStyle(fontSize: 13, height: 1.4, color: Palette.of(context).muted),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: idCtrl,
+                decoration: const InputDecoration(labelText: 'Google OAuth Client ID'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: secretCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Client Secret (optional)'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, (idCtrl.text.trim(), secretCtrl.text.trim())),
+            child: const Text('Continue in browser'),
+          ),
+        ],
+      ),
+    );
+    if (credsInput == null || credsInput.$1.isEmpty || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final creds = await DriveBackupService.instance.signIn(
+        clientId: credsInput.$1,
+        clientSecret: credsInput.$2,
+        openBrowser: (uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
+      );
+      messenger.showOnly(
+        SnackBar(
+          persist: false,
+          content: Text(creds.email.isEmpty ? 'Connected to Google Drive' : 'Connected as ${creds.email}'),
+        ),
+      );
+      await _refresh();
+    } catch (e) {
+      messenger.showOnly(SnackBar(persist: false, content: Text('Google Drive sign-in failed: $e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _uploadToDriveNow() async {
+    final db = context.db;
+    final settings = context.settings;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      final uploaded = await DriveBackupService.instance.syncDailyIfNeeded(db, settings, force: true);
+      if (uploaded != null) {
+        messenger.showOnly(
+          SnackBar(
+            persist: false,
+            content: Text('Backed up to Google Drive (${(uploaded.size / 1024).toStringAsFixed(0)} KB)'),
+          ),
+        );
+      }
+      await _refresh();
+    } catch (e) {
+      messenger.showOnly(SnackBar(persist: false, content: Text('Drive backup failed: $e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restoreFromDrive(DriveBackupFile file) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    String? raw;
+    try {
+      raw = await DriveBackupService.instance.downloadBackup(file.id);
+    } catch (e) {
+      messenger.showOnly(SnackBar(persist: false, content: Text('Download failed: $e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (raw != null && mounted) await _restoreText(raw);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final settings = context.settings;
+    final lastVerified = readBackupVerification(settings);
     return Scaffold(
       appBar: HubBar(title: const Text('Backup and export')),
       body: ListView(
@@ -400,10 +707,130 @@ class _BackupPageState extends State<BackupPage> {
           if (_busy) const LinearProgressIndicator(minHeight: 2),
           ContentWidth(
             child: GroupSection(
-              title: '',
+              title: 'Security & verification',
+              note:
+                  'Protect backups with AES-256-GCM encryption. Ember also snapshots the database before schema '
+                  'upgrades and runs a dry-run restore test on daily backups.',
+              children: [
+                Press(
+                  child: ListTile(
+                    leading: RowIcon(_hasPassword ? Icons.lock_rounded : Icons.lock_open_rounded),
+                    title: const Text('Backup password'),
+                    subtitle: Text(
+                      _hasPassword ? 'Encrypted with AES-256-GCM' : 'Not set · backups are unencrypted JSON',
+                      style: TextStyle(color: _hasPassword ? p.positive : p.muted),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _busy ? null : _managePassword,
+                  ),
+                ),
+                Press(
+                  child: ListTile(
+                    leading: RowIcon(
+                      lastVerified?.ok == true ? Icons.verified_outlined : Icons.health_and_safety_outlined,
+                    ),
+                    title: const Text('Verify latest backup'),
+                    subtitle: Text(
+                      lastVerified == null
+                          ? 'Not verified yet · runs a full dry-run restore test'
+                          : lastVerified.ok
+                          ? 'Verified ${DateFormat('d MMM, HH:mm').format(lastVerified.verifiedAt)} · ${lastVerified.rows} rows · integrity OK'
+                          : 'Last check failed: ${lastVerified.error ?? 'error'}',
+                      style: TextStyle(
+                        color: lastVerified == null
+                            ? p.muted
+                            : lastVerified.ok
+                            ? p.positive
+                            : p.danger,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.play_arrow_rounded),
+                    onTap: _busy ? null : _verifyLatest,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          ContentWidth(
+            child: GroupSection(
+              title: 'Google Drive',
+              note: 'Stored in a private app-only Google Drive folder. Up to 14 daily backups are kept.',
+              children: [
+                if (_driveCreds == null)
+                  Press(
+                    child: ListTile(
+                      leading: const RowIcon(Icons.cloud_outlined),
+                      title: const Text('Connect Google Drive'),
+                      subtitle: const Text('Sync encrypted backups directly to your Google account'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _busy ? null : _connectDrive,
+                    ),
+                  )
+                else ...[
+                  ListTile(
+                    leading: const RowIcon(Icons.cloud_done_outlined),
+                    title: Text(_driveCreds!.email.isEmpty ? 'Google Drive connected' : _driveCreds!.email),
+                    subtitle: Text(
+                      _driveError != null
+                          ? 'Sync error: $_driveError'
+                          : '${_driveFiles.length} cloud ${_driveFiles.length == 1 ? 'backup' : 'backups'} stored',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: _driveError != null ? p.danger : p.muted),
+                    ),
+                    trailing: TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              await DriveBackupService.instance.signOut();
+                              await _refresh();
+                            },
+                      child: const Text('Disconnect'),
+                    ),
+                  ),
+                  SwitchListTile(
+                    secondary: const RowIcon(Icons.cloud_sync_outlined),
+                    title: const Text('Auto-backup daily to Drive'),
+                    value: settings.raw(autoDriveBackupKey) != 'off',
+                    onChanged: (v) async {
+                      await settings.setRaw(autoDriveBackupKey, v ? 'on' : 'off');
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  Press(
+                    child: ListTile(
+                      leading: const RowIcon(Icons.cloud_upload_outlined),
+                      title: const Text('Back up to Drive now'),
+                      enabled: !_busy,
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _uploadToDriveNow,
+                    ),
+                  ),
+                  for (final df in _driveFiles.take(10))
+                    ListTile(
+                      dense: true,
+                      leading: const RowIcon(Icons.cloud_download_outlined),
+                      title: Text(df.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        '${DateFormat('d MMM, HH:mm').format(df.modifiedTime.toLocal())} · ${(df.size / 1024).toStringAsFixed(0)} KB',
+                      ),
+                      trailing: TextButton(
+                        onPressed: _busy ? null : () => _restoreFromDrive(df),
+                        child: const Text('Restore'),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          ContentWidth(
+            child: GroupSection(
+              title: 'Manual export & import',
               note:
                   'One file with all your notes, tasks, events, money, spaces, habits and settings, to keep somewhere '
-                  'safe or to move to another device. Keys and passwords are never in it.',
+                  'safe or to move to another device. API keys and sync tokens are never in it.',
               children: [
                 Press(
                   child: ListTile(
@@ -430,14 +857,14 @@ class _BackupPageState extends State<BackupPage> {
           ContentWidth(
             child: GroupSection(
               title: 'Daily copies',
-              note: 'Kept on this device for two weeks.',
+              note: 'Kept on this device for two weeks, plus pre-upgrade and pre-restore safety copies.',
               children: [
                 SwitchListTile(
                   secondary: const RowIcon(Icons.backup_outlined),
                   title: const Text('Copy every day'),
-                  value: context.settings.raw('auto.backup') != 'off',
+                  value: settings.raw('auto.backup') != 'off',
                   onChanged: (v) async {
-                    await context.settings.setRaw('auto.backup', v ? 'on' : 'off');
+                    await settings.setRaw('auto.backup', v ? 'on' : 'off');
                     if (mounted) setState(() {});
                   },
                 ),

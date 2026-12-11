@@ -440,6 +440,10 @@ class Settings extends Table {
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? openDefaultDb('hub'));
 
+  /// Optional hook invoked right before [onUpgrade] alters the schema so the Flutter app can
+  /// snapshot the database before any migration runs (without coupling database.dart to Flutter plugins).
+  static Future<void> Function(AppDatabase db, int from, int to)? onBeforeUpgrade;
+
   @override
   int get schemaVersion => 14;
 
@@ -470,6 +474,12 @@ class AppDatabase extends _$AppDatabase {
       await _fixSpaceGids();
     },
     onUpgrade: (m, from, to) async {
+      final hook = AppDatabase.onBeforeUpgrade;
+      if (hook != null) {
+        try {
+          await hook(this, from, to);
+        } catch (_) {}
+      }
       if (from < 2) await m.createTable(mailboxAccounts);
       if (from < 3) {
         await m.addColumn(calendars, calendars.icsUrl);

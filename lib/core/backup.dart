@@ -2,12 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../apps/research/research_file_sync.dart';
+import 'backup_crypto.dart';
 import 'db/database.dart';
 import 'edition.dart';
 import 'format.dart';
+import 'settings.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_schema.dart';
 
@@ -66,8 +69,133 @@ Future<Map<String, dynamic>> exportBackup(AppDatabase db, {bool withFiles = fals
   };
 }
 
-Future<String> backupJson(AppDatabase db, {bool withFiles = false}) async =>
-    jsonEncode(await exportBackup(db, withFiles: withFiles));
+Future<String> backupJson(
+  AppDatabase db, {
+  bool withFiles = false,
+  String? password,
+  bool useStoredPassword = false,
+}) async {
+  final plain = jsonEncode(await exportBackup(db, withFiles: withFiles));
+  final effectivePassword = password ?? (useStoredPassword ? await BackupPasswordStore.instance.read() : null);
+  if (effectivePassword != null && effectivePassword.isNotEmpty) {
+    return encryptBackupJson(plain, effectivePassword);
+  }
+  return plain;
+}
+
+/// Unwraps a backup string: returns [raw] as-is when unencrypted, or decrypts it with [password].
+Future<String> unwrapBackupJson(String raw, {String? password}) async {
+  if (!isEncryptedBackup(raw)) return raw;
+  final effective = password ?? await BackupPasswordStore.instance.read() ?? '';
+  return decryptBackupJson(raw, effective);
+}
+
+/// Outcome of an automated restore-and-integrity verification test of a backup payload.
+class BackupVerificationResult {
+  const BackupVerificationResult({
+    required this.ok,
+    required this.encrypted,
+    required this.tables,
+    required this.rows,
+    required this.integrityOk,
+    required this.verifiedAt,
+    this.error,
+  });
+
+  final bool ok;
+  final bool encrypted;
+  final int tables;
+  final int rows;
+  final bool integrityOk;
+  final DateTime verifiedAt;
+  final String? error;
+
+  String toJson() => jsonEncode({
+    'ok': ok,
+    'encrypted': encrypted,
+    'tables': tables,
+    'rows': rows,
+    'integrityOk': integrityOk,
+    'verifiedAt': verifiedAt.toIso8601String(),
+    if (error != null) 'error': error,
+  });
+
+  static BackupVerificationResult? fromJson(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final j = jsonDecode(raw) as Map;
+      return BackupVerificationResult(
+        ok: j['ok'] == true,
+        encrypted: j['encrypted'] == true,
+        tables: (j['tables'] as num?)?.toInt() ?? 0,
+        rows: (j['rows'] as num?)?.toInt() ?? 0,
+        integrityOk: j['integrityOk'] == true,
+        verifiedAt: DateTime.tryParse('${j['verifiedAt'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0),
+        error: j['error'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+const lastVerifiedBackupKey = 'backup.lastVerified';
+
+/// Runs a full dry-run restore of [raw] into a fresh in-memory SQLite database and runs
+/// `PRAGMA integrity_check` to prove the backup is readable, decryptable, and restorable.
+Future<BackupVerificationResult> verifyBackup(String raw, {String? password}) async {
+  final now = DateTime.now();
+  final encrypted = isEncryptedBackup(raw);
+  try {
+    final plain = await unwrapBackupJson(raw, password: password);
+    final decoded = jsonDecode(plain);
+    if (decoded is! Map<String, dynamic> || decoded['app'] != 'Hub' || decoded['tables'] is! Map) {
+      return BackupVerificationResult(
+        ok: false,
+        encrypted: encrypted,
+        tables: 0,
+        rows: 0,
+        integrityOk: false,
+        verifiedAt: now,
+        error: 'Not a valid Ember backup',
+      );
+    }
+    final tableCount = (decoded['tables'] as Map).length;
+    final testDb = AppDatabase(NativeDatabase.memory());
+    try {
+      final restoredRows = await restoreBackup(testDb, plain, replace: true);
+      final check = await testDb.customSelect('PRAGMA integrity_check').get();
+      final integrityOk = check.length == 1 && check.first.data.values.first?.toString().toLowerCase() == 'ok';
+      return BackupVerificationResult(
+        ok: integrityOk,
+        encrypted: encrypted,
+        tables: tableCount,
+        rows: restoredRows,
+        integrityOk: integrityOk,
+        verifiedAt: now,
+        error: integrityOk ? null : 'SQLite integrity_check failed',
+      );
+    } finally {
+      await testDb.close();
+    }
+  } catch (e) {
+    return BackupVerificationResult(
+      ok: false,
+      encrypted: encrypted,
+      tables: 0,
+      rows: 0,
+      integrityOk: false,
+      verifiedAt: now,
+      error: '$e',
+    );
+  }
+}
+
+Future<void> saveBackupVerification(AppSettings settings, BackupVerificationResult result) =>
+    settings.setRaw(lastVerifiedBackupKey, result.toJson(), quiet: true);
+
+BackupVerificationResult? readBackupVerification(AppSettings settings) =>
+    BackupVerificationResult.fromJson(settings.raw(lastVerifiedBackupKey));
 
 /// Puts every row from a backup back. Rows with the same id are replaced by the
 /// backup's version; everything else already in the app stays. Returns the rows restored.
@@ -236,8 +364,8 @@ Future<int> mergeBackup(AppDatabase db, String json) async {
 }
 
 /// A copy of everything right now, kept beside the daily copies, before a merge,
-/// a replace or a device's first sync. Always writes a new file. The last 10 are kept.
-Future<File?> safetyBackup(AppDatabase db, String why) async {
+/// a replace, a schema upgrade, or a device's first sync. Always writes a new file. The last 10 are kept.
+Future<File?> safetyBackup(AppDatabase db, String why, {String? password}) async {
   try {
     final dir = await backupFolder();
     final at = DateTime.now();
@@ -246,7 +374,8 @@ Future<File?> safetyBackup(AppDatabase db, String why) async {
       '${dir.path}${Platform.pathSeparator}hub-${AppDatabase.dayKey(at)}-$why-${two(at.hour)}${two(at.minute)}${two(at.second)}.json',
     );
     final part = File('${file.path}.part');
-    await part.writeAsString(await backupJson(db), flush: true);
+    final content = await backupJson(db, password: password, useStoredPassword: password == null);
+    await part.writeAsString(content, flush: true);
     await part.rename(file.path);
     final all = listBackupsSync(dir).where((f) => !_isDaily(f)).toList();
     for (final old in all.skip(10)) {
@@ -268,17 +397,30 @@ Future<Directory> backupFolder() async {
   return dir;
 }
 
-/// Writes today's backup if there isn't one yet. Safe to call on every start.
-Future<File?> autoBackup(AppDatabase db, {int keep = 14}) async {
+/// Writes today's backup if there isn't one yet, encrypting if a backup password is set
+/// and running an automatic restore verification test on the written file. Safe to call on every start.
+Future<File?> autoBackup(
+  AppDatabase db, {
+  int keep = 14,
+  String? password,
+  bool verify = true,
+  AppSettings? settings,
+}) async {
   try {
     final dir = await backupFolder();
     final today = AppDatabase.dayKey(DateTime.now());
     final file = File('${dir.path}${Platform.pathSeparator}hub-$today.json');
     if (!await file.exists()) {
+      final effectivePassword = password ?? await BackupPasswordStore.instance.read();
+      final content = await backupJson(db, password: effectivePassword);
       // Written beside it first, so a crash mid-write never leaves a broken file that counts as today's backup.
       final part = File('${file.path}.part');
-      await part.writeAsString(await backupJson(db), flush: true);
+      await part.writeAsString(content, flush: true);
       await part.rename(file.path);
+      if (verify) {
+        final res = await verifyBackup(content, password: effectivePassword);
+        if (settings != null) await saveBackupVerification(settings, res);
+      }
     }
     final all = (await dir.list().toList()).whereType<File>().where(_isDaily).toList()
       ..sort((a, b) => b.path.compareTo(a.path));
@@ -303,6 +445,10 @@ String backupLabel(File f) {
   final m = RegExp(r'(\d{4})-(\d{2})-(\d{2})').firstMatch(f.path);
   if (m == null) return f.uri.pathSegments.last;
   final day = friendlyDay(DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!)));
+  final upgrade = RegExp(r'-upgrade-v(\d+)-to-v(\d+)-(\d{2})(\d{2})\d{2}\.json$').firstMatch(f.path);
+  if (upgrade != null) {
+    return '$day, ${upgrade[3]}:${upgrade[4]} (before upgrade v${upgrade[1]}→v${upgrade[2]})';
+  }
   final extra = RegExp(r'-(merge|replace|first-sync)-(\d{2})(\d{2})\d{2}\.json$').firstMatch(f.path);
   if (extra == null) return day;
   final what = {'merge': 'before merge', 'replace': 'before replace', 'first-sync': 'before first sync'}[extra[1]];
