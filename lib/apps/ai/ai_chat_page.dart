@@ -1614,55 +1614,21 @@ class _Composer extends StatelessWidget {
     final platform = Theme.of(context).platform;
     final isTouch = platform == TargetPlatform.android || platform == TargetPlatform.iOS;
 
-    Widget buildMicHoldButton() => GestureDetector(
+    Widget buildMicHoldButton() => _MicHoldButton(
       key: const ValueKey('voice-mic-hold'),
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (voiceActive) return;
-        if (isTouch) {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              const SnackBar(
-                duration: Duration(seconds: 2),
-                content: Text('Hold mic to record · slide up to lock · release to send'),
-              ),
-            );
-        } else {
-          onVoiceTapDesktop?.call();
-        }
-      },
-      onLongPressStart: (_) => onVoiceHoldStart?.call(),
-      onLongPressMoveUpdate: (details) {
-        if (!voiceActive || voiceLocked) return;
-        final delta = details.offsetFromOrigin;
-        voiceDrag?.value = delta;
-        if (delta.dy <= _lockThresholdY) {
-          onVoiceLock?.call();
-        } else if (delta.dx <= _cancelThresholdX) {
-          onVoiceCancel?.call();
-        }
-      },
-      onLongPressEnd: (_) => onVoiceRelease?.call(),
-      onLongPressCancel: () => onVoiceRelease?.call(),
-      child: Tooltip(
-        message: 'Hold to record voice message',
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          width: voiceActive && !voiceLocked ? button + 6 : button,
-          height: voiceActive && !voiceLocked ? button + 6 : button,
-          decoration: BoxDecoration(
-            color: voiceActive && !voiceLocked ? p.accent : Colors.transparent,
-            shape: BoxShape.circle,
-          ),
-          alignment: Alignment.center,
-          child: Icon(
-            voiceActive && !voiceLocked ? Icons.mic_rounded : Icons.mic_none_rounded,
-            color: voiceActive && !voiceLocked ? p.onAccent : p.muted,
-            size: compact ? 20 : 22,
-          ),
-        ),
-      ),
+      size: button,
+      compact: compact,
+      isTouch: isTouch,
+      voiceActive: voiceActive,
+      voiceLocked: voiceLocked,
+      voiceDrag: voiceDrag,
+      lockThresholdY: _lockThresholdY,
+      cancelThresholdX: _cancelThresholdX,
+      onHoldStart: onVoiceHoldStart,
+      onTapDesktop: onVoiceTapDesktop,
+      onLock: onVoiceLock,
+      onRelease: onVoiceRelease,
+      onCancel: onVoiceCancel,
     );
 
     final bar = RepaintBoundary(
@@ -1816,29 +1782,170 @@ class _Composer extends StatelessWidget {
       ),
     );
 
-    if (!voiceActive || voiceLocked) return bar;
-
+    // Always keep the same Stack root so toggling voiceActive/voiceLocked never unmounts the
+    // mic Listener mid-gesture.
     return Stack(
       clipBehavior: Clip.none,
       children: [
         bar,
-        Positioned(
-          right: 4,
-          bottom: (compact ? 50.0 : 58.0),
-          child: voiceDrag == null
-              ? _VoiceLockPill(progress: 0)
-              : ValueListenableBuilder<Offset>(
-                  valueListenable: voiceDrag!,
-                  builder: (context, drag, _) {
-                    final progress = ((-drag.dy) / (-_lockThresholdY)).clamp(0.0, 1.0);
-                    return Transform.translate(
-                      offset: Offset(0, -12 * progress),
-                      child: _VoiceLockPill(progress: progress),
-                    );
-                  },
-                ),
-        ),
+        if (voiceActive && !voiceLocked)
+          Positioned(
+            right: 4,
+            bottom: (compact ? 50.0 : 58.0),
+            child: voiceDrag == null
+                ? const _VoiceLockPill(progress: 0)
+                : ValueListenableBuilder<Offset>(
+                    valueListenable: voiceDrag!,
+                    builder: (context, drag, _) {
+                      final progress = ((-drag.dy) / (-_lockThresholdY)).clamp(0.0, 1.0);
+                      return Transform.translate(
+                        offset: Offset(0, -12 * progress),
+                        child: _VoiceLockPill(progress: progress),
+                      );
+                    },
+                  ),
+          ),
       ],
+    );
+  }
+}
+
+/// Raw-pointer hold-to-record mic button (Instagram-style): starts after 120ms hold,
+/// tracks slide-up to lock and slide-left to cancel without fighting Tooltip or GestureArena.
+class _MicHoldButton extends StatefulWidget {
+  const _MicHoldButton({
+    super.key,
+    required this.size,
+    required this.compact,
+    required this.isTouch,
+    required this.voiceActive,
+    required this.voiceLocked,
+    required this.voiceDrag,
+    required this.lockThresholdY,
+    required this.cancelThresholdX,
+    required this.onHoldStart,
+    required this.onTapDesktop,
+    required this.onLock,
+    required this.onRelease,
+    required this.onCancel,
+  });
+
+  final double size;
+  final bool compact;
+  final bool isTouch;
+  final bool voiceActive;
+  final bool voiceLocked;
+  final ValueNotifier<Offset>? voiceDrag;
+  final double lockThresholdY;
+  final double cancelThresholdX;
+  final VoidCallback? onHoldStart;
+  final VoidCallback? onTapDesktop;
+  final VoidCallback? onLock;
+  final VoidCallback? onRelease;
+  final VoidCallback? onCancel;
+
+  @override
+  State<_MicHoldButton> createState() => _MicHoldButtonState();
+}
+
+class _MicHoldButtonState extends State<_MicHoldButton> {
+  int? _pointer;
+  Offset _origin = Offset.zero;
+  Timer? _holdTimer;
+  bool _holdTriggered = false;
+  bool _ended = false;
+
+  @override
+  void dispose() {
+    _holdTimer?.cancel();
+    super.dispose();
+  }
+
+  void _onDown(PointerDownEvent e) {
+    if (_pointer != null || widget.voiceLocked) return;
+    _pointer = e.pointer;
+    _origin = e.position;
+    _holdTriggered = false;
+    _ended = false;
+    _holdTimer?.cancel();
+    _holdTimer = Timer(const Duration(milliseconds: 120), () {
+      if (!mounted || _pointer != e.pointer || _ended) return;
+      _holdTriggered = true;
+      widget.onHoldStart?.call();
+    });
+  }
+
+  void _onMove(PointerMoveEvent e) {
+    if (_pointer != e.pointer || !_holdTriggered || _ended || widget.voiceLocked) return;
+    final delta = e.position - _origin;
+    widget.voiceDrag?.value = delta;
+    if (delta.dy <= widget.lockThresholdY) {
+      _ended = true;
+      widget.onLock?.call();
+    } else if (delta.dx <= widget.cancelThresholdX) {
+      _ended = true;
+      widget.onCancel?.call();
+    }
+  }
+
+  void _onUpOrCancel(int pointer) {
+    if (_pointer != pointer) return;
+    _holdTimer?.cancel();
+    _holdTimer = null;
+    final wasHold = _holdTriggered;
+    final alreadyEnded = _ended;
+    _pointer = null;
+    _holdTriggered = false;
+    _ended = false;
+    widget.voiceDrag?.value = Offset.zero;
+    if (alreadyEnded) return;
+    if (wasHold) {
+      if (!widget.voiceLocked) widget.onRelease?.call();
+    } else if (!widget.voiceActive) {
+      if (widget.isTouch) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              duration: Duration(seconds: 2),
+              content: Text('Hold mic to record · slide up to lock · release to send'),
+            ),
+          );
+      } else {
+        widget.onTapDesktop?.call();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final holding = widget.voiceActive && !widget.voiceLocked;
+    return Semantics(
+      button: true,
+      label: 'Hold to record voice message',
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: _onDown,
+        onPointerMove: _onMove,
+        onPointerUp: (e) => _onUpOrCancel(e.pointer),
+        onPointerCancel: (e) => _onUpOrCancel(e.pointer),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: holding ? widget.size + 6 : widget.size,
+          height: holding ? widget.size + 6 : widget.size,
+          decoration: BoxDecoration(
+            color: holding ? p.accent : Colors.transparent,
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            holding ? Icons.mic_rounded : Icons.mic_none_rounded,
+            color: holding ? p.onAccent : p.muted,
+            size: widget.compact ? 20 : 22,
+          ),
+        ),
+      ),
     );
   }
 }

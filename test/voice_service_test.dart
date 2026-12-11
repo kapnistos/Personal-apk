@@ -2,9 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/ai/ai_service.dart';
 import 'package:hub/apps/ai/voice_service.dart';
 import 'package:hub/core/db/database.dart';
@@ -123,5 +126,63 @@ void main() {
     await settings.setRaw(voiceAutoSendKey, 'off');
     expect(voiceMode(settings), 'gemini');
     expect(voiceAutoSend(settings), isFalse);
+  });
+
+  testWidgets('holding mic starts recording, sliding up locks hands-free, and cancel stops it', (tester) async {
+    const channel = MethodChannel('app.hub.personal/voice');
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'startDictation') return true;
+      if (call.method == 'stopDictation' || call.method == 'cancel') return null;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    final db = AppDatabase(NativeDatabase.memory());
+    final settings = AppSettings(db);
+    await tester.runAsync(() async {
+      await settings.load();
+      await settings.setRaw(voiceModeKey, 'device');
+    });
+
+    await tester.pumpWidget(
+      Hub(
+        db: db,
+        settings: settings,
+        child: MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.android),
+          home: const AiChatPage(inTab: true),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    final mic = find.byKey(const ValueKey('voice-mic-hold'));
+    expect(mic, findsOneWidget);
+
+    final gesture = await tester.startGesture(tester.getCenter(mic));
+    // Hold 200ms (> 120ms threshold) -> recording starts and floating lock pill appears.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(calls, contains('startDictation'));
+    expect(find.text('← Slide to cancel'), findsOneWidget);
+
+    // Slide up -70px -> locks hands-free; releasing finger keeps recording active with Send & Cancel buttons.
+    await gesture.moveBy(const Offset(0, -70));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byTooltip('Send voice message'), findsOneWidget);
+    expect(find.byTooltip('Cancel voice message'), findsOneWidget);
+
+    // Tap cancel -> stops cleanly.
+    await tester.tap(find.byTooltip('Cancel voice message'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(calls, contains('cancel'));
+    expect(find.byTooltip('Send voice message'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+    await tester.runAsync(db.close);
   });
 }
