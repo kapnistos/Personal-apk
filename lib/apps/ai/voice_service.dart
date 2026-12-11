@@ -37,6 +37,9 @@ class VoiceService {
 
   static const _channel = MethodChannel('app.hub.personal/voice');
   static VoiceService? _active;
+  static bool? debugOverrideAndroid;
+
+  static bool get _isAndroid => debugOverrideAndroid ?? Platform.isAndroid;
   static const _geminiPrompt =
       'Transcribe this spoken voice message accurately in its original language(s) '
       '(such as English, Greek, or Dutch, keeping mixed-language or technical terms verbatim). '
@@ -61,7 +64,7 @@ class VoiceService {
   }
 
   Future<bool> isDictationAvailable() async {
-    if (!Platform.isAndroid) return false;
+    if (!_isAndroid) return false;
     try {
       return await _channel.invokeMethod<bool>('isDictationAvailable') ?? false;
     } catch (_) {
@@ -70,7 +73,7 @@ class VoiceService {
   }
 
   Future<bool> startDictation() async {
-    if (!Platform.isAndroid) {
+    if (!_isAndroid) {
       throw const AiException('Free on-device dictation is available on Android. Use Gemini Voice on desktop.');
     }
     _active = this;
@@ -83,19 +86,19 @@ class VoiceService {
   }
 
   Future<void> stopDictation() async {
-    if (!Platform.isAndroid) return;
+    if (!_isAndroid) return;
     try {
       await _channel.invokeMethod<void>('stopDictation');
     } catch (_) {}
   }
 
   Future<bool> startRecording() async {
-    if (Platform.isWindows) {
+    if (Platform.isWindows && debugOverrideAndroid != true) {
       final ok = await _winRecorder.start();
       if (!ok) throw const AiException('Could not access your Windows microphone.');
       return true;
     }
-    if (!Platform.isAndroid) {
+    if (!_isAndroid) {
       throw const AiException('Voice recording is available on Android and Windows.');
     }
     try {
@@ -141,11 +144,11 @@ class VoiceService {
   }
 
   Future<void> cancel() async {
-    if (Platform.isWindows) {
+    if (Platform.isWindows && debugOverrideAndroid != true) {
       await _winRecorder.cancel();
       return;
     }
-    if (Platform.isAndroid) {
+    if (_isAndroid) {
       try {
         await _channel.invokeMethod<void>('cancelRecording');
       } catch (_) {}

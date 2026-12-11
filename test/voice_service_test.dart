@@ -128,12 +128,14 @@ void main() {
   });
 
   testWidgets('holding mic starts recording, sliding up locks hands-free, and cancel stops it', (tester) async {
+    VoiceService.debugOverrideAndroid = true;
+    addTearDown(() => VoiceService.debugOverrideAndroid = null);
+
     const channel = MethodChannel('app.hub.personal/voice');
     final calls = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
       if (call.method == 'startDictation') return true;
-      if (call.method == 'stopDictation' || call.method == 'cancel') return null;
       return null;
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
@@ -177,7 +179,7 @@ void main() {
     // Tap cancel -> stops cleanly.
     await tester.tap(find.byTooltip('Cancel voice message'));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(calls, contains('cancel'));
+    expect(calls, contains('cancelRecording'));
     expect(find.byTooltip('Send voice message'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
