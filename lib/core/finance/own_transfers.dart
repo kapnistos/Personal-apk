@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:isolate';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:drift/drift.dart';
 
@@ -254,12 +257,20 @@ Future<TransferHints> loadTransferHints(AppDatabase db) async {
 
 /// Scans every transaction in [db] again and remembers the result. Returns whether it changed.
 /// Code that runs without the app's watcher (the MCP server, the AI's tools) calls this first.
+/// From this many transactions on, the full scan runs in its own isolate.
+@visibleForTesting
+int isolateScanFrom = 400;
+
 Future<bool> refreshOwnTransfers(AppDatabase db) async {
   final settings = await db.readSettings();
   excludeOwnTransfers = settings[ownTransfersKey] != 'off';
   _hints = await loadTransferHints(db);
   final all = await db.select(db.entries).get();
-  final next = findOwnTransfers(all, hints: _hints);
+  final hints = _hints;
+  // Years of bank transactions take a while to look through: off the main thread, so scrolling stays smooth.
+  final next = all.length < isolateScanFrom
+      ? findOwnTransfers(all, hints: hints)
+      : await Isolate.run(() => findOwnTransfers(all, hints: hints));
   final changed = next.length != _known.length || !next.containsAll(_known);
   _known = next;
   return changed;
@@ -272,11 +283,16 @@ class OwnTransferWatcher {
   final AppDatabase db;
   final void Function() onChange;
   StreamSubscription<void>? _sub;
+  Timer? _wait;
   int _run = 0;
+
+  /// A bank sync or a sync from the other device writes many rows in a row: one scan after the last is enough.
+  static const settle = Duration(milliseconds: 300);
 
   void start() {
     _sub ??= db.tableUpdates(TableUpdateQuery.onAllTables([db.entries, db.accounts, db.finConnections])).listen((_) {
-      _refresh();
+      _wait?.cancel();
+      _wait = Timer(settle, _refresh);
     });
     _refresh();
   }
@@ -292,6 +308,7 @@ class OwnTransferWatcher {
   }
 
   Future<void> stop() async {
+    _wait?.cancel();
     await _sub?.cancel();
     _sub = null;
   }

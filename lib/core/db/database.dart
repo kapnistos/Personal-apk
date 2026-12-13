@@ -588,6 +588,11 @@ class AppDatabase extends _$AppDatabase {
     beforeOpen: (details) async {
       // Sync triggers assume this stays off (it is SQLite's default).
       await customStatement('PRAGMA recursive_triggers = OFF');
+      // Lookups the app makes all the time: a month of money, a calendar's events, a week of events. Indexes
+      // change no table, so they need no new schema version and an older build still opens the file.
+      for (final sql in speedIndexes) {
+        await customStatement(sql);
+      }
     },
   );
 
@@ -618,6 +623,12 @@ class AppDatabase extends _$AppDatabase {
       if (!have.contains(c.name)) await m.addColumn(table, c);
     }
   }
+
+  static const speedIndexes = [
+    'CREATE INDEX IF NOT EXISTS entries_date ON entries (date)',
+    'CREATE INDEX IF NOT EXISTS events_calendar ON events (calendar_id)',
+    'CREATE INDEX IF NOT EXISTS events_start ON events (start)',
+  ];
 
   /// Tables added in version 9 that sync (fx_rates stays per device).
   static const financeTables = [

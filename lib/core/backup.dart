@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../apps/research/research_file_sync.dart';
 import 'backup_crypto.dart';
 import 'db/database.dart';
+import 'sync/sync_addresses.dart' show syncKnownKey;
 import 'edition.dart';
 import 'format.dart';
 import 'settings.dart';
@@ -21,7 +22,7 @@ const _skipSettings = {'news.cache', 'ai.openrouter.models', ..._keys};
 /// Keys that open something. An export is a plain file that may end up anywhere, so they are never in it.
 const _keys = {'syncToken', 'googleWeatherKey'};
 
-const _syncSettings = {'syncMode', 'syncUrl', 'syncToken'};
+const _syncSettings = {'syncMode', 'syncUrl', 'syncToken', syncKnownKey};
 
 /// Settings that belong to one device: how it syncs, its menu and bar, its look, its alarms and its lock.
 /// Restoring another device's backup never overwrites them here (a new, empty device still takes them).
