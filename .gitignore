@@ -51,3 +51,7 @@ app.*.map.json
 # Server agent dependencies, when installed in place
 server/agent/node_modules/
 screenshots/failures/
+
+# Private handoff files (never commit)
+CLAUDE.local.md
+ember-private/
