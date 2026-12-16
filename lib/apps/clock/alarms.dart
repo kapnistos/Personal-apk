@@ -6,6 +6,10 @@ library;
 
 import 'dart:convert';
 
+import '../../core/notification_ids.dart';
+
+export '../../core/notification_ids.dart' show maxAlarmId, snoozeNotificationId, timerNotificationId;
+
 /// Raw settings keys.
 const alarmsKey = 'clock.alarms';
 const timerKey = 'clock.timer';
@@ -15,11 +19,8 @@ const stopwatchKey = 'clock.stopwatch';
 /// How long Snooze waits.
 const snoozeMinutes = 9;
 
-/// Notification ids: 500000 + alarm id * 20 + n for the next rings, one id for snooze and one for the timer.
-const alarmIdBase = 500000;
-const maxAlarmId = 4000;
-const snoozeNotificationId = 590001;
-const timerNotificationId = 590002;
+/// Notification ids: [alarmIds] + alarm id * [alarmSlots] + n for the next rings, one id for snooze and one for
+/// the timer (all in core/notification_ids.dart).
 
 /// How many days ahead repeating alarms are planned. The schedule is rebuilt on every start and after
 /// every change, so two weeks is plenty.
@@ -231,7 +232,7 @@ List<PlannedRing> planAlarms(Map<String, String> settings, DateTime now) {
     for (var n = 0; n < 20; n++) {
       final at = a.nextAfter(from);
       if (at == null || at.isAfter(horizon)) break;
-      out.add(PlannedRing(alarmIdBase + a.id * 20 + n, at, title, a.time, 'alarm:${a.id}'));
+      out.add(PlannedRing(alarmIds + a.id * alarmSlots + n, at, title, a.time, 'alarm:${a.id}'));
       if (!a.repeats) break;
       from = at;
     }

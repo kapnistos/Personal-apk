@@ -37,6 +37,7 @@ import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
 import 'shell/shell.dart';
+import 'shell/week_review_page.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -144,7 +145,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       'alarm' => const ClockPage(),
       'timer' => const ClockPage(initial: ClockView.timer),
       'made' => MadeAppPage(uid: payload.substring(5)),
-      _ => null, // "today" (briefing, weekly review) opens Home.
+      'review' => const WeekReviewPage(),
+      _ => null, // "today" (briefings, week ahead) opens Home.
     };
     // Start from Home so taps on several notifications don't pile pages up.
     nav.popUntil((r) => r.isFirst);
