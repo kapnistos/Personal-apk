@@ -359,9 +359,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     } catch (_) {
       if (mounted) {
         setState(() => _voiceBusy = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not transcribe voice note. Try again.')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Could not transcribe voice note. Try again.')));
       }
     } finally {
       ai.close();
@@ -649,6 +648,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     setState(() => _turns.add(_assistant(AiReply(text), agent: _answerForAgent)));
     await _save(_answerForAgent);
     _toBottom();
+  }
+
+  /// Try again under a failed answer: the question and its error go, and the question is asked anew.
+  void _retry(int i) {
+    final question = _turns[i - 1].text;
+    setState(() => _turns.removeRange(i - 1, i + 1));
+    _send(question);
   }
 
   Future<void> _send([String? preset]) async {
@@ -1336,6 +1342,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                               ),
                               answer: t.blocks.isEmpty ? null : _answerTo(i),
                               onAnswer: _busy ? null : _send,
+                              onRetry:
+                                  t.error && !_busy && i == _turns.length - 1 && i > 0 && _turns[i - 1].role == 'user'
+                                  ? () => _retry(i)
+                                  : null,
                             ),
                           ],
                         ),
@@ -1934,10 +1944,7 @@ class _MicHoldButtonState extends State<_MicHoldButton> {
           duration: const Duration(milliseconds: 120),
           width: holding ? widget.size + 6 : widget.size,
           height: holding ? widget.size + 6 : widget.size,
-          decoration: BoxDecoration(
-            color: holding ? p.accent : Colors.transparent,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: holding ? p.accent : Colors.transparent, shape: BoxShape.circle),
           alignment: Alignment.center,
           child: Icon(
             holding ? Icons.mic_rounded : Icons.mic_none_rounded,
@@ -1975,11 +1982,7 @@ class _VoiceLockPill extends StatelessWidget {
             color: nearlyLocked ? p.onAccent : p.ink,
           ),
           const SizedBox(height: 2),
-          Icon(
-            Icons.keyboard_arrow_up_rounded,
-            size: 14,
-            color: nearlyLocked ? p.onAccent : p.muted,
-          ),
+          Icon(Icons.keyboard_arrow_up_rounded, size: 14, color: nearlyLocked ? p.onAccent : p.muted),
         ],
       ),
     );
@@ -2070,6 +2073,7 @@ class _Bubble extends StatelessWidget {
     required this.onCopy,
     this.answer,
     this.onAnswer,
+    this.onRetry,
     this.museStyle = false,
   });
   final _Turn turn;
@@ -2086,6 +2090,9 @@ class _Bubble extends StatelessWidget {
   final VoidCallback onAll;
   final void Function(int index) onUndo;
   final VoidCallback onCopy;
+
+  /// Asks the question again; set only under the newest answer when it is an error.
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -2144,6 +2151,11 @@ class _Bubble extends StatelessWidget {
               child: answered
                   ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.surface))
                   : SelectableText(turn.text, style: style),
+            ),
+          if (onRetry != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: TextButton(onPressed: onRetry, child: const Text('Try again')),
             ),
           if (turn.blocks.isNotEmpty)
             ConstrainedBox(

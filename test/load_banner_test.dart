@@ -1,13 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:drift/drift.dart' show Value;
+import 'package:hub/apps/calendar/calendar_page.dart';
 import 'package:hub/apps/calendar/feed_sync.dart';
+import 'package:hub/apps/news/news_page.dart';
+import 'package:hub/apps/news/news_service.dart';
+import 'package:hub/apps/shopping/shopping_page.dart';
 import 'package:hub/apps/shopping/offers.dart';
 import 'package:hub/apps/weather/weather_page.dart';
 import 'package:hub/apps/weather/weather_service.dart';
+import 'package:hub/core/db/database.dart';
 import 'package:hub/core/format.dart';
 import 'package:hub/core/load_banner.dart';
 import 'package:hub/core/settings.dart';
@@ -43,6 +50,27 @@ Forecast _forecast(DateTime at) {
     ],
     fetchedAt: at,
   );
+}
+
+/// Counts the web connections made while a test runs; the test binding still answers each with error 400.
+class _CountingHttp extends HttpOverrides {
+  _CountingHttp(this._inner);
+  final HttpOverrides? _inner;
+  int made = 0;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    made++;
+    return _inner?.createHttpClient(context) ?? super.createHttpClient(context);
+  }
+}
+
+_CountingHttp _countHttp() {
+  final old = HttpOverrides.current;
+  final counting = _CountingHttp(old);
+  HttpOverrides.global = counting;
+  addTearDown(() => HttpOverrides.global = old);
+  return counting;
 }
 
 void main() {
@@ -129,6 +157,146 @@ void main() {
     // The old forecast is still there below it.
     expect(find.text('23°'), findsWidgets);
     expect(find.text("Couldn't load the forecast"), findsNothing);
+    await done(t, db);
+  });
+
+  testWidgets('news keeps the last stories under a banner, and Try again loads again', (t) async {
+    final news = NewsService.instance
+      ..items = []
+      ..fetchedAt = null
+      ..lastError = null;
+    addTearDown(() {
+      news
+        ..items = []
+        ..fetchedAt = null
+        ..lastError = null;
+    });
+    final http = _countHttp();
+    // Loaded two hours ago, so the page fetches again, and every feed fails.
+    final at = DateTime.now().subtract(const Duration(hours: 2));
+    final story = NewsItem(
+      title: 'Canal boats return to the old harbour',
+      link: 'https://example.com/boats',
+      source: 'Example News',
+      topic: 'General',
+      published: at,
+    );
+    final db = await pumpPage(
+      t,
+      (const Size(412, 915), false, 1.0),
+      () => const NewsPage(),
+      demo: false,
+      before: (s) => s.setRaw(
+        'news.cache',
+        jsonEncode({
+          'at': at.millisecondsSinceEpoch,
+          'items': [story.toJson()],
+        }),
+      ),
+    );
+    await settle(t, 8);
+
+    expect(find.textContaining("Couldn't update the news. The service had a problem."), findsOneWidget);
+    expect(find.textContaining('Showing what was loaded ${loadedWhen(at)}'), findsOneWidget);
+    expect(find.text(story.title), findsOneWidget);
+    expect(find.text("Couldn't load the news"), findsNothing);
+
+    final before = http.made;
+    await t.tap(find.text('Try again'));
+    await settle(t, 8);
+    expect(http.made, greaterThan(before));
+    expect(find.textContaining("Couldn't update the news."), findsOneWidget);
+    expect(find.text(story.title), findsOneWidget);
+    await done(t, db);
+  });
+
+  testWidgets('news with nothing saved says it could not load, with Try again', (t) async {
+    final news = NewsService.instance
+      ..items = []
+      ..fetchedAt = null
+      ..lastError = null;
+    addTearDown(() {
+      news
+        ..items = []
+        ..fetchedAt = null
+        ..lastError = null;
+    });
+    final db = await pumpPage(t, (const Size(412, 915), false, 1.0), () => const NewsPage(), demo: false);
+    await settle(t, 8);
+    expect(find.text("Couldn't load the news"), findsOneWidget);
+    expect(find.text('The service had a problem'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    await done(t, db);
+  });
+
+  testWidgets('a failed price check keeps the list, says why, and Try again checks again', (t) async {
+    final http = _countHttp();
+    final db = await pumpPage(t, (const Size(412, 915), false, 1.0), () => const ShoppingPage());
+    final items = await t.runAsync(() => db.select(db.shoppingItems).get());
+    final first = items!.firstWhere((i) => !i.done).name;
+    await t.tap(find.text('Check prices'));
+    await settle(t, 8);
+
+    expect(find.textContaining("Couldn't update prices."), findsOneWidget);
+    expect(find.text(first), findsWidgets);
+
+    final before = http.made;
+    await t.tap(find.text('Try again'));
+    await settle(t, 8);
+    expect(http.made, greaterThan(before));
+    expect(find.textContaining("Couldn't update prices."), findsOneWidget);
+    expect(find.text(first), findsWidgets);
+    await done(t, db);
+  });
+
+  testWidgets('a subscribed calendar that fails to update keeps its events under a banner', (t) async {
+    final db = await pumpPage(t, (const Size(412, 915), false, 1.0), () => const CalendarPage(), demo: false);
+    final now = DateTime.now();
+    final synced = now.subtract(const Duration(hours: 3));
+    final start = DateTime(now.year, now.month, now.day, 12);
+    await t.runAsync(
+      () => db.batch((b) {
+        b.insert(
+          db.calendars,
+          CalendarsCompanion.insert(
+            id: const Value(900),
+            name: 'Work',
+            color: 0xFF4A7BB7,
+            icsUrl: const Value('https://example.com/work.ics'),
+            syncedAt: Value(synced),
+          ),
+        );
+        b.insert(
+          db.events,
+          EventsCompanion.insert(
+            calendarId: 900,
+            title: 'Team lunch',
+            start: start,
+            end: start.add(const Duration(hours: 1)),
+          ),
+        );
+      }),
+    );
+    // What the app does every half hour: the link answers with an error.
+    await t.runAsync(() => FeedSync.instance.syncStale(db));
+    await settle(t, 6);
+
+    expect(find.textContaining("Couldn't update Work. The service had a problem."), findsOneWidget);
+    expect(find.textContaining('Showing what was loaded ${loadedWhen(synced)}'), findsOneWidget);
+    expect(find.text('Team lunch'), findsWidgets);
+
+    final problem = FeedSync.instance.problem.value;
+    await t.tap(find.text('Try again'));
+    await settle(t, 6);
+    // It tried again (a new failure replaced the old one) and the events are still there.
+    expect(FeedSync.instance.problem.value, isNotNull);
+    expect(identical(FeedSync.instance.problem.value, problem), isFalse);
+    expect(find.text('Team lunch'), findsWidgets);
+
+    // Unsubscribed, the calendar's problem is forgotten, so later tests start clean.
+    await t.runAsync(() => db.customStatement('DELETE FROM events; DELETE FROM calendars WHERE id = 900;'));
+    await t.runAsync(() => FeedSync.instance.syncStale(db));
+    expect(FeedSync.instance.problem.value, isNull);
     await done(t, db);
   });
 }

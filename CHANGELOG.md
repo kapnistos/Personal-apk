@@ -4,6 +4,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Calmer when the internet is gone
+- **Weather, News, Shopping prices and subscribed calendars say the same thing when they can't update**: one quiet
+  line on top, such as "Couldn't update the weather. No connection. Showing what was loaded at 09:40.", with Try
+  again. What you saw last stays on screen instead of an error page.
+- When there is nothing saved yet, the screen says it couldn't load and offers Try again.
+- **The AI chat has Try again** under an answer that failed, so you don't have to type the question again.
+
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
   its addresses (home Wi-Fi, campus, Tailscale). When the saved one stops answering, the phone tries the others, so
