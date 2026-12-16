@@ -1,14 +1,19 @@
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:hub/apps/mail/account_setup.dart';
+import 'package:hub/apps/mail/mail_page.dart';
 import 'package:hub/apps/mail/mail_service.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
+
+import 'calendar_test.dart' show background;
+import 'flows_test.dart' as flows;
 
 const _ispdb = '''<?xml version="1.0"?>
 <clientConfig version="1.1">
@@ -358,6 +363,172 @@ void main() {
       expect(find.text('test@example.org'), findsOneWidget);
       expect(find.text('Add account'), findsOneWidget);
       await done(t, db);
+    });
+  });
+
+  group('compose keeps what was typed', () {
+    const account = MailboxAccount(
+      id: 1,
+      provider: 'imap',
+      name: 'Alex',
+      email: 'alex@example.org',
+      imapHost: 'imap.example.org',
+      imapPort: 993,
+      imapSecurity: 'ssl',
+      smtpHost: 'smtp.example.org',
+      smtpPort: 465,
+      smtpSecurity: 'ssl',
+      color: 0,
+      allowSelfSigned: false,
+    );
+    MimeMessage message(String id, String subject) => MessageBuilder.buildSimpleTextMessage(
+      MailAddress('Sam', 'sam@example.org'),
+      [MailAddress('Alex', 'alex@example.org')],
+      'See you at ten.',
+      subject: subject,
+      date: DateTime(2026, 12, 1, 9),
+      messageId: '<$id@example.org>',
+    );
+    MimeMessage? replyTo;
+    Widget opener() => Builder(
+      builder: (context) => Scaffold(
+        body: Center(
+          child: TextButton(
+            onPressed: () => openCompose(context, const [account], replyTo: replyTo),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    Future<AppDatabase> start(WidgetTester t) {
+      replyTo = null;
+      return flows.pumpPage(t, (const Size(412, 915), false, 1.0), opener, demo: false);
+    }
+
+    Future<Map<String, String>> stored(WidgetTester t, AppDatabase db) async => (await t.runAsync(db.readSettings))!;
+    Future<void> open(WidgetTester t) async {
+      await t.tap(find.text('open'));
+      await flows.settle(t);
+    }
+
+    Future<void> close(WidgetTester t) async {
+      await t.tap(find.byIcon(Icons.close_rounded));
+      await flows.settle(t);
+    }
+
+    TextField field(WidgetTester t, String hint) =>
+        t.widget<TextField>(find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == hint));
+
+    Finder byHint(String hint) => find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == hint);
+
+    testWidgets('a new email closed with the cross is offered back', (t) async {
+      final db = await start(t);
+      await open(t);
+      expect(find.text('Restore your unsaved email?'), findsNothing);
+      await t.enterText(byHint('To'), 'sam@example.org');
+      await t.enterText(byHint('Subject'), 'Lunch');
+      await t.enterText(byHint('Write your message'), 'Friday at one?');
+      await t.pump();
+      await close(t);
+      expect(find.text('open'), findsOneWidget);
+      expect(await stored(t, db), contains('draft.mail'));
+
+      await open(t);
+      expect(find.text('Restore your unsaved email?'), findsOneWidget);
+      await t.tap(find.text('Restore'));
+      await flows.settle(t);
+      expect(field(t, 'To').controller!.text, 'sam@example.org');
+      expect(field(t, 'Subject').controller!.text, 'Lunch');
+      expect(field(t, 'Write your message').controller!.text, 'Friday at one?');
+      // Answered, so it is not asked again while the page is open; leaving keeps it again.
+      expect((await stored(t, db))['draft.mail'], isEmpty);
+      await close(t);
+
+      await open(t);
+      expect(find.text('Restore your unsaved email?'), findsOneWidget);
+      await t.tap(find.text('Discard'));
+      await flows.settle(t);
+      expect(field(t, 'To').controller!.text, isEmpty);
+      expect((await stored(t, db))['draft.mail'], isEmpty);
+      await close(t);
+      expect((await stored(t, db))['draft.mail'], isEmpty, reason: 'nothing typed after Discard');
+      await flows.done(t, db);
+    });
+
+    testWidgets('a new email kept when the app goes to the background', (t) async {
+      final db = await start(t);
+      await open(t);
+      await t.enterText(byHint('Subject'), 'Lunch');
+      await t.pump();
+      background(t);
+      await flows.settle(t);
+      expect((await stored(t, db))['draft.mail'], contains('Lunch'));
+      await flows.done(t, db);
+    });
+
+    testWidgets('opening compose and closing it without typing keeps nothing', (t) async {
+      final db = await start(t);
+      await open(t);
+      background(t);
+      await close(t);
+      expect(await stored(t, db), isNot(contains('draft.mail')));
+
+      // A reply starts with the quote and Re: subject, which is not typing.
+      replyTo = message('first', 'Meeting');
+      await open(t);
+      expect(find.text('Reply'), findsOneWidget);
+      expect(field(t, 'Subject').controller!.text, 'Re: Meeting');
+      expect(field(t, 'Write your message').controller!.text, contains('> See you at ten.'));
+      background(t);
+      await close(t);
+      expect(await stored(t, db), isNot(contains('draft.mailReply')));
+      await flows.done(t, db);
+    });
+
+    testWidgets('a reply draft is only offered on the same email, and never on a new one', (t) async {
+      final db = await start(t);
+      replyTo = message('first', 'Meeting');
+      await open(t);
+      final body = byHint('Write your message');
+      await t.enterText(body, 'Ten works.\n${field(t, 'Write your message').controller!.text}');
+      await t.pump();
+      await close(t);
+      expect((await stored(t, db))['draft.mailReply'], contains('Ten works.'));
+
+      // A brand-new email does not offer the reply.
+      replyTo = null;
+      await open(t);
+      expect(find.textContaining('Restore your unsaved'), findsNothing);
+      await close(t);
+
+      // A reply to another email does not either.
+      replyTo = message('second', 'Other');
+      await open(t);
+      expect(find.textContaining('Restore your unsaved'), findsNothing);
+      await close(t);
+      expect((await stored(t, db))['draft.mailReply'], contains('Ten works.'), reason: 'still kept for its email');
+
+      // The same email does, as a reply.
+      replyTo = message('first', 'Meeting');
+      await open(t);
+      expect(find.text('Restore your unsaved reply?'), findsOneWidget);
+      await t.tap(find.text('Restore'));
+      await flows.settle(t);
+      expect(field(t, 'Write your message').controller!.text, startsWith('Ten works.'));
+      await close(t);
+
+      // And a new email draft is never offered on a reply.
+      replyTo = null;
+      await open(t);
+      await t.enterText(byHint('Subject'), 'Lunch');
+      await t.pump();
+      await close(t);
+      replyTo = message('second', 'Other');
+      await open(t);
+      expect(find.textContaining('Restore your unsaved'), findsNothing);
+      await close(t);
+      expect((await stored(t, db))['draft.mail'], contains('Lunch'));
+      await flows.done(t, db);
     });
   });
 }
