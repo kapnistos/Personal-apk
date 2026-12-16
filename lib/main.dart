@@ -27,6 +27,7 @@ import 'core/lock/lock_screen.dart';
 import 'core/finance/finance_sync.dart';
 import 'core/reminders.dart';
 import 'core/settings.dart';
+import 'core/share/share_intake.dart';
 import 'core/sync/sync_service.dart';
 import 'core/edition.dart';
 import 'core/escape_to_close.dart';
@@ -36,6 +37,7 @@ import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
+import 'shell/share_sheet.dart';
 import 'shell/shell.dart';
 import 'shell/week_review_page.dart';
 
@@ -77,6 +79,16 @@ Future<void> main() async {
 
 /// Work that should not delay the first frame: it starts once the first frame is drawn.
 Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
+  // Text or a link shared into Ember from another app (Android): "Save to Ember as…", after the app lock.
+  unawaited(
+    ShareIntake(
+      source: platformShareSource(),
+      open: (shared) async {
+        final ctx = navigatorKey.currentContext;
+        if (ctx != null) await showSaveShared(ctx, db, settings, shared);
+      },
+    ).start().catchError((Object e, StackTrace s) => Diagnostics.instance.record(e, s, where: 'share')),
+  );
   // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
   settings.watchOwnTransfers();
   // Reading the time zone table takes tens of milliseconds; only reminders and calendar feeds need it.
@@ -116,9 +128,10 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // verified with a dry-run restore and optionally uploaded to Google Drive.
   if (settings.raw('auto.backup') != 'off') {
     unawaited(
-      autoBackup(db, settings: settings)
-          .then((_) => DriveBackupService.instance.syncDailyIfNeeded(db, settings))
-          .catchError((_) => null),
+      autoBackup(
+        db,
+        settings: settings,
+      ).then((_) => DriveBackupService.instance.syncDailyIfNeeded(db, settings)).catchError((_) => null),
     );
   } else {
     unawaited(DriveBackupService.instance.syncDailyIfNeeded(db, settings).catchError((_) => null));

@@ -45,6 +45,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
   recent forecast, instead of showing an old one.
 - It waits until quiet hours end, and tapping it opens Home. While it is on, the longer morning briefing is off.
 
+### Share into Ember
+- **Ember is in the share sheet on Android.** Share a link or text from any app and save it as a note, a task, a
+  space item or a shopping item. The title is filled in from the page or the text, and the link is kept.
+- It works whether Ember was closed or open, and with the app lock on it waits until you unlock.
+
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
   its addresses (home Wi-Fi, campus, Tailscale). When the saved one stops answering, the phone tries the others, so

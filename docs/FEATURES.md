@@ -348,6 +348,17 @@ Tap the search field on Home, or press **Ctrl+K** anywhere on a PC.
 - **Do**: turn what you typed into a task ("dentist fri 9am" with its date and time), or ask the assistant.
 - With nothing typed, **Jump back in** lists the places you use most, above your recent searches.
 
+## Share into Ember (Android)
+
+Share a link or some text from any app (a browser, YouTube, Messages) and pick **Ember** in the share sheet.
+
+- A small sheet asks **Save to Ember as…** a Note, a Task, a Space item (you pick the space) or a Shopping item.
+- The title is filled in for you: the page title the browser sent, the text before the link, or the first line.
+  You can change it before saving. The link is kept with the note, task or space item.
+- Works when Ember was closed and when it was already open. With the app lock on, the sheet waits until you
+  unlock.
+- Text and links only for now; photos, and sharing from an iPhone, come later.
+
 ## Privacy and app lock
 
 <img src="../screenshots/out/phone-light-lock.png" width="240" align="right" alt="The lock screen">
