@@ -126,7 +126,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
   where the month will end at this rate, and the bills still to come. Recurring bills are counted as fixed costs
   first, so the pace only measures everyday spending.
 - Month view with a month picker, a "Now" button and swipe to change month.
-- In, out and net; a six-month trend; spending by category against budgets.
+- In, out and net; a six-month trend; spending by category against budgets. These count what has happened so far:
+  entries dated later this month show as planned, apart from what is spent.
 - **Bank cards:** one card per account (ABN AMRO, Revolut and Eurobank come ready; add more). Set the balance once and Ember keeps it current from the entries booked to that account. Each card shows money in and out this month and the next payment. Open a card to choose which recurring payments go through it and see its activity.
 - **Recurring:** subscriptions, rent, insurance, salary and allowances. Ember books each one on its date and shows fixed costs and recurring income per month.
 - **Import** bank exports: Revolut CSV, ABN AMRO TXT, Eurobank CSV. **Export** everything to CSV.
@@ -336,6 +337,8 @@ Tap the search field on Home, or press **Ctrl+K** anywhere on a PC.
 - **Go to**: type part of an app or setting and jump straight there. "wea" opens Weather, "dark mode" opens
   Appearance, "fingerprint" opens the app lock. The places you open most come first.
 - **Filters**: chips under the box narrow the results to one kind (Tasks 3, Money 5…) and show up to 40 of it.
+- **Opens where it lives**: an event opens the Calendar on its day with the event on top, a saved item opens its
+  space scrolled to it and marked, and a task in a space opens that space's task list with the task on top.
 - **Do**: turn what you typed into a task ("dentist fri 9am" with its date and time), or ask the assistant.
 - With nothing typed, **Jump back in** lists the places you use most, above your recent searches.
 

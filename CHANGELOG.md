@@ -4,6 +4,14 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Search and Wallet
+- **Search opens things where they live.** Tap an event and the Calendar opens on its day with the event on top;
+  tap something saved in a space and the space opens scrolled to it, marked in its colour; tap a task from a space
+  and that space's task list opens with the task on top. Tasks from a space also say which space they are in.
+- Fixed: Wallet's In and Out for this month counted entries dated later in the month, such as rent you entered
+  ahead of time. They now count only what has happened so far, and planned money out shows apart ("€900 planned").
+  The monthly report's "so far" figures and the category breakdown follow the same rule.
+
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
   its addresses (home Wi-Fi, campus, Tailscale). When the saved one stops answering, the phone tries the others, so
