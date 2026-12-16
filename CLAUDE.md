@@ -72,7 +72,7 @@ automatically.
 
 - `lib/main.dart` start-up; `lib/shell/` navigation, Home (chat-first), side menu, settings, search.
 - `lib/apps/<app>/` one folder per mini-app; `lib/apps/registry.dart` lists them.
-- `lib/core/db/` drift database (`database.dart`, schema 15), finance tables, research tables.
+- `lib/core/db/` drift database (`database.dart`, schema 14), finance tables, research tables.
 - `lib/core/sync/` sync schema (triggers: gid/modified/srv), engine (LWW merge), HTTP server/client (port 8787).
 - `lib/core/finance/` Enable Banking, Trading 212, FX, categorize, transfers, forecast, MCP server.
 - `lib/core/backup.dart` import/export, merge by gid, safety copies; `backup_crypto.dart`, `drive_backup.dart`.
