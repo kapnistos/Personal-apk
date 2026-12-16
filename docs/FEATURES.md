@@ -112,6 +112,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - Checklists: tick items straight from the grid. Lists continue when you press Enter.
 - Toolbar for checklist, bullets and a timestamp; word count; copy; untick all.
 - Full-text search.
+- Archive: put a note away from its menu without deleting it (with Undo); the archive button shows them and brings
+  them back. Global search still finds archived notes.
 
 <br clear="right">
 

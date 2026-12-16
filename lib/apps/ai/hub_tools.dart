@@ -903,8 +903,7 @@ class HubTools {
       'events': [for (final o in out.take(limit)) o.$2],
       if (out.length > limit) 'more': out.length - limit,
       'calendars': [
-        for (final c in cals.values)
-          {'name': c.name, if (c.fixed) 'imported': true, if (!c.visible) 'hidden': true},
+        for (final c in cals.values) {'name': c.name, if (c.fixed) 'imported': true, if (!c.visible) 'hidden': true},
       ],
     };
   }
@@ -1179,7 +1178,9 @@ class HubTools {
   // Notes, habits, shopping
 
   Future<Map<String, Object?>> notes({String? query, int limit = 15}) async {
-    final list = await db.watchNotes(query: query ?? '').first;
+    // A plain list is the Notes page; looking for something also finds archived notes, so they can be opened or edited.
+    final q = query?.trim() ?? '';
+    final list = await db.watchNotes(query: q, archived: q.isEmpty ? false : null).first;
     return {
       'count': list.length,
       'notes': [
@@ -1189,6 +1190,7 @@ class HubTools {
             if (n.title.isNotEmpty) 'title': n.title,
             'text': _clip(n.body, 1500),
             if (n.pinned) 'pinned': true,
+            if (n.archived) 'archived': true,
             'updated': day(n.updatedAt),
           },
       ],
@@ -1420,7 +1422,7 @@ class HubTools {
     if (q.isEmpty) return {'error': 'Give something to search for.'};
     final today = dateOnly(clock());
     bool hit(String s) => s.toLowerCase().contains(q);
-    final notesHit = (await db.watchNotes(query: query.trim()).first).take(10);
+    final notesHit = (await db.watchNotes(query: query.trim(), archived: null).first).take(10);
     final todos = (await db.watchTodos().first).where((t) => hit('${t.title} ${t.details}')).take(20);
     final ev = await events(addDays(today, -365), addDays(today, 366), query: q, limit: 30);
     final entries = (await db.watchEntries(addDays(today, -730), addDays(today, 1)).first)
@@ -1433,7 +1435,13 @@ class HubTools {
         .take(10);
     return {
       'notes': [
-        for (final n in notesHit) {'id': n.id, if (n.title.isNotEmpty) 'title': n.title, 'text': _clip(n.body, 300)},
+        for (final n in notesHit)
+          {
+            'id': n.id,
+            if (n.title.isNotEmpty) 'title': n.title,
+            'text': _clip(n.body, 300),
+            if (n.archived) 'archived': true,
+          },
       ],
       'tasks': [
         for (final t in todos)

@@ -7,8 +7,8 @@ voice messages). No PRs were open. Check `git log` and the latest release before
 
 - The last release on `main` (2026-12-11) has not been checked by Claude since the handoff. Run analyze and the
   full test suite once, and look at the `latest` release workflow run.
-- Before installing any build on his phone/PC: back up, check the schema version (14 on 2026-12-10), update both
-  devices together.
+- Before installing any build on his phone/PC: back up, check the schema version (15 on 2026-12-16: notes got
+  an `archived` column), update both devices together. A schema-14 build can't open a schema-15 database.
 
 ## Known gaps
 

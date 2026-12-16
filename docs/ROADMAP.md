@@ -5,6 +5,10 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Done in December 2026
 
+- Notes: archive a note instead of deleting it (a new `archived` column, schema 15), with an Archive page, Undo,
+  and search that still finds archived notes. Checklist lines could already be dragged into a new order.
+- Saving drafts in other editors: the event editor and space sheets, then mail compose (new emails and replies)
+  and the internship editor keep what you typed when you close them or the phone closes the app.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.
 - Optional app lock (PIN plus biometrics), an AI on/off switch, quiet hours, and a private on-device error log
   with usage counts and start-up time.
@@ -40,9 +44,6 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Next: reliability (do these first)
 
-3. **Saving drafts in other editors (S).** The task editor now saves when the app goes to the background. The
-   event editor and the space sheets still lose what you typed if you close them or the phone closes the app.
-   Decide whether closing an unsaved new event should keep it, then use the same save-on-pause.
 4. **One error style for network screens (M).** Weather, News, Shopping prices, calendar feeds and the AI each
    word and show errors in their own way. Use one small "couldn't load, try again" banner that keeps the last
    good data on screen and shows how old it is.
@@ -51,8 +52,6 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 6. **Pull to refresh everywhere it makes sense (S).** Calendar is done; Shopping (prices) and Spaces should
    refresh on pull too.
-9. **Notes: checklist reordering and archive (M).** Drag checklist lines, and archive a note instead of
-   deleting it.
 10. **Search: jump to a result's place (S).** Open the calendar on the event's day, or the space tab the item
     lives in, instead of only the item.
 
