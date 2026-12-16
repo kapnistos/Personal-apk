@@ -500,7 +500,10 @@ class _NetHeader extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text('Net this month', style: TextStyle(color: p.muted, fontSize: compact ? 13.5 : 15)),
+              child: Text(
+                'Net this month',
+                style: TextStyle(color: p.muted, fontSize: compact ? 13.5 : 15),
+              ),
             ),
             if (canSetBudget && compact)
               TextButton.icon(
@@ -643,7 +646,11 @@ class _LegendItem extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(width: 18, height: 10, child: CustomPaint(painter: _LegendMark(color, dashed))),
+        SizedBox(
+          width: 18,
+          height: 10,
+          child: ExcludeSemantics(child: CustomPaint(painter: _LegendMark(color, dashed))),
+        ),
         const SizedBox(width: 8),
         Text(label, style: TextStyle(color: p.muted, fontSize: 14)),
       ],

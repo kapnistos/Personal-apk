@@ -435,6 +435,10 @@ automations can no longer replace each other.
 Home appears first. Housekeeping nobody waits for (the daily backup, news refresh, phone calendars, made apps) starts
 about two seconds later. Settings > About > Usage and errors shows how long recent starts took.
 
+## Screen readers
+Every icon-only button has a name a screen reader reads out (and a hint when held), and the charts describe what they
+show. A test keeps new buttons and charts honest.
+
 ## Me
 
 Name, theme (light, dark, system), temperature unit, currency, notifications, privacy and app lock, sync

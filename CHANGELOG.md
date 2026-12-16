@@ -10,6 +10,12 @@ Builds are numbered by the CI run. Notable changes, newest first.
   else changes: the same things still run, just a moment later. Settings > About > Usage and errors keeps showing
   how long the last starts took.
 
+### Easier with a screen reader
+- **Every button that only shows an icon now has a name** a screen reader can read out (for example Add item,
+  Previous month, Remove reminder), and it shows as a hint when you hold it.
+- **Charts say what they show** (balance, rain, spending, investments and more) instead of being silent.
+- A test now fails if a new icon-only button or chart is added without a name.
+
 ### Notes and drafts
 - **Archive for notes**: put a note away without deleting it, from its menu or by holding it, with Undo. The archive
   button at the top of Notes shows them, and you can bring one back from there. Search still finds archived notes.
