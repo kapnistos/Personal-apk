@@ -431,6 +431,10 @@ automations can no longer replace each other.
 - **Backup reminder**: after two weeks without a backup (or two weeks of use with none at all), a quiet card at the
   top of Settings offers "Back up now". "Not now" hides it for a week.
 
+## Start-up
+Home appears first. Housekeeping nobody waits for (the daily backup, news refresh, phone calendars, made apps) starts
+about two seconds later. Settings > About > Usage and errors shows how long recent starts took.
+
 ## Me
 
 Name, theme (light, dark, system), temperature unit, currency, notifications, privacy and app lock, sync

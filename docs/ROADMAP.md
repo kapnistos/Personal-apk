@@ -79,7 +79,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
     IconButton labelled), main charts are described, and every main screen fits the smallest phone at 2x text
     (tested).
 14. **Faster start on older phones (M).** Measure the time to the first frame and move more of the startup work
-    after it.
+    after it. (First step done: the heavy housekeeping now waits two seconds after Home appears; measure on the
+    phone next.)
 
 ## How to keep it reliable
 
