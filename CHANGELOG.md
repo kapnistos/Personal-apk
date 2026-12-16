@@ -10,6 +10,12 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - **New emails, replies and internships are kept as a draft** when you leave the page without sending or saving, or
   when the phone closes the app, and offered back next time. The event editor and space sheets already did this.
 - Update Ember on your phone and your computer together: this version's notes can't be opened by an older one.
+### Calmer when the internet is gone
+- **Weather, News, Shopping prices and subscribed calendars say the same thing when they can't update**: one quiet
+  line on top, such as "Couldn't update the weather. No connection. Showing what was loaded at 09:40.", with Try
+  again. What you saw last stays on screen instead of an error page.
+- When there is nothing saved yet, the screen says it couldn't load and offers Try again.
+- **The AI chat has Try again** under an answer that failed, so you don't have to type the question again.
 
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all

@@ -909,6 +909,49 @@ Sure!
       );
     });
 
+    testWidgets('a failed answer offers Try again, which asks the same question once more', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+      AiSetup.store = MemoryAiKeyStore()..values['ai-key-openrouter'] = 'sk-or-v1-k';
+      final asked = <String>[];
+      AiSetup.newClient = () => MockClient((r) async {
+        final messages = (jsonDecode(r.body) as Map)['messages'] as List;
+        asked.add('${(messages.last as Map)['content']}');
+        // Offline the first time, back the second.
+        if (asked.length == 1) throw http.ClientException('Connection closed');
+        return json(openAiOk('Back online'));
+      });
+      await pumpWithDb(
+        tester,
+        (db, s) {
+          s.setRaw(AiSettings.billing, 'api');
+          s.setRaw(AiSettings.model, 'openrouter');
+          return HubApp(db: db, settings: s);
+        },
+        (db) async {
+          navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage(inTab: true)));
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.enterText(find.byType(TextField).last, 'How was my week');
+          await tester.tap(find.byTooltip('Send').last);
+          await settle(tester);
+          expect(find.text('No connection. Check your internet and try again.'), findsOneWidget);
+          await tester.tap(find.text('Try again'));
+          await settle(tester);
+          expect(asked, hasLength(2));
+          expect(asked.last, contains('How was my week'));
+          // The error is gone and the question shows once, with its answer.
+          expect(find.text('No connection. Check your internet and try again.'), findsNothing);
+          expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == 'How was my week'), findsOneWidget);
+          expect(find.text('Back online'), findsOneWidget);
+          expect(find.text('Try again'), findsNothing);
+          await tester.pump(const Duration(seconds: 5));
+        },
+      );
+    });
+
     testWidgets('a quick ask from Home is sent as soon as the chat opens', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.5;
