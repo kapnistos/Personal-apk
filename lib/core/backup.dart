@@ -24,6 +24,13 @@ const _keys = {'syncToken', 'googleWeatherKey'};
 
 const _syncSettings = {'syncMode', 'syncUrl', 'syncToken', syncKnownKey};
 
+/// Settings that are this device's own memory (when it last backed up, its sync attempts): never in an export,
+/// never taken from an import, kept through a full restore.
+const deviceMemoryPrefix = 'device.';
+
+/// Settings an import never writes on this device, whatever the file holds.
+bool _neverImported(Object? key) => _syncSettings.contains(key) || '$key'.startsWith(deviceMemoryPrefix);
+
 /// Settings that belong to one device: how it syncs, its menu and bar, its look, its alarms and its lock.
 /// Restoring another device's backup never overwrites them here (a new, empty device still takes them).
 bool deviceSetting(String key) =>
@@ -33,7 +40,8 @@ bool deviceSetting(String key) =>
     key.startsWith('shell.') ||
     key.startsWith('look.') ||
     key.startsWith('clock.') ||
-    key.startsWith('lock.');
+    key.startsWith('lock.') ||
+    key.startsWith(deviceMemoryPrefix);
 
 /// Everything in the database as JSON: every table, every row, including the
 /// sync ids, so a restored row is the same row on every device.
@@ -57,7 +65,9 @@ Future<Map<String, dynamic>> exportBackup(AppDatabase db, {bool withFiles = fals
     final rows = await db.customSelect('SELECT * FROM "$name"${not == null ? '' : ' WHERE NOT ($not)'}').get();
     out[name] = [
       for (final r in rows)
-        if (name != 'settings' || !_skipSettings.contains(r.data['key'])) r.data,
+        if (name != 'settings' ||
+            !_skipSettings.contains(r.data['key']) && !'${r.data['key']}'.startsWith(deviceMemoryPrefix))
+          r.data,
     ];
   }
   // 'Hub' is the app's old name. It stays the file marker so Hub and Ember can read each other's backups.
@@ -241,7 +251,7 @@ Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) a
         final row = (raw as Map).cast<String, dynamic>()..removeWhere((k, _) => !columns.contains(k));
         if (row.isEmpty) continue;
         // How a device syncs is never copied from another one: a laptop server must not turn into a client.
-        if (entry.key == 'settings' && (keep.contains(row['key']) || _syncSettings.contains(row['key']))) continue;
+        if (entry.key == 'settings' && (keep.contains(row['key']) || _neverImported(row['key']))) continue;
         final keys = row.keys.toList();
         await db.customStatement(
           'INSERT OR REPLACE INTO "${entry.key}" (${keys.map((k) => '"$k"').join(', ')}) '
@@ -331,7 +341,7 @@ Future<int> mergeBackup(AppDatabase db, String json) async {
 
   await db.transaction(() async {
     for (final r in rowsOf('settings')) {
-      if (r['key'] == null || _skipSettings.contains(r['key']) || _syncSettings.contains(r['key'])) continue;
+      if (r['key'] == null || _skipSettings.contains(r['key']) || _neverImported(r['key'])) continue;
       count += await db.customUpdate(
         'INSERT OR IGNORE INTO settings ("key", "value") VALUES (?, ?)',
         variables: [Variable.withString('${r['key']}'), Variable.withString('${r['value']}')],

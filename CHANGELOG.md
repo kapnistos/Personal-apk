@@ -11,6 +11,14 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Your sync key only goes to the address you saved, or to one that first proves it has the same key: someone else
   who ends up on an old address never sees it.
 - The laptop's AI and agent follow sync to the address that works.
+- **Sync details** (Settings → Sync): whether this device is the computer or the phone, when it last synced and over
+  which address, how many changes went each way, and the last 20 tries in plain words ("Laptop not reachable",
+  "Wrong key", "Timed out"), with Sync now. Keys and your data are never in that list.
+
+### Backups you don't forget
+- Settings → Backup and export says when this device last backed up: "Last backup: 3 days ago", or "Never".
+- After two weeks without a backup, a calm card at the top of Settings offers "Back up now". "Not now" hides it for a
+  week. Importing a file from another device never changes this device's record.
 
 ### Quicker
 - Ember looks for transfers between your own accounts once after a bank sync, not after every transaction it
