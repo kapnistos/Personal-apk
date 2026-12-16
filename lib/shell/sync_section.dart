@@ -6,6 +6,7 @@ import '../core/settings.dart';
 import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
+import 'sync_details_page.dart';
 
 /// Keeps devices the same through the owner's own computer: off, this is that computer, or connect to it.
 class SyncSection extends StatefulWidget {
@@ -161,6 +162,15 @@ class _SyncSectionState extends State<SyncSection> {
                 child: ValueListenableBuilder<String>(
                   valueListenable: SyncService.instance.status,
                   builder: (context, v, _) => Text(v, style: TextStyle(color: p.muted, fontSize: 13.5)),
+                ),
+              ),
+            if (s.syncMode != 'off')
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SyncDetailsPage())),
+                  child: const Text('Sync details'),
                 ),
               ),
           ],

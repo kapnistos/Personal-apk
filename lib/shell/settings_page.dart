@@ -10,6 +10,7 @@ import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'automations_page.dart';
+import 'backup_reminder.dart';
 import 'connectors_page.dart';
 import 'customize.dart';
 import 'privacy_page.dart';
@@ -26,6 +27,7 @@ class SettingsPage extends StatelessWidget {
     void open(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
     return _SettingsList(
       title: 'Settings',
+      top: const BackupReminderCard(),
       children: (context) => [
         GroupCard(
           children: [
@@ -123,9 +125,12 @@ class SettingsPage extends StatelessWidget {
 
 /// One settings page: groups under each other, with room between them, that follow every change at once.
 class _SettingsList extends StatelessWidget {
-  const _SettingsList({required this.title, required this.children});
+  const _SettingsList({required this.title, required this.children, this.top});
   final String title;
   final List<Widget> Function(BuildContext) children;
+
+  /// Shown above the groups when it has something to say (the backup reminder); it brings its own space below.
+  final Widget? top;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -135,6 +140,7 @@ class _SettingsList extends StatelessWidget {
       builder: (context, _) => ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
         children: [
+          if (top case final t?) ContentWidth(child: t),
           for (final (i, c) in children(context).indexed)
             Padding(
               padding: EdgeInsets.only(top: i == 0 ? 0 : 22),

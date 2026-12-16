@@ -412,6 +412,16 @@ and money is left out while amounts are hidden. Tapping it opens **Your week**, 
 without switching the review on. While it is on, it takes the place of the Sunday week-ahead note. Every
 notification number now comes from one list (`lib/core/notification_ids.dart`), so alarms, reminders and
 automations can no longer replace each other.
+## Sync and backup
+
+- **Sync details** (Settings → Sync → Sync details) says in plain words whether this device is the computer or the
+  phone, when it last synced, which address worked, how many changes went each way, and the last 20 tries with why
+  one failed ("Laptop not reachable", "Wrong key", "Timed out"). Sync now is there too. The list stays on this
+  device and holds no keys and none of your data.
+- **Last backup** at the top of Settings → Backup and export: "3 days ago", or "Never". An exported file or a Google
+  Drive backup counts. Each device keeps its own; importing a file never changes it.
+- **Backup reminder**: after two weeks without a backup (or two weeks of use with none at all), a quiet card at the
+  top of Settings offers "Back up now". "Not now" hides it for a week.
 
 ## Me
 
