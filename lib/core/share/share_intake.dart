@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../launch_actions.dart' show untilUnlocked;
 import '../lock/app_lock.dart';
 import 'shared_text.dart';
 
@@ -87,21 +88,8 @@ class ShareIntake {
   Future<void> take(SharePayload p) async {
     final shared = parseShared(p.text, subject: p.subject);
     if (shared.title.isEmpty && !shared.isLink) return;
-    await _unlocked();
+    await untilUnlocked(lock);
     await open(shared);
-  }
-
-  Future<void> _unlocked() {
-    if (!lock.locked) return Future.value();
-    final done = Completer<void>();
-    void check() {
-      if (lock.locked || done.isCompleted) return;
-      lock.removeListener(check);
-      done.complete();
-    }
-
-    lock.addListener(check);
-    return done.future;
   }
 
   Future<void> dispose() async => _sub?.cancel();

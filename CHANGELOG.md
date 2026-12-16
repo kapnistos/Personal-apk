@@ -4,6 +4,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Quick capture
+- **Long-press the Ember icon on Android for New task, New note and Add expense.** Each one opens straight into
+  the right place: a small task box, an empty note, or the add-expense sheet.
+- **An "Add task" tile for Quick Settings.** Add it once by editing your Quick Settings tiles; tapping it opens a
+  small box where "dentist friday 10:00" becomes a task with its day and reminder.
+- Both work whether Ember was closed or open, and with the app lock on they wait until you unlock.
+
 ### Share into Ember
 - **Ember is in the share sheet on Android.** Share a link or text from any app and save it as a note, a task, a
   space item or a shopping item. The title is filled in from the page or the text, and the link is kept.

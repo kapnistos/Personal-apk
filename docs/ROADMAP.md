@@ -5,6 +5,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Done in December 2026
 
+- Quick capture on Android: long-press shortcuts (New task, New note, Add expense) and an "Add task" Quick
+  Settings tile. A Windows jump list and iPhone shortcuts are still to do.
 - Share sheet on Android: share a link or text into Ember and save it as a note, a task, a space item or a
   shopping item. Sharing photos, and an iPhone share extension, are still to do.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.

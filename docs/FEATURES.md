@@ -339,6 +339,16 @@ Tap the search field on Home, or press **Ctrl+K** anywhere on a PC.
 - **Do**: turn what you typed into a task ("dentist fri 9am" with its date and time), or ask the assistant.
 - With nothing typed, **Jump back in** lists the places you use most, above your recent searches.
 
+## Quick capture (Android)
+
+- **Long-press the Ember icon** for three shortcuts: **New task**, **New note** and **Add expense**. You can also
+  drag one onto your home screen.
+- **Add task tile**: pull down Quick Settings, tap the pencil to edit the tiles, and drag **Add task** in. Tapping
+  it opens a small box: type "dentist friday 10:00" and it becomes a task with its day and reminder, read the same
+  way as quick add in To-do.
+- Works when Ember was closed and when it was already open. With the app lock on, it waits until you unlock.
+- Windows and iPhone don't have these yet.
+
 ## Share into Ember (Android)
 
 Share a link or some text from any app (a browser, YouTube, Messages) and pick **Ember** in the share sheet.
