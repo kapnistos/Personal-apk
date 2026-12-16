@@ -137,7 +137,10 @@ are on track, ahead or behind plan.
 
 **Investing:** holdings (ETFs, stocks, crypto, funds) with live prices from Yahoo Finance, converted to your currency; value, gain and allocation.
 
-**Connections:** a read-only Trading 212 API key brings in positions, cash, profit and loss and dividends; Enable Banking prepares bank sync. Keys stay on one device. See [FINANCE.md](FINANCE.md).
+**Connections:** a read-only Trading 212 API key brings in positions, cash, profit and loss and dividends; Enable Banking prepares bank sync. Keys stay on one device. Each bank shows how long its access has left
+("Access ends in 12 days"); a week before it ends Connections, the account page and Wallet warn with **Reconnect**
+(on the phone: "Reconnect on your computer"), and a money alert comes 7 days and 1 day before. See
+[FINANCE.md](FINANCE.md).
 
 <br clear="right">
 

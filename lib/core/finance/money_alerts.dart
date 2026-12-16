@@ -7,6 +7,7 @@ import '../automations.dart' show AutomationSettings;
 import '../db/database.dart';
 import '../format.dart';
 import '../reminders.dart';
+import 'bank_consent.dart';
 import 'forecast.dart'
     show BudgetAlert, budgetAlertLevel, categoryBudgetsKey, mergeCategoryBudgets, parseCategoryBudgets;
 import 'planner.dart';
@@ -16,7 +17,8 @@ import 'transfers.dart' show normalizeEntryDescription;
 
 /// Money alerts, in the spirit of a bank app's push messages: a large payment, an account running low,
 /// a bill due tomorrow, a budget at 80% or over, a recurring payment that changed its price, a free
-/// trial about to end (two days before and on the day, under the bills switch).
+/// trial about to end (two days before and on the day, under the bills switch), a bank's access
+/// about to end (a week before and the day before; always on, since missing it stops the syncing).
 ///
 /// They are worked out after each finance sync (and when the Plan ahead screen asks), kept in a short
 /// in-app list and, the first time each one appears, shown as a notification.
@@ -33,7 +35,7 @@ const moneyAlertsSeenKey = 'money.alerts.seen';
 const moneyAlertsLogMax = 100;
 const _seenMax = 600;
 
-enum MoneyAlertKind { large, low, bill, budget, change, trial }
+enum MoneyAlertKind { large, low, bill, budget, change, trial, consent }
 
 class MoneyAlertSettings {
   const MoneyAlertSettings({
@@ -196,6 +198,7 @@ List<MoneyAlert> evaluateMoneyAlerts({
   String currency = 'EUR',
   List<UpcomingPayment>? upcoming,
   Map<int, DateTime> trialEnds = const {},
+  List<FinConnection> connections = const [],
 }) {
   final today = dateOnly(now);
   String m(int c) => money(c, currency);
@@ -276,6 +279,26 @@ List<MoneyAlert> evaluateMoneyAlerts({
         ),
       );
     }
+  }
+
+  for (final c in connections) {
+    if (c.validUntil == null || c.status == 'expired') continue;
+    final left = consentDaysLeft(c, now);
+    // Checks run after each sync, not at a set hour: the week-before alert covers 7 down to 2 days,
+    // the day-before one 1 and 0, each said once per consent (its end date is in the id).
+    if (left < 0 || left > consentWarnDays) continue;
+    final soon = left <= 1;
+    final end = dateOnly(c.validUntil!.toLocal());
+    final day = '${end.year}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}';
+    out.add(
+      MoneyAlert(
+        id: '${soon ? 'consent1' : 'consent7'}:${c.id}:$day',
+        time: now,
+        kind: MoneyAlertKind.consent,
+        title: bankAccessEndsText(c.institution, left),
+        text: 'Reconnect on your computer in Wallet → Connections to keep ${c.institution} syncing.',
+      ),
+    );
   }
 
   if (settings.budgets && budgets.isNotEmpty) {
@@ -423,6 +446,7 @@ Future<List<MoneyAlert>> checkMoneyAlerts(AppDatabase db, {DateTime? now, bool n
     now: n,
     currency: raw['currency'] ?? 'EUR',
     trialEnds: trialEndsById(subs, gids, trials),
+    connections: await db.select(db.finConnections).get(),
   );
   final firstRun = raw[moneyAlertsSeenKey] == null;
   final update = applyAlerts(parseAlertLog(raw[moneyAlertsLogKey]), parseSeen(raw[moneyAlertsSeenKey]), candidates);

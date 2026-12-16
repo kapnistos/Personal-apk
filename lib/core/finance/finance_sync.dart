@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 import '../db/database.dart';
+import 'bank_consent.dart';
 import 'bank_provider.dart';
 import 'categorize.dart';
 import 'enable_banking.dart';
@@ -12,6 +13,8 @@ import 'money_alerts.dart';
 import 'own_transfers.dart';
 import 'secrets.dart';
 import 'trading212.dart';
+
+export 'bank_consent.dart' show consentDaysLeft;
 
 /// Fetches finance data on the device that holds the keys, writes it to the database (from where
 /// sync carries it to the other devices) and logs every run in sync_runs.
@@ -460,12 +463,9 @@ class FinanceSyncResult {
   bool get ok => errors.isEmpty;
 }
 
-/// Days until a bank consent runs out (negative once it has).
-int consentDaysLeft(FinConnection c, DateTime now) =>
-    c.validUntil == null ? 9999 : c.validUntil!.difference(now).inHours ~/ 24;
-
-/// Connections that need the person: consent ending within 14 days, ended, or failing.
+/// Connections that need the person: consent ending within [consentWarnDays], ended, or failing.
 List<FinConnection> needsAttention(List<FinConnection> all, DateTime now) => [
   for (final c in all)
-    if (c.status == 'expired' || c.status == 'error' || (c.validUntil != null && consentDaysLeft(c, now) <= 14)) c,
+    if (c.status == 'error' || consentLevel(c, now) == ConsentLevel.warn || consentLevel(c, now) == ConsentLevel.ended)
+      c,
 ];

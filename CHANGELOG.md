@@ -4,6 +4,12 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Bank access, before it runs out
+- **Ember tells you before a bank stops syncing.** Bank access lasts about six months. Connections and the bank's
+  page now say how long is left ("Access ends in 12 days"), and a week before the end it turns into a warning with
+  Reconnect. You get one notification a week before and one the day before, never more, and not during quiet hours.
+- On the phone it says "Reconnect on your computer", since the bank key lives there.
+
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
   its addresses (home Wi-Fi, campus, Tailscale). When the saved one stops answering, the phone tries the others, so
