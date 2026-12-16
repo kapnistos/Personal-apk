@@ -55,3 +55,8 @@ screenshots/failures/
 # Private handoff files (never commit)
 CLAUDE.local.md
 ember-private/
+
+# Claude Code notes stay on the owner's PC, never on GitHub
+CLAUDE.md
+CLAUDE.local.md
+docs/handoff/
