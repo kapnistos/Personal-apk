@@ -8,6 +8,7 @@ import 'format.dart';
 import 'morning_brief.dart';
 import 'notification_ids.dart';
 import 'settings.dart';
+import 'weekly_review.dart';
 
 /// A notification an automation wants to show at a set time.
 class PlannedNote {
@@ -94,9 +95,13 @@ String automationSignature(AppSettings s) => [
     'quiet',
     'brief',
     for (final k in briefPieces) 'brief.$k',
+    'review',
+    'review.day',
   ].map((k) => s.raw('auto.$k')),
-  // The morning brief leaves money out while amounts are hidden.
+  // The morning brief and the weekly review leave money out while amounts are hidden.
   s.raw(hideAmountsKey),
+  // The weekly review's week follows the calendar's.
+  s.raw('calendar.firstDay'),
 ].join('|');
 
 String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -182,6 +187,30 @@ Future<List<PlannedNote>> planAutomations(
         ),
       );
     }
+  }
+
+  // The weekly review: what the week brought, on the chosen day and time, after quiet hours. It takes the place of
+  // the week ahead.
+  final review = ReviewSettings(raw);
+  final rt = review.time;
+  if (rt != null) {
+    final at = nextReviewTime(n, review.day, rt, s.quiet);
+    final r = await loadWeekReview(db, at: at, now: n);
+    out.add(
+      PlannedNote(
+        weeklyReviewId,
+        at,
+        reviewTitle,
+        reviewLine(
+          r,
+          // Card payments come in without Ember seeing them, so only a review within a day names the spending.
+          money: at.difference(n) <= const Duration(hours: 24),
+          hideAmounts: raw[hideAmountsKey] == 'on',
+          currency: raw['currency'] ?? 'EUR',
+        ),
+        'review',
+      ),
+    );
   }
 
   // Morning briefing: what the day holds, at the chosen time, for the next 7 days.
@@ -332,7 +361,7 @@ Future<List<PlannedNote>> planAutomations(
   }
 
   // Sunday evening: the week ahead, and what this week cost.
-  if (s.weekly) {
+  if (s.weekly && rt == null) {
     var sunday = addDays(today, (7 - today.weekday) % 7);
     var at = DateTime(sunday.year, sunday.month, sunday.day, 19);
     if (!at.isAfter(n)) {

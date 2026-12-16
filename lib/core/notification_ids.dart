@@ -57,6 +57,9 @@ const madeIds = 591000;
 /// The morning brief for the next seven days: base + day.
 const briefIds = 600000;
 
+/// The weekly review (only the next one is planned).
+const weeklyReviewId = 610000;
+
 /// Money alerts: base + (hash of the alert % 90000).
 const moneyAlertIds = 700000;
 
@@ -82,6 +85,7 @@ const notificationRanges = <(String, int, int)>[
   ('timer', timerNotificationId, timerNotificationId + 1),
   ('made apps', madeIds, madeIds + 1000),
   ('morning brief', briefIds, briefIds + 7),
+  ('weekly review', weeklyReviewId, weeklyReviewId + 1),
   ('money alerts', moneyAlertIds, moneyAlertIds + 90000),
   ('alarms', alarmIds, alarmIds + (maxAlarmId + 1) * alarmSlots),
 ];
