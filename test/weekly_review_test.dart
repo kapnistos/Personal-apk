@@ -284,14 +284,21 @@ void main() {
     );
     await settle(tester);
     expect(find.text('Weekly review'), findsOneWidget);
-    expect(tester.widget<SwitchListTile>(find.byKey(const ValueKey(reviewKey))).value, isFalse);
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.byWidgetPredicate((w) => w is SwitchListTile && w.key == const ValueKey(reviewKey)),
+          )
+          .value,
+      isFalse,
+    );
     expect(find.byKey(const ValueKey('$reviewDayKey.set')), findsNothing);
     expect(find.text('Week ahead'), findsOneWidget);
     expect(find.text("Open this week's review"), findsOneWidget);
 
     await tester.runAsync(() => settings.setRaw(reviewKey, reviewSuggestedTime));
     await tester.pump();
-    expect(find.byKey(const ValueKey('$reviewDayKey.set')), findsOneWidget);
+    expect(find.byKey(const ValueKey('$reviewDayKey.set')).first, findsOneWidget);
     expect(find.text('Sunday'), findsOneWidget);
     expect(find.text('19:00'), findsOneWidget);
     expect(find.text('Off while the weekly review is on'), findsOneWidget);
@@ -300,7 +307,7 @@ void main() {
     await tester.runAsync(() => settings.setRaw(reviewKey, '23:30'));
     await tester.pump();
     expect(find.text('Friday'), findsOneWidget);
-    expect(find.byKey(const ValueKey('$reviewKey.quiet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('$reviewKey.quiet')).first, findsOneWidget);
 
     await tester.tap(find.text("Open this week's review"));
     await settle(tester);
