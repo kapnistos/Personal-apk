@@ -6,6 +6,7 @@ import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
+import '../../core/drafts.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -388,16 +389,32 @@ class _Compose extends StatefulWidget {
   State<_Compose> createState() => _ComposeState();
 }
 
-class _ComposeState extends State<_Compose> {
+class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
   late MailboxAccount _from = widget.accounts.first;
   final _to = TextEditingController();
   final _subject = TextEditingController();
   final _body = TextEditingController();
   bool _sending = false;
 
+  /// Set once the email went out, so closing the page keeps nothing.
+  bool _sent = false;
+  late AppSettings _settings;
+
+  /// What the page opened with (a reply starts with the quote), to tell whether anything was typed.
+  late final String _initial;
+
+  /// A new email and a reply are kept apart, so starting one never throws the other away.
+  late final _draft = Draft(widget.replyTo == null ? 'draft.mail' : 'draft.mailReply');
+
+  /// The email a reply answers, so a kept reply is only offered back on that same email.
+  String get _replyId => widget.replyTo?.decodeHeaderValue('message-id') ?? '';
+
+  String _snapshot() => [_to.text.trim(), _subject.text.trim(), _body.text.trim()].join('|');
+
   @override
   void initState() {
     super.initState();
+    _settings = context.settingsOnce;
     final r = widget.replyTo;
     if (r != null) {
       final sender = r.replyTo?.firstOrNull ?? r.from?.firstOrNull;
@@ -409,10 +426,50 @@ class _ComposeState extends State<_Compose> {
           '\n\nOn ${DateFormat('d MMM y, HH:mm').format(r.decodeDate()?.toLocal() ?? DateTime.now())}, '
           '${sender?.personalName ?? sender?.email ?? ''} wrote:\n$quoted';
     }
+    _initial = _snapshot();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _offerDraft());
+  }
+
+  /// The phone may close the app while it is in the background, so what was typed is kept as it leaves.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) _keep();
+  }
+
+  void _keep() {
+    if (_sent || _snapshot() == _initial) return;
+    _draft.write(_settings, {
+      'reply': _replyId,
+      'from': _from.id,
+      'to': _to.text,
+      'subject': _subject.text,
+      'body': _body.text,
+    });
+  }
+
+  /// Offers back an email started earlier and never sent: any new one, or a reply to this same email.
+  Future<void> _offerDraft() async {
+    final d = _draft.read(_settings);
+    if (d == null || (d['reply'] as String? ?? '') != _replyId || !mounted) return;
+    final restore = await askRestoreDraft(context, widget.replyTo == null ? 'email' : 'reply');
+    if (restore == null) return;
+    // Either way it is answered: a restored draft lives on the page now and is kept again if it is left.
+    _draft.clear(_settings);
+    if (!restore || !mounted) return;
+    setState(() {
+      _from = widget.accounts.firstWhere((a) => a.id == d['from'], orElse: () => _from);
+      _to.text = d['to'] as String? ?? '';
+      _subject.text = d['subject'] as String? ?? '';
+      _body.text = d['body'] as String? ?? '';
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Closed with the cross or back: keep what was typed rather than losing it.
+    _keep();
     _to.dispose();
     _subject.dispose();
     _body.dispose();
@@ -447,6 +504,8 @@ class _ComposeState extends State<_Compose> {
     final navigator = Navigator.of(context);
     try {
       await MailService.instance.send(_from, builder.buildMimeMessage());
+      _sent = true;
+      _draft.clear(_settings);
       navigator.pop();
       messenger.showOnly(const SnackBar(persist: false, content: Text('Sent')));
     } catch (e) {
