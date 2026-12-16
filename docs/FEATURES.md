@@ -372,6 +372,15 @@ hours** (22:00 to 07:00 unless you change them) hold bill, balance, overdue and 
 reminders until the morning, so an all-day event no longer rings at midnight. Reminders you set on a task for a
 time of your choosing, and your briefing and habit times, still come when you asked.
 
+**Morning brief** (off until you turn it on; 07:30 is offered): one quiet notification a day in one short line,
+for example "12°, rain from 14:00 · Lecture at 09:00 · 3 tasks due · €42 left to spend". Each piece has its own
+switch: weather for your chosen (or first) city, the first event of the day, tasks due today plus overdue ones, and
+what is left to spend until payday from Plan ahead (left out while amounts are hidden). While it is on, it takes the
+place of the longer morning briefing. It waits until quiet hours end, and tapping it opens Home. Ember has no
+background worker, so the line is worked out each time the app opens, goes to the background or your data changes,
+and handed to the phone or Windows to show later: weather is only included when the forecast loaded last still
+covers that hour, and money only in the next brief, so nothing stale is guessed. On iPhone it is best effort.
+
 ## Me
 
 Name, theme (light, dark, system), temperature unit, currency, notifications, privacy and app lock, sync

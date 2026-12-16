@@ -9,6 +9,7 @@ a day has to be right every time. Each item says why it matters and roughly how 
   and search that still finds archived notes. Checklist lines could already be dragged into a new order.
 - Saving drafts in other editors: the event editor and space sheets, then mail compose (new emails and replies)
   and the internship editor keep what you typed when you close them or the phone closes the app.
+- Morning brief: one short notification at a chosen time with weather, first event, tasks due and left to spend.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.
 - Search opens a result where it lives: an event on its day in the Calendar, a saved item in its space, a space's
   task in that space's task list.
