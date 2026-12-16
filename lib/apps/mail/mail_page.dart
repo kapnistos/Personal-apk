@@ -437,8 +437,18 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) _keep();
   }
 
+  /// Set while a draft written by this page is stored, so emptying the page again takes it away.
+  bool _kept = false;
+
   void _keep() {
-    if (_sent || _snapshot() == _initial) return;
+    if (_sent) return;
+    if (_snapshot() == _initial) {
+      // Everything typed was taken out again: the draft kept earlier is no longer wanted.
+      if (_kept) _draft.clear(_settings);
+      _kept = false;
+      return;
+    }
+    _kept = true;
     _draft.write(_settings, {
       'reply': _replyId,
       'from': _from.id,

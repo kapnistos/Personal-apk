@@ -96,6 +96,25 @@ void main() {
       await done(t, db);
     });
 
+    testWidgets('a new one kept on background and then cleared is not offered back', (t) async {
+      final db = await start(t);
+      await open(t);
+      await t.enterText(find.widgetWithText(TextField, 'Company or lab'), 'Globex');
+      await t.pump();
+      background(t);
+      await settle(t);
+      expect((await stored(t, db))['draft.application'], contains('Globex'));
+      await t.enterText(find.widgetWithText(TextField, 'Globex'), '');
+      await t.pump();
+      await back(t);
+      await settle(t);
+      expect((await stored(t, db))['draft.application'], isEmpty);
+      await open(t);
+      expect(find.text('Restore your unsaved internship?'), findsNothing);
+      expect(await rows(t, db), isEmpty);
+      await done(t, db);
+    });
+
     testWidgets('only a star on a new one is not kept', (t) async {
       final db = await start(t);
       await open(t);

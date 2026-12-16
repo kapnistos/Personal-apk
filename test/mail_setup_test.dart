@@ -466,6 +466,40 @@ void main() {
       await flows.done(t, db);
     });
 
+    testWidgets('an email kept on background and then cleared is not offered back', (t) async {
+      final db = await start(t);
+      await open(t);
+      await t.enterText(byHint('Subject'), 'Lunch');
+      await t.pump();
+      background(t);
+      await flows.settle(t);
+      expect((await stored(t, db))['draft.mail'], contains('Lunch'));
+      await t.enterText(byHint('Subject'), '');
+      await t.pump();
+      await close(t);
+      expect((await stored(t, db))['draft.mail'], isEmpty);
+      await open(t);
+      expect(find.textContaining('Restore your unsaved'), findsNothing);
+      await close(t);
+
+      // The same for a reply cleared back to its quote.
+      replyTo = message('first', 'Meeting');
+      await open(t);
+      final quote = field(t, 'Write your message').controller!.text;
+      await t.enterText(byHint('Write your message'), 'Ten works.$quote');
+      await t.pump();
+      background(t);
+      await flows.settle(t);
+      expect((await stored(t, db))['draft.mailReply'], contains('Ten works.'));
+      await t.enterText(byHint('Write your message'), quote);
+      await t.pump();
+      await close(t);
+      await open(t);
+      expect(find.textContaining('Restore your unsaved'), findsNothing);
+      await close(t);
+      await flows.done(t, db);
+    });
+
     testWidgets('opening compose and closing it without typing keeps nothing', (t) async {
       final db = await start(t);
       await open(t);

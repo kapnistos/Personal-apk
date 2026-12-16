@@ -445,16 +445,23 @@ class _ApplicationEditorState extends State<_ApplicationEditor> with WidgetsBind
 
   /// An existing application saves what was changed; a new one is only kept as a draft, so a half-filled one
   /// never turns up in the list on its own.
+  /// Set while a draft written by this page is stored, so emptying the page again takes it away.
+  bool _kept = false;
+
   void _keep() {
     if (_done) return;
     final now = _snapshot();
-    if (now == _stored) return;
     if (widget.a != null) {
-      if (_company.text.trim().isEmpty) return;
+      if (now == _stored || _company.text.trim().isEmpty) return;
       _stored = now;
       _db.saveApplication(_companion());
-    } else if ([_company, _role, _location, _url].any((c) => c.text.trim().isNotEmpty)) {
-      // A star or a status alone is not worth asking about next time.
+    } else if (![_company, _role, _location, _url].any((c) => c.text.trim().isNotEmpty)) {
+      // A star or a status alone is not worth asking about next time, and a draft kept before the text was
+      // taken out again is no longer wanted.
+      if (_kept) _draft.clear(_settings);
+      _kept = false;
+    } else if (now != _stored) {
+      _kept = true;
       _draft.write(_settings, {
         'company': _company.text,
         'role': _role.text,
