@@ -11,6 +11,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var calendars: PhoneCalendarPlugin? = null
     private var voice: VoicePlugin? = null
     private var share: SharePlugin? = null
+    private var quick: QuickPlugin? = null
     private var restored = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,13 +28,17 @@ class MainActivity : FlutterFragmentActivity() {
         voice = VoicePlugin(this, flutterEngine)
         // Text or a link shared into Ember while it was closed.
         share = SharePlugin(flutterEngine).also { if (!restored) it.handle(intent) }
+        // A long-press shortcut or the Quick Settings tile that started Ember ("New task", "New note", ...).
+        quick = QuickPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
+        QuickPlugin.publishShortcuts(this)
         MadeBuildService.connect(this, flutterEngine)
     }
 
-    // Shared while Ember was already open (ShareActivity brings it forward).
+    // Shared, or a shortcut or the tile used, while Ember was already open (both bring it forward).
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         share?.handle(intent)
+        quick?.handle(intent)
     }
 
     override fun onDestroy() {
@@ -45,6 +50,8 @@ class MainActivity : FlutterFragmentActivity() {
         voice = null
         share?.dispose()
         share = null
+        quick?.dispose()
+        quick = null
         // The build runs in this engine, which goes with the activity.
         if (isFinishing) MadeBuildService.show(this, null)
         super.onDestroy()

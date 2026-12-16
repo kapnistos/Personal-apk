@@ -11,6 +11,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
   and the internship editor keep what you typed when you close them or the phone closes the app.
 - Morning brief: one short notification at a chosen time with weather, first event, tasks due and left to spend.
 - Weekly review: one notification a week and a "Your week" page with tasks done, spending against your usual week and habits kept.
+- Quick capture on Android: long-press shortcuts (New task, New note, Add expense) and an "Add task" Quick
+  Settings tile. A Windows jump list and iPhone shortcuts are still to do.
 - Share sheet on Android: share a link or text into Ember and save it as a note, a task, a space item or a
   shopping item. Sharing photos, and an iPhone share extension, are still to do.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.

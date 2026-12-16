@@ -27,6 +27,7 @@ import 'core/lock/lock_screen.dart';
 import 'core/finance/finance_sync.dart';
 import 'core/reminders.dart';
 import 'core/settings.dart';
+import 'core/launch_actions.dart';
 import 'core/share/share_intake.dart';
 import 'core/sync/sync_service.dart';
 import 'core/edition.dart';
@@ -37,6 +38,7 @@ import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
+import 'shell/quick_capture.dart';
 import 'shell/share_sheet.dart';
 import 'shell/shell.dart';
 import 'shell/week_review_page.dart';
@@ -88,6 +90,17 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
         if (ctx != null) await showSaveShared(ctx, db, settings, shared);
       },
     ).start().catchError((Object e, StackTrace s) => Diagnostics.instance.record(e, s, where: 'share')),
+  );
+  // Long-press shortcuts on the Ember icon and the Quick Settings tile (Android): New task, New note, Add expense,
+  // after the app lock.
+  unawaited(
+    LaunchActions(
+      source: platformLaunchActionSource(),
+      open: (action) async {
+        final ctx = navigatorKey.currentContext;
+        if (ctx != null) await openLaunchAction(ctx, action);
+      },
+    ).start().catchError((Object e, StackTrace s) => Diagnostics.instance.record(e, s, where: 'quick')),
   );
   // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
   settings.watchOwnTransfers();
