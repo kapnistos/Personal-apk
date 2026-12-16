@@ -12,6 +12,7 @@ import '../apps/clock/alarms.dart';
 import 'automations.dart';
 import 'db/database.dart';
 import 'format.dart';
+import 'notification_ids.dart';
 import 'repeat.dart';
 
 /// Schedules local notifications for to-do, calendar and internship reminders.
@@ -19,10 +20,16 @@ import 'repeat.dart';
 /// Every reminder is derived from the database, so [resync] can rebuild the
 /// whole schedule at any time (app start, after edits).
 class Reminders {
-  Reminders._();
+  Reminders._() : _plugin = FlutterLocalNotificationsPlugin();
   static final instance = Reminders._();
 
-  final _plugin = FlutterLocalNotificationsPlugin();
+  /// A copy that hands its schedule to [plugin], for tests.
+  @visibleForTesting
+  Reminders.test(FlutterLocalNotificationsPlugin plugin) : _plugin = plugin {
+    _ready = true;
+  }
+
+  final FlutterLocalNotificationsPlugin _plugin;
   bool _ready = false;
   bool _exact = false;
   AppDatabase? _db;
@@ -294,6 +301,8 @@ class Reminders {
         }
         final key = '$_exact\n${plan.join('\n')}';
         if (key == _lastPlan) continue;
+        // Everything goes, not only what the plan replaces: the first run after an update also clears ids an
+        // older version used (alarms moved out of the automation range in December 2026).
         await _plugin.cancelAll();
         _lastPlan = null;
         for (final r in plan) {
@@ -397,7 +406,7 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
     if (at.isBefore(now) || at.isAfter(horizon)) continue;
     out.add(
       PlannedReminder(
-        100000 + t.id,
+        todoIds + t.id,
         at,
         t.title,
         t.due == null ? 'To-do' : 'Due ${friendlyDay(t.due!, now: now)}',
@@ -413,7 +422,7 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
     if (a.remindAt != null && a.remindAt!.isAfter(now) && a.remindAt!.isBefore(horizon)) {
       out.add(
         PlannedReminder(
-          300000 + a.id,
+          applicationIds + a.id,
           a.remindAt!,
           'Internship: $name',
           a.deadline == null ? 'Time to work on this application' : 'Deadline ${friendlyDay(a.deadline!, now: now)}',
@@ -428,7 +437,7 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
       if (warn.isAfter(now) && warn.isBefore(horizon)) {
         out.add(
           PlannedReminder(
-            400000 + a.id,
+            deadlineIds + a.id,
             warn,
             'Apply soon: $name',
             'Deadline ${friendlyDay(d, now: now)}',
@@ -465,7 +474,7 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
       final when = e.allDay ? friendlyDay(start, now: now) : '${friendlyDay(start, now: now)} ${_hm(start)}';
       out.add(
         PlannedReminder(
-          200000 + n,
+          eventIds + n,
           at,
           e.title,
           [when, if (e.location.isNotEmpty) e.location].join(' · '),

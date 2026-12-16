@@ -5,13 +5,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../core/db/database.dart';
+import '../../core/notification_ids.dart';
 import '../../core/reminders.dart';
 import 'made_builder.dart';
 
 /// What happens to a build when Ember is not in front: the phone lets it go on, and a notification says it ended.
 abstract final class MadeBackground {
   static const _channel = MethodChannel('ember/building');
-  static const _notifications = 591000;
+  static const _notifications = madeIds;
 
   static bool get inFront {
     final s = WidgetsBinding.instance.lifecycleState;
