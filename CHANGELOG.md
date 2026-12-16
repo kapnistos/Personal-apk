@@ -4,6 +4,14 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### A morning brief
+- **One quiet notification each morning**, at a time you pick (Settings → Notifications → Morning brief, off until
+  you turn it on). One line: the weather, your first event, the tasks due today and what is left to spend until
+  payday, for example "12°, rain from 14:00 · Lecture at 09:00 · 3 tasks due · €42 left to spend".
+- Each piece has its own switch. Money stays out while amounts are hidden, and weather stays out when there is no
+  recent forecast, instead of showing an old one.
+- It waits until quiet hours end, and tapping it opens Home. While it is on, the longer morning briefing is off.
+
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
   its addresses (home Wi-Fi, campus, Tailscale). When the saved one stops answering, the phone tries the others, so

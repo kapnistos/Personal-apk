@@ -5,6 +5,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Done in December 2026
 
+- Morning brief: one short notification at a chosen time with weather, first event, tasks due and left to spend.
+
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.
 - Optional app lock (PIN plus biometrics), an AI on/off switch, quiet hours, and a private on-device error log
   with usage counts and start-up time.
