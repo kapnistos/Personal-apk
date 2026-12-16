@@ -4,6 +4,12 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Faster start
+- **Ember opens a little quicker on older phones**: the daily backup, news refresh, phone calendars and made apps now
+  wait about two seconds after Home is on screen, so Home can load its weather, events and lists first. Nothing
+  else changes: the same things still run, just a moment later. Settings > About > Usage and errors keeps showing
+  how long the last starts took.
+
 ### Notes and drafts
 - **Archive for notes**: put a note away without deleting it, from its menu or by holding it, with Undo. The archive
   button at the top of Notes shows them, and you can bring one back from there. Search still finds archived notes.
