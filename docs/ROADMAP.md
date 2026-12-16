@@ -5,6 +5,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Done in December 2026
 
+- Share sheet on Android: share a link or text into Ember and save it as a note, a task, a space item or a
+  shopping item. Sharing photos, and an iPhone share extension, are still to do.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.
 - Optional app lock (PIN plus biometrics), an AI on/off switch, quiet hours, and a private on-device error log
   with usage counts and start-up time.
@@ -59,7 +61,6 @@ a day has to be right every time. Each item says why it matters and roughly how 
 ## Later: bigger pieces
 
 11. **Home screen widgets on Android (L).** Today, tasks and money left to spend, outside the app.
-12. **Share sheet (M).** Share a link or text into Ember as a note, a task or a space item.
 13. **Accessibility pass (M).** Screen reader labels on every icon button and chart, and checks at the largest
     text size on the smallest phone.
 14. **Faster start on older phones (M).** Measure the time to the first frame and move more of the startup work
