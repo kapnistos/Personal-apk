@@ -4,6 +4,19 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Sync that follows you
+- **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
+  its addresses (home Wi-Fi, campus, Tailscale). When the saved one stops answering, the phone tries the others, so
+  moving between home and campus needs no change in Settings. The sync status says which address it used.
+- Your sync key only goes to the address you saved, or to one that first proves it has the same key: someone else
+  who ends up on an old address never sees it.
+- The laptop's AI and agent follow sync to the address that works.
+
+### Quicker
+- Ember looks for transfers between your own accounts once after a bank sync, not after every transaction it
+  writes, and with years of transactions it does that in the background, so scrolling stays smooth.
+- Faster lookups for a month of money and a calendar's events.
+
 ### Settings you can find your way in
 - **Me is now Settings**: short groups, and a page for each subject, such as Appearance, Notifications and Privacy.
 - **Notifications** (was Automations) holds everything Ember tells you by itself, with the time on a row of its own.

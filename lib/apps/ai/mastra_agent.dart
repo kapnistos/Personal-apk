@@ -45,7 +45,7 @@ class MastraAgent {
     final token = settings.syncToken.trim();
     if (token.isEmpty) return null;
     if (settings.syncMode == 'client' && settings.syncUrl.trim().isNotEmpty) {
-      return (settings.syncUrl.trim(), token);
+      return (SyncService.instance.addressFor(settings.syncUrl.trim()), token);
     }
     if (settings.syncMode == 'server') return ('http://127.0.0.1', token);
     return null;
@@ -95,7 +95,10 @@ class MastraAgent {
         );
       }
       if (res.statusCode == 401) {
-        throw const MastraException('The computer refused the sync key. Check it in Settings → Sync.', MastraFailure.refused);
+        throw const MastraException(
+          'The computer refused the sync key. Check it in Settings → Sync.',
+          MastraFailure.refused,
+        );
       }
       if (res.statusCode == 404) {
         throw const MastraException(

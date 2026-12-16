@@ -13,6 +13,7 @@ import '../../apps/ai/claude_code.dart';
 import '../../apps/research/research_file_sync.dart';
 import '../backup.dart';
 import '../db/database.dart';
+import 'sync_addresses.dart';
 import 'sync_engine.dart';
 import 'sync_schema.dart';
 
@@ -51,6 +52,9 @@ class SyncService {
       await _startServer(engine, token);
     } else if (mode == 'client' && url.isNotEmpty && token.isNotEmpty) {
       await engine.setRole('client');
+      _known = decodeKnown((await db.readSettings())[syncKnownKey]);
+      _active = null;
+      _probe = true;
       _startClient(engine, url, token);
     } else {
       await engine.setRole('none');
@@ -86,13 +90,23 @@ class SyncService {
   Future<void> handle(HttpRequest req, SyncEngine engine, String token) async {
     final res = req.response..headers.contentType = ContentType.json;
     try {
+      // Lets a phone check this is its computer before it sends the key here (see sync_addresses.dart).
+      if (req.method == 'GET' && req.uri.path == '/hello') {
+        final nonce = req.uri.queryParameters['n'] ?? '';
+        if (nonce.isEmpty || nonce.length > 64) {
+          res.statusCode = HttpStatus.badRequest;
+          return;
+        }
+        res.write(jsonEncode({'app': 'hub', 'proof': helloProof(token, nonce)}));
+        return;
+      }
       if (req.headers.value('authorization') != 'Bearer $token') {
         res.statusCode = HttpStatus.unauthorized;
         res.write(jsonEncode({'error': 'wrong token'}));
         return;
       }
       if (req.method == 'GET' && req.uri.path == '/ping') {
-        res.write(jsonEncode({'app': 'hub', 'time': SyncEngine.now()}));
+        res.write(jsonEncode({'app': 'hub', 'time': SyncEngine.now(), 'addresses': await advertisedHosts()}));
         return;
       }
       if (req.method == 'POST' && req.uri.path == '/sync') {
@@ -102,7 +116,7 @@ class SyncService {
         await engine.apply((body['changes'] as Map).cast<String, dynamic>());
         final now = SyncEngine.now();
         final changes = await engine.collect((body['since'] as num?)?.toInt() ?? 0);
-        res.write(jsonEncode({'now': now, 'changes': changes}));
+        res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': await advertisedHosts()}));
         status.value = 'Last device synced at ${_hm(DateTime.now())}';
         return;
       }
@@ -201,7 +215,51 @@ class SyncService {
     }
   }
 
+  /// This computer's addresses as the phone should know them. Read at each request, as they change when the
+  /// computer moves between networks while it runs.
+  @visibleForTesting
+  static Future<List<String>> Function() advertisedHosts = () async => advertisable(await localAddresses());
+
   // Client
+
+  /// Hosts the server told about, newest first ([syncKnownKey]).
+  List<String> _known = [];
+
+  /// The address that answered last, and whether to look again before the next sync.
+  String? _active;
+  bool _probe = true;
+
+  /// How an address is checked; tests swap it.
+  @visibleForTesting
+  AddressCheck? check;
+
+  /// Where to reach the computer saved as [saved] right now: another of its addresses when it moved networks.
+  /// Sync, the laptop's AI and the agent all follow it.
+  String addressFor(String saved) {
+    final c = _client;
+    final active = _active;
+    return c != null && active != null && c.$2.trim() == saved.trim() ? active : saved;
+  }
+
+  Future<String> _address(String saved, String token) async {
+    final active = _active;
+    if (!_probe && active != null) return active;
+    final candidates = candidateUrls(saved, _known);
+    final found = candidates.length == 1
+        ? saved
+        : await firstReachable(candidates, check ?? httpCheck(token, endpoint));
+    if (found == null) throw const SocketException('No address answered');
+    _probe = false;
+    return _active = found;
+  }
+
+  Future<void> _remember(AppDatabase db, Object? hosts) async {
+    if (hosts is! List) return;
+    final next = mergeKnown([for (final h in hosts) '$h'], _known);
+    if (listEquals(next, _known)) return;
+    _known = next;
+    await db.writeSetting(syncKnownKey, jsonEncode(next));
+  }
 
   void _startClient(SyncEngine engine, String url, String token) {
     status.value = 'Waiting for first sync';
@@ -242,9 +300,10 @@ class SyncService {
   Future<void> syncNow() async {
     final c = _client;
     if (c == null || _running) return;
-    final (engine, url, token) = c;
+    final (engine, saved, token) = c;
     _running = true;
     try {
+      final url = await _address(saved, token);
       final state = await engine.state();
       final pushStart = SyncEngine.now();
       final changes = await engine.collect(state['lastPush']!);
@@ -262,6 +321,7 @@ class SyncService {
       // in: a server that can't be reached would otherwise leave a new copy at every try.
       if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
       await engine.apply((body['changes'] as Map).cast<String, dynamic>());
+      await _remember(engine.db, body['addresses']);
       await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
       // Then the files those rows point at. A file that doesn't make it is tried again next time.
       final files = await syncResearchFiles(
@@ -269,9 +329,10 @@ class SyncService {
         (path, [query]) => endpoint(url, path).replace(queryParameters: query),
         token,
       );
+      final via = url == saved ? '' : ' over ${endpoint(url, '').host}';
       status.value = files.failed == 0
-          ? 'Synced at ${_hm(DateTime.now())}'
-          : 'Synced at ${_hm(DateTime.now())}, ${files.failed} research ${files.failed == 1 ? 'file' : 'files'} still to send';
+          ? 'Synced at ${_hm(DateTime.now())}$via'
+          : 'Synced at ${_hm(DateTime.now())}$via, ${files.failed} research ${files.failed == 1 ? 'file' : 'files'} still to send';
       failures.value = 0;
     } on SocketException {
       _failed('Server not reachable. Is the laptop on and Tailscale connected?');
@@ -285,6 +346,8 @@ class SyncService {
   }
 
   void _failed(String message) {
+    // Next time, look at every address again: the computer may be on another network now.
+    _probe = true;
     status.value = message;
     failures.value++;
   }

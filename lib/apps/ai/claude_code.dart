@@ -339,7 +339,7 @@ class ClaudePlan {
       final c = client ?? newRemoteClient();
       try {
         return await askRemote(
-          settings.syncUrl,
+          SyncService.instance.addressFor(settings.syncUrl),
           settings.syncToken,
           messages,
           system: system,
