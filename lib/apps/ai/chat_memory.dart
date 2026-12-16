@@ -502,6 +502,8 @@ Future<String> hubContext(AppDatabase db, {DateTime? now, String currency = 'EUR
 
   final notes =
       await (db.select(db.notes)
+            // Archived notes were put away; the AI still finds them when it searches.
+            ..where((x) => x.archived.equals(false))
             ..orderBy([(x) => OrderingTerm.desc(x.updatedAt)])
             ..limit(8))
           .get();

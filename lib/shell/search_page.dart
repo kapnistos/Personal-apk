@@ -269,7 +269,8 @@ class _SearchPageState extends State<SearchPage> {
     final notes =
         (db.select(db.notes)
               ..where((n) => has(n.title) | has(n.body))
-              ..orderBy([(n) => OrderingTerm.desc(n.updatedAt)])
+              // Archived notes are found too, after the others.
+              ..orderBy([(n) => OrderingTerm.asc(n.archived), (n) => OrderingTerm.desc(n.updatedAt)])
               ..limit(n(SearchFilter.notes)))
             .get();
     final todos =
@@ -482,7 +483,11 @@ class _SearchPageState extends State<SearchPage> {
                         child: ListTile(
                           leading: const RowIcon(Icons.sticky_note_2_outlined, color: TileColors.notes),
                           title: Text(n.title.isEmpty ? 'Untitled' : n.title),
-                          subtitle: Text(n.body.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(
+                            '${n.archived ? 'Archived · ' : ''}${n.body.replaceAll('\n', ' ')}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           onTap: () => _open(() => openNote(context, note: n)),
                         ),
                       ),

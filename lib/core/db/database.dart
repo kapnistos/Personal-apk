@@ -30,6 +30,9 @@ class Notes extends Table {
 
   /// Card colour as an index into noteColors; 0 is plain.
   IntColumn get color => integer().withDefault(const Constant(0))();
+
+  /// Put away out of the Notes list without deleting it (schema 15). Search still finds it.
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
 }
 
 class Todos extends Table {
@@ -445,7 +448,7 @@ class AppDatabase extends _$AppDatabase {
   static Future<void> Function(AppDatabase db, int from, int to)? onBeforeUpgrade;
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -584,6 +587,7 @@ class AppDatabase extends _$AppDatabase {
         await _addMissingColumns(m, calendars, [calendars.phone, calendars.phoneKnown]);
         await _addMissingColumns(m, events, [events.phoneBase]);
       }
+      if (from < 15) await _addMissingColumns(m, notes, [notes.archived]);
     },
     beforeOpen: (details) async {
       // Sync triggers assume this stays off (it is SQLite's default).
@@ -781,8 +785,10 @@ class AppDatabase extends _$AppDatabase {
 
   // Notes
 
-  Stream<List<Note>> watchNotes({String query = ''}) {
+  /// Notes in the list ([archived] false, the default), only archived ones (true), or all of them (null).
+  Stream<List<Note>> watchNotes({String query = '', bool? archived = false}) {
     final q = select(notes)..orderBy([(n) => OrderingTerm.desc(n.pinned), (n) => OrderingTerm.desc(n.updatedAt)]);
+    if (archived != null) q.where((n) => n.archived.equals(archived));
     final trimmed = query.trim();
     if (trimmed.isNotEmpty) {
       final pattern = '%$trimmed%';
@@ -808,6 +814,10 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> setNotePinned(int id, bool pinned) =>
       (update(notes)..where((n) => n.id.equals(id))).write(NotesCompanion(pinned: Value(pinned)));
+
+  /// Archiving is not an edit: the note keeps its "edited" time and its place when it comes back.
+  Future<void> setNoteArchived(int id, bool archived) =>
+      (update(notes)..where((n) => n.id.equals(id))).write(NotesCompanion(archived: Value(archived)));
 
   Future<void> deleteNote(int id) => (delete(notes)..where((n) => n.id.equals(id))).go();
 

@@ -4,6 +4,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Notes and drafts
+- **Archive for notes**: put a note away without deleting it, from its menu or by holding it, with Undo. The archive
+  button at the top of Notes shows them, and you can bring one back from there. Search still finds archived notes.
+- **New emails, replies and internships are kept as a draft** when you leave the page without sending or saving, or
+  when the phone closes the app, and offered back next time. The event editor and space sheets already did this.
+- Update Ember on your phone and your computer together: this version's notes can't be opened by an older one.
+
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
   its addresses (home Wi-Fi, campus, Tailscale). When the saved one stops answering, the phone tries the others, so
