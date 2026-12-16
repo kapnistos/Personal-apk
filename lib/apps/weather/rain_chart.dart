@@ -90,17 +90,21 @@ class _RainChartState extends State<RainChart> {
         onHorizontalDragUpdate: (d) => _pick(d.localPosition, box.maxWidth),
         onHorizontalDragEnd: (_) => _clear(),
         onHorizontalDragCancel: _clear,
-        child: CustomPaint(
-          size: Size(box.maxWidth, 136),
-          painter: _RainPainter(
-            nowcast: widget.nowcast,
-            selected: _selected,
-            colors: RainColors.of(context),
-            line: p.line,
-            muted: p.muted,
-            ink: p.ink,
-            labelStyle: base.copyWith(fontSize: 11.5, color: p.muted, height: 1.1),
-            labelWidth: _labelWidth,
+        child: Semantics(
+          label: 'Rain forecast chart for the next hour.',
+          image: true,
+          child: CustomPaint(
+            size: Size(box.maxWidth, 136),
+            painter: _RainPainter(
+              nowcast: widget.nowcast,
+              selected: _selected,
+              colors: RainColors.of(context),
+              line: p.line,
+              muted: p.muted,
+              ink: p.ink,
+              labelStyle: base.copyWith(fontSize: 11.5, color: p.muted, height: 1.1),
+              labelWidth: _labelWidth,
+            ),
           ),
         ),
       ),

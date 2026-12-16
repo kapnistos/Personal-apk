@@ -237,15 +237,19 @@ class _UntilPayday extends StatelessWidget {
           SizedBox(
             height: 96,
             child: RepaintBoundary(
-              child: CustomPaint(
-                painter: _BalanceLinePainter(
-                  values: plan.curve,
-                  start: plan.balanceCents,
-                  line: p.accent,
-                  guide: p.line,
-                  below: p.danger,
+              child: Semantics(
+                label: 'Line chart of the expected balance over the coming weeks.',
+                image: true,
+                child: CustomPaint(
+                  painter: _BalanceLinePainter(
+                    values: plan.curve,
+                    start: plan.balanceCents,
+                    line: p.accent,
+                    guide: p.line,
+                    below: p.danger,
+                  ),
+                  size: Size.infinite,
                 ),
-                size: Size.infinite,
               ),
             ),
           ),

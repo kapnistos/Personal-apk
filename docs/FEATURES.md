@@ -423,6 +423,10 @@ automations can no longer replace each other.
 - **Backup reminder**: after two weeks without a backup (or two weeks of use with none at all), a quiet card at the
   top of Settings offers "Back up now". "Not now" hides it for a week.
 
+## Screen readers
+Every icon-only button has a name a screen reader reads out (and a hint when held), and the charts describe what they
+show. A test keeps new buttons and charts honest.
+
 ## Me
 
 Name, theme (light, dark, system), temperature unit, currency, notifications, privacy and app lock, sync

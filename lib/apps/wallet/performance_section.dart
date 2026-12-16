@@ -407,20 +407,24 @@ class _ValueLineChartState extends State<ValueLineChart> {
               child: SizedBox(
                 height: widget.height,
                 width: c.maxWidth,
-                child: CustomPaint(
-                  painter: ValueLinePainter(
-                    x: _x,
-                    values: _values,
-                    baseline: _base,
-                    approximate: _approx,
-                    selected: _sel,
-                    line: p.accent,
-                    faint: p.accent.withValues(alpha: 0.4),
-                    deposit: p.muted,
-                    grid: p.line,
-                    ink: p.ink,
-                    label: small,
-                    format: (v) => compactMoney(v, widget.currency),
+                child: Semantics(
+                  label: 'Chart of the value of your investments over time. Touch and drag to read a value.',
+                  image: true,
+                  child: CustomPaint(
+                    painter: ValueLinePainter(
+                      x: _x,
+                      values: _values,
+                      baseline: _base,
+                      approximate: _approx,
+                      selected: _sel,
+                      line: p.accent,
+                      faint: p.accent.withValues(alpha: 0.4),
+                      deposit: p.muted,
+                      grid: p.line,
+                      ink: p.ink,
+                      label: small,
+                      format: (v) => compactMoney(v, widget.currency),
+                    ),
                   ),
                 ),
               ),
@@ -796,8 +800,12 @@ class AllocationDonut extends StatelessWidget {
       children: [
         SizedBox.square(
           dimension: 92,
-          child: CustomPaint(
-            painter: _DonutPainter(shares: [for (final s in slices) s.share], colors: colors, track: p.raised),
+          child: Semantics(
+            label: 'Donut chart of how your investments are split. The split is also listed beside it.',
+            image: true,
+            child: CustomPaint(
+              painter: _DonutPainter(shares: [for (final s in slices) s.share], colors: colors, track: p.raised),
+            ),
           ),
         ),
         const SizedBox(width: 16),

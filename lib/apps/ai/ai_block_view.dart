@@ -635,20 +635,24 @@ class _ChartState extends State<_Chart> {
                     onHorizontalDragStart: (e) => _pick(e.localPosition.dx, plot),
                     onHorizontalDragUpdate: (e) => _pick(e.localPosition.dx, plot),
                     child: RepaintBoundary(
-                      child: CustomPaint(
-                        size: Size(box.maxWidth, height),
-                        painter: _ChartPainter(
-                          chart: _c,
-                          picked: _picked,
-                          ticks: ticks,
-                          tickLabels: ys,
-                          names: names,
-                          plot: plot,
-                          colors: colors,
-                          grid: p.line,
-                          guide: p.muted,
-                          surface: p.surface,
-                          hidden: hideMoneyAmounts,
+                      child: Semantics(
+                        label: 'Chart. Touch and drag to read a value; the reading is shown above.',
+                        image: true,
+                        child: CustomPaint(
+                          size: Size(box.maxWidth, height),
+                          painter: _ChartPainter(
+                            chart: _c,
+                            picked: _picked,
+                            ticks: ticks,
+                            tickLabels: ys,
+                            names: names,
+                            plot: plot,
+                            colors: colors,
+                            grid: p.line,
+                            guide: p.muted,
+                            surface: p.surface,
+                            hidden: hideMoneyAmounts,
+                          ),
                         ),
                       ),
                     ),
@@ -943,23 +947,27 @@ class _DonutState extends State<_Donut> {
         var sum = 0.0;
         _tap(values.indexWhere((v) => (sum += v / total) >= turn).clamp(0, values.length - 1));
       },
-      child: CustomPaint(
-        size: const Size.square(_size),
-        painter: _RingPainter(values: values, colors: colors, picked: i),
-        child: SizedBox.square(
-          dimension: _size,
-          child: Padding(
-            padding: const EdgeInsets.all(26),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                children: [
-                  Text(
-                    unitText(i == null ? total : values[i], widget.unit),
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, fontFeatures: _tabular),
-                  ),
-                  Text(i == null ? 'Total' : share(values[i]), style: _muted(context, 12)),
-                ],
+      child: Semantics(
+        label: 'Ring chart of the shares. The values are listed beside it.',
+        image: true,
+        child: CustomPaint(
+          size: const Size.square(_size),
+          painter: _RingPainter(values: values, colors: colors, picked: i),
+          child: SizedBox.square(
+            dimension: _size,
+            child: Padding(
+              padding: const EdgeInsets.all(26),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  children: [
+                    Text(
+                      unitText(i == null ? total : values[i], widget.unit),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, fontFeatures: _tabular),
+                    ),
+                    Text(i == null ? 'Total' : share(values[i]), style: _muted(context, 12)),
+                  ],
+                ),
               ),
             ),
           ),
