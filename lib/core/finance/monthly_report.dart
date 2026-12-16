@@ -124,12 +124,19 @@ class MonthlyReport {
     final complete = m.isBefore(thisMonth);
     final daysCounted = complete ? days : (m == thisMonth ? math.min(now.day, days) : 0);
 
+    // Only what has happened so far: entries dated after today are planned, not money in or out yet.
+    final tomorrow = addDays(dateOnly(now), 1);
+    final booked = [
+      for (final e in entries)
+        if (e.date.isBefore(tomorrow)) e,
+    ];
+
     // Money in and out per month for the chart and the comparisons.
     final ins = <int, int>{};
     final outs = <int, int>{};
     var firstIndex = mi;
     final inMonth = <Entry>[];
-    for (final e in entries) {
+    for (final e in booked) {
       if (excludeIds.contains(e.id) || e.kind == EntryKind.transfer) continue;
       final idx = _monthIndex(e.date);
       if (idx > mi) continue;
@@ -174,7 +181,7 @@ class MonthlyReport {
     }
     final prevCat = <String, int>{};
     final usualCat = <String, int>{};
-    for (final e in entries) {
+    for (final e in booked) {
       if (!isSpending(e) || excludeIds.contains(e.id)) continue;
       final ago = mi - _monthIndex(e.date);
       if (ago == 1) prevCat.update(e.category, (v) => v + e.amountCents, ifAbsent: () => e.amountCents);
@@ -202,7 +209,7 @@ class MonthlyReport {
 
     // Recurring: booked subscriptions plus payments that repeat on their own.
     final repeating = {
-      for (final r in detectRecurringPayments(entries))
+      for (final r in detectRecurringPayments(booked))
         if (r.kind != EntryKind.income) normalizeEntryDescription(r.merchant),
     };
     var recurring = 0, recurringCount = 0;

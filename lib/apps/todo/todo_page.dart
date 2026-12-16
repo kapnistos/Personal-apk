@@ -492,10 +492,20 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
 }
 
 class TodoTile extends StatelessWidget {
-  const TodoTile({super.key, required this.todo, this.dense = false, this.space, this.dayInHeader = false});
+  const TodoTile({
+    super.key,
+    required this.todo,
+    this.dense = false,
+    this.space,
+    this.dayInHeader = false,
+    this.onOpen,
+  });
   final Todo todo;
   final bool dense;
   final Space? space;
+
+  /// What a tap does instead of opening the task's editor, as Search does to jump to a space's tasks first.
+  final VoidCallback? onOpen;
 
   /// True under a "Today" or "Tomorrow" heading, which already says the day: the line then shows only the time.
   final bool dayInHeader;
@@ -557,7 +567,7 @@ class TodoTile extends StatelessWidget {
       color: Colors.transparent,
       child: Press(
         child: InkWell(
-          onTap: () => editTodo(context, todo),
+          onTap: onOpen ?? () => editTodo(context, todo),
           onLongPress: () => showTodoActions(context, todo),
           child: Padding(
             padding: EdgeInsets.fromLTRB(dense ? 0 : 4, dense ? 2 : 5, dense ? 0 : 2, dense ? 2 : 5),

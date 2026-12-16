@@ -16,6 +16,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
   again. What you saw last stays on screen instead of an error page.
 - When there is nothing saved yet, the screen says it couldn't load and offers Try again.
 - **The AI chat has Try again** under an answer that failed, so you don't have to type the question again.
+### Search and Wallet
+- **Search opens things where they live.** Tap an event and the Calendar opens on its day with the event on top;
+  tap something saved in a space and the space opens scrolled to it, marked in its colour; tap a task from a space
+  and that space's task list opens with the task on top. Tasks from a space also say which space they are in.
+- Fixed: Wallet's In and Out for this month counted entries dated later in the month, such as rent you entered
+  ahead of time. They now count only what has happened so far, and planned money out shows apart ("€900 planned").
+  The monthly report's "so far" figures and the category breakdown follow the same rule.
 
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
