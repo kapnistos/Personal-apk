@@ -226,7 +226,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - **OpenRouter: one key, any model.** Pick from OpenRouter's live model list with context size and price per million
   tokens, searchable, with a few suggestions (Claude Haiku, a small GPT, DeepSeek, Llama, Claude Sonnet) on top.
   Chat, the Ember agent and the shopping price check all work through it.
-- Rate limits and server errors are retried once or twice, then shown in plain words (wrong key, no credit, model not
+- Dropped connections are retried once; rate limits and server errors once or twice, then shown in plain words (wrong key, no credit, model not
   available, no connection, too slow), with **Try again** under the answer to ask the same question again.
 - **Claude Code (your plan)** answers with your own Claude plan through Claude Code (`claude -p`) on your computer, or on
   the laptop running Ember in Server mode when you are on your phone, with Haiku, Sonnet or Opus. You sign in by running
@@ -243,6 +243,9 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   your own task, event, note or app open it; a task's circle ticks it off. A choice or form is sent as your next message.
 - **Ask AI from any app**: Explain my month (Wallet menu), Plan my week (Calendar), Prioritise (To-do), Summarise
   (Notes).
+- **Voice messages**: hold the mic to talk, slide up to lock hands-free, slide left to cancel, let go to send. Free
+  on-device voice typing (Android) keeps listening for as long as you hold, through pauses, and the dot grows with
+  your voice. Gemini Voice (OpenRouter or Google key) records audio and transcribes it, also on Windows.
 - **History**: every conversation is kept per mode. Reopen, search, rename or delete them; the empty chat lists the
   latest three.
 - **Usage**: tokens per message and per conversation, totals for today, this month and all time per model, and cost

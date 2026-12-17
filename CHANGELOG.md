@@ -11,6 +11,18 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - When there is nothing saved yet, the screen says it couldn't load and offers Try again.
 - **The AI chat has Try again** under an answer that failed, so you don't have to type the question again.
 
+### Voice messages that just work
+- **Hold the mic and talk as long as you like**, like a WhatsApp voice note. Android's speech service stops by
+  itself after a pause or when it briefly disconnects ("Voice input stopped (11)"); Ember now quietly keeps
+  listening and sends everything you said when you let go, instead of stopping halfway with a pop-up.
+- No pop-up when you finish: the "didn't match" or "disconnected" message Android sends after you let go is ignored.
+- When voice typing really can't work (no microphone permission, no internet and no offline pack) you get one
+  short message and the words heard so far stay in the text box.
+- The red recording dot grows with your voice, so you can see it hears you.
+- Messages no longer queue up and keep popping up one after another: a new one replaces the old one.
+- Fewer "No connection" errors: when the phone has just woken up or switched between Wi-Fi and mobile data,
+  Ember tries once more before giving up.
+
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
   its addresses (home Wi-Fi, campus, Tailscale). When the saved one stops answering, the phone tries the others, so
