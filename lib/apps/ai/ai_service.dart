@@ -725,7 +725,12 @@ class AiClient {
       } on TimeoutException {
         throw AiException('${provider.label} took too long to answer. Try again.');
       } catch (e) {
-        // ClientException, SocketException and friends.
+        // ClientException, SocketException and friends. Phones often drop the first request after waking up
+        // or switching between Wi-Fi and mobile data, so try once more before calling it no connection.
+        if (attempt == 0 && retryDelays.isNotEmpty) {
+          await Future<void>.delayed(retryDelays.first);
+          continue;
+        }
         throw const AiException('No connection. Check your internet and try again.');
       }
       if (_retryable(res.statusCode) && attempt < retryDelays.length) {
