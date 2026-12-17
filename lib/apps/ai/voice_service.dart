@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
@@ -49,16 +50,47 @@ class VoiceService {
 
   void Function(String text)? onPartial;
   void Function(String text)? onFinal;
-  void Function(String message)? onError;
+
+  /// [code] is Android's SpeechRecognizer error number when there is one.
+  void Function(String message, int? code)? onError;
+
+  /// Microphone loudness while dictating, 0 (quiet) to 1 (loud), about ten times a second.
+  final level = ValueNotifier<double>(0);
+
+  /// Android SpeechRecognizer errors that only mean "this listening round ended": the recognizer stopped by
+  /// itself (silence, nothing matched, its service disconnected, busy restarting). While the user is still
+  /// holding the mic these are not failures; dictation simply starts the next round.
+  static const roundEndedCodes = {
+    5, // ERROR_CLIENT
+    6, // ERROR_SPEECH_TIMEOUT
+    7, // ERROR_NO_MATCH
+    8, // ERROR_RECOGNIZER_BUSY
+    11, // ERROR_SERVER_DISCONNECTED
+  };
+
+  /// Whether an error with [code] means the round ended rather than that voice typing cannot work.
+  static bool isRoundEnded(int? code) => code != null && roundEndedCodes.contains(code);
+
+  bool _disposed = false;
 
   Future<dynamic> _handleNative(MethodCall call) async {
+    if (_disposed) return null;
     switch (call.method) {
       case 'onDictationPartial':
         onPartial?.call('${call.arguments ?? ''}');
       case 'onDictationFinal':
         onFinal?.call('${call.arguments ?? ''}');
+      case 'onDictationLevel':
+        // Android reports roughly -2 dB (silence) to 10 dB (loud speech).
+        final db = (call.arguments as num?)?.toDouble() ?? -2;
+        level.value = ((db + 2) / 12).clamp(0.0, 1.0);
       case 'onDictationError':
-        onError?.call('${call.arguments ?? 'Voice input failed'}');
+        final a = call.arguments;
+        if (a is Map) {
+          onError?.call('${a['message'] ?? 'Voice typing stopped. Try again.'}', (a['code'] as num?)?.toInt());
+        } else {
+          onError?.call('${a ?? 'Voice typing stopped. Try again.'}', null);
+        }
     }
     return null;
   }
@@ -156,6 +188,8 @@ class VoiceService {
   }
 
   void dispose() {
+    _disposed = true;
+    level.dispose();
     if (identical(_active, this)) {
       _active = null;
       _channel.setMethodCallHandler(null);
@@ -200,9 +234,8 @@ class VoiceService {
       'mp3' => 'audio/mp3',
       _ => 'audio/mp4',
     };
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-    ).replace(queryParameters: {'key': apiKey});
+    final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent')
+        .replace(queryParameters: {'key': apiKey});
     final res = await client
         .post(
           uri,
@@ -235,7 +268,10 @@ class VoiceService {
     final candidates = j['candidates'] as List? ?? const [];
     final first = candidates.isEmpty ? null : candidates.first as Map?;
     final parts = ((first?['content'] as Map?)?['parts'] as List?) ?? const [];
-    final text = [for (final p in parts) if (p is Map && p['text'] != null) '${p['text']}'].join(' ').trim();
+    final text = [
+      for (final p in parts)
+        if (p is Map && p['text'] != null) '${p['text']}',
+    ].join(' ').trim();
     if (text.isEmpty) throw const AiException('Gemini did not catch any words. Try again.');
     return text;
   }
