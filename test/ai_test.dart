@@ -932,11 +932,12 @@ Sure!
       addTearDown(tester.view.reset);
       AiSetup.store = MemoryAiKeyStore()..values['ai-key-openrouter'] = 'sk-or-v1-k';
       final asked = <String>[];
+      var offline = true;
       AiSetup.newClient = () => MockClient((r) async {
         final messages = (jsonDecode(r.body) as Map)['messages'] as List;
         asked.add('${(messages.last as Map)['content']}');
-        // Offline the first time, back the second.
-        if (asked.length == 1) throw http.ClientException('Connection closed');
+        // Offline until Try again (a dropped connection is retried once by itself, so count the tries).
+        if (offline) throw http.ClientException('Connection closed');
         return json(openAiOk('Back online'));
       });
       await pumpWithDb(
@@ -955,9 +956,11 @@ Sure!
           await tester.tap(find.byTooltip('Send').last);
           await settle(tester);
           expect(find.text('No connection. Check your internet and try again.'), findsOneWidget);
+          final before = asked.length;
+          offline = false;
           await tester.tap(find.text('Try again'));
           await settle(tester);
-          expect(asked, hasLength(2));
+          expect(asked, hasLength(before + 1));
           expect(asked.last, contains('How was my week'));
           // The error is gone and the question shows once, with its answer.
           expect(find.text('No connection. Check your internet and try again.'), findsNothing);
