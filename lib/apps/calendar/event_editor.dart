@@ -417,7 +417,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save the event: $e')));
+      ScaffoldMessenger.of(context).showOnly(SnackBar(content: Text('Could not save the event: $e')));
     }
   }
 
