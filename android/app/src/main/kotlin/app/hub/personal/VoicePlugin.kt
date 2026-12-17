@@ -57,8 +57,12 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
             "cancelRecording" -> {
                 cleanupRecorder(deleteFile = true)
                 main.post {
+                    // Forget the recognizer first so nothing it says afterwards reaches the app.
+                    val old = speech
+                    speech = null
                     try {
-                        speech?.cancel()
+                        old?.cancel()
+                        old?.destroy()
                     } catch (_: Throwable) {
                     }
                 }
@@ -110,45 +114,64 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
                     result.error("unavailable", "Speech recognition is not available on this device", null)
                     return@post
                 }
-                speech?.destroy()
+                val old = speech
+                speech = null
+                try {
+                    old?.destroy()
+                } catch (_: Throwable) {
+                }
                 val rec = SpeechRecognizer.createSpeechRecognizer(activity)
                 speech = rec
                 rec.setRecognitionListener(object : RecognitionListener {
+                    // A recognizer that was replaced or destroyed can still call back; drop those calls
+                    // so an old session never ends or errors the one the user is speaking into now.
+                    private fun live() = speech === rec
+
                     override fun onReadyForSpeech(params: Bundle?) {}
                     override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onRmsChanged(rmsdB: Float) {
+                        if (live()) channel.invokeMethod("onDictationLevel", rmsdB.toDouble())
+                    }
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
                     override fun onEvent(eventType: Int, params: Bundle?) {}
 
                     override fun onPartialResults(partialResults: Bundle?) {
+                        if (!live()) return
                         val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val text = list?.firstOrNull()?.trim().orEmpty()
                         if (text.isNotEmpty()) channel.invokeMethod("onDictationPartial", text)
                     }
 
                     override fun onResults(results: Bundle?) {
+                        if (!live()) return
                         val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val text = list?.firstOrNull()?.trim().orEmpty()
                         channel.invokeMethod("onDictationFinal", text)
                     }
 
                     override fun onError(error: Int) {
+                        if (!live()) return
                         val msg = when (error) {
                             SpeechRecognizer.ERROR_NO_MATCH,
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't hear anything — try speaking closer to the mic"
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission was denied"
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that. Try again a little closer to the mic."
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Ember needs the microphone. Allow it in Android settings."
                             SpeechRecognizer.ERROR_NETWORK,
-                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech service needs a network connection or offline pack"
-                            else -> "Voice input stopped ($error)"
+                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Voice typing needs internet or an offline speech pack."
+                            else -> "Voice typing stopped. Try again."
                         }
-                        channel.invokeMethod("onDictationError", msg)
+                        channel.invokeMethod("onDictationError", mapOf("code" to error, "message" to msg))
                     }
                 })
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
+                    // Ask for longer pauses before it decides you are done, like holding a WhatsApp voice note.
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 10000L)
                 }
                 rec.startListening(intent)
                 result.success(true)

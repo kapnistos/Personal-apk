@@ -190,6 +190,23 @@ void main() {
       expect(reply.outputTokens, 7);
     });
 
+    test('one dropped connection (phone waking up, Wi-Fi to 5G) is retried before "No connection"', () async {
+      var calls = 0;
+      final client = MockClient((r) async {
+        calls++;
+        if (calls == 1) throw http.ClientException('Connection reset by peer');
+        return json(openAiOk('back online'));
+      });
+      final reply = await AiClient(client).chat(
+        provider: AiProvider.deepseek,
+        apiKey: 'ds',
+        model: 'deepseek-chat',
+        messages: const [AiMessage('user', 'Hi')],
+      );
+      expect(reply.text, 'back online');
+      expect(calls, 2);
+    });
+
     test('DeepSeek uses its own endpoint', () async {
       late http.Request sent;
       final client = MockClient((r) async {
