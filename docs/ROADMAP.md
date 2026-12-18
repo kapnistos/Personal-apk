@@ -71,7 +71,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 13. **Accessibility pass (M).** Screen reader labels on every icon button and chart, and checks at the largest
     text size on the smallest phone.
 14. **Faster start on older phones (M).** Measure the time to the first frame and move more of the startup work
-    after it.
+    after it. (First step done: the heavy housekeeping now waits two seconds after Home appears; measure on the
+    phone next.)
 
 ## How to keep it reliable
 

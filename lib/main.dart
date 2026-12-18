@@ -28,6 +28,7 @@ import 'core/finance/finance_sync.dart';
 import 'core/reminders.dart';
 import 'core/settings.dart';
 import 'core/launch_actions.dart';
+import 'core/startup.dart';
 import 'core/share/share_intake.dart';
 import 'core/sync/sync_service.dart';
 import 'core/edition.dart';
@@ -77,6 +78,32 @@ Future<void> main() async {
     Future.any([firstFrame, Future<void>.delayed(const Duration(seconds: 3))])
         .then((_) => _startBackground(db, settings)),
   );
+}
+
+/// Housekeeping that nobody is waiting for: the daily backup, feeds, phone calendars and made apps.
+Future<void> _startHeavy(AppDatabase db, AppSettings settings) async {
+  // A copy of everything, once a day, kept for two weeks (Settings → Backup and export),
+  // verified with a dry-run restore and optionally uploaded to Google Drive.
+  if (settings.raw('auto.backup') != 'off') {
+    unawaited(
+      autoBackup(
+        db,
+        settings: settings,
+      ).then((_) => DriveBackupService.instance.syncDailyIfNeeded(db, settings)).catchError((_) => null),
+    );
+  } else {
+    unawaited(DriveBackupService.instance.syncDailyIfNeeded(db, settings).catchError((_) => null));
+  }
+  unawaited(FeedSync.instance.syncStale(db));
+  Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
+  if (const PhoneCalendarStore().here) {
+    PhoneCalendars.instance = PhoneCalendars(db)..start();
+  }
+  // Apps Ember made that show outside information.
+  MadeRefresh(db, settings).start();
+  MadeBuilds.instance.onDone = announceMadeBuild;
+  MadeBackground.follow(MadeBuilds.instance);
+  unawaited(MadeBuilds.instance.resume(db, settings));
 }
 
 /// Work that should not delay the first frame: it starts once the first frame is drawn.
@@ -137,28 +164,10 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       }
     });
   } catch (_) {}
-  // A copy of everything, once a day, kept for two weeks (Settings → Backup and export),
-  // verified with a dry-run restore and optionally uploaded to Google Drive.
-  if (settings.raw('auto.backup') != 'off') {
-    unawaited(
-      autoBackup(
-        db,
-        settings: settings,
-      ).then((_) => DriveBackupService.instance.syncDailyIfNeeded(db, settings)).catchError((_) => null),
-    );
-  } else {
-    unawaited(DriveBackupService.instance.syncDailyIfNeeded(db, settings).catchError((_) => null));
-  }
-  unawaited(FeedSync.instance.syncStale(db));
-  Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
-  if (const PhoneCalendarStore().here) {
-    PhoneCalendars.instance = PhoneCalendars(db)..start();
-  }
-  // Apps Ember made that show outside information.
-  MadeRefresh(db, settings).start();
-  MadeBuilds.instance.onDone = announceMadeBuild;
-  MadeBackground.follow(MadeBuilds.instance);
-  unawaited(MadeBuilds.instance.resume(db, settings));
+  // The heavy, non-urgent work waits a moment more, so Home can load its own data first (see startup.dart).
+  unawaited(
+    afterGrace(() => _startHeavy(db, settings), onError: (e, s) => Diagnostics.instance.record(e, s, where: 'startup')),
+  );
   Reminders.instance.onOpen = (payload) {
     final nav = navigatorKey.currentState;
     if (nav == null) return;
