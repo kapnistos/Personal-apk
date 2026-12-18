@@ -11,6 +11,7 @@ import '../core/backup.dart';
 import '../core/backup_crypto.dart';
 import '../core/drive_backup.dart';
 import '../core/format.dart';
+import '../core/morning_brief.dart';
 import '../core/press.dart';
 import '../core/reminders.dart';
 import '../core/settings.dart';
@@ -98,6 +99,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
       ])
         if (s.raw(k) != null) k: s.raw(k)!,
     });
+    final brief = BriefSettings({
+      for (final k in [briefKey, for (final x in briefPieces) '$briefKey.$x'])
+        if (s.raw(k) != null) k: s.raw(k)!,
+    });
+    final briefTime = s.raw(briefKey) ?? 'off';
     final briefing = s.raw('auto.briefing') ?? '07:30';
     final evening = s.raw('auto.evening') ?? 'off';
     final threshold = a.lowBalanceCents;
@@ -156,14 +162,63 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 live: true,
                 children: [
                   toggle(
-                    'auto.briefing',
-                    a.briefing != null,
-                    Icons.wb_twilight_rounded,
-                    'Morning briefing',
-                    'Events, tasks, bills and habits for the day',
-                    yes: '07:30',
+                    briefKey,
+                    brief.time != null,
+                    Icons.wb_sunny_outlined,
+                    'Morning brief',
+                    'One short line: weather, first event, tasks and money',
+                    yes: briefSuggestedTime,
                   ),
-                  if (a.briefing != null)
+                  if (brief.time != null) ...[
+                    detail(briefKey, 'Time', briefTime, () => _pickTime(briefKey, briefTime)),
+                    if (afterQuietHours(DateTime(2000, 1, 1, brief.time!.$1, brief.time!.$2), a.quiet) !=
+                        DateTime(2000, 1, 1, brief.time!.$1, brief.time!.$2))
+                      Padding(
+                        key: const ValueKey('$briefKey.quiet'),
+                        padding: const EdgeInsets.fromLTRB(70, 0, 16, 8),
+                        child: Text(
+                          'Inside quiet hours, so it comes at ${_hm(a.quiet!.$2)}',
+                          style: TextStyle(fontSize: 13, color: p.muted),
+                        ),
+                      ),
+                    for (final (key, on, title, note) in [
+                      ('weather', brief.weather, 'Weather', 'Your first city, if the forecast is recent'),
+                      ('event', brief.event, 'First event', null),
+                      ('tasks', brief.tasks, 'Tasks due', 'Due today, and any overdue'),
+                      (
+                        'money',
+                        brief.money,
+                        'Left to spend',
+                        s.hideAmounts ? 'Left out while amounts are hidden' : 'Until payday, from Plan ahead',
+                      ),
+                    ])
+                      SwitchListTile(
+                        key: ValueKey('$briefKey.$key'),
+                        contentPadding: const EdgeInsets.only(left: 70, right: 16),
+                        title: Text(title),
+                        subtitle: note == null ? null : Text(note),
+                        value: on,
+                        onChanged: (v) => _set('$briefKey.$key', v ? 'on' : 'off'),
+                      ),
+                  ],
+                  if (brief.time != null)
+                    const ListTile(
+                      key: ValueKey('auto.briefing.replaced'),
+                      leading: RowIcon(Icons.wb_twilight_rounded),
+                      title: Text('Morning briefing'),
+                      subtitle: Text('Off while the morning brief is on'),
+                      enabled: false,
+                    )
+                  else
+                    toggle(
+                      'auto.briefing',
+                      a.briefing != null,
+                      Icons.wb_twilight_rounded,
+                      'Morning briefing',
+                      'Events, tasks, bills and habits for the day',
+                      yes: '07:30',
+                    ),
+                  if (brief.time == null && a.briefing != null)
                     detail('auto.briefing', 'Time', briefing, () => _pickTime('auto.briefing', briefing)),
                   toggle(
                     'auto.evening',
@@ -230,7 +285,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 title: 'Quiet hours',
                 live: true,
                 note:
-                    'Alerts wait until quiet hours end. Task reminders and summaries still come at the time you chose.',
+                    'Alerts and the morning brief wait until quiet hours end. Task reminders and other summaries '
+                    'still come at the time you chose.',
                 children: [
                   SwitchListTile(
                     key: const ValueKey('auto.quiet'),
@@ -505,9 +561,8 @@ class _BackupPageState extends State<BackupPage> {
         return await decryptBackupJson(raw, pw);
       } on BackupWrongPasswordException {
         if (!mounted) return null;
-        ScaffoldMessenger.of(context).showOnly(
-          const SnackBar(persist: false, content: Text('Wrong backup password. Try again.')),
-        );
+        ScaffoldMessenger.of(context)
+            .showOnly(const SnackBar(persist: false, content: Text('Wrong backup password. Try again.')));
       }
     }
     return null;

@@ -25,6 +25,14 @@ Builds are numbered by the CI run. Notable changes, newest first.
   ahead of time. They now count only what has happened so far, and planned money out shows apart ("€900 planned").
   The monthly report's "so far" figures and the category breakdown follow the same rule.
 
+### A morning brief
+- **One quiet notification each morning**, at a time you pick (Settings → Notifications → Morning brief, off until
+  you turn it on). One line: the weather, your first event, the tasks due today and what is left to spend until
+  payday, for example "12°, rain from 14:00 · Lecture at 09:00 · 3 tasks due · €42 left to spend".
+- Each piece has its own switch. Money stays out while amounts are hidden, and weather stays out when there is no
+  recent forecast, instead of showing an old one.
+- It waits until quiet hours end, and tapping it opens Home. While it is on, the longer morning briefing is off.
+
 ### Share to Ember
 - **Share a link or text from any app into Ember** (Android): pick Ember in the share menu and keep it as a
   note or a task, or ask Ember about it. A shared web page uses its title, with the address kept underneath.

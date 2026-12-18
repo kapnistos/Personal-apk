@@ -1,8 +1,11 @@
 import '../apps/calendar/calendar_model.dart' show expand;
 import '../apps/wallet/accounts_page.dart' show AccountState;
 import '../apps/wallet/wallet_model.dart';
+import '../apps/weather/weather_service.dart' show Forecast, WeatherService;
 import 'db/database.dart';
+import 'finance/planner.dart' show buildPaydayPlan, planKeepAsideKey;
 import 'format.dart';
+import 'morning_brief.dart';
 import 'settings.dart';
 
 /// A notification an automation wants to show at a set time.
@@ -78,16 +81,22 @@ DateTime afterQuietHours(DateTime at, ((int, int), (int, int))? quiet) {
 }
 
 /// The automation settings as one string, to tell when any of them changed.
-String automationSignature(AppSettings s) => const [
-  'briefing',
-  'evening',
-  'bills',
-  'lowBalance',
-  'weekly',
-  'overdue',
-  'habits',
-  'quiet',
-].map((k) => s.raw('auto.$k')).join('|');
+String automationSignature(AppSettings s) => [
+  ...[
+    'briefing',
+    'evening',
+    'bills',
+    'lowBalance',
+    'weekly',
+    'overdue',
+    'habits',
+    'quiet',
+    'brief',
+    for (final k in briefPieces) 'brief.$k',
+  ].map((k) => s.raw('auto.$k')),
+  // The morning brief leaves money out while amounts are hidden.
+  s.raw(hideAmountsKey),
+].join('|');
 
 String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
@@ -98,10 +107,19 @@ String _euro(int cents) {
 
 /// Every automation notification for the next week, worked out from what is in
 /// the database right now. Reminders reschedules them whenever data changes.
-Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async {
+///
+/// [forecast] gives the morning brief a forecast already loaded for a place, without going online; by default
+/// the one Weather and Home loaded last.
+Future<List<PlannedNote>> planAutomations(
+  AppDatabase db, {
+  DateTime? now,
+  Forecast? Function(double lat, double lon)? forecast,
+}) async {
   final n = now ?? DateTime.now();
   final today = dateOnly(n);
-  final s = AutomationSettings(await db.readSettings());
+  final raw = await db.readSettings();
+  final s = AutomationSettings(raw);
+  final brief = BriefSettings(raw);
   final out = <PlannedNote>[];
 
   final subs = (await db.watchSubscriptions().first).where((x) => x.active).toList();
@@ -116,8 +134,57 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
 
   bool habitDue(Habit h, DateTime d) => h.days.length == 7 && h.days[d.weekday - 1] == '1';
 
+  // The morning brief: one short line at the chosen time, after quiet hours. It takes the place of the briefing.
+  final bt = brief.time;
+  if (bt != null) {
+    final times = briefTimes(n, bt, s.quiet);
+    final cities = brief.weather ? await db.watchCities().first : const <City>[];
+    final cityId = int.tryParse(raw['weather.city'] ?? '');
+    final city = cities.where((c) => c.id == cityId).firstOrNull ?? cities.firstOrNull;
+    final f = city == null ? null : (forecast ?? WeatherService.instance.lastKnown)(city.latitude, city.longitude);
+    final unit = TempUnit.values.asNameMap()[raw['tempUnit']] ?? TempUnit.celsius;
+    final hidden = raw[hideAmountsKey] == 'on';
+    // Left to spend changes with every payment, so only the next brief, within a day, says it.
+    int? safe;
+    if (brief.money && !hidden && times.isNotEmpty && times.first.difference(n) <= const Duration(hours: 24)) {
+      final accounts = await db.watchAccounts().first;
+      if (accounts.any((a) => a.balanceAt != null && a.kind != 'broker')) {
+        safe = buildPaydayPlan(
+          accounts: accounts,
+          entries: await db.entriesFrom(DateTime(n.year - 1, n.month, n.day)),
+          subs: await db.watchSubscriptions().first,
+          now: n,
+          keepAsideCents: int.tryParse(raw[planKeepAsideKey] ?? '') ?? 0,
+        ).safeCents;
+      }
+    }
+    for (final (i, at) in times.indexed) {
+      final day = dateOnly(at);
+      final o = brief.event ? briefEvent(occ, at) : null;
+      final open = todos.where((t) => !t.done && t.due != null);
+      out.add(
+        PlannedNote(
+          briefIdBase + i,
+          at,
+          briefTitle(at),
+          briefText(
+            at: at,
+            weather: brief.weather ? briefWeather(f, at, unit) : null,
+            event: o == null ? null : (title: o.event.title, start: o.start, allDay: o.allDay),
+            dueToday: brief.tasks ? open.where((t) => dateOnly(t.due!) == day).length : 0,
+            overdue: brief.tasks ? open.where((t) => dateOnly(t.due!).isBefore(day)).length : 0,
+            safeCents: i == 0 ? safe : null,
+            currency: raw['currency'] ?? 'EUR',
+            hideAmounts: hidden,
+          ),
+          'today',
+        ),
+      );
+    }
+  }
+
   // Morning briefing: what the day holds, at the chosen time, for the next 7 days.
-  final b = s.briefing;
+  final b = bt == null ? s.briefing : null;
   if (b != null) {
     for (var i = 0; i < 7; i++) {
       final day = addDays(today, i);

@@ -91,8 +91,12 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       Reminders.instance.resync(db);
       unawaited(PhoneCalendars.instance?.sync());
     },
-    // Writes the usage counts and error log before the phone may close the app.
-    onPause: () => Diagnostics.instance.flush(),
+    // Writes the usage counts and error log before the phone may close the app, and rebuilds the schedule
+    // so the morning brief carries the latest weather and money figures.
+    onPause: () {
+      Diagnostics.instance.flush();
+      Reminders.instance.resync(db);
+    },
   );
   await db.bookDueSubscriptions();
   // Banks and the broker, on the device that holds their keys.
