@@ -1,10 +1,12 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/ai/ai_service.dart';
+import 'package:hub/apps/ai/voice_service.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/main.dart';
@@ -144,5 +146,49 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
     await tester.runAsync(db.close);
+  });
+
+  testWidgets('recording a voice message redraws only the message bar, not the messages above it', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    VoiceService.debugOverrideAndroid = true;
+    addTearDown(() => VoiceService.debugOverrideAndroid = null);
+    const channel = MethodChannel('app.hub.personal/voice');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => true);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    AiSetup.store = MemoryAiKeyStore()..values['ai-key-openrouter'] = 'k';
+    AiSetup.newClient = () => MockClient((r) async => json(openAiOk('**Three** things today.')));
+    await pumpSeeded(
+      tester,
+      (s) {
+        apiSetup(s);
+        s.setRaw(voiceModeKey, 'device');
+      },
+      (db, settings) async {
+        await openChat(tester);
+        await tester.enterText(find.byType(TextField).last, 'what is on today');
+        await tester.tap(find.byTooltip('Send').last);
+        await settle(tester);
+        final answer = find.byType(SelectableText).last;
+        final before = tester.widget(answer);
+
+        final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('voice-mic-hold')).last));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('0:00'), findsOneWidget);
+        final recording = tester.widget(answer);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('0:03'), findsOneWidget, reason: 'the clock still runs');
+        expect(identical(tester.widget(answer), recording), isTrue, reason: 'the answer was not built again');
+        expect(before, isNotNull);
+
+        await gesture.moveBy(const Offset(-120, 0)); // slide to cancel
+        await tester.pump(const Duration(milliseconds: 200));
+        await gesture.up();
+        await tester.pump(const Duration(milliseconds: 200));
+      },
+    );
   });
 }
