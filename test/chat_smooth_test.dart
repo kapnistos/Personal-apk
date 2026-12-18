@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/ai/ai_service.dart';
+import 'package:hub/apps/ai/chat_memory.dart';
 import 'package:hub/apps/ai/voice_service.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
@@ -101,6 +102,11 @@ void main() {
       await tester.tap(find.byTooltip('Send').last);
       await settle(tester);
       expect(find.text("No connection. I'll send it as soon as you're back online."), findsOneWidget);
+      // Only this page waits: what is saved (and shown after a restart) makes no promise.
+      final memory = ChatMemory(settings);
+      final saved = memory.current(false) ?? memory.current(true);
+      expect(saved, isNotNull);
+      expect(saved!.turns.last.text, AiClient.noConnection);
 
       // Still offline at the first check: it keeps waiting, quietly.
       await tester.pump(const Duration(seconds: 5));
@@ -282,5 +288,18 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       },
     );
+  });
+
+  test('the online check looks up the server the model is really on', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final settings = AppSettings(db);
+    await settings.load();
+    await settings.setRaw(AiSettings.model, 'openrouter');
+    expect(AiSetup(settings).endpointHost, 'openrouter.ai');
+    final llama = aiModels.firstWhere((m) => m.provider == AiProvider.llama).id;
+    await settings.setRaw(AiSettings.model, llama);
+    await settings.setRaw(AiSettings.llamaUrl, 'http://my-box.local:8080/v1');
+    expect(AiSetup(settings).endpointHost, 'my-box.local');
   });
 }
