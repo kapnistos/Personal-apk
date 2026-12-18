@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 
@@ -698,6 +699,19 @@ class AiClient {
   /// Waits before trying again after a 429 or a server error. Emptied in tests.
   static List<Duration> retryDelays = const [Duration(seconds: 1), Duration(seconds: 3)];
 
+  /// What a request says when the phone could not reach the model at all.
+  static const noConnection = 'No connection. Check your internet and try again.';
+
+  /// Whether [host] can be looked up, as a quiet check that the phone is online again. Swapped in tests.
+  static Future<bool> Function(String host) canReach = (host) async {
+    try {
+      final found = await InternetAddress.lookup(host).timeout(const Duration(seconds: 4));
+      return found.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  };
+
   /// Tells OpenRouter which app is calling, as they ask.
   static const openRouterHeaders = {'HTTP-Referer': 'https://github.com/hub-app', 'X-Title': 'Ember'};
   static const openRouterBase = 'https://openrouter.ai/api/v1';
@@ -725,8 +739,13 @@ class AiClient {
       } on TimeoutException {
         throw AiException('${provider.label} took too long to answer. Try again.');
       } catch (e) {
-        // ClientException, SocketException and friends.
-        throw const AiException('No connection. Check your internet and try again.');
+        // ClientException, SocketException and friends. Phones often drop the first request after waking up
+        // or switching between Wi-Fi and mobile data, so try once more before calling it no connection.
+        if (attempt == 0 && retryDelays.isNotEmpty) {
+          await Future<void>.delayed(retryDelays.first);
+          continue;
+        }
+        throw const AiException(noConnection);
       }
       if (_retryable(res.statusCode) && attempt < retryDelays.length) {
         await Future<void>.delayed(retryDelays[attempt]);

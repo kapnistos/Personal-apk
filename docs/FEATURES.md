@@ -222,7 +222,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - **OpenRouter: one key, any model.** Pick from OpenRouter's live model list with context size and price per million
   tokens, searchable, with a few suggestions (Claude Haiku, a small GPT, DeepSeek, Llama, Claude Sonnet) on top.
   Chat, the Ember agent and the shopping price check all work through it.
-- Rate limits and server errors are retried once or twice, then shown in plain words (wrong key, no credit, model not
+- Dropped connections are retried once; rate limits and server errors once or twice, then shown in plain words (wrong key, no credit, model not
   available, no connection, too slow).
 - **Claude Code (your plan)** answers with your own Claude plan through Claude Code (`claude -p`) on your computer, or on
   the laptop running Ember in Server mode when you are on your phone, with Haiku, Sonnet or Opus. You sign in by running
@@ -239,6 +239,12 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   your own task, event, note or app open it; a task's circle ticks it off. A choice or form is sent as your next message.
 - **Ask AI from any app**: Explain my month (Wallet menu), Plan my week (Calendar), Prioritise (To-do), Summarise
   (Notes).
+- **Voice messages**: hold the mic to talk, slide up to lock hands-free, slide left to cancel, let go to send. Free
+  on-device voice typing (Android) keeps listening for as long as you hold, through pauses, and the dot grows with
+  your voice. Gemini Voice (OpenRouter or Google key) records audio and transcribes it, also on Windows.
+- **Like a messaging app**: a question that fails for want of a connection is sent by itself once the phone is back
+  online (checked for a few minutes and on return to the app), Try again under a failed answer, a jump-to-latest arrow after scrolling up, and the
+  half-typed message kept as a draft when the app closes.
 - **History**: every conversation is kept per mode. Reopen, search, rename or delete them; the empty chat lists the
   latest three.
 - **Usage**: tokens per message and per conversation, totals for today, this month and all time per model, and cost
@@ -325,6 +331,19 @@ read in lib/apps/airpods/aap.dart.
 
 - Opens a new chat in the Claude app (or claude.ai) with your prompt filled in and copied.
 - Used by News, Shopping and anywhere a "Claude" button appears. Ember does not use the paid Claude API.
+
+## Home screen widget (Android)
+
+- **Ember · Today** (long-press the home screen → Widgets → Ember): the next event today, money for the month
+  (spent, or left to spend with a target) and tasks due today. Ember refreshes it when your data changes, when you
+  leave or come back to the app and every half hour; Android redraws it every 30 minutes and skips events that have
+  started. Respects hidden amounts; with the app lock on it only says to open Ember.
+
+## Share to Ember (Android)
+
+- In any app's share menu, pick **Ember**: the shared text or link opens in a small sheet to keep as a **Note** or a
+  **Task**, or to **Ask Ember** about. A browser share uses the page title; the full text and address go
+  underneath. The app lock still comes first.
 
 ## Search
 

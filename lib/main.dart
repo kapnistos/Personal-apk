@@ -36,8 +36,10 @@ import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
+import 'shell/share_in.dart';
 import 'shell/shell.dart';
 import 'shell/week_review_page.dart';
+import 'shell/today_widget.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -116,9 +118,10 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // verified with a dry-run restore and optionally uploaded to Google Drive.
   if (settings.raw('auto.backup') != 'off') {
     unawaited(
-      autoBackup(db, settings: settings)
-          .then((_) => DriveBackupService.instance.syncDailyIfNeeded(db, settings))
-          .catchError((_) => null),
+      autoBackup(
+        db,
+        settings: settings,
+      ).then((_) => DriveBackupService.instance.syncDailyIfNeeded(db, settings)).catchError((_) => null),
     );
   } else {
     unawaited(DriveBackupService.instance.syncDailyIfNeeded(db, settings).catchError((_) => null));
@@ -133,6 +136,11 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   MadeBuilds.instance.onDone = announceMadeBuild;
   MadeBackground.follow(MadeBuilds.instance);
   unawaited(MadeBuilds.instance.resume(db, settings));
+  // Text or a link shared from another app ("Share" → Ember): offer to keep it as a note or task.
+  ShareIn.start((shared) {
+    final ctx = navigatorKey.currentState?.overlay?.context;
+    if (ctx != null && ctx.mounted) unawaited(showSharedSheet(ctx, shared));
+  });
   Reminders.instance.onOpen = (payload) {
     final nav = navigatorKey.currentState;
     if (nav == null) return;
@@ -168,6 +176,14 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     debounce = Timer(const Duration(seconds: 2), () => Reminders.instance.resync(db));
   }
 
+  // The "Today" widget on the Android home screen follows the same changes, and the lock and hidden amounts.
+  bool locked() => AppLock.instance.enabled;
+  void widgetLater() => TodayWidget.refreshSoon(db, settings, locked: locked);
+  unawaited(TodayWidget.refresh(db, settings, locked: locked));
+  Timer.periodic(const Duration(minutes: 30), (_) => TodayWidget.refresh(db, settings, locked: locked));
+  AppLifecycleListener(onPause: widgetLater, onResume: widgetLater);
+  settings.addListener(widgetLater);
+
   db
       .tableUpdates(
         TableUpdateQuery.onAllTables([
@@ -181,7 +197,10 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
           db.habitChecks,
         ]),
       )
-      .listen((_) => later());
+      .listen((_) {
+        later();
+        widgetLater();
+      });
   var autoKeys = automationSignature(settings);
   settings.addListener(() {
     final next = automationSignature(settings);
