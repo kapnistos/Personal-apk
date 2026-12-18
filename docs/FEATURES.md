@@ -333,6 +333,12 @@ read in lib/apps/airpods/aap.dart.
 - Opens a new chat in the Claude app (or claude.ai) with your prompt filled in and copied.
 - Used by News, Shopping and anywhere a "Claude" button appears. Ember does not use the paid Claude API.
 
+## Share to Ember (Android)
+
+- In any app's share menu, pick **Ember**: the shared text or link opens in a small sheet to keep as a **Note** or a
+  **Task**, or to **Ask Ember** about. A browser share uses the page title; the full text and address go
+  underneath. The app lock still comes first.
+
 ## Search
 
 <img src="../screenshots/out/phone-light-search.png" width="240" align="right" alt="Search with filters and Go to">

@@ -11,6 +11,10 @@ Builds are numbered by the CI run. Notable changes, newest first.
   when the phone closes the app, and offered back next time. The event editor and space sheets already did this.
 - Update Ember on your phone and your computer together: this version's notes can't be opened by an older one.
 
+### Share to Ember
+- **Share a link or text from any app into Ember** (Android): pick Ember in the share menu and keep it as a
+  note or a task, or ask Ember about it. A shared web page uses its title, with the address kept underneath.
+
 ### Smoother chat
 - Recording a voice message no longer redraws the whole conversation every second: only the message bar
   changes, so long chats stay smooth while you talk.
