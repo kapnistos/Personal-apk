@@ -57,6 +57,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
   Reconnect. You get one notification a week before and one the day before, never more, and not during quiet hours.
 - On the phone it says "Reconnect on your computer", since the bank key lives there.
 
+### Polish
+- **Widget rows open their page**: tap the event for Calendar, the money for Wallet, the tasks for your to-do list.
+- A message waiting for a connection gives up after a few minutes even when the network half works (a hotel or
+  campus Wi-Fi that needs a login), instead of trying again and again.
+- **Largest text size**: every main screen now fits a small phone at Android's largest text setting. The weather
+  temperature, the chat's top row and Home's Spacing switch were cut off before.
+- **Charts for screen readers**: charts in chat answers, the rain chart and the six-month In/Out chart say what
+  they show.
+
 ### Ember on your home screen
 - **A "Today" widget for Android**: your next event, money left to spend this month and tasks due today, in
   Ember's calm colours, light or dark. It updates when your data changes, skips events that have started, and
