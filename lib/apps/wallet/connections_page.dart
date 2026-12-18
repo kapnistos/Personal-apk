@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/db/database.dart';
+import '../../core/finance/bank_consent.dart';
 import '../../core/finance/bank_link.dart';
 import '../../core/finance/bank_provider.dart';
 import '../../core/finance/enable_banking.dart';
@@ -237,23 +238,37 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
     if (ok == true && mounted) await BankLinker(context.db, secrets: _secrets).disconnect(b);
   }
 
-  String _status(FinConnection? c, {required bool? keyHere, required String kind}) {
-    if (c == null) return keyHere == true ? 'Key saved, not synced yet' : 'Not connected';
-    final parts = <String>[];
-    if (c.status == 'expired') {
-      parts.add('Consent ended, reconnect needed');
-    } else if (c.status == 'error' && c.lastError.isNotEmpty) {
+  String _status(FinConnection? c, {required bool? keyHere, required String kind}) =>
+      connectionStatusText(c, keyHere: keyHere, now: DateTime.now());
+}
+
+/// The line under a bank or broker on Connections: how the last sync went and how long the bank
+/// consent has left. Within [consentWarnDays] it leads with "ABN AMRO access ends in 5 days"; where the
+/// bank key is not on this device it says to reconnect on the computer.
+@visibleForTesting
+String connectionStatusText(FinConnection? c, {required bool? keyHere, required DateTime now}) {
+  if (c == null) return keyHere == true ? 'Key saved, not synced yet' : 'Not connected';
+  final parts = <String>[];
+  final level = consentLevel(c, now);
+  final days = consentDaysLeft(c, now);
+  if (level == ConsentLevel.ended) {
+    parts.add('Consent ended, reconnect needed');
+  } else if (level == ConsentLevel.warn) {
+    parts.add(bankAccessEndsText(c.institution, days));
+  }
+  if (level != ConsentLevel.ended) {
+    if (c.status == 'error' && c.lastError.isNotEmpty) {
       parts.add(c.lastError);
     } else if (c.lastSyncAt != null) {
-      parts.add('Synced ${relativeTime(c.lastSyncAt!)}');
+      parts.add('Synced ${relativeTime(c.lastSyncAt!, now: now)}');
     }
-    if (c.validUntil != null && c.status != 'expired') {
-      final d = consentDaysLeft(c, DateTime.now());
-      parts.add(d <= 0 ? 'consent ends today' : 'consent ends in $d ${d == 1 ? 'day' : 'days'}');
-    }
-    if (keyHere == false) parts.add('fetched by another device');
-    return parts.isEmpty ? 'Connected' : parts.join(' · ');
   }
+  if (level == ConsentLevel.info) parts.add(accessEndsText(days));
+  if (keyHere == false) {
+    final needs = level == ConsentLevel.warn || level == ConsentLevel.ended;
+    parts.add(needs ? reconnectHint(keyHere: false) : 'fetched by another device');
+  }
+  return parts.isEmpty ? 'Connected' : parts.join(' · ');
 }
 
 class _LinkTile extends StatelessWidget {
@@ -927,10 +942,7 @@ class ConnectionBanner extends StatelessWidget {
         final text = switch (c.status) {
           'expired' => '${c.institution}: consent ended. Reconnect to keep it up to date.',
           'error' => '${c.institution}: last sync failed. ${c.lastError}',
-          _ => () {
-            final d = consentDaysLeft(c, now);
-            return '${c.institution}: reconnect needed ${d <= 0 ? 'today' : 'within $d ${d == 1 ? 'day' : 'days'}'}.';
-          }(),
+          _ => '${bankAccessEndsText(c.institution, consentDaysLeft(c, now))} · Reconnect',
         };
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),

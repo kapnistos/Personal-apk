@@ -1,11 +1,11 @@
 import 'package:drift/drift.dart' show OrderingTerm, StringExpressionOperators;
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../shell/shell.dart' show aboveBar;
 import '../../core/db/database.dart';
 import '../../core/finance/balances.dart';
-import '../../core/finance/finance_sync.dart' show consentDaysLeft;
+import '../../core/finance/bank_consent.dart';
+import '../../core/finance/secrets.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -122,8 +122,11 @@ String accountSource(Account a, FinConnection? c) => switch (a.provider) {
 
 /// One account: balance, how it moved, this month and every transaction on it.
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key, required this.accountId});
+  const AccountPage({super.key, required this.accountId, this.secrets});
   final int accountId;
+
+  /// For tests.
+  final FinanceSecrets? secrets;
 
   @override
   State<AccountPage> createState() => _AccountPageState();
@@ -132,6 +135,17 @@ class AccountPage extends StatefulWidget {
 class _AccountPageState extends State<AccountPage> {
   Stream<AccountView?>? _stream;
   final _search = TextEditingController();
+
+  /// Whether the bank key is on this device, so Reconnect works here (only on the computer).
+  bool _bankKeyHere = false;
+
+  @override
+  void initState() {
+    super.initState();
+    (widget.secrets ?? FinanceSecrets()).enableBanking().then((k) {
+      if (mounted && k != null) setState(() => _bankKeyHere = true);
+    }, onError: (_) {});
+  }
 
   @override
   void didChangeDependencies() {
@@ -204,7 +218,7 @@ class _AccountPageState extends State<AccountPage> {
                 ),
           body: CustomScrollView(
             slivers: [
-              block(_Header(view: v, currency: currency), bottom: 20),
+              block(_Header(view: v, currency: currency, bankKeyHere: _bankKeyHere), bottom: 20),
               block(_HistoryCard(view: v, currency: currency), bottom: 20),
               block(_ThisMonth(state: v.state, currency: currency), bottom: 20),
               if (!isInvestmentAccount(a) || v.state.recurring.isNotEmpty)
@@ -231,9 +245,10 @@ class _AccountPageState extends State<AccountPage> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.view, required this.currency});
+  const _Header({required this.view, required this.currency, this.bankKeyHere = false});
   final AccountView view;
   final String currency;
+  final bool bankKeyHere;
 
   @override
   Widget build(BuildContext context) {
@@ -249,17 +264,20 @@ class _Header extends StatelessWidget {
     var warn = false;
     if (c != null) {
       final days = consentDaysLeft(c, view.now);
-      if (c.status == 'expired' || (c.validUntil != null && days < 0)) {
-        consent = 'Consent ended. Reconnect to keep it up to date.';
+      final level = consentLevel(c, view.now);
+      if (level == ConsentLevel.ended) {
+        consent = bankKeyHere
+            ? 'Consent ended. Reconnect to keep it up to date.'
+            : 'Consent ended. Reconnect on your computer to keep it up to date.';
         warn = true;
       } else if (c.status == 'error') {
         consent = c.lastError.isEmpty ? 'The last sync failed.' : 'The last sync failed: ${c.lastError}';
         warn = true;
-      } else if (c.validUntil != null && days <= 14) {
-        consent = 'Reconnect ${days <= 0 ? 'today' : 'within $days ${days == 1 ? 'day' : 'days'}'} to keep syncing.';
+      } else if (level == ConsentLevel.warn) {
+        consent = '${bankAccessEndsText(c.institution, days)} · ${reconnectHint(keyHere: bankKeyHere)}';
         warn = true;
-      } else if (c.validUntil != null) {
-        consent = 'Consent valid until ${DateFormat('d MMM y').format(c.validUntil!)}.';
+      } else if (level == ConsentLevel.info) {
+        consent = accessEndsText(days);
       }
     }
     final balanceText = money(s.balance, currency);
@@ -338,7 +356,7 @@ class _Header extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(consent, style: TextStyle(fontSize: 14, color: p.ink)),
+                      child: Text(consent, style: TextStyle(fontSize: 14, color: warn ? p.ink : p.muted)),
                     ),
                     Icon(Icons.chevron_right_rounded, color: p.muted),
                   ],

@@ -51,6 +51,12 @@ Builds are numbered by the CI run. Notable changes, newest first.
   small box where "dentist friday 10:00" becomes a task with its day and reminder.
 - Both work whether Ember was closed or open, and with the app lock on they wait until you unlock.
 
+### Bank access, before it runs out
+- **Ember tells you before a bank stops syncing.** Bank access lasts about six months. Connections and the bank's
+  page now say how long is left ("Access ends in 12 days"), and a week before the end it turns into a warning with
+  Reconnect. You get one notification a week before and one the day before, never more, and not during quiet hours.
+- On the phone it says "Reconnect on your computer", since the bank key lives there.
+
 ### Share to Ember
 - **Share a link or text from any app into Ember** (Android): pick Ember in the share menu and keep it as a
   note or a task, or ask Ember about it. A shared web page uses its title, with the address kept underneath.
