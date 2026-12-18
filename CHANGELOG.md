@@ -7,6 +7,7 @@ Builds are numbered by the CI run. Notable changes, newest first.
 ### Share to Ember
 - **Share a link or text from any app into Ember** (Android): pick Ember in the share menu and keep it as a
   note or a task, or ask Ember about it. A shared web page uses its title, with the address kept underneath.
+
 ### Smoother chat
 - Recording a voice message no longer redraws the whole conversation every second: only the message bar
   changes, so long chats stay smooth while you talk.
