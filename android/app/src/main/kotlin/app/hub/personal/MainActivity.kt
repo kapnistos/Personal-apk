@@ -12,6 +12,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var voice: VoicePlugin? = null
     private var share: ShareInPlugin? = null
     private var quick: QuickPlugin? = null
+    private var widget: WidgetPlugin? = null
 
     /// True when Android re-creates the activity (rotation, coming back after being closed in the background):
     /// its starting intent was handled already, so shared text is not offered twice.
@@ -35,6 +36,7 @@ class MainActivity : FlutterFragmentActivity() {
         calendars = PhoneCalendarPlugin(this, flutterEngine)
         voice = VoicePlugin(this, flutterEngine)
         MadeBuildService.connect(this, flutterEngine)
+        widget = WidgetPlugin(this, flutterEngine)
         share = ShareInPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
         // A long-press shortcut or the Quick Settings tile that started Ember ("New task", "New note", ...).
         quick = QuickPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
@@ -52,6 +54,8 @@ class MainActivity : FlutterFragmentActivity() {
         share = null
         quick?.dispose()
         quick = null
+        widget?.dispose()
+        widget = null
         // The build runs in this engine, which goes with the activity.
         if (isFinishing) MadeBuildService.show(this, null)
         super.onDestroy()
