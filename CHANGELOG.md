@@ -11,6 +11,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
   when the phone closes the app, and offered back next time. The event editor and space sheets already did this.
 - Update Ember on your phone and your computer together: this version's notes can't be opened by an older one.
 
+### Messages that wait for a connection
+- When a message can't go because the phone is offline (a train, a lift, switching to 5G), Ember says it will
+  send it when you're back online, and does: it checks again after a few seconds, then less often, and when you
+  return to the app. After a few minutes it stops and leaves Try again.
+
 ### Easier with a screen reader
 - Every icon button now says what it does (Close, Add, Previous month, Remove…), read out by TalkBack and shown on
   a long press. Colour choices and a habit's tick say whether they are picked.
