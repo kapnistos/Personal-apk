@@ -980,10 +980,13 @@ Future<void> showMuseSpendingSheet(
                 child: Material(
                   color: p.raised,
                   shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => Navigator.of(ctx).pop(),
-                    child: SizedBox(width: 34, height: 34, child: Icon(Icons.close_rounded, size: 18, color: p.ink)),
+                  child: Tooltip(
+                    message: 'Close',
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => Navigator.of(ctx).pop(),
+                      child: SizedBox(width: 34, height: 34, child: Icon(Icons.close_rounded, size: 18, color: p.ink)),
+                    ),
                   ),
                 ),
               ),

@@ -80,9 +80,14 @@ Future<DateTime?> pickMonth(BuildContext context, DateTime initial, {DateTime? l
           contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           title: Row(
             children: [
-              IconButton(onPressed: () => setState(() => year--), icon: const Icon(Icons.chevron_left_rounded)),
+              IconButton(
+                tooltip: 'Previous year',
+                onPressed: () => setState(() => year--),
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
               Expanded(child: Text('$year', textAlign: TextAlign.center)),
               IconButton(
+                tooltip: 'Next year',
                 onPressed: latest != null && year >= latest.year ? null : () => setState(() => year++),
                 icon: const Icon(Icons.chevron_right_rounded),
               ),

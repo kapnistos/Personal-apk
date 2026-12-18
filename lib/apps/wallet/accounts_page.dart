@@ -377,12 +377,17 @@ Future<void> editAccount(BuildContext context, {Account? account}) async {
               runSpacing: 8,
               children: [
                 for (final c in accountColors)
-                  GestureDetector(
-                    onTap: () => setState(() => color = c),
-                    child: CircleAvatar(
-                      radius: 15,
-                      backgroundColor: Color(c),
-                      child: color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                  Semantics(
+                    button: true,
+                    selected: color == c,
+                    label: 'Colour ${accountColors.indexOf(c) + 1}',
+                    child: GestureDetector(
+                      onTap: () => setState(() => color = c),
+                      child: CircleAvatar(
+                        radius: 15,
+                        backgroundColor: Color(c),
+                        child: color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                      ),
                     ),
                   ),
               ],
