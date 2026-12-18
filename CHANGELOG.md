@@ -9,6 +9,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
   space item or a shopping item. The title is filled in from the page or the text, and the link is kept.
 - It works whether Ember was closed or open, and with the app lock on it waits until you unlock.
 
+### Smoother chat
+- Recording a voice message no longer redraws the whole conversation every second: only the message bar
+  changes, so long chats stay smooth while you talk.
+- Formatted answers are laid out once and kept, so scrolling through a long conversation does less work.
+
 ### A chat that feels like a messaging app
 - **Try again** under a failed answer (such as "No connection") sends the same question once more, without
   typing it again.
