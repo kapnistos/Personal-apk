@@ -42,20 +42,19 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Next: reliability (do these first)
 
-3. **Saving drafts in other editors (S).** The task editor now saves when the app goes to the background. The
-   event editor and the space sheets still lose what you typed if you close them or the phone closes the app.
-   Decide whether closing an unsaved new event should keep it, then use the same save-on-pause.
-4. **One error style for network screens (M).** Weather, News, Shopping prices, calendar feeds and the AI each
-   word and show errors in their own way. Use one small "couldn't load, try again" banner that keeps the last
-   good data on screen and shows how old it is.
+3. **Saving drafts in other editors (S).** Done: the event editor and space sheets keep a draft (`draft.event`,
+   `draft.spaceItem`), and the chat keeps its unsent text (`draft.chat`).
+4. **One error style for network screens (M).** Done: `lib/core/load_banner.dart` words every load error the same
+   way and keeps the last good data with its age.
 
 ## Then: everyday comfort
 
-6. **Pull to refresh everywhere it makes sense (S).** Calendar is done; Shopping (prices) and Spaces should
-   refresh on pull too.
-9. **Notes: checklist reordering and archive (M).** Drag checklist lines, and archive a note instead of
-   deleting it.
-10. ~~**Search: jump to a result's place (S).**~~ Done in December 2026.
+6. **Pull to refresh everywhere it makes sense (S).** Done: Calendar, Shopping, Spaces, News, Weather, Mail and
+   Investing refresh on pull.
+9. **Notes: checklist reordering and archive (M).** Reordering is done (the checklist view ticks and drags). Still
+   open: archive instead of delete, which needs a new column (schema change: back up and update both devices).
+10. **Search: jump to a result's place (S).** Done for events (the calendar opens on the day) and space items
+    (the space opens on the item).
 
 ## Later: bigger pieces
 
@@ -64,7 +63,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 12. **Share sheet (M).** Done for text and links into a note, a task or the chat (Android). Still open: a space
     item, shared images and files, and iPhone.
 13. **Accessibility pass (M).** Icon buttons, colour choices and habit ticks are labelled (a test keeps every
-    IconButton labelled). Still open: charts, and checks at the largest text size on the smallest phone.
+    IconButton labelled), main charts are described, and every main screen fits the smallest phone at 2x text
+    (tested). Still open: descriptions for the remaining wallet charts (insights, pace, planner, performance).
 14. **Faster start on older phones (M).** Measure the time to the first frame and move more of the startup work
     after it.
 

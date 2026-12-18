@@ -20,6 +20,25 @@ class TodayWidgetProvider : AppWidgetProvider() {
     companion object {
         const val PREFS = "ember_widget"
         const val KEY_TODAY = "today"
+        const val ACTION_OPEN = "app.hub.personal.OPEN_FROM_WIDGET"
+        const val EXTRA_PAGE = "app.hub.personal.page"
+
+        /// Opens Ember on [page] ("event", "wallet" or "todo", as a notification would), or on Home when null.
+        private fun openIntent(context: Context, page: String?, code: Int): PendingIntent {
+            val open = Intent(context, MainActivity::class.java).apply {
+                if (page != null) {
+                    action = ACTION_OPEN
+                    putExtra(EXTRA_PAGE, page)
+                }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            return PendingIntent.getActivity(
+                context,
+                code,
+                open,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
 
         fun updateAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
@@ -66,16 +85,10 @@ class TodayWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.tasks_title, tasks.first)
             views.setTextViewText(R.id.tasks_sub, tasks.second)
 
-            val open = Intent(context, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            val tap = PendingIntent.getActivity(
-                context,
-                0,
-                open,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            views.setOnClickPendingIntent(R.id.widget_root, tap)
+            views.setOnClickPendingIntent(R.id.widget_root, openIntent(context, null, 0))
+            views.setOnClickPendingIntent(R.id.row_event, openIntent(context, "event", 1))
+            views.setOnClickPendingIntent(R.id.row_money, openIntent(context, "wallet", 2))
+            views.setOnClickPendingIntent(R.id.row_tasks, openIntent(context, "todo", 3))
             for (id in ids) mgr.updateAppWidget(id, views)
         }
 

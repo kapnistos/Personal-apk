@@ -1,12 +1,13 @@
 # Open work
 
-State on 2026-12-13. `main` was last changed by Georgios on 2026-12-11 (encrypted and Google Drive backups,
-voice messages). No PRs were open. Check `git log` and the latest release before starting.
+State on 2026-12-18. `main` was last changed by Claude (PRs 54-60, see HISTORY), all merged with his OK. Check
+`git log` and the latest release before starting.
 
 ## Verify first
 
-- The last release on `main` (2026-12-11) has not been checked by Claude since the handoff. Run analyze and the
-  full test suite once, and look at the `latest` release workflow run.
+- The December 17-18 changes were tested with widget tests and CI builds only, not on his phone: voice rounds,
+  Share to Ember (pick Ember in another app's share menu) and the Today widget (and tapping its rows) are the
+  ones to try on a real device first.
 - Before installing any build on his phone/PC: back up, check the schema version (14 on 2026-12-10), update both
   devices together.
 
@@ -19,7 +20,7 @@ voice messages). No PRs were open. Check `git log` and the latest release before
 - **Laptop Mastra agent** (`server/agent`) needs updating on the PC for the timer/alarm/reminder actions.
 - **AirPods**: Android only. Not done: hearing aid, transparency customisation, head gestures, spatial audio,
   heart rate, volume ducking, Windows battery over BLE.
-- **Wallet**: the In/Out card counts future-dated entries. Agent Undo only lasts the session.
+- **Wallet**: agent Undo only lasts the session. (The In/Out card already leaves out future-dated entries.)
 - **Finance defaults** used where he did not answer: full transaction sync to the phone, manual balances for
   non-PSD2 accounts, bank data from link date, budget alerts at 80/100 %, 6-hourly laptop sync.
 
@@ -40,8 +41,10 @@ Port pieces into a new branch only if they add something `main` lacks; don't mer
 
 ## Product roadmap
 
-See [docs/ROADMAP.md](../ROADMAP.md): drafts in all editors, one error banner style, pull to refresh, notes
-archive, Android home screen widgets, share sheet, accessibility pass, faster start-up.
+See [docs/ROADMAP.md](../ROADMAP.md). Several of its items turned out to be done already when checked (drafts in
+the event and space editors, one error banner, pull to refresh, search opening an event's day): check the code
+before starting one. Open: notes checklist reordering and archive, more widgets, sharing images and files, chart
+labels for screen readers, faster start-up.
 
 ## Decisions not to revisit unless he asks
 

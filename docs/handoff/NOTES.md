@@ -49,6 +49,19 @@ Converted from the Claude project's memory (public-safe parts only).
 - Hector's Mastra agent: `server/agent`, served behind `/agent` on the sync server (127.0.0.1:8791); demo DB only
   with `EMBER_DEMO` / `-Pdemo`.
 - Glass bars: `lib/core/glass.dart`; Ember sheet from the mascot: `lib/shell/ember_sheet.dart`.
+- Voice (`lib/apps/ai/voice_service.dart`, Kotlin `VoicePlugin`, channel `app.hub.personal/voice`): Android's
+  recognizer listens in rounds and ends by itself (errors 5, 6, 7, 8, 11 = round ended). The chat keeps each
+  round's words and starts the next while the mic is held or locked; only other errors are shown. Callbacks
+  from a replaced recognizer are dropped natively. The voice clock ticks `_voiceLine`, not `setState`.
+- Chat sending: "No connection" (`AiClient.noConnection`) starts a quiet wait (`AiClient.canReach` DNS check after
+  5/15/30/60 s and on resume) that resends the question; the check count carries across automatic resends.
+  The tab's chat keeps unsent text in `draft.chat`.
+- Share to Ember: Kotlin `ShareReceiverActivity` (translucent trampoline, own task affinity) hands SEND text to
+  `MainActivity` so a share never starts a second engine on the same database; `ShareInPlugin` +
+  `lib/shell/share_in.dart` (channel `app.hub.personal/share`, `takeShared`).
+- Today widget: `lib/shell/today_widget.dart` works out the lines; Kotlin `WidgetPlugin` stores them in
+  SharedPreferences `ember_widget` and `TodayWidgetProvider` draws them (rows open `event`/`wallet`/`todo` through
+  `Reminders.instance.onOpen`). With the app lock on it shows nothing personal; hidden amounts stay hidden.
 
 ## Other apps
 
@@ -66,3 +79,7 @@ Converted from the Claude project's memory (public-safe parts only).
 - Buienradar, Enable Banking, Trading 212 and ECB were unreachable from the cloud containers, so those parts were
   tested with sample data only. On his PC they are reachable.
 - CI cancels older runs on a new push. Never commit a keystore.
+- CI runs `flutter analyze` with warnings fatal (an unused import in a test fails the build): analyze after the
+  last edit, tests included.
+- Every PR adds its CHANGELOG section under the same heading, so parallel PRs conflict there after each merge:
+  merge `main` into the next branch and keep both sections.
