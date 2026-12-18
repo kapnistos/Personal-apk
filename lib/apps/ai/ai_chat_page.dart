@@ -70,6 +70,11 @@ class _Turn {
   final String role;
   final String text;
 
+  /// The formatted answer, kept so scrolling and redraws do not parse the markdown again. [mdKey] says which
+  /// look it was made for (text colour, size and code background), so a theme change makes a new one.
+  TextSpan? md;
+  Object? mdKey;
+
   /// What the model actually sent, kept for the next request.
   final String? raw;
   final bool error;
@@ -199,6 +204,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   bool _voiceStarting = false;
   bool _voiceReleasedEarly = false;
   int _voiceSecs = 0;
+
+  /// Ticks when only the message bar's voice line changes (the clock, the words heard so far), so recording
+  /// redraws the bar alone instead of the whole chat with every message in it.
+  final _voiceLine = ValueNotifier<int>(0);
   Timer? _voiceTimer;
   String _voiceLive = '';
   final ValueNotifier<Offset> _voiceDrag = ValueNotifier<Offset>(Offset.zero);
@@ -238,7 +247,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _voice.onPartial = (text) {
       if (!mounted || !_voiceActive) return;
       _fastFails = 0;
-      setState(() => _voiceLive = text);
+      _voiceLive = text;
+      _voiceLine.value++;
     };
     _voice.onFinal = (text) {
       if (!mounted || (!_voiceActive && !_voiceStopping)) return;
@@ -394,7 +404,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         _voiceLive = '';
       });
       _voiceTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted && _voiceActive) setState(() => _voiceSecs++);
+        if (mounted && _voiceActive) {
+          _voiceSecs++;
+          _voiceLine.value++;
+        }
       });
     } on AiException catch (e) {
       _voiceStarting = false;
@@ -709,6 +722,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
     _awayFromEnd.dispose();
+    _voiceLine.dispose();
     super.dispose();
   }
 
@@ -1378,30 +1392,33 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final side = widget.museHome ? (width >= 520 ? 32.0 : 26.0) : 16.0;
     final composer = Padding(
       padding: EdgeInsets.fromLTRB(side, 4, side, 10 + bottom),
-      child: _Composer(
-        compact: widget.museHome,
-        controller: _input,
-        hint: widget.museHome
-            ? (wide ? 'Message Ember…' : 'Message')
-            : (_agent ? 'Ask, or add something' : 'Ask anything'),
-        busy: _busy,
-        inApp: ai.inApp,
-        voiceActive: _voiceActive,
-        voiceLocked: _voiceLocked,
-        voiceBusy: _voiceBusy,
-        voiceSeconds: _voiceSecs,
-        voiceLive: _voiceText,
-        voiceLevel: _voice.level,
-        voiceDrag: _voiceDrag,
-        onVoiceHoldStart: () => _startVoice(),
-        onVoiceTapDesktop: () => _startVoice(locked: true),
-        onVoiceLock: _lockVoice,
-        onVoiceRelease: _releaseVoice,
-        onVoiceSendLocked: () => _finishVoice(forceSend: true),
-        onVoiceCancel: _cancelVoice,
-        onAttach: widget.museHome ? () => showQuickAdd(context) : null,
-        onSend: _send,
-        onStop: _stop,
+      child: ValueListenableBuilder<int>(
+        valueListenable: _voiceLine,
+        builder: (context, _, _) => _Composer(
+          compact: widget.museHome,
+          controller: _input,
+          hint: widget.museHome
+              ? (wide ? 'Message Ember…' : 'Message')
+              : (_agent ? 'Ask, or add something' : 'Ask anything'),
+          busy: _busy,
+          inApp: ai.inApp,
+          voiceActive: _voiceActive,
+          voiceLocked: _voiceLocked,
+          voiceBusy: _voiceBusy,
+          voiceSeconds: _voiceSecs,
+          voiceLive: _voiceText,
+          voiceLevel: _voice.level,
+          voiceDrag: _voiceDrag,
+          onVoiceHoldStart: () => _startVoice(),
+          onVoiceTapDesktop: () => _startVoice(locked: true),
+          onVoiceLock: _lockVoice,
+          onVoiceRelease: _releaseVoice,
+          onVoiceSendLocked: () => _finishVoice(forceSend: true),
+          onVoiceCancel: _cancelVoice,
+          onAttach: widget.museHome ? () => showQuickAdd(context) : null,
+          onSend: _send,
+          onStop: _stop,
+        ),
       ),
     );
 
@@ -2362,9 +2379,7 @@ class _Bubble extends StatelessWidget {
                           : p.raised,
                       borderRadius: BorderRadius.circular(20),
                     ),
-              child: answered
-                  ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.surface))
-                  : SelectableText(turn.text, style: style),
+              child: answered ? SelectableText.rich(_markdown(p, style)) : SelectableText(turn.text, style: style),
             ),
           if (onRetry != null)
             Padding(
@@ -2442,6 +2457,15 @@ class _Bubble extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  TextSpan _markdown(Palette p, TextStyle style) {
+    final key = (style.color, style.fontSize, p.surface);
+    if (turn.md == null || turn.mdKey != key) {
+      turn.md = aiMarkdown(turn.text, base: style, codeBackground: p.surface);
+      turn.mdKey = key;
+    }
+    return turn.md!;
   }
 
   static String _list(List<String> l) =>

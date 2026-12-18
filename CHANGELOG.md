@@ -11,6 +11,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
   when the phone closes the app, and offered back next time. The event editor and space sheets already did this.
 - Update Ember on your phone and your computer together: this version's notes can't be opened by an older one.
 
+### Smoother chat
+- Recording a voice message no longer redraws the whole conversation every second: only the message bar
+  changes, so long chats stay smooth while you talk.
+- Formatted answers are laid out once and kept, so scrolling through a long conversation does less work.
+
 ### A chat that feels like a messaging app
 - **Try again** under a failed answer (such as "No connection") sends the same question once more, without
   typing it again.
