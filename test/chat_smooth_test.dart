@@ -21,13 +21,17 @@ void main() {
 
   late http.Client Function() oldClient;
   late AiKeyStore oldStore;
+  late Future<bool> Function(String) oldReach;
   setUp(() {
     oldClient = AiSetup.newClient;
     oldStore = AiSetup.store;
+    oldReach = AiClient.canReach;
+    AiClient.canReach = (_) async => false;
   });
   tearDown(() {
     AiSetup.newClient = oldClient;
     AiSetup.store = oldStore;
+    AiClient.canReach = oldReach;
   });
 
   void apiSetup(AppSettings s) {
@@ -59,7 +63,7 @@ void main() {
       await tester.enterText(find.byType(TextField).last, 'what is on today');
       await tester.tap(find.byTooltip('Send').last);
       await settle(tester);
-      expect(find.text('No connection. Check your internet and try again.'), findsOneWidget);
+      expect(find.textContaining('No connection'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
 
       online = true;
@@ -71,6 +75,67 @@ void main() {
       // The question is shown once, not twice, and it went to the model.
       expect(find.text('what is on today'), findsOneWidget);
       expect(asked.single, contains('what is on today'));
+    });
+  });
+
+  testWidgets('a message that could not go is sent by itself once the phone is back online', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    AiSetup.store = MemoryAiKeyStore()..values['ai-key-openrouter'] = 'k';
+    var online = false;
+    final checked = <String>[];
+    AiClient.canReach = (host) async {
+      checked.add(host);
+      return online;
+    };
+    var asked = 0;
+    AiSetup.newClient = () => MockClient((r) async {
+      if (!online) throw http.ClientException('Network is unreachable');
+      asked++;
+      return json(openAiOk('Sent now.'));
+    });
+    await pumpSeeded(tester, apiSetup, (db, settings) async {
+      await openChat(tester);
+      await tester.enterText(find.byType(TextField).last, 'add milk');
+      await tester.tap(find.byTooltip('Send').last);
+      await settle(tester);
+      expect(find.text("No connection. I'll send it as soon as you're back online."), findsOneWidget);
+
+      // Still offline at the first check: it keeps waiting, quietly.
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester, 5);
+      expect(checked, ['openrouter.ai']);
+      expect(asked, 0);
+
+      // Back online before the next check: the question goes by itself.
+      online = true;
+      await tester.pump(const Duration(seconds: 15));
+      await settle(tester);
+      expect(asked, 1);
+      expect(find.text('Sent now.'), findsOneWidget);
+      expect(find.textContaining('No connection'), findsNothing);
+      expect(find.text('add milk'), findsOneWidget);
+    });
+  });
+
+  testWidgets('after a few minutes offline it stops waiting and says so', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    AiSetup.store = MemoryAiKeyStore()..values['ai-key-openrouter'] = 'k';
+    AiSetup.newClient = () => MockClient((r) async => throw http.ClientException('Network is unreachable'));
+    await pumpSeeded(tester, apiSetup, (db, settings) async {
+      await openChat(tester);
+      await tester.enterText(find.byType(TextField).last, 'add milk');
+      await tester.tap(find.byTooltip('Send').last);
+      await settle(tester);
+      for (final s in [5, 15, 30, 60]) {
+        await tester.pump(Duration(seconds: s));
+        await settle(tester, 5);
+      }
+      expect(find.text('No connection. Check your internet and try again.'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
     });
   });
 
