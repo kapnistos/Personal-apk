@@ -12,6 +12,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
   ahead of time. They now count only what has happened so far, and planned money out shows apart ("€900 planned").
   The monthly report's "so far" figures and the category breakdown follow the same rule.
 
+### Messages that wait for a connection
+- When a message can't go because the phone is offline (a train, a lift, switching to 5G), Ember says it will
+  send it when you're back online, and does: it checks again after a few seconds, then less often, and when you
+  return to the app. After a few minutes it stops and leaves Try again.
+
 ### Easier with a screen reader
 - Every icon button now says what it does (Close, Add, Previous month, Remove…), read out by TalkBack and shown on
   a long press. Colour choices and a habit's tick say whether they are picked.
