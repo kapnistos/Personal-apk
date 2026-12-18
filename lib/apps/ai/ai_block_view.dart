@@ -634,21 +634,26 @@ class _ChartState extends State<_Chart> {
                     onTapDown: (e) => _pick(e.localPosition.dx, plot),
                     onHorizontalDragStart: (e) => _pick(e.localPosition.dx, plot),
                     onHorizontalDragUpdate: (e) => _pick(e.localPosition.dx, plot),
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        size: Size(box.maxWidth, height),
-                        painter: _ChartPainter(
-                          chart: _c,
-                          picked: _picked,
-                          ticks: ticks,
-                          tickLabels: ys,
-                          names: names,
-                          plot: plot,
-                          colors: colors,
-                          grid: p.line,
-                          guide: p.muted,
-                          surface: p.surface,
-                          hidden: hideMoneyAmounts,
+                    child: Semantics(
+                      label: chartDescription(_c, widget.unit, title: widget.title),
+                      child: ExcludeSemantics(
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            size: Size(box.maxWidth, height),
+                            painter: _ChartPainter(
+                              chart: _c,
+                              picked: _picked,
+                              ticks: ticks,
+                              tickLabels: ys,
+                              names: names,
+                              plot: plot,
+                              colors: colors,
+                              grid: p.line,
+                              guide: p.muted,
+                              surface: p.surface,
+                              hidden: hideMoneyAmounts,
+                            ),
+                          ),
                         ),
                       ),
                     ),

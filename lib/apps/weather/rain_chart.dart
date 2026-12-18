@@ -81,26 +81,29 @@ class _RainChartState extends State<RainChart> {
     final p = Palette.of(context);
     final base = DefaultTextStyle.of(context).style;
     return LayoutBuilder(
-      builder: (context, box) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => _pick(d.localPosition, box.maxWidth),
-        onTapUp: (_) => _clear(),
-        onTapCancel: _clear,
-        onHorizontalDragStart: (d) => _pick(d.localPosition, box.maxWidth),
-        onHorizontalDragUpdate: (d) => _pick(d.localPosition, box.maxWidth),
-        onHorizontalDragEnd: (_) => _clear(),
-        onHorizontalDragCancel: _clear,
-        child: CustomPaint(
-          size: Size(box.maxWidth, 136),
-          painter: _RainPainter(
-            nowcast: widget.nowcast,
-            selected: _selected,
-            colors: RainColors.of(context),
-            line: p.line,
-            muted: p.muted,
-            ink: p.ink,
-            labelStyle: base.copyWith(fontSize: 11.5, color: p.muted, height: 1.1),
-            labelWidth: _labelWidth,
+      builder: (context, box) => Semantics(
+        label: 'Rain chart. ${widget.nowcast.summary(DateFormat.Hm().format)}',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => _pick(d.localPosition, box.maxWidth),
+          onTapUp: (_) => _clear(),
+          onTapCancel: _clear,
+          onHorizontalDragStart: (d) => _pick(d.localPosition, box.maxWidth),
+          onHorizontalDragUpdate: (d) => _pick(d.localPosition, box.maxWidth),
+          onHorizontalDragEnd: (_) => _clear(),
+          onHorizontalDragCancel: _clear,
+          child: CustomPaint(
+            size: Size(box.maxWidth, 136),
+            painter: _RainPainter(
+              nowcast: widget.nowcast,
+              selected: _selected,
+              colors: RainColors.of(context),
+              line: p.line,
+              muted: p.muted,
+              ink: p.ink,
+              labelStyle: base.copyWith(fontSize: 11.5, color: p.muted, height: 1.1),
+              labelWidth: _labelWidth,
+            ),
           ),
         ),
       ),
