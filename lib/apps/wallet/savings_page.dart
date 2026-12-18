@@ -483,12 +483,17 @@ class _GoalEditorState extends State<_GoalEditor> {
             spacing: 10,
             children: [
               for (final c in goalColors)
-                GestureDetector(
-                  onTap: () => setState(() => _color = c),
-                  child: CircleAvatar(
-                    radius: 14,
-                    backgroundColor: Color(c),
-                    child: _color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                Semantics(
+                  button: true,
+                  selected: _color == c,
+                  label: 'Colour ${goalColors.indexOf(c) + 1}',
+                  child: GestureDetector(
+                    onTap: () => setState(() => _color = c),
+                    child: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: Color(c),
+                      child: _color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                    ),
                   ),
                 ),
             ],
