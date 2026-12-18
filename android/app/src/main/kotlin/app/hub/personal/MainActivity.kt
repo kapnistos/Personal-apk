@@ -1,5 +1,7 @@
 package app.hub.personal
 
+import android.content.Intent
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -8,6 +10,21 @@ class MainActivity : FlutterFragmentActivity() {
     private var airPods: AirPodsPlugin? = null
     private var calendars: PhoneCalendarPlugin? = null
     private var voice: VoicePlugin? = null
+    private var share: ShareInPlugin? = null
+
+    /// True when Android re-creates the activity (rotation, coming back after being closed in the background):
+    /// its starting intent was handled already, so shared text is not offered twice.
+    private var restored = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        restored = savedInstanceState != null
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (share?.handle(intent) == true) setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -15,6 +32,7 @@ class MainActivity : FlutterFragmentActivity() {
         calendars = PhoneCalendarPlugin(this, flutterEngine)
         voice = VoicePlugin(this, flutterEngine)
         MadeBuildService.connect(this, flutterEngine)
+        share = ShareInPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
     }
 
     override fun onDestroy() {
@@ -24,6 +42,8 @@ class MainActivity : FlutterFragmentActivity() {
         calendars = null
         voice?.dispose()
         voice = null
+        share?.dispose()
+        share = null
         // The build runs in this engine, which goes with the activity.
         if (isFinishing) MadeBuildService.show(this, null)
         super.onDestroy()
