@@ -4,6 +4,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Messages that wait for a connection
+- When a message can't go because the phone is offline (a train, a lift, switching to 5G), Ember says it will
+  send it when you're back online, and does: it checks again after a few seconds, then less often, and when you
+  return to the app. After a few minutes it stops and leaves Try again.
+
 ### Smoother chat
 - Recording a voice message no longer redraws the whole conversation every second: only the message bar
   changes, so long chats stay smooth while you talk.
