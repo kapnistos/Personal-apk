@@ -10,6 +10,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 - Saving drafts in other editors: the event editor and space sheets, then mail compose (new emails and replies)
   and the internship editor keep what you typed when you close them or the phone closes the app.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.
+- Search opens a result where it lives: an event on its day in the Calendar, a saved item in its space, a space's
+  task in that space's task list.
 - Optional app lock (PIN plus biometrics), an AI on/off switch, quiet hours, and a private on-device error log
   with usage counts and start-up time.
 
@@ -61,6 +63,9 @@ a day has to be right every time. Each item says why it matters and roughly how 
    refresh on pull too.
 10. **Search: jump to a result's place (S).** Open the calendar on the event's day, or the space tab the item
     lives in, instead of only the item.
+9. **Notes: checklist reordering and archive (M).** Drag checklist lines, and archive a note instead of
+   deleting it.
+10. ~~**Search: jump to a result's place (S).**~~ Done in December 2026.
 
 ## Later: bigger pieces
 

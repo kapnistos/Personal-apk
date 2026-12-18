@@ -359,6 +359,12 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
+  /// Opens the space's task list with the task's details on top, so closing them leaves you among its tasks.
+  void _openSpaceTask(Todo t) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => TodoPage(spaceId: t.spaceId)));
+    editTodo(context, t);
+  }
+
   Widget _recent(Palette p) {
     final recent = RecentSearches.read(context.settings);
     // The places you open most, so the usual jump is one tap without typing.
@@ -492,7 +498,17 @@ class _SearchPageState extends State<SearchPage> {
                         ),
                       ),
                   ]),
-                if (r.todos.isNotEmpty) _group('Tasks', [for (final t in r.todos) TodoTile(todo: t, dense: true)]),
+                if (r.todos.isNotEmpty)
+                  _group('Tasks', [
+                    for (final t in r.todos)
+                      TodoTile(
+                        todo: t,
+                        dense: true,
+                        space: _spaces[t.spaceId],
+                        // A space's task opens on that space's task list; other tasks open as before.
+                        onOpen: _spaces.containsKey(t.spaceId) ? () => _open(() => _openSpaceTask(t)) : null,
+                      ),
+                  ]),
                 if (r.events.isNotEmpty)
                   _group('Events', [
                     for (final e in r.events)

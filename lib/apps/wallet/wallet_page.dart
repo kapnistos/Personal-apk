@@ -476,7 +476,8 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
         final all = (snap.data ?? const <Entry>[])
             .where((e) => !e.date.isBefore(_month) && e.date.isBefore(next))
             .toList();
-        final summary = MonthSummary(all);
+        // Totals count only what has happened so far; planned entries dated after today still list below.
+        final summary = MonthSummary(bookedSoFar(all, DateTime.now()));
         final p = Palette.of(context);
         Widget block(Widget child, {double bottom = 14}) => SliverToBoxAdapter(
           child: Padding(
