@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import '../automations.dart' show AutomationSettings;
 import '../db/database.dart';
 import '../format.dart';
+import '../notification_ids.dart';
 import '../reminders.dart';
 import 'forecast.dart'
     show BudgetAlert, budgetAlertLevel, categoryBudgetsKey, mergeCategoryBudgets, parseCategoryBudgets;
@@ -395,7 +396,7 @@ int alertNotificationId(String id) {
   for (final c in id.codeUnits) {
     h = ((h ^ c) * 0x01000193) & 0x7fffffff;
   }
-  return 700000 + h % 90000;
+  return moneyAlertIds + h % 90000;
 }
 
 /// Works out the alerts, stores the new ones and shows each as a notification. Returns the new ones.

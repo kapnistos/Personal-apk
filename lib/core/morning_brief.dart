@@ -4,6 +4,7 @@ import '../apps/calendar/calendar_model.dart' show Occurrence;
 import '../apps/weather/weather_service.dart' show Forecast, WeatherCode;
 import 'automations.dart' show afterQuietHours;
 import 'format.dart';
+import 'notification_ids.dart';
 import 'settings.dart' show TempUnit;
 
 /// The morning brief: one quiet notification at a time you pick, in one short line, for example
@@ -22,8 +23,8 @@ const briefSuggestedTime = '07:30';
 /// The pieces, each with its own switch ("auto.brief.weather" and so on, on unless "off").
 const briefPieces = ['weather', 'event', 'tasks', 'money'];
 
-/// Notification ids for the next seven briefs, clear of the alarm and automation ranges.
-const briefIdBase = 600000;
+/// Notification ids for the next seven briefs (see notification_ids.dart).
+const briefIdBase = briefIds;
 
 class BriefSettings {
   BriefSettings(Map<String, String> raw)

@@ -25,6 +25,17 @@ Builds are numbered by the CI run. Notable changes, newest first.
   ahead of time. They now count only what has happened so far, and planned money out shows apart ("€900 planned").
   The monthly report's "so far" figures and the category breakdown follow the same rule.
 
+### A weekly review
+- **One quiet notification a week** (Settings → Notifications → Weekly review, off until you turn it on; Sunday at
+  19:00 is offered, and you can pick another day and time): tasks done, what you spent against your usual week,
+  habits kept and how many events are coming next week, for example "14 tasks done · €212 spent (usual €260) ·
+  Gym 3 of 4 · 5 events next week".
+- Tapping it opens **Your week**, a page with the same numbers in more detail. You can also open it any time from
+  Notifications without turning the review on. Amounts stay out while amounts are hidden.
+- While the weekly review is on, it takes the place of the old Sunday "week ahead" note.
+- Fixed: alarms, reminders and automations could occasionally share a notification number and replace each other.
+  Alarms now have a range of their own.
+
 ### A morning brief
 - **One quiet notification each morning**, at a time you pick (Settings → Notifications → Morning brief, off until
   you turn it on). One line: the weather, your first event, the tasks due today and what is left to spend until
