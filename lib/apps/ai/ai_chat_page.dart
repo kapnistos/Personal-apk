@@ -47,6 +47,7 @@ import 'mastra_agent.dart';
 import 'hub_tools.dart';
 import 'voice_service.dart';
 
+import 'package:hub/core/drafts.dart';
 import 'package:hub/core/snack.dart';
 
 class _Turn {
@@ -233,6 +234,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
     _voice.onPartial = (text) {
       if (!mounted || !_voiceActive) return;
       _fastFails = 0;
@@ -508,10 +510,37 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (first.isNotEmpty) _memory.clear(_agent);
     _openConv(_memory.current(_agent));
     _toBottom(jump: true);
+    if (widget.inTab) {
+      final settings = _draftSettings = context.settings;
+      final kept = _draft.read(settings)?['text'];
+      if (first.isEmpty && _input.text.isEmpty && kept is String && kept.trim().isNotEmpty) {
+        _input.text = kept;
+        _input.selection = TextSelection.collapsed(offset: kept.length);
+      }
+      _lifecycle = AppLifecycleListener(onInactive: _keepDraft, onHide: _keepDraft, onPause: _keepDraft);
+    }
     if (first.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _send(first) : null);
   }
 
   ChatMemory get _memory => ChatMemory(context.settings);
+
+  /// What was typed in the tab's chat box but not sent, kept like a WhatsApp draft when the phone closes the app.
+  /// Only the tab's chat keeps one: chats opened on top of it come and go with their own question.
+  static const _draft = Draft('draft.chat');
+  AppSettings? _draftSettings;
+  AppLifecycleListener? _lifecycle;
+
+  void _keepDraft() {
+    final s = _draftSettings;
+    if (s == null) return;
+    final text = _input.text.trim();
+    final saved = _draft.read(s)?['text'];
+    if (text.isEmpty) {
+      if (saved != null) _draft.clear(s);
+    } else if (text != saved) {
+      _draft.write(s, {'text': _input.text});
+    }
+  }
 
   /// The mode new chats start in: the agent, unless a caller asked for a plain chat outside the tab.
   bool get _baseAgent => widget.inTab || widget.agent;
@@ -674,18 +703,46 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _voiceDrag.dispose();
     _voice.dispose();
     _running?.close();
+    _lifecycle?.dispose();
+    _keepDraft();
     _input.dispose();
+    _scroll.removeListener(_onScroll);
     _scroll.dispose();
+    _awayFromEnd.dispose();
     super.dispose();
   }
 
-  void _toBottom({bool jump = false}) => WidgetsBinding.instance.addPostFrameCallback((_) {
+  /// Whether the newest message is out of sight, for the jump-to-latest button.
+  final _awayFromEnd = ValueNotifier<bool>(false);
+
+  /// How far up (in pixels) counts as reading older messages.
+  static const _readingUp = 320.0;
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final away = pos.maxScrollExtent - pos.pixels > _readingUp;
+    if (away != _awayFromEnd.value) _awayFromEnd.value = away;
+  }
+
+  /// Scrolls to the newest message. With [follow], only when already near the end, so an answer that arrives
+  /// while the owner reads older messages does not pull them away (the jump-to-latest button shows instead).
+  void _toBottom({bool jump = false, bool follow = false}) => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!_scroll.hasClients) return;
     final end = _scroll.position.maxScrollExtent;
+    if (follow && _awayFromEnd.value) {
+      _onScroll();
+      return;
+    }
     if (jump) {
       _scroll.jumpTo(end);
     } else {
-      _scroll.animateTo(end, duration: Motion.swap, curve: Motion.out);
+      // Long answers are measured as they scroll into view, so the end can move while scrolling: finish there.
+      _scroll.animateTo(end, duration: Motion.swap, curve: Motion.out).then((_) {
+        if (!_scroll.hasClients) return;
+        final pos = _scroll.position;
+        if (pos.pixels < pos.maxScrollExtent) _scroll.jumpTo(pos.maxScrollExtent);
+      });
     }
   });
 
@@ -763,7 +820,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final agent = _agent;
     final gen = ++_gen;
     // A tapped answer leaves what was being typed alone.
-    if (preset == null) _input.clear();
+    if (preset == null) {
+      _input.clear();
+      _keepDraft();
+    }
     _ensureConv();
     setState(() => _turns.add(_Turn('user', text)));
     _toBottom();
@@ -877,9 +937,23 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           _activity = null;
         });
         await _save(agent);
-        _toBottom();
+        _toBottom(follow: true);
       }
     }
+  }
+
+  /// Sends the question behind a failed answer again, like resending a WhatsApp message that did not go.
+  Future<void> _retry(int errorIndex) async {
+    if (_busy) return;
+    var u = errorIndex - 1;
+    while (u >= 0 && _turns[u].role != 'user') {
+      u--;
+    }
+    if (u < 0) return;
+    final question = _turns[u].text;
+    HapticFeedback.selectionClick();
+    setState(() => _turns.removeRange(u, _turns.length));
+    await _send(question);
   }
 
   /// Hands the request to the Claude app; its answer comes back by clipboard.
@@ -1405,48 +1479,66 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                     },
                     onAll: _openHistory,
                   )
-                : ListView.builder(
-                    controller: _scroll,
-                    padding: widget.museHome
-                        ? EdgeInsets.fromLTRB(20, topInset + (wide ? 72 : 92), 20, bottomInset + 80)
-                        : const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                    itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
-                    itemBuilder: (context, idx) {
-                      if (widget.museHome && idx == 0) {
-                        return _museBriefingHeader(context, settings);
-                      }
-                      final i = widget.museHome ? idx - 1 : idx;
-                      if (i == _turns.length) {
-                        return RepaintBoundary(child: _Thinking(label: _activity ?? 'Thinking…'));
-                      }
-                      final t = _turns[i];
-                      final newDay = i == 0 || dateOnly(_turns[i - 1].at) != dateOnly(t.at);
-                      return RepaintBoundary(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (newDay && i > 0) _DayDivider(day: t.at),
-                            _Bubble(
-                              turn: t,
-                              currency: settings.currency,
-                              museStyle: widget.museHome,
-                              onAction: (j, add) => _act(t, j, add),
-                              working: (j) => _applying.contains((t, j)),
-                              onAll: () => _actAll(t),
-                              onUndo: (j) => _undo(t, [j]),
-                              onCopy: () => _copy(
-                                [
-                                  t.text,
-                                  for (final b in t.blocks) shownText(b.asText()),
-                                ].where((s) => s.isNotEmpty).join('\n\n'),
+                : Stack(
+                    children: [
+                      Positioned.fill(
+                        child: ListView.builder(
+                          controller: _scroll,
+                          padding: widget.museHome
+                              ? EdgeInsets.fromLTRB(20, topInset + (wide ? 72 : 92), 20, bottomInset + 80)
+                              : const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
+                          itemBuilder: (context, idx) {
+                            if (widget.museHome && idx == 0) {
+                              return _museBriefingHeader(context, settings);
+                            }
+                            final i = widget.museHome ? idx - 1 : idx;
+                            if (i == _turns.length) {
+                              return RepaintBoundary(child: _Thinking(label: _activity ?? 'Thinking…'));
+                            }
+                            final t = _turns[i];
+                            final newDay = i == 0 || dateOnly(_turns[i - 1].at) != dateOnly(t.at);
+                            return RepaintBoundary(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (newDay && i > 0) _DayDivider(day: t.at),
+                                  _Bubble(
+                                    turn: t,
+                                    currency: settings.currency,
+                                    museStyle: widget.museHome,
+                                    onAction: (j, add) => _act(t, j, add),
+                                    working: (j) => _applying.contains((t, j)),
+                                    onAll: () => _actAll(t),
+                                    onUndo: (j) => _undo(t, [j]),
+                                    onCopy: () => _copy(
+                                      [
+                                        t.text,
+                                        for (final b in t.blocks) shownText(b.asText()),
+                                      ].where((s) => s.isNotEmpty).join('\n\n'),
+                                    ),
+                                    answer: t.blocks.isEmpty ? null : _answerTo(i),
+                                    onAnswer: _busy ? null : _send,
+                                    onRetry: t.error && i == _turns.length - 1 && !_busy ? () => _retry(i) : null,
+                                  ),
+                                ],
                               ),
-                              answer: t.blocks.isEmpty ? null : _answerTo(i),
-                              onAnswer: _busy ? null : _send,
-                            ),
-                          ],
+                            );
+                          },
                         ),
-                      );
-                    },
+                      ),
+                      Positioned(
+                        right: 16,
+                        bottom: widget.museHome ? bottomInset + 84 : 12,
+                        child: _JumpToLatest(
+                          visible: _awayFromEnd,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            _toBottom();
+                          },
+                        ),
+                      ),
+                    ],
                   ),
           ),
           if (!widget.museHome) composer,
@@ -2195,9 +2287,13 @@ class _Bubble extends StatelessWidget {
     required this.onCopy,
     this.answer,
     this.onAnswer,
+    this.onRetry,
     this.museStyle = false,
   });
   final _Turn turn;
+
+  /// Sends the question again; only on a failed answer that is the latest message.
+  final VoidCallback? onRetry;
 
   /// What the owner said to this answer, and how to say it with a tap.
   final String? answer;
@@ -2269,6 +2365,11 @@ class _Bubble extends StatelessWidget {
               child: answered
                   ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.surface))
                   : SelectableText(turn.text, style: style),
+            ),
+          if (onRetry != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: AiPill(label: 'Try again', icon: Icons.refresh_rounded, onTap: onRetry!),
             ),
           if (turn.blocks.isNotEmpty)
             ConstrainedBox(
@@ -2345,6 +2446,47 @@ class _Bubble extends StatelessWidget {
 
   static String _list(List<String> l) =>
       l.length == 1 ? l.first : '${l.sublist(0, l.length - 1).join(', ')} and ${l.last}';
+}
+
+/// The round arrow that brings back the newest message after scrolling up, as in WhatsApp.
+class _JumpToLatest extends StatelessWidget {
+  const _JumpToLatest({required this.visible, required this.onTap});
+  final ValueListenable<bool> visible;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return ValueListenableBuilder<bool>(
+      valueListenable: visible,
+      builder: (context, show, _) => IgnorePointer(
+        ignoring: !show,
+        child: AnimatedOpacity(
+          duration: Motion.swap,
+          opacity: show ? 1 : 0,
+          child: AnimatedScale(
+            duration: Motion.swap,
+            scale: show ? 1 : 0.8,
+            child: Tooltip(
+              message: 'Latest message',
+              child: Material(
+                color: p.surface,
+                shape: CircleBorder(side: BorderSide(color: p.line)),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: onTap,
+                  child: SizedBox.square(
+                    dimension: 40,
+                    child: Icon(Icons.keyboard_arrow_down_rounded, color: p.ink, size: 24),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// On the card of an app Ember makes: follows the build, then opens the app.
