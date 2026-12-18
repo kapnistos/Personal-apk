@@ -135,10 +135,13 @@ List<Note> sortNotes(List<Note> notes, NoteSort sort) {
 }
 
 class NotesPage extends StatefulWidget {
-  const NotesPage({super.key, this.title});
+  const NotesPage({super.key, this.title, this.archived = false});
 
   /// Replaces the plain "Notes" title, as Lists does with its To-do and Notes switch.
   final Widget? title;
+
+  /// The Archive page: only notes put away, no new-note buttons.
+  final bool archived;
 
   @override
   State<NotesPage> createState() => _NotesPageState();
@@ -146,7 +149,7 @@ class NotesPage extends StatefulWidget {
 
 class _NotesPageState extends State<NotesPage> {
   // Opened once for all notes; typing filters in memory without re-querying SQLite on every keystroke.
-  late final Stream<List<Note>> _stream = context.db.watchNotes();
+  late final Stream<List<Note>> _stream = context.db.watchNotes(archived: widget.archived);
   final _search = TextEditingController();
   NoteSort? _sort;
   bool? _list;
@@ -164,8 +167,15 @@ class _NotesPageState extends State<NotesPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: HubBar(
-        title: widget.title ?? const Text('Notes'),
+        title: widget.title ?? Text(widget.archived ? 'Archive' : 'Notes'),
         actions: [
+          if (!widget.archived)
+            IconButton(
+              tooltip: 'Archived notes',
+              icon: const Icon(Icons.archive_outlined),
+              onPressed: () =>
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotesPage(archived: true))),
+            ),
           IconButton(
             tooltip: listView ? 'Show as grid' : 'Show as list',
             icon: Icon(listView ? Icons.grid_view_rounded : Icons.view_agenda_outlined),
@@ -190,26 +200,28 @@ class _NotesPageState extends State<NotesPage> {
           const SizedBox(width: 4),
         ],
       ),
-      floatingActionButton: aboveBar(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FloatingActionButton.small(
-              heroTag: 'checklist',
-              tooltip: 'New checklist',
-              onPressed: () => openNote(context, startWith: '- [ ] '),
-              child: const Icon(Icons.checklist_rounded),
+      floatingActionButton: widget.archived
+          ? null
+          : aboveBar(
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloatingActionButton.small(
+                    heroTag: 'checklist',
+                    tooltip: 'New checklist',
+                    onPressed: () => openNote(context, startWith: '- [ ] '),
+                    child: const Icon(Icons.checklist_rounded),
+                  ),
+                  const SizedBox(height: 10),
+                  FloatingActionButton(
+                    heroTag: 'note',
+                    tooltip: 'New note',
+                    onPressed: () => openNote(context),
+                    child: const Icon(Icons.edit_rounded),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 10),
-            FloatingActionButton(
-              heroTag: 'note',
-              tooltip: 'New note',
-              onPressed: () => openNote(context),
-              child: const Icon(Icons.edit_rounded),
-            ),
-          ],
-        ),
-      ),
       body: Column(
         children: [
           RepaintBoundary(
@@ -221,7 +233,7 @@ class _NotesPageState extends State<NotesPage> {
                   controller: _search,
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: 'Search notes',
+                    hintText: widget.archived ? 'Search archived notes' : 'Search notes',
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
                     suffixIcon: ValueListenableBuilder<TextEditingValue>(
@@ -258,11 +270,17 @@ class _NotesPageState extends State<NotesPage> {
                       final notes = sortNotes(filtered, sort);
                       if (notes.isEmpty) {
                         return q.isEmpty
-                            ? const EmptyState(
-                                icon: Icons.sticky_note_2_outlined,
-                                title: 'No notes yet',
-                                message: 'Tap the pencil to write a note, or the list button for a checklist.',
-                              )
+                            ? widget.archived
+                                  ? const EmptyState(
+                                      icon: Icons.archive_outlined,
+                                      title: 'No archived notes',
+                                      message: 'Archive a note from its menu to put it away without deleting it.',
+                                    )
+                                  : const EmptyState(
+                                      icon: Icons.sticky_note_2_outlined,
+                                      title: 'No notes yet',
+                                      message: 'Tap the pencil to write a note, or the list button for a checklist.',
+                                    )
                             : const EmptyState(
                                 icon: Icons.search_off_rounded,
                                 title: 'Nothing found',
@@ -305,7 +323,8 @@ class _NotesPageState extends State<NotesPage> {
                                     ),
                                   ),
                                 );
-                          Widget label(Widget child) => SliverToBoxAdapter(child: ContentWidth(maxWidth: 960, child: child));
+                          Widget label(Widget child) =>
+                              SliverToBoxAdapter(child: ContentWidth(maxWidth: 960, child: child));
                           return CustomScrollView(
                             slivers: [
                               SliverPadding(
@@ -313,7 +332,9 @@ class _NotesPageState extends State<NotesPage> {
                                 sliver: SliverMainAxisGroup(
                                   slivers: [
                                     if (q.isNotEmpty)
-                                      label(_GroupLabel('${notes.length} ${notes.length == 1 ? 'note' : 'notes'} found')),
+                                      label(
+                                        _GroupLabel('${notes.length} ${notes.length == 1 ? 'note' : 'notes'} found'),
+                                      ),
                                     if (pinned.isNotEmpty) ...[
                                       label(_GroupLabel('Pinned', count: pinned.length)),
                                       notesOf(pinned),
@@ -482,7 +503,7 @@ class _PreviewLine extends StatelessWidget {
   }
 }
 
-/// Long-press actions on a note card: pin, colour, copy or delete.
+/// Long-press actions on a note card: pin, colour, copy, archive or delete.
 Future<void> showNoteActions(BuildContext context, Note note) async {
   final db = context.db;
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -538,6 +559,13 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
               ),
               Press(
                 child: ListTile(
+                  leading: Icon(note.archived ? Icons.unarchive_outlined : Icons.archive_outlined, color: p.muted),
+                  title: Text(note.archived ? 'Unarchive' : 'Archive'),
+                  onTap: () => Navigator.pop(context, 'archive'),
+                ),
+              ),
+              Press(
+                child: ListTile(
                   leading: Icon(Icons.delete_outline_rounded, color: p.danger),
                   title: Text('Delete', style: TextStyle(color: p.danger)),
                   onTap: () => Navigator.pop(context, 'delete'),
@@ -558,6 +586,9 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
     final text = [note.title.trim(), note.body.trim()].where((s) => s.isNotEmpty).join('\n\n');
     await Clipboard.setData(ClipboardData(text: text));
     messenger?.showOnly(const SnackBar(persist: false, content: Text('Copied')));
+  } else if (action == 'archive') {
+    await db.setNoteArchived(note.id, !note.archived);
+    showArchivedSnack(messenger, db, note.id, archived: !note.archived);
   } else if (action == 'delete') {
     await db.deleteNote(note.id);
     messenger
@@ -570,6 +601,19 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
         ),
       );
   }
+}
+
+/// "Note archived" or "Note moved back to Notes", with Undo.
+void showArchivedSnack(ScaffoldMessengerState? messenger, AppDatabase db, int id, {required bool archived}) {
+  messenger
+    ?..removeCurrentSnackBar()
+    ..showOnly(
+      SnackBar(
+        persist: false,
+        content: Text(archived ? 'Note archived' : 'Note moved back to Notes'),
+        action: SnackBarAction(label: 'Undo', onPressed: () => db.setNoteArchived(id, !archived)),
+      ),
+    );
 }
 
 void openNote(BuildContext context, {Note? note, String startWith = ''}) {
@@ -595,6 +639,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   late int? _id = widget.note?.id;
   late bool _pinned = widget.note?.pinned ?? false;
   late int _color = widget.note?.color ?? 0;
+  late final bool _archived = widget.note?.archived ?? false;
   // Not final: didChangeDependencies runs again whenever something the page reads changes (the screen's safe
   // area when the phone turns, say), and setting a final field twice throws.
   late AppDatabase _db;
@@ -807,6 +852,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         body: _body.text,
         pinned: _pinned,
         color: _color,
+        archived: _archived,
         createdAt: widget.note?.createdAt ?? DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -822,6 +868,21 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         );
     }
     navigator.pop();
+  }
+
+  /// Saves what was typed, then puts the note away (or back) and closes it.
+  Future<void> _toggleArchived() async {
+    _debounce?.cancel();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    // A new note gets its id from this save, and the words typed last are kept.
+    await _save();
+    final id = _id;
+    if (id != null) {
+      await _db.setNoteArchived(id, !_archived);
+      showArchivedSnack(messenger, _db, id, archived: !_archived);
+    }
+    if (mounted) navigator.pop();
   }
 
   /// The note's checklist items as rows: tap one to tick it, drag its handle to move it. The body text is
@@ -988,6 +1049,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           PopupMenuButton<String>(
             onSelected: (v) async {
               if (v == 'delete') _delete();
+              if (v == 'archive') _toggleArchived();
               if (v == 'copy') {
                 await Clipboard.setData(ClipboardData(text: '${_title.text}\n\n${_body.text}'.trim()));
                 if (context.mounted) {
@@ -1001,6 +1063,16 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               const PopupMenuItem(value: 'copy', child: Text('Copy text')),
               if (done > 0) const PopupMenuItem(value: 'ticked', child: Text('Move ticked items to the bottom')),
               if (total > 0) const PopupMenuItem(value: 'untick', child: Text('Untick all items')),
+              PopupMenuItem(
+                value: 'archive',
+                child: Row(
+                  children: [
+                    Icon(_archived ? Icons.unarchive_outlined : Icons.archive_outlined, color: p.muted),
+                    const SizedBox(width: 12),
+                    Text(_archived ? 'Unarchive' : 'Archive'),
+                  ],
+                ),
+              ),
               PopupMenuItem(
                 value: 'delete',
                 child: Row(

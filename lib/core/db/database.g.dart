@@ -88,6 +88,21 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, Note> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _archivedMeta = const VerificationMeta(
+    'archived',
+  );
+  @override
+  late final GeneratedColumn<bool> archived = GeneratedColumn<bool>(
+    'archived',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("archived" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -97,6 +112,7 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, Note> {
     createdAt,
     updatedAt,
     color,
+    archived,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -149,6 +165,12 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, Note> {
         color.isAcceptableOrUnknown(data['color']!, _colorMeta),
       );
     }
+    if (data.containsKey('archived')) {
+      context.handle(
+        _archivedMeta,
+        archived.isAcceptableOrUnknown(data['archived']!, _archivedMeta),
+      );
+    }
     return context;
   }
 
@@ -186,6 +208,10 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, Note> {
         DriftSqlType.int,
         data['${effectivePrefix}color'],
       )!,
+      archived: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}archived'],
+      )!,
     );
   }
 
@@ -205,6 +231,9 @@ class Note extends DataClass implements Insertable<Note> {
 
   /// Card colour as an index into noteColors; 0 is plain.
   final int color;
+
+  /// Put away out of the Notes list without deleting it (schema 15). Search still finds it.
+  final bool archived;
   const Note({
     required this.id,
     required this.title,
@@ -213,6 +242,7 @@ class Note extends DataClass implements Insertable<Note> {
     required this.createdAt,
     required this.updatedAt,
     required this.color,
+    required this.archived,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -224,6 +254,7 @@ class Note extends DataClass implements Insertable<Note> {
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['color'] = Variable<int>(color);
+    map['archived'] = Variable<bool>(archived);
     return map;
   }
 
@@ -236,6 +267,7 @@ class Note extends DataClass implements Insertable<Note> {
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       color: Value(color),
+      archived: Value(archived),
     );
   }
 
@@ -252,6 +284,7 @@ class Note extends DataClass implements Insertable<Note> {
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       color: serializer.fromJson<int>(json['color']),
+      archived: serializer.fromJson<bool>(json['archived']),
     );
   }
   @override
@@ -265,6 +298,7 @@ class Note extends DataClass implements Insertable<Note> {
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'color': serializer.toJson<int>(color),
+      'archived': serializer.toJson<bool>(archived),
     };
   }
 
@@ -276,6 +310,7 @@ class Note extends DataClass implements Insertable<Note> {
     DateTime? createdAt,
     DateTime? updatedAt,
     int? color,
+    bool? archived,
   }) => Note(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -284,6 +319,7 @@ class Note extends DataClass implements Insertable<Note> {
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     color: color ?? this.color,
+    archived: archived ?? this.archived,
   );
   Note copyWithCompanion(NotesCompanion data) {
     return Note(
@@ -294,6 +330,7 @@ class Note extends DataClass implements Insertable<Note> {
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       color: data.color.present ? data.color.value : this.color,
+      archived: data.archived.present ? data.archived.value : this.archived,
     );
   }
 
@@ -306,14 +343,23 @@ class Note extends DataClass implements Insertable<Note> {
           ..write('pinned: $pinned, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('color: $color')
+          ..write('color: $color, ')
+          ..write('archived: $archived')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, title, body, pinned, createdAt, updatedAt, color);
+  int get hashCode => Object.hash(
+    id,
+    title,
+    body,
+    pinned,
+    createdAt,
+    updatedAt,
+    color,
+    archived,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -324,7 +370,8 @@ class Note extends DataClass implements Insertable<Note> {
           other.pinned == this.pinned &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
-          other.color == this.color);
+          other.color == this.color &&
+          other.archived == this.archived);
 }
 
 class NotesCompanion extends UpdateCompanion<Note> {
@@ -335,6 +382,7 @@ class NotesCompanion extends UpdateCompanion<Note> {
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> color;
+  final Value<bool> archived;
   const NotesCompanion({
     this.id = const Value.absent(),
     this.title = const Value.absent(),
@@ -343,6 +391,7 @@ class NotesCompanion extends UpdateCompanion<Note> {
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.color = const Value.absent(),
+    this.archived = const Value.absent(),
   });
   NotesCompanion.insert({
     this.id = const Value.absent(),
@@ -352,6 +401,7 @@ class NotesCompanion extends UpdateCompanion<Note> {
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.color = const Value.absent(),
+    this.archived = const Value.absent(),
   });
   static Insertable<Note> custom({
     Expression<int>? id,
@@ -361,6 +411,7 @@ class NotesCompanion extends UpdateCompanion<Note> {
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? color,
+    Expression<bool>? archived,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -370,6 +421,7 @@ class NotesCompanion extends UpdateCompanion<Note> {
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (color != null) 'color': color,
+      if (archived != null) 'archived': archived,
     });
   }
 
@@ -381,6 +433,7 @@ class NotesCompanion extends UpdateCompanion<Note> {
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<int>? color,
+    Value<bool>? archived,
   }) {
     return NotesCompanion(
       id: id ?? this.id,
@@ -390,6 +443,7 @@ class NotesCompanion extends UpdateCompanion<Note> {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       color: color ?? this.color,
+      archived: archived ?? this.archived,
     );
   }
 
@@ -417,6 +471,9 @@ class NotesCompanion extends UpdateCompanion<Note> {
     if (color.present) {
       map['color'] = Variable<int>(color.value);
     }
+    if (archived.present) {
+      map['archived'] = Variable<bool>(archived.value);
+    }
     return map;
   }
 
@@ -429,7 +486,8 @@ class NotesCompanion extends UpdateCompanion<Note> {
           ..write('pinned: $pinned, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('color: $color')
+          ..write('color: $color, ')
+          ..write('archived: $archived')
           ..write(')'))
         .toString();
   }
@@ -17616,6 +17674,7 @@ typedef $$NotesTableCreateCompanionBuilder = NotesCompanion Function({
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<int> color,
+  Value<bool> archived,
 });
 typedef $$NotesTableUpdateCompanionBuilder = NotesCompanion Function({
   Value<int> id,
@@ -17625,6 +17684,7 @@ typedef $$NotesTableUpdateCompanionBuilder = NotesCompanion Function({
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<int> color,
+  Value<bool> archived,
 });
 
 class $$NotesTableFilterComposer extends Composer<_$AppDatabase, $NotesTable> {
@@ -17667,6 +17727,11 @@ class $$NotesTableFilterComposer extends Composer<_$AppDatabase, $NotesTable> {
 
   ColumnFilters<int> get color => $composableBuilder(
     column: $table.color,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get archived => $composableBuilder(
+    column: $table.archived,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -17714,6 +17779,11 @@ class $$NotesTableOrderingComposer
     column: $table.color,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get archived => $composableBuilder(
+    column: $table.archived,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$NotesTableAnnotationComposer
@@ -17745,6 +17815,9 @@ class $$NotesTableAnnotationComposer
 
   GeneratedColumn<int> get color =>
       $composableBuilder(column: $table.color, builder: (column) => column);
+
+  GeneratedColumn<bool> get archived =>
+      $composableBuilder(column: $table.archived, builder: (column) => column);
 }
 
 class $$NotesTableTableManager
@@ -17782,6 +17855,7 @@ class $$NotesTableTableManager
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> color = const Value.absent(),
+                Value<bool> archived = const Value.absent(),
               }) => NotesCompanion(
                 id: id,
                 title: title,
@@ -17790,6 +17864,7 @@ class $$NotesTableTableManager
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 color: color,
+                archived: archived,
               ),
           createCompanionCallback:
               ({
@@ -17800,6 +17875,7 @@ class $$NotesTableTableManager
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> color = const Value.absent(),
+                Value<bool> archived = const Value.absent(),
               }) => NotesCompanion.insert(
                 id: id,
                 title: title,
@@ -17808,6 +17884,7 @@ class $$NotesTableTableManager
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 color: color,
+                archived: archived,
               ),
           withReferenceMapper: (p0) => p0
               .map(
