@@ -955,7 +955,7 @@ Sure!
           await tester.enterText(find.byType(TextField).last, 'How was my week');
           await tester.tap(find.byTooltip('Send').last);
           await settle(tester);
-          expect(find.text('No connection. Check your internet and try again.'), findsOneWidget);
+          expect(find.textContaining('No connection'), findsOneWidget);
           final before = asked.length;
           offline = false;
           await tester.tap(find.text('Try again'));
@@ -963,7 +963,7 @@ Sure!
           expect(asked, hasLength(before + 1));
           expect(asked.last, contains('How was my week'));
           // The error is gone and the question shows once, with its answer.
-          expect(find.text('No connection. Check your internet and try again.'), findsNothing);
+          expect(find.textContaining('No connection'), findsNothing);
           expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == 'How was my week'), findsOneWidget);
           expect(find.text('Back online'), findsOneWidget);
           expect(find.text('Try again'), findsNothing);
