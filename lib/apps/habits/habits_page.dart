@@ -305,23 +305,28 @@ class HabitCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  GestureDetector(
-                    onTap: () {
-                      HapticFeedback.mediumImpact();
-                      db.setHabitDone(habit.id, today, !todayDone);
-                    },
-                    child: Press(
-                      child: AnimatedContainer(
-                        duration: Motion.swap,
-                        curve: Motion.out,
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(color: todayDone ? c : p.raised, shape: BoxShape.circle),
-                        child: SwapFade(
-                          child: Icon(
-                            key: ValueKey(todayDone),
-                            todayDone ? Icons.check_rounded : habitIcons[habit.icon] ?? Icons.check_rounded,
-                            color: todayDone ? Colors.white : c,
+                  Semantics(
+                    button: true,
+                    checked: todayDone,
+                    label: todayDone ? '${habit.name}: done today' : 'Mark ${habit.name} done today',
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticFeedback.mediumImpact();
+                        db.setHabitDone(habit.id, today, !todayDone);
+                      },
+                      child: Press(
+                        child: AnimatedContainer(
+                          duration: Motion.swap,
+                          curve: Motion.out,
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(color: todayDone ? c : p.raised, shape: BoxShape.circle),
+                          child: SwapFade(
+                            child: Icon(
+                              key: ValueKey(todayDone),
+                              todayDone ? Icons.check_rounded : habitIcons[habit.icon] ?? Icons.check_rounded,
+                              color: todayDone ? Colors.white : c,
+                            ),
                           ),
                         ),
                       ),
@@ -415,6 +420,7 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
                 children: [
                   for (final e in habitIcons.entries)
                     IconButton(
+                      tooltip: e.key.replaceAll('_', ' '),
                       isSelected: icon == e.key,
                       onPressed: () => setSheet(() => icon = e.key),
                       style: IconButton.styleFrom(
@@ -433,12 +439,17 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
                 runSpacing: 10,
                 children: [
                   for (final c in habitColors)
-                    GestureDetector(
-                      onTap: () => setSheet(() => color = c),
-                      child: CircleAvatar(
-                        radius: 20,
-                        backgroundColor: Color(c),
-                        child: color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                    Semantics(
+                      button: true,
+                      selected: color == c,
+                      label: 'Colour ${habitColors.indexOf(c) + 1}',
+                      child: GestureDetector(
+                        onTap: () => setSheet(() => color = c),
+                        child: CircleAvatar(
+                          radius: 20,
+                          backgroundColor: Color(c),
+                          child: color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                        ),
                       ),
                     ),
                 ],
@@ -467,7 +478,11 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
                   subtitle: const Text('Only on days it is not done yet'),
                   trailing: remind.isEmpty
                       ? null
-                      : IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => setSheet(() => remind = '')),
+                      : IconButton(
+                          tooltip: 'No reminder',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setSheet(() => remind = ''),
+                        ),
                   onTap: () async {
                     final parts = remind.split(':');
                     final t = await showTimePicker(
