@@ -10,6 +10,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
   Reconnect. You get one notification a week before and one the day before, never more, and not during quiet hours.
 - On the phone it says "Reconnect on your computer", since the bank key lives there.
 
+### Messages that wait for a connection
+- When a message can't go because the phone is offline (a train, a lift, switching to 5G), Ember says it will
+  send it when you're back online, and does: it checks again after a few seconds, then less often, and when you
+  return to the app. After a few minutes it stops and leaves Try again.
+
 ### Easier with a screen reader
 - Every icon button now says what it does (Close, Add, Previous month, Remove…), read out by TalkBack and shown on
   a long press. Colour choices and a habit's tick say whether they are picked.
