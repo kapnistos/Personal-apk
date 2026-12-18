@@ -157,6 +157,23 @@ class TodayWidget {
     }
   }
 
+  /// Opens the page a tapped widget row asked for: at start, and whenever one is tapped while Ember runs.
+  static void listenOpen(void Function(String page) open) {
+    if (!_here) return;
+    channel.setMethodCallHandler((call) async {
+      if (call.method == 'onOpen') await _takeOpen(open);
+      return null;
+    });
+    unawaited(_takeOpen(open));
+  }
+
+  static Future<void> _takeOpen(void Function(String page) open) async {
+    try {
+      final page = await channel.invokeMethod<String>('takeOpen');
+      if (page != null && page.isNotEmpty) open(page);
+    } catch (_) {}
+  }
+
   @visibleForTesting
   static void debugReset() {
     _last = null;
