@@ -72,6 +72,26 @@
                 <data android:mimeType="text/plain"/>
             </intent-filter>
         </activity>
+        <!-- Long-press shortcuts on the Ember icon (New task, New note, Add expense) land here and are handed to
+             MainActivity, so they never restart the app. -->
+        <activity
+            android:name=".QuickActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <!-- The "Add task" tile in Quick Settings. -->
+        <service
+            android:name=".QuickTileService"
+            android:exported="true"
+            android:label="Add task"
+            android:icon="@drawable/ic_tile_task"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
         <service
             android:name=".AirPodsService"
             android:exported="false"
