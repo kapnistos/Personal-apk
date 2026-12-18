@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -46,6 +47,7 @@ import 'mastra_agent.dart';
 import 'hub_tools.dart';
 import 'voice_service.dart';
 
+import 'package:hub/core/drafts.dart';
 import 'package:hub/core/snack.dart';
 
 class _Turn {
@@ -67,6 +69,11 @@ class _Turn {
        at = at ?? DateTime.now();
   final String role;
   final String text;
+
+  /// The formatted answer, kept so scrolling and redraws do not parse the markdown again. [mdKey] says which
+  /// look it was made for (text colour, size and code background), so a theme change makes a new one.
+  TextSpan? md;
+  Object? mdKey;
 
   /// What the model actually sent, kept for the next request.
   final String? raw;
@@ -197,44 +204,151 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   bool _voiceStarting = false;
   bool _voiceReleasedEarly = false;
   int _voiceSecs = 0;
+
+  /// Ticks when only the message bar's voice line changes (the clock, the words heard so far), so recording
+  /// redraws the bar alone instead of the whole chat with every message in it.
+  final _voiceLine = ValueNotifier<int>(0);
   Timer? _voiceTimer;
   String _voiceLive = '';
   final ValueNotifier<Offset> _voiceDrag = ValueNotifier<Offset>(Offset.zero);
 
+  /// Free dictation, WhatsApp-style: Android's recognizer listens in short rounds and stops by itself after a
+  /// pause (or when its service drops, error 11). While the mic is held or locked, each round's words are kept
+  /// here and the next round starts quietly, so a voice message only ends when the user lets go.
+  String _voiceHeard = '';
+  bool _voiceStopping = false;
+  bool _roundLive = false;
+  DateTime _roundStartedAt = DateTime.now();
+  int _fastFails = 0;
+  Completer<void>? _voiceDone;
+
+  /// Bumped on every start and cancel, so a late callback from an earlier voice message is ignored.
+  int _voiceRun = 0;
+
+  /// Everything heard so far in this voice message, including the words still being recognised.
+  String get _voiceText => _joinWords(_voiceHeard, _voiceLive);
+
+  static String _joinWords(String a, String b) {
+    final x = a.trim(), y = b.trim();
+    if (x.isEmpty) return y;
+    if (y.isEmpty) return x;
+    return '$x $y';
+  }
+
+  void _snack(String msg) {
+    if (!mounted || msg.isEmpty) return;
+    ScaffoldMessenger.of(context).showOnly(SnackBar(content: Text(msg)));
+  }
+
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
     _voice.onPartial = (text) {
       if (!mounted || !_voiceActive) return;
-      setState(() => _voiceLive = text);
+      _fastFails = 0;
+      _voiceLive = text;
+      _voiceLine.value++;
     };
-    _voice.onFinal = (text) async {
-      if (!mounted) return;
-      final active = _voiceActive;
-      _stopVoiceTimer();
-      _voiceDrag.value = Offset.zero;
+    _voice.onFinal = (text) {
+      if (!mounted || (!_voiceActive && !_voiceStopping)) return;
+      _roundLive = false;
+      _fastFails = 0;
+      // The final text replaces the round's partial text.
+      final heard = _joinWords(_voiceHeard, text.trim().isEmpty ? _voiceLive : text);
       setState(() {
-        _voiceActive = false;
-        _voiceLocked = false;
+        _voiceHeard = heard;
         _voiceLive = '';
       });
-      if (active && text.trim().isNotEmpty) await _applyTranscript(text.trim(), forceSend: true);
-    };
-    _voice.onError = (msg) {
-      if (!mounted) return;
-      final wasActive = _voiceActive;
-      _stopVoiceTimer();
-      _voiceDrag.value = Offset.zero;
-      setState(() {
-        _voiceActive = false;
-        _voiceLocked = false;
-        _voiceBusy = false;
-        _voiceLive = '';
-      });
-      if (wasActive && msg.isNotEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      if (_voiceStopping) {
+        _completeVoiceDone();
+      } else {
+        _nextRound();
       }
     };
+    _voice.onError = (msg, code) {
+      if (!mounted || (!_voiceActive && !_voiceStopping)) return;
+      _roundLive = false;
+      final heard = _voiceText;
+      setState(() {
+        _voiceHeard = heard;
+        _voiceLive = '';
+      });
+      if (_voiceStopping) {
+        // Stopping often ends with "nothing matched" or "service disconnected": not worth a message.
+        _completeVoiceDone();
+        return;
+      }
+      if (VoiceService.isRoundEnded(code)) {
+        _nextRound(code: code);
+        return;
+      }
+      // A real problem (no permission, no network and no offline pack): stop, keep what was heard.
+      _endVoiceUi();
+      if (heard.isNotEmpty) _putInInput(heard);
+      _snack(msg);
+    };
+  }
+
+  void _completeVoiceDone() {
+    final c = _voiceDone;
+    _voiceDone = null;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+
+  /// Starts the next listening round while the user is still holding or has locked the mic.
+  Future<void> _nextRound({int? code}) async {
+    final run = _voiceRun;
+    final quick = DateTime.now().difference(_roundStartedAt) < const Duration(milliseconds: 900);
+    _fastFails = quick ? _fastFails + 1 : 0;
+    if (_fastFails >= 5) {
+      // The recognizer keeps failing straight away: stop instead of looping, keep what was heard.
+      final heard = _voiceText;
+      _endVoiceUi();
+      if (heard.isNotEmpty) _putInInput(heard);
+      _snack('Voice typing keeps stopping. Try again in a moment.');
+      return;
+    }
+    // A busy or disconnected recognizer needs a moment before it can listen again.
+    final wait = code == 8 || code == 11 || quick ? 350 : 60;
+    await Future<void>.delayed(Duration(milliseconds: wait));
+    if (!mounted || run != _voiceRun || !_voiceActive || _voiceStopping) return;
+    try {
+      _roundStartedAt = DateTime.now();
+      _roundLive = true;
+      await _voice.startDictation();
+    } on AiException catch (e) {
+      _roundLive = false;
+      if (!mounted || run != _voiceRun) return;
+      final heard = _voiceText;
+      _endVoiceUi();
+      if (heard.isNotEmpty) _putInInput(heard);
+      _snack(e.message);
+    }
+  }
+
+  void _endVoiceUi() {
+    _stopVoiceTimer();
+    _voiceDrag.value = Offset.zero;
+    _voice.level.value = 0;
+    _voiceStopping = false;
+    _roundLive = false;
+    _completeVoiceDone();
+    if (!mounted) return;
+    setState(() {
+      _voiceActive = false;
+      _voiceLocked = false;
+      _voiceBusy = false;
+      _voiceLive = '';
+      _voiceHeard = '';
+    });
+  }
+
+  /// Puts words into the text field (after anything already typed) so nothing said is ever lost.
+  void _putInInput(String words) {
+    final prefix = _input.text.trim();
+    _input.text = prefix.isEmpty ? words : '$prefix $words';
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
   }
 
   void _stopVoiceTimer() {
@@ -248,9 +362,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       await _send(transcript);
       return;
     }
-    final prefix = _input.text.trim();
-    _input.text = prefix.isEmpty ? transcript : '$prefix $transcript';
-    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    _putInInput(transcript);
   }
 
   Future<void> _startVoice({bool locked = false}) async {
@@ -260,9 +372,16 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _voiceStarting = true;
     _voiceReleasedEarly = false;
     _voiceDrag.value = Offset.zero;
+    _voiceRun++;
+    _voiceHeard = '';
+    _voiceLive = '';
+    _voiceStopping = false;
+    _fastFails = 0;
     HapticFeedback.mediumImpact();
     try {
       if (mode == 'device') {
+        _roundStartedAt = DateTime.now();
+        _roundLive = true;
         await _voice.startDictation();
       } else {
         await _voice.startRecording();
@@ -285,13 +404,18 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         _voiceLive = '';
       });
       _voiceTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted && _voiceActive) setState(() => _voiceSecs++);
+        if (mounted && _voiceActive) {
+          _voiceSecs++;
+          _voiceLine.value++;
+        }
       });
     } on AiException catch (e) {
       _voiceStarting = false;
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      _roundLive = false;
+      _snack(e.message);
     } catch (_) {
       _voiceStarting = false;
+      _roundLive = false;
     }
   }
 
@@ -319,18 +443,22 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _voiceDrag.value = Offset.zero;
     HapticFeedback.selectionClick();
     if (mode == 'device') {
-      final live = _voiceLive.trim();
-      await _voice.stopDictation();
-      if (!mounted) return;
-      // Wait briefly for Android's final result callback; if none comes, fall back to partial.
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      if (mounted && _voiceActive) {
-        setState(() {
-          _voiceActive = false;
-          _voiceLocked = false;
-          _voiceLive = '';
-        });
-        if (live.isNotEmpty) await _applyTranscript(live, forceSend: forceSend);
+      // Ask the recognizer for its last words and wait a moment for them, like WhatsApp finishing a note.
+      _voiceStopping = true;
+      final run = _voiceRun;
+      if (_roundLive) {
+        final done = _voiceDone = Completer<void>();
+        await _voice.stopDictation();
+        await done.future.timeout(const Duration(milliseconds: 1500), onTimeout: () {});
+      }
+      if (!mounted || run != _voiceRun) return;
+      final words = _voiceText;
+      final secs = _voiceSecs;
+      _endVoiceUi();
+      if (words.isNotEmpty) {
+        await _applyTranscript(words, forceSend: forceSend);
+      } else if (secs >= 1) {
+        _snack("Didn't catch that. Try again a little closer to the mic.");
       }
       return;
     }
@@ -354,14 +482,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     } on AiException catch (e) {
       if (mounted) {
         setState(() => _voiceBusy = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        _snack(e.message);
       }
     } catch (_) {
       if (mounted) {
         setState(() => _voiceBusy = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not transcribe voice note. Try again.')),
-        );
+        _snack('Could not transcribe voice note. Try again.');
       }
     } finally {
       ai.close();
@@ -371,18 +497,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<void> _cancelVoice() async {
     _voiceReleasedEarly = false;
     _voiceStarting = false;
-    _stopVoiceTimer();
-    _voiceDrag.value = Offset.zero;
+    _voiceRun++;
     HapticFeedback.lightImpact();
+    _endVoiceUi();
     await _voice.cancel();
     if (!mounted) return;
-    setState(() {
-      _voiceActive = false;
-      _voiceLocked = false;
-      _voiceBusy = false;
-      _voiceSecs = 0;
-      _voiceLive = '';
-    });
+    setState(() => _voiceSecs = 0);
   }
 
   @override
@@ -403,10 +523,37 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (first.isNotEmpty) _memory.clear(_agent);
     _openConv(_memory.current(_agent));
     _toBottom(jump: true);
+    if (widget.inTab) {
+      final settings = _draftSettings = context.settings;
+      final kept = _draft.read(settings)?['text'];
+      if (first.isEmpty && _input.text.isEmpty && kept is String && kept.trim().isNotEmpty) {
+        _input.text = kept;
+        _input.selection = TextSelection.collapsed(offset: kept.length);
+      }
+      _lifecycle = AppLifecycleListener(onInactive: _keepDraft, onHide: _keepDraft, onPause: _keepDraft);
+    }
     if (first.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _send(first) : null);
   }
 
   ChatMemory get _memory => ChatMemory(context.settings);
+
+  /// What was typed in the tab's chat box but not sent, kept like a WhatsApp draft when the phone closes the app.
+  /// Only the tab's chat keeps one: chats opened on top of it come and go with their own question.
+  static const _draft = Draft('draft.chat');
+  AppSettings? _draftSettings;
+  AppLifecycleListener? _lifecycle;
+
+  void _keepDraft() {
+    final s = _draftSettings;
+    if (s == null) return;
+    final text = _input.text.trim();
+    final saved = _draft.read(s)?['text'];
+    if (text.isEmpty) {
+      if (saved != null) _draft.clear(s);
+    } else if (text != saved) {
+      _draft.write(s, {'text': _input.text});
+    }
+  }
 
   /// The mode new chats start in: the agent, unless a caller asked for a plain chat outside the tab.
   bool get _baseAgent => widget.inTab || widget.agent;
@@ -569,18 +716,47 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _voiceDrag.dispose();
     _voice.dispose();
     _running?.close();
+    _lifecycle?.dispose();
+    _keepDraft();
     _input.dispose();
+    _scroll.removeListener(_onScroll);
     _scroll.dispose();
+    _awayFromEnd.dispose();
+    _voiceLine.dispose();
     super.dispose();
   }
 
-  void _toBottom({bool jump = false}) => WidgetsBinding.instance.addPostFrameCallback((_) {
+  /// Whether the newest message is out of sight, for the jump-to-latest button.
+  final _awayFromEnd = ValueNotifier<bool>(false);
+
+  /// How far up (in pixels) counts as reading older messages.
+  static const _readingUp = 320.0;
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final away = pos.maxScrollExtent - pos.pixels > _readingUp;
+    if (away != _awayFromEnd.value) _awayFromEnd.value = away;
+  }
+
+  /// Scrolls to the newest message. With [follow], only when already near the end, so an answer that arrives
+  /// while the owner reads older messages does not pull them away (the jump-to-latest button shows instead).
+  void _toBottom({bool jump = false, bool follow = false}) => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!_scroll.hasClients) return;
     final end = _scroll.position.maxScrollExtent;
+    if (follow && _awayFromEnd.value) {
+      _onScroll();
+      return;
+    }
     if (jump) {
       _scroll.jumpTo(end);
     } else {
-      _scroll.animateTo(end, duration: Motion.swap, curve: Motion.out);
+      // Long answers are measured as they scroll into view, so the end can move while scrolling: finish there.
+      _scroll.animateTo(end, duration: Motion.swap, curve: Motion.out).then((_) {
+        if (!_scroll.hasClients) return;
+        final pos = _scroll.position;
+        if (pos.pixels < pos.maxScrollExtent) _scroll.jumpTo(pos.maxScrollExtent);
+      });
     }
   });
 
@@ -658,7 +834,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final agent = _agent;
     final gen = ++_gen;
     // A tapped answer leaves what was being typed alone.
-    if (preset == null) _input.clear();
+    if (preset == null) {
+      _input.clear();
+      _keepDraft();
+    }
     _ensureConv();
     setState(() => _turns.add(_Turn('user', text)));
     _toBottom();
@@ -772,9 +951,23 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           _activity = null;
         });
         await _save(agent);
-        _toBottom();
+        _toBottom(follow: true);
       }
     }
+  }
+
+  /// Sends the question behind a failed answer again, like resending a WhatsApp message that did not go.
+  Future<void> _retry(int errorIndex) async {
+    if (_busy) return;
+    var u = errorIndex - 1;
+    while (u >= 0 && _turns[u].role != 'user') {
+      u--;
+    }
+    if (u < 0) return;
+    final question = _turns[u].text;
+    HapticFeedback.selectionClick();
+    setState(() => _turns.removeRange(u, _turns.length));
+    await _send(question);
   }
 
   /// Hands the request to the Claude app; its answer comes back by clipboard.
@@ -1199,29 +1392,33 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final side = widget.museHome ? (width >= 520 ? 32.0 : 26.0) : 16.0;
     final composer = Padding(
       padding: EdgeInsets.fromLTRB(side, 4, side, 10 + bottom),
-      child: _Composer(
-        compact: widget.museHome,
-        controller: _input,
-        hint: widget.museHome
-            ? (wide ? 'Message Ember…' : 'Message')
-            : (_agent ? 'Ask, or add something' : 'Ask anything'),
-        busy: _busy,
-        inApp: ai.inApp,
-        voiceActive: _voiceActive,
-        voiceLocked: _voiceLocked,
-        voiceBusy: _voiceBusy,
-        voiceSeconds: _voiceSecs,
-        voiceLive: _voiceLive,
-        voiceDrag: _voiceDrag,
-        onVoiceHoldStart: () => _startVoice(),
-        onVoiceTapDesktop: () => _startVoice(locked: true),
-        onVoiceLock: _lockVoice,
-        onVoiceRelease: _releaseVoice,
-        onVoiceSendLocked: () => _finishVoice(forceSend: true),
-        onVoiceCancel: _cancelVoice,
-        onAttach: widget.museHome ? () => showQuickAdd(context) : null,
-        onSend: _send,
-        onStop: _stop,
+      child: ValueListenableBuilder<int>(
+        valueListenable: _voiceLine,
+        builder: (context, _, _) => _Composer(
+          compact: widget.museHome,
+          controller: _input,
+          hint: widget.museHome
+              ? (wide ? 'Message Ember…' : 'Message')
+              : (_agent ? 'Ask, or add something' : 'Ask anything'),
+          busy: _busy,
+          inApp: ai.inApp,
+          voiceActive: _voiceActive,
+          voiceLocked: _voiceLocked,
+          voiceBusy: _voiceBusy,
+          voiceSeconds: _voiceSecs,
+          voiceLive: _voiceText,
+          voiceLevel: _voice.level,
+          voiceDrag: _voiceDrag,
+          onVoiceHoldStart: () => _startVoice(),
+          onVoiceTapDesktop: () => _startVoice(locked: true),
+          onVoiceLock: _lockVoice,
+          onVoiceRelease: _releaseVoice,
+          onVoiceSendLocked: () => _finishVoice(forceSend: true),
+          onVoiceCancel: _cancelVoice,
+          onAttach: widget.museHome ? () => showQuickAdd(context) : null,
+          onSend: _send,
+          onStop: _stop,
+        ),
       ),
     );
 
@@ -1299,48 +1496,66 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                     },
                     onAll: _openHistory,
                   )
-                : ListView.builder(
-                    controller: _scroll,
-                    padding: widget.museHome
-                        ? EdgeInsets.fromLTRB(20, topInset + (wide ? 72 : 92), 20, bottomInset + 80)
-                        : const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                    itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
-                    itemBuilder: (context, idx) {
-                      if (widget.museHome && idx == 0) {
-                        return _museBriefingHeader(context, settings);
-                      }
-                      final i = widget.museHome ? idx - 1 : idx;
-                      if (i == _turns.length) {
-                        return RepaintBoundary(child: _Thinking(label: _activity ?? 'Thinking…'));
-                      }
-                      final t = _turns[i];
-                      final newDay = i == 0 || dateOnly(_turns[i - 1].at) != dateOnly(t.at);
-                      return RepaintBoundary(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (newDay && i > 0) _DayDivider(day: t.at),
-                            _Bubble(
-                              turn: t,
-                              currency: settings.currency,
-                              museStyle: widget.museHome,
-                              onAction: (j, add) => _act(t, j, add),
-                              working: (j) => _applying.contains((t, j)),
-                              onAll: () => _actAll(t),
-                              onUndo: (j) => _undo(t, [j]),
-                              onCopy: () => _copy(
-                                [
-                                  t.text,
-                                  for (final b in t.blocks) shownText(b.asText()),
-                                ].where((s) => s.isNotEmpty).join('\n\n'),
+                : Stack(
+                    children: [
+                      Positioned.fill(
+                        child: ListView.builder(
+                          controller: _scroll,
+                          padding: widget.museHome
+                              ? EdgeInsets.fromLTRB(20, topInset + (wide ? 72 : 92), 20, bottomInset + 80)
+                              : const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
+                          itemBuilder: (context, idx) {
+                            if (widget.museHome && idx == 0) {
+                              return _museBriefingHeader(context, settings);
+                            }
+                            final i = widget.museHome ? idx - 1 : idx;
+                            if (i == _turns.length) {
+                              return RepaintBoundary(child: _Thinking(label: _activity ?? 'Thinking…'));
+                            }
+                            final t = _turns[i];
+                            final newDay = i == 0 || dateOnly(_turns[i - 1].at) != dateOnly(t.at);
+                            return RepaintBoundary(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (newDay && i > 0) _DayDivider(day: t.at),
+                                  _Bubble(
+                                    turn: t,
+                                    currency: settings.currency,
+                                    museStyle: widget.museHome,
+                                    onAction: (j, add) => _act(t, j, add),
+                                    working: (j) => _applying.contains((t, j)),
+                                    onAll: () => _actAll(t),
+                                    onUndo: (j) => _undo(t, [j]),
+                                    onCopy: () => _copy(
+                                      [
+                                        t.text,
+                                        for (final b in t.blocks) shownText(b.asText()),
+                                      ].where((s) => s.isNotEmpty).join('\n\n'),
+                                    ),
+                                    answer: t.blocks.isEmpty ? null : _answerTo(i),
+                                    onAnswer: _busy ? null : _send,
+                                    onRetry: t.error && i == _turns.length - 1 && !_busy ? () => _retry(i) : null,
+                                  ),
+                                ],
                               ),
-                              answer: t.blocks.isEmpty ? null : _answerTo(i),
-                              onAnswer: _busy ? null : _send,
-                            ),
-                          ],
+                            );
+                          },
                         ),
-                      );
-                    },
+                      ),
+                      Positioned(
+                        right: 16,
+                        bottom: widget.museHome ? bottomInset + 84 : 12,
+                        child: _JumpToLatest(
+                          visible: _awayFromEnd,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            _toBottom();
+                          },
+                        ),
+                      ),
+                    ],
                   ),
           ),
           if (!widget.museHome) composer,
@@ -1567,6 +1782,7 @@ class _Composer extends StatelessWidget {
     this.voiceLocked = false,
     this.voiceBusy = false,
     this.voiceSeconds = 0,
+    this.voiceLevel,
     this.voiceLive = '',
     this.voiceDrag,
     this.onVoiceHoldStart,
@@ -1593,6 +1809,9 @@ class _Composer extends StatelessWidget {
   final int voiceSeconds;
   final String voiceLive;
   final ValueNotifier<Offset>? voiceDrag;
+
+  /// Microphone loudness (0 to 1) while dictating; the red dot grows with it.
+  final ValueListenable<double>? voiceLevel;
   final VoidCallback? onVoiceHoldStart;
   final VoidCallback? onVoiceTapDesktop;
   final VoidCallback? onVoiceLock;
@@ -1652,10 +1871,17 @@ class _Composer extends StatelessWidget {
                     icon: Icon(Icons.delete_outline_rounded, color: p.danger, size: 20),
                   ),
                 const SizedBox(width: 6),
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(color: p.danger, shape: BoxShape.circle),
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: Center(
+                    child: voiceLevel == null
+                        ? _RecDot(level: 0, color: p.danger)
+                        : ValueListenableBuilder<double>(
+                            valueListenable: voiceLevel!,
+                            builder: (context, level, _) => _RecDot(level: level, color: p.danger),
+                          ),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Text(
@@ -1903,14 +2129,12 @@ class _MicHoldButtonState extends State<_MicHoldButton> {
       if (!widget.voiceLocked) widget.onRelease?.call();
     } else if (!widget.voiceActive) {
       if (widget.isTouch) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              duration: Duration(seconds: 2),
-              content: Text('Hold mic to record · slide up to lock · release to send'),
-            ),
-          );
+        ScaffoldMessenger.of(context).showOnly(
+          const SnackBar(
+            duration: Duration(seconds: 2),
+            content: Text('Hold to record, slide up to lock, let go to send'),
+          ),
+        );
       } else {
         widget.onTapDesktop?.call();
       }
@@ -1934,10 +2158,7 @@ class _MicHoldButtonState extends State<_MicHoldButton> {
           duration: const Duration(milliseconds: 120),
           width: holding ? widget.size + 6 : widget.size,
           height: holding ? widget.size + 6 : widget.size,
-          decoration: BoxDecoration(
-            color: holding ? p.accent : Colors.transparent,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: holding ? p.accent : Colors.transparent, shape: BoxShape.circle),
           alignment: Alignment.center,
           child: Icon(
             holding ? Icons.mic_rounded : Icons.mic_none_rounded,
@@ -1946,6 +2167,24 @@ class _MicHoldButtonState extends State<_MicHoldButton> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The recording dot: steady when quiet, a little bigger while you speak.
+class _RecDot extends StatelessWidget {
+  const _RecDot({required this.level, required this.color});
+  final double level;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = 8 + 6 * level;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 90),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
 }
@@ -1964,7 +2203,6 @@ class _VoiceLockPill extends StatelessWidget {
         color: nearlyLocked ? p.accent : p.surface,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: nearlyLocked ? p.accent : p.line),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 10, offset: const Offset(0, 3))],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1975,11 +2213,7 @@ class _VoiceLockPill extends StatelessWidget {
             color: nearlyLocked ? p.onAccent : p.ink,
           ),
           const SizedBox(height: 2),
-          Icon(
-            Icons.keyboard_arrow_up_rounded,
-            size: 14,
-            color: nearlyLocked ? p.onAccent : p.muted,
-          ),
+          Icon(Icons.keyboard_arrow_up_rounded, size: 14, color: nearlyLocked ? p.onAccent : p.muted),
         ],
       ),
     );
@@ -2070,9 +2304,13 @@ class _Bubble extends StatelessWidget {
     required this.onCopy,
     this.answer,
     this.onAnswer,
+    this.onRetry,
     this.museStyle = false,
   });
   final _Turn turn;
+
+  /// Sends the question again; only on a failed answer that is the latest message.
+  final VoidCallback? onRetry;
 
   /// What the owner said to this answer, and how to say it with a tap.
   final String? answer;
@@ -2141,9 +2379,12 @@ class _Bubble extends StatelessWidget {
                           : p.raised,
                       borderRadius: BorderRadius.circular(20),
                     ),
-              child: answered
-                  ? SelectableText.rich(aiMarkdown(turn.text, base: style, codeBackground: p.surface))
-                  : SelectableText(turn.text, style: style),
+              child: answered ? SelectableText.rich(_markdown(p, style)) : SelectableText(turn.text, style: style),
+            ),
+          if (onRetry != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: AiPill(label: 'Try again', icon: Icons.refresh_rounded, onTap: onRetry!),
             ),
           if (turn.blocks.isNotEmpty)
             ConstrainedBox(
@@ -2218,8 +2459,58 @@ class _Bubble extends StatelessWidget {
     );
   }
 
+  TextSpan _markdown(Palette p, TextStyle style) {
+    final key = (style.color, style.fontSize, p.surface);
+    if (turn.md == null || turn.mdKey != key) {
+      turn.md = aiMarkdown(turn.text, base: style, codeBackground: p.surface);
+      turn.mdKey = key;
+    }
+    return turn.md!;
+  }
+
   static String _list(List<String> l) =>
       l.length == 1 ? l.first : '${l.sublist(0, l.length - 1).join(', ')} and ${l.last}';
+}
+
+/// The round arrow that brings back the newest message after scrolling up, as in WhatsApp.
+class _JumpToLatest extends StatelessWidget {
+  const _JumpToLatest({required this.visible, required this.onTap});
+  final ValueListenable<bool> visible;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return ValueListenableBuilder<bool>(
+      valueListenable: visible,
+      builder: (context, show, _) => IgnorePointer(
+        ignoring: !show,
+        child: AnimatedOpacity(
+          duration: Motion.swap,
+          opacity: show ? 1 : 0,
+          child: AnimatedScale(
+            duration: Motion.swap,
+            scale: show ? 1 : 0.8,
+            child: Tooltip(
+              message: 'Latest message',
+              child: Material(
+                color: p.surface,
+                shape: CircleBorder(side: BorderSide(color: p.line)),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: onTap,
+                  child: SizedBox.square(
+                    dimension: 40,
+                    child: Icon(Icons.keyboard_arrow_down_rounded, color: p.ink, size: 24),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// On the card of an app Ember makes: follows the build, then opens the app.
