@@ -442,7 +442,11 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                                 ),
                               ),
                             ),
-                            IconButton.filled(onPressed: _add, icon: const Icon(Icons.add_rounded)),
+                            IconButton.filled(
+                              tooltip: 'Add to the list',
+                              onPressed: _add,
+                              icon: const Icon(Icons.add_rounded),
+                            ),
                           ],
                         ),
                       ),

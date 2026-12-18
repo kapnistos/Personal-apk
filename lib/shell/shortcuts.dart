@@ -248,12 +248,16 @@ class _ShortcutPickerState extends State<_ShortcutPicker> {
                             Positioned(
                               right: -2,
                               top: -6,
-                              child: GestureDetector(
-                                onTap: () => setState(() => _list.remove(s)),
-                                child: const CircleAvatar(
-                                  radius: 10,
-                                  backgroundColor: Colors.black54,
-                                  child: Icon(Icons.close_rounded, size: 13, color: Colors.white),
+                              child: Semantics(
+                                button: true,
+                                label: 'Remove',
+                                child: GestureDetector(
+                                  onTap: () => setState(() => _list.remove(s)),
+                                  child: const CircleAvatar(
+                                    radius: 10,
+                                    backgroundColor: Colors.black54,
+                                    child: Icon(Icons.close_rounded, size: 13, color: Colors.white),
+                                  ),
                                 ),
                               ),
                             ),
