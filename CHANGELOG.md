@@ -12,6 +12,10 @@ Builds are numbered by the CI run. Notable changes, newest first.
   recent forecast, instead of showing an old one.
 - It waits until quiet hours end, and tapping it opens Home. While it is on, the longer morning briefing is off.
 
+### Easier with a screen reader
+- Every icon button now says what it does (Close, Add, Previous month, Remove…), read out by TalkBack and shown on
+  a long press. Colour choices and a habit's tick say whether they are picked.
+
 ### Share to Ember
 - **Share a link or text from any app into Ember** (Android): pick Ember in the share menu and keep it as a
   note or a task, or ask Ember about it. A shared web page uses its title, with the address kept underneath.

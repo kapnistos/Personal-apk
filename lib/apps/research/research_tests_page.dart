@@ -2256,6 +2256,7 @@ Future<void> _openMetaManager(BuildContext context, AppDatabase db) async {
                     contentPadding: EdgeInsets.zero,
                     title: Text('${types[i]['name'] ?? ''}'),
                     trailing: IconButton(
+                      tooltip: 'Remove',
                       icon: const Icon(Icons.close_rounded, size: 18),
                       onPressed: () => setState(() => types.removeAt(i)),
                     ),
@@ -2312,6 +2313,7 @@ Future<void> _openMetaManager(BuildContext context, AppDatabase db) async {
                     contentPadding: EdgeInsets.zero,
                     title: Text('${machines[i]['name'] ?? ''}'),
                     trailing: IconButton(
+                      tooltip: 'Remove',
                       icon: const Icon(Icons.close_rounded, size: 18),
                       onPressed: () => setState(() => machines.removeAt(i)),
                     ),
