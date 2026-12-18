@@ -535,7 +535,11 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     );
     return Scaffold(
       appBar: HubBar(
-        leading: IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(context)),
+        leading: IconButton(
+          tooltip: 'Close',
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => Navigator.pop(context),
+        ),
         title: Text(widget.replyTo == null ? 'New email' : 'Reply'),
         actions: [
           Padding(
