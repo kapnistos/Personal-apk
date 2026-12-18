@@ -19,7 +19,7 @@ voice messages). No PRs were open. Check `git log` and the latest release before
 - **Laptop Mastra agent** (`server/agent`) needs updating on the PC for the timer/alarm/reminder actions.
 - **AirPods**: Android only. Not done: hearing aid, transparency customisation, head gestures, spatial audio,
   heart rate, volume ducking, Windows battery over BLE.
-- **Wallet**: Agent Undo only lasts the session.
+- **Wallet**: the In/Out card counts future-dated entries. Agent Undo only lasts the session.
 - **Finance defaults** used where he did not answer: full transaction sync to the phone, manual balances for
   non-PSD2 accounts, bank data from link date, budget alerts at 80/100 %, 6-hourly laptop sync.
 
