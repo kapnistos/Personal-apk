@@ -4,6 +4,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Ember on your home screen
+- **A "Today" widget for Android**: your next event, money left to spend this month and tasks due today, in
+  Ember's calm colours, light or dark. It updates when your data changes, skips events that have started, and
+  opens Ember on a tap. Hidden amounts stay hidden, and with the app lock on it shows nothing personal.
+
 ### Share to Ember
 - **Share a link or text from any app into Ember** (Android): pick Ember in the share menu and keep it as a
   note or a task, or ask Ember about it. A shared web page uses its title, with the address kept underneath.
