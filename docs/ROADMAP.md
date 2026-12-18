@@ -59,7 +59,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 ## Later: bigger pieces
 
 11. **Home screen widgets on Android (L).** Today, tasks and money left to spend, outside the app.
-12. **Share sheet (M).** Share a link or text into Ember as a note, a task or a space item.
+12. **Share sheet (M).** Done for text and links into a note, a task or the chat (Android). Still open: a space
+    item, shared images and files, and iPhone.
 13. **Accessibility pass (M).** Icon buttons, colour choices and habit ticks are labelled (a test keeps every
     IconButton labelled). Still open: charts, and checks at the largest text size on the smallest phone.
 14. **Faster start on older phones (M).** Measure the time to the first frame and move more of the startup work
