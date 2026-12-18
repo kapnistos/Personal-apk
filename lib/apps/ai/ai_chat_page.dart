@@ -244,6 +244,15 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    // Coming back to Ember is a good moment to see whether a waiting message can go now.
+    _resumeCheck = AppLifecycleListener(
+      onResume: () {
+        if (_waiting == null) return;
+        _resendTimer?.cancel();
+        _resendTry = 0;
+        unawaited(_checkConnection());
+      },
+    );
     _voice.onPartial = (text) {
       if (!mounted || !_voiceActive) return;
       _fastFails = 0;
@@ -717,6 +726,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _voice.dispose();
     _running?.close();
     _lifecycle?.dispose();
+    _resendTimer?.cancel();
+    _resumeCheck?.dispose();
     _keepDraft();
     _input.dispose();
     _scroll.removeListener(_onScroll);
@@ -724,6 +735,64 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _awayFromEnd.dispose();
     _voiceLine.dispose();
     super.dispose();
+  }
+
+  /// A question that failed for want of a connection, sent again by itself once the phone is back online, as
+  /// WhatsApp does with a message that could not go. [_waiting] is its error turn; anything said after it, a new
+  /// chat or Stop ends the wait.
+  _Turn? _waiting;
+  Timer? _resendTimer;
+  AppLifecycleListener? _resumeCheck;
+  int _resendTry = 0;
+  static List<Duration> resendDelays = const [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+  ];
+  static const _waitingText = "No connection. I'll send it as soon as you're back online.";
+
+  void _waitForConnection(_Turn error) {
+    _resendTimer?.cancel();
+    _waiting = error;
+    _resendTry = 0;
+    _nextResendCheck();
+  }
+
+  void _nextResendCheck() {
+    _resendTimer?.cancel();
+    if (_resendTry >= resendDelays.length) {
+      _giveUpWaiting();
+      return;
+    }
+    _resendTimer = Timer(resendDelays[_resendTry++], _checkConnection);
+  }
+
+  bool get _stillWaiting => mounted && _waiting != null && _turns.isNotEmpty && identical(_turns.last, _waiting);
+
+  Future<void> _checkConnection() async {
+    if (!_stillWaiting) return _stopWaiting();
+    if (_busy) return _nextResendCheck();
+    final host = AiClient.endpoint(AiSetup(context.settings).model.provider).host;
+    final online = await AiClient.canReach(host);
+    if (!_stillWaiting) return _stopWaiting();
+    if (!online || _busy) return _nextResendCheck();
+    _stopWaiting();
+    await _retry(_turns.length - 1);
+  }
+
+  /// No luck after a few minutes: the message says so, and Try again stays.
+  void _giveUpWaiting() {
+    final w = _waiting;
+    _stopWaiting();
+    if (!mounted || w == null || _turns.isEmpty || !identical(_turns.last, w)) return;
+    setState(() => _turns[_turns.length - 1] = _Turn('assistant', AiClient.noConnection, error: true, at: w.at));
+  }
+
+  void _stopWaiting() {
+    _resendTimer?.cancel();
+    _resendTimer = null;
+    _waiting = null;
   }
 
   /// Whether the newest message is out of sight, for the jump-to-latest button.
@@ -935,7 +1004,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       // Claude Code could not be reached: ask in the Claude app instead.
       if (mounted && gen == _gen) await _handOff(text, agent, why: e.note);
     } on AiException catch (e) {
-      if (mounted && gen == _gen) setState(() => _turns.add(_Turn('assistant', e.message, error: true)));
+      if (mounted && gen == _gen) {
+        final offline = e.message == AiClient.noConnection;
+        final turn = _Turn('assistant', offline ? _waitingText : e.message, error: true);
+        setState(() => _turns.add(turn));
+        if (offline) _waitForConnection(turn);
+      }
     } catch (_) {
       // Anything unexpected (a reply in a shape nobody planned for, a storage hiccup) still gets an answer on
       // screen, instead of a question left hanging with no reply.
@@ -959,6 +1033,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// Sends the question behind a failed answer again, like resending a WhatsApp message that did not go.
   Future<void> _retry(int errorIndex) async {
     if (_busy) return;
+    _stopWaiting();
     var u = errorIndex - 1;
     while (u >= 0 && _turns[u].role != 'user') {
       u--;
