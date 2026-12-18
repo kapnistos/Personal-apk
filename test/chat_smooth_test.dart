@@ -119,6 +119,33 @@ void main() {
     });
   });
 
+  testWidgets('a connection that looks up but carries nothing does not resend forever', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    AiSetup.store = MemoryAiKeyStore()..values['ai-key-openrouter'] = 'k';
+    AiClient.canReach = (_) async => true; // a captive Wi-Fi: names resolve, requests fail
+    var sent = 0;
+    AiSetup.newClient = () => MockClient((r) async {
+      sent++;
+      throw http.ClientException('Connection reset');
+    });
+    await pumpSeeded(tester, apiSetup, (db, settings) async {
+      await openChat(tester);
+      await tester.enterText(find.byType(TextField).last, 'add milk');
+      await tester.tap(find.byTooltip('Send').last);
+      await settle(tester);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(seconds: 60));
+        await settle(tester, 5);
+      }
+      // The first send and one resend per check, each tried twice by the client: bounded, not every few seconds.
+      expect(sent, lessThanOrEqualTo(2 * (1 + 4)));
+      expect(find.text('No connection. Check your internet and try again.'), findsOneWidget);
+      expect(find.text('add milk'), findsOneWidget);
+    });
+  });
+
   testWidgets('after a few minutes offline it stops waiting and says so', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.75;
