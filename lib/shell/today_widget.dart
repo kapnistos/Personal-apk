@@ -84,7 +84,8 @@ Future<TodayWidgetData> buildTodayWidget(
     tomorrow,
   ).where((o) => !o.allDay && o.start.isAfter(n)).toList()..sort((a, b) => a.start.compareTo(b.start));
   final events = [
-    for (final o in occ.take(6))
+    // All of today's, so a redraw late in a busy day still finds the next one.
+    for (final o in occ.take(40))
       (
         title: o.event.title.trim().isEmpty ? 'Event' : o.event.title.trim(),
         sub: '${DateFormat.Hm().format(o.start)}${o.event.location.isEmpty ? '' : ' · ${o.event.location}'}',
@@ -112,7 +113,17 @@ Future<TodayWidgetData> buildTodayWidget(
     moneySub = '${_whole(plan.left.abs(), currency, hidden: hidden)} · ${plan.over ? 'Over target' : 'To spend'}';
   }
 
-  final due = (await db.select(db.todos).get()).where((t) => isTodayTask(t, now: n)).toList();
+  // In the order Home's card uses (the To-do list's order), so both name the same task.
+  final due =
+      (await (db.select(db.todos)..orderBy([
+                (t) => OrderingTerm.asc(t.done),
+                (t) => OrderingTerm(expression: t.due, nulls: NullsOrder.last),
+                (t) => OrderingTerm.desc(t.important),
+                (t) => OrderingTerm.desc(t.createdAt),
+              ]))
+              .get())
+          .where((t) => isTodayTask(t, now: n))
+          .toList();
   return TodayWidgetData(
     locked: false,
     events: events,
