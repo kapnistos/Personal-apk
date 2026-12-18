@@ -7,10 +7,14 @@ import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/ai/voice_service.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
+import 'package:hub/apps/weather/weather_page.dart';
 import 'package:hub/core/theme.dart';
 import 'package:hub/shell/share_in.dart';
 
+import '../screenshots/screenshots_test.dart' show loadFonts, seed;
+
 void main() {
+  setUpAll(loadFonts);
   Future<(AppDatabase, AppSettings)> setUpScreen(WidgetTester tester) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
@@ -92,6 +96,36 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'locked');
     await tester.tap(find.byTooltip('Cancel voice message'));
     await tester.pump(const Duration(milliseconds: 100));
+    await done(tester, db);
+  });
+
+  testWidgets('at normal text the weather temperature keeps its full size on a small phone', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase(NativeDatabase.memory());
+    final settings = AppSettings(db);
+    await tester.runAsync(() async {
+      await settings.load();
+      await seed(db, settings);
+    });
+    await tester.pumpWidget(
+      Hub(
+        db: db,
+        settings: settings,
+        child: MaterialApp(theme: buildTheme(Brightness.light), home: const WeatherPage()),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final temp = find.byWidgetPredicate((w) => w is Text && w.style?.fontSize == 84);
+    expect(temp, findsOneWidget);
+    final box = find.ancestor(of: temp, matching: find.byType(FittedBox)).first;
+    final shown = tester.getSize(box).width;
+    final natural = tester.renderObject<RenderBox>(temp).size.width;
+    expect(shown, greaterThanOrEqualTo(natural - 0.5), reason: 'not scaled down');
     await done(tester, db);
   });
 }
