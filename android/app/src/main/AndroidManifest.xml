@@ -58,6 +58,18 @@
                 <data android:scheme="ember" android:host="connected"/>
             </intent-filter>
         </activity>
+        <!-- The "Today" home screen widget. -->
+        <receiver
+            android:name=".TodayWidgetProvider"
+            android:exported="false"
+            android:label="Ember · Today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_widget_info"/>
+        </receiver>
         <!-- "Share to Ember" from other apps. It only hands the text to MainActivity and closes. -->
         <activity
             android:name=".ShareReceiverActivity"

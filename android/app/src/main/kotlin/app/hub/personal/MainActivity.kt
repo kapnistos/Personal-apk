@@ -11,6 +11,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var calendars: PhoneCalendarPlugin? = null
     private var voice: VoicePlugin? = null
     private var share: ShareInPlugin? = null
+    private var widget: WidgetPlugin? = null
 
     /// True when Android re-creates the activity (rotation, coming back after being closed in the background):
     /// its starting intent was handled already, so shared text is not offered twice.
@@ -32,6 +33,7 @@ class MainActivity : FlutterFragmentActivity() {
         calendars = PhoneCalendarPlugin(this, flutterEngine)
         voice = VoicePlugin(this, flutterEngine)
         MadeBuildService.connect(this, flutterEngine)
+        widget = WidgetPlugin(this, flutterEngine)
         share = ShareInPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
     }
 
@@ -44,6 +46,8 @@ class MainActivity : FlutterFragmentActivity() {
         voice = null
         share?.dispose()
         share = null
+        widget?.dispose()
+        widget = null
         // The build runs in this engine, which goes with the activity.
         if (isFinishing) MadeBuildService.show(this, null)
         super.onDestroy()

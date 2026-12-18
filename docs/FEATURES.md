@@ -335,6 +335,13 @@ read in lib/apps/airpods/aap.dart.
 - Opens a new chat in the Claude app (or claude.ai) with your prompt filled in and copied.
 - Used by News, Shopping and anywhere a "Claude" button appears. Ember does not use the paid Claude API.
 
+## Home screen widget (Android)
+
+- **Ember · Today** (long-press the home screen → Widgets → Ember): the next event today, money for the month
+  (spent, or left to spend with a target) and tasks due today. Ember refreshes it when your data changes, when you
+  leave or come back to the app and every half hour; Android redraws it every 30 minutes and skips events that have
+  started. Respects hidden amounts; with the app lock on it only says to open Ember.
+
 ## Share to Ember (Android)
 
 - In any app's share menu, pick **Ember**: the shared text or link opens in a small sheet to keep as a **Note** or a

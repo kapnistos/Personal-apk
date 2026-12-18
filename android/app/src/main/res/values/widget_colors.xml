@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ember_widget_bg">#FAF9F5</color>
+    <color name="ember_widget_line">#E6E2D8</color>
+    <color name="ember_widget_ink">#29261B</color>
+    <color name="ember_widget_muted">#7A7568</color>
+    <color name="ember_widget_accent">#C96442</color>
+    <string name="today_widget_description">Your next event, money left to spend and tasks due today</string>
+</resources>
