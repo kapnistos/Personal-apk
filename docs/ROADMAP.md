@@ -49,8 +49,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 6. **Pull to refresh everywhere it makes sense (S).** Done: Calendar, Shopping, Spaces, News, Weather, Mail and
    Investing refresh on pull.
-9. **Notes: checklist reordering and archive (M).** Drag checklist lines, and archive a note instead of
-   deleting it.
+9. **Notes: checklist reordering and archive (M).** Reordering is done (the checklist view ticks and drags). Still
+   open: archive instead of delete, which needs a new column (schema change: back up and update both devices).
 10. **Search: jump to a result's place (S).** Done for events (the calendar opens on the day) and space items
     (the space opens on the item).
 
