@@ -4,6 +4,10 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Easier with a screen reader
+- Every icon button now says what it does (Close, Add, Previous month, Remove…), read out by TalkBack and shown on
+  a long press. Colour choices and a habit's tick say whether they are picked.
+
 ### Smoother chat
 - Recording a voice message no longer redraws the whole conversation every second: only the message bar
   changes, so long chats stay smooth while you talk.
