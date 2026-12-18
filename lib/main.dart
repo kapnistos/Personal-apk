@@ -36,6 +36,7 @@ import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
+import 'shell/share_in.dart';
 import 'shell/shell.dart';
 
 import 'package:hub/core/snack.dart';
@@ -111,9 +112,10 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // verified with a dry-run restore and optionally uploaded to Google Drive.
   if (settings.raw('auto.backup') != 'off') {
     unawaited(
-      autoBackup(db, settings: settings)
-          .then((_) => DriveBackupService.instance.syncDailyIfNeeded(db, settings))
-          .catchError((_) => null),
+      autoBackup(
+        db,
+        settings: settings,
+      ).then((_) => DriveBackupService.instance.syncDailyIfNeeded(db, settings)).catchError((_) => null),
     );
   } else {
     unawaited(DriveBackupService.instance.syncDailyIfNeeded(db, settings).catchError((_) => null));
@@ -128,6 +130,11 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   MadeBuilds.instance.onDone = announceMadeBuild;
   MadeBackground.follow(MadeBuilds.instance);
   unawaited(MadeBuilds.instance.resume(db, settings));
+  // Text or a link shared from another app ("Share" → Ember): offer to keep it as a note or task.
+  ShareIn.start((shared) {
+    final ctx = navigatorKey.currentState?.overlay?.context;
+    if (ctx != null && ctx.mounted) unawaited(showSharedSheet(ctx, shared));
+  });
   Reminders.instance.onOpen = (payload) {
     final nav = navigatorKey.currentState;
     if (nav == null) return;
