@@ -36,6 +36,7 @@
         android:orientation="vertical">
         <TextView
             android:id="@+id/event_title"
+            android:text="Next event"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -45,6 +46,7 @@
             android:textStyle="bold"/>
         <TextView
             android:id="@+id/event_sub"
+            android:text="Today in your calendar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -61,6 +63,7 @@
         android:orientation="vertical">
         <TextView
             android:id="@+id/money_title"
+            android:text="Monthly spending"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -70,6 +73,7 @@
             android:textStyle="bold"/>
         <TextView
             android:id="@+id/money_sub"
+            android:text="Spent or left to spend"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -86,6 +90,7 @@
         android:orientation="vertical">
         <TextView
             android:id="@+id/tasks_title"
+            android:text="Tasks"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -95,6 +100,7 @@
             android:textStyle="bold"/>
         <TextView
             android:id="@+id/tasks_sub"
+            android:text="Due today"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
