@@ -4,6 +4,14 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### A chat that feels like a messaging app
+- **Try again** under a failed answer (such as "No connection") sends the same question once more, without
+  typing it again.
+- **Back to the newest message**: scroll up to read and a round arrow appears; tap it to jump back down.
+- An answer that arrives while you are reading older messages no longer pulls you down to it.
+- **Drafts**: a half-typed message in the chat is kept when you switch apps or the phone closes Ember, and is
+  back in the box next time.
+
 ### Voice messages that just work
 - **Hold the mic and talk as long as you like**, like a WhatsApp voice note. Android's speech service stops by
   itself after a pause or when it briefly disconnects ("Voice input stopped (11)"); Ember now quietly keeps
