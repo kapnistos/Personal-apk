@@ -399,6 +399,16 @@ and money is left out while amounts are hidden. Tapping it opens **Your week**, 
 without switching the review on. While it is on, it takes the place of the Sunday week-ahead note. Every
 notification number now comes from one list (`lib/core/notification_ids.dart`), so alarms, reminders and
 automations can no longer replace each other.
+- Rate limits and server errors are retried once or twice, then shown in plain words (wrong key, no credit, model not
+## Quick capture (Android)
+
+- **Long-press the Ember icon** for three shortcuts: **New task**, **New note** and **Add expense**. You can also
+  drag one onto your home screen.
+- **Add task tile**: pull down Quick Settings, tap the pencil to edit the tiles, and drag **Add task** in. Tapping
+  it opens a small box: type "dentist friday 10:00" and it becomes a task with its day and reminder, read the same
+  way as quick add in To-do.
+- Works when Ember was closed and when it was already open. With the app lock on, it waits until you unlock.
+- Windows and iPhone don't have these yet.
 
 ## Me
 
