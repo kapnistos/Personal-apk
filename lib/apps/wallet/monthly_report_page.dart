@@ -469,15 +469,23 @@ class _InOutSection extends StatelessWidget {
           children: [
             SizedBox(
               height: 150,
-              child: CustomPaint(
-                painter: _InOutPainter(
-                  months: report.history,
-                  inColor: p.positive,
-                  outColor: TileColors.finance,
-                  label: p.muted,
-                  line: p.line,
-                  currency: currency,
-                  hidden: hidden,
+              child: Semantics(
+                label: [
+                  'Money in and out, last six months',
+                  for (final m in report.history)
+                    '${DateFormat.MMM().format(m.month)}: in ${hidden ? 'hidden' : money(m.moneyIn, currency)}, '
+                        'out ${hidden ? 'hidden' : money(m.moneyOut, currency)}',
+                ].join('. '),
+                child: CustomPaint(
+                  painter: _InOutPainter(
+                    months: report.history,
+                    inColor: p.positive,
+                    outColor: TileColors.finance,
+                    label: p.muted,
+                    line: p.line,
+                    currency: currency,
+                    hidden: hidden,
+                  ),
                 ),
               ),
             ),

@@ -158,6 +158,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     nav.popUntil((r) => r.isFirst);
     if (page != null) nav.push(MaterialPageRoute(builder: (_) => page));
   };
+  // A tapped row on the home screen widget opens its page, the way a tapped notification does.
+  TodayWidget.listenOpen((page) => Reminders.instance.onOpen?.call(page));
   await Reminders.instance.init(db);
   await Reminders.instance.resync(db);
   // Ask for notification permission on first start instead of waiting for a visit to Me.

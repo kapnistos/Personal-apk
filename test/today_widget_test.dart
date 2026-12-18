@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/wallet/insights.dart' show spendTargetKey;
 import 'package:hub/core/db/database.dart';
@@ -106,5 +107,30 @@ void main() {
     final j = jsonDecode(sent.last) as Map<String, dynamic>;
     expect(j['tasks'], isA<Map<String, dynamic>>());
     expect(j['locked'], isFalse);
+  });
+
+  test('a tapped widget row opens its page, at start and while Ember runs', () async {
+    TodayWidget.debugOverrideAndroid = true;
+    addTearDown(() => TodayWidget.debugOverrideAndroid = null);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final waiting = <String?>['wallet'];
+    messenger.setMockMethodCallHandler(TodayWidget.channel, (call) async {
+      if (call.method == 'takeOpen') return waiting.isEmpty ? null : waiting.removeAt(0);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(TodayWidget.channel, null));
+    final opened = <String>[];
+    TodayWidget.listenOpen(opened.add);
+    await Future<void>.delayed(Duration.zero);
+    expect(opened, ['wallet']);
+
+    waiting.add('todo');
+    await messenger.handlePlatformMessage(
+      TodayWidget.channel.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('onOpen')),
+      (_) {},
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(opened, ['wallet', 'todo']);
   });
 }

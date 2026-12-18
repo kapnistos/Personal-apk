@@ -575,3 +575,23 @@ final _money = RegExp('[-+]?$_sign\\s?[-+]?$_amount|[-+]?$_amount\\s?$_sign');
 
 /// Words from a model as they may be shown: the amounts in them are dots while amounts are hidden.
 String shownText(String s) => hideMoneyAmounts ? s.replaceAll(_money, '••••') : s;
+
+/// What a chart shows, in words, for a screen reader in place of the drawing: its kind, then each series' points.
+String chartDescription(AgentChart c, String unit, {String title = ''}) {
+  final kind = switch (c.type) {
+    'line' => 'Line chart',
+    'donut' => 'Ring chart',
+    _ => 'Bar chart',
+  };
+  final parts = [
+    for (final s in c.series)
+      [
+        if (s.name.trim().isNotEmpty) '${s.name.trim()}:',
+        [
+          for (var i = 0; i < c.labels.length && i < s.values.length; i++)
+            if (s.values[i] != null) '${c.labels[i]} ${unitText(s.values[i]!, unit)}',
+        ].take(24).join(', '),
+      ].join(' '),
+  ];
+  return [title.trim().isEmpty ? kind : '$kind, ${title.trim()}', ...parts].join('. ');
+}

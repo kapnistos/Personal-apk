@@ -24,7 +24,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (share?.handle(intent) == true) setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
+        if (share?.handle(intent) == true || widget?.handleOpen(intent) == true) {
+            setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -33,7 +35,7 @@ class MainActivity : FlutterFragmentActivity() {
         calendars = PhoneCalendarPlugin(this, flutterEngine)
         voice = VoicePlugin(this, flutterEngine)
         MadeBuildService.connect(this, flutterEngine)
-        widget = WidgetPlugin(this, flutterEngine)
+        widget = WidgetPlugin(this, flutterEngine).also { if (!restored) it.handleOpen(intent) }
         share = ShareInPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
     }
 
