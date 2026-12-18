@@ -1525,7 +1525,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                     const SizedBox(width: 6),
                   ],
                   const EmberMascot(size: 26),
-                  if (!canPop || width >= 400) ...[
+                  // At the largest text sizes the word would push the buttons off a small phone: the mascot says it.
+                  if ((!canPop || width >= 400) && MediaQuery.textScalerOf(context).scale(10) <= 15) ...[
                     const SizedBox(width: 6),
                     Flexible(
                       flex: 0,
