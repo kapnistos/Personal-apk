@@ -25,7 +25,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (share?.handle(intent) == true) setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
+        if (share?.handle(intent) == true || widget?.handleOpen(intent) == true) {
+            setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
+        }
         // A long-press shortcut or the Quick Settings tile used while Ember was already open.
         quick?.handle(intent)
     }
@@ -36,7 +38,7 @@ class MainActivity : FlutterFragmentActivity() {
         calendars = PhoneCalendarPlugin(this, flutterEngine)
         voice = VoicePlugin(this, flutterEngine)
         MadeBuildService.connect(this, flutterEngine)
-        widget = WidgetPlugin(this, flutterEngine)
+        widget = WidgetPlugin(this, flutterEngine).also { if (!restored) it.handleOpen(intent) }
         share = ShareInPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
         // A long-press shortcut or the Quick Settings tile that started Ember ("New task", "New note", ...).
         quick = QuickPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
