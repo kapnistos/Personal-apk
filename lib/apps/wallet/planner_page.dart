@@ -234,18 +234,25 @@ class _UntilPayday extends StatelessWidget {
             Text('Set a balance on your accounts for a real figure', style: muted),
           ],
           const SizedBox(height: 14),
-          SizedBox(
-            height: 96,
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: _BalanceLinePainter(
-                  values: plan.curve,
-                  start: plan.balanceCents,
-                  line: p.accent,
-                  guide: p.line,
-                  below: p.danger,
+          Semantics(
+            label: plan.curve.isEmpty
+                ? 'Balance line'
+                : 'Balance until payday: now ${money(plan.balanceCents, currency)}, lowest '
+                      '${money(plan.curve.reduce(math.min), currency)}, at the end ${money(plan.curve.last, currency)}',
+            excludeSemantics: true,
+            child: SizedBox(
+              height: 96,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _BalanceLinePainter(
+                    values: plan.curve,
+                    start: plan.balanceCents,
+                    line: p.accent,
+                    guide: p.line,
+                    below: p.danger,
+                  ),
+                  size: Size.infinite,
                 ),
-                size: Size.infinite,
               ),
             ),
           ),
