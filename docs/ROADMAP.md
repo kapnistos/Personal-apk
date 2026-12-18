@@ -61,7 +61,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 12. **Share sheet (M).** Done for text and links into a note, a task or the chat (Android). Still open: a space
     item, shared images and files, and iPhone.
 13. **Accessibility pass (M).** Icon buttons, colour choices and habit ticks are labelled (a test keeps every
-    IconButton labelled). Still open: charts, and checks at the largest text size on the smallest phone.
+    IconButton labelled), main charts are described, and every main screen fits the smallest phone at 2x text
+    (tested). Still open: descriptions for the remaining wallet charts (insights, pace, planner, performance).
 14. **Faster start on older phones (M).** Measure the time to the first frame and move more of the startup work
     after it.
 
