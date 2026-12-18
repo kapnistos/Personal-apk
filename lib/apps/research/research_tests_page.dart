@@ -210,16 +210,20 @@ class _ResearchCurveChartState extends State<ResearchCurveChart> {
             onHorizontalDragUpdate: (d) => _updateHover(d.localPosition, box.maxWidth),
             onHorizontalDragEnd: (_) => _clearHover(),
             onHorizontalDragCancel: _clearHover,
-            child: CustomPaint(
-              size: Size(box.maxWidth, widget.height),
-              painter: _CurvePainter(
-                series: nonEmpty,
-                hoverX: _hoverX,
-                showMarkers: widget.showMarkers && nonEmpty.length == 1,
-                line: p.line,
-                muted: p.muted,
-                ink: p.ink,
-                surface: p.surface,
+            child: Semantics(
+              label: 'Curve chart of the selected series. Touch and drag to read a value.',
+              image: true,
+              child: CustomPaint(
+                size: Size(box.maxWidth, widget.height),
+                painter: _CurvePainter(
+                  series: nonEmpty,
+                  hoverX: _hoverX,
+                  showMarkers: widget.showMarkers && nonEmpty.length == 1,
+                  line: p.line,
+                  muted: p.muted,
+                  ink: p.ink,
+                  surface: p.surface,
+                ),
               ),
             ),
           ),
@@ -2256,6 +2260,7 @@ Future<void> _openMetaManager(BuildContext context, AppDatabase db) async {
                     contentPadding: EdgeInsets.zero,
                     title: Text('${types[i]['name'] ?? ''}'),
                     trailing: IconButton(
+                      tooltip: 'Remove',
                       icon: const Icon(Icons.close_rounded, size: 18),
                       onPressed: () => setState(() => types.removeAt(i)),
                     ),
@@ -2312,6 +2317,7 @@ Future<void> _openMetaManager(BuildContext context, AppDatabase db) async {
                     contentPadding: EdgeInsets.zero,
                     title: Text('${machines[i]['name'] ?? ''}'),
                     trailing: IconButton(
+                      tooltip: 'Remove',
                       icon: const Icon(Icons.close_rounded, size: 18),
                       onPressed: () => setState(() => machines.removeAt(i)),
                     ),

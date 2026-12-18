@@ -217,18 +217,22 @@ class _BalanceChartState extends State<BalanceChart> {
               onHorizontalDragEnd: (_) => _selected.value = null,
               onHorizontalDragCancel: () => _selected.value = null,
               child: RepaintBoundary(
-                child: CustomPaint(
-                  size: Size(c.maxWidth, widget.height),
-                  painter: _ChartPainter(
-                    layers: widget.layers,
-                    totals: _totals,
-                    colors: widget.colors,
-                    selected: _selected,
-                    grid: p.line,
-                    ink: p.ink,
-                    muted: p.muted,
-                    surface: p.surface,
-                    currency: widget.currency,
+                child: Semantics(
+                  label: 'Balance chart over time. Touch and drag to read a value.',
+                  image: true,
+                  child: CustomPaint(
+                    size: Size(c.maxWidth, widget.height),
+                    painter: _ChartPainter(
+                      layers: widget.layers,
+                      totals: _totals,
+                      colors: widget.colors,
+                      selected: _selected,
+                      grid: p.line,
+                      ink: p.ink,
+                      muted: p.muted,
+                      surface: p.surface,
+                      currency: widget.currency,
+                    ),
                   ),
                 ),
               ),

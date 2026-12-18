@@ -415,6 +415,7 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
                 children: [
                   for (final e in habitIcons.entries)
                     IconButton(
+                      tooltip: e.key,
                       isSelected: icon == e.key,
                       onPressed: () => setSheet(() => icon = e.key),
                       style: IconButton.styleFrom(
@@ -467,7 +468,11 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
                   subtitle: const Text('Only on days it is not done yet'),
                   trailing: remind.isEmpty
                       ? null
-                      : IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => setSheet(() => remind = '')),
+                      : IconButton(
+                          tooltip: 'Remove reminder',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setSheet(() => remind = ''),
+                        ),
                   onTap: () async {
                     final parts = remind.split(':');
                     final t = await showTimePicker(

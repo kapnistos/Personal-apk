@@ -332,17 +332,21 @@ class _CumulativeChartState extends State<_CumulativeChart> {
                 width: w,
                 child: ValueListenableBuilder<int?>(
                   valueListenable: _day,
-                  builder: (context, i, _) => CustomPaint(
-                    painter: _CumulativePainter(
-                      current: d.cumulative,
-                      last: d.lastCumulative,
-                      days: d.daysInMonth,
-                      selected: i,
-                      line: TileColors.finance,
-                      lastLine: p.muted.withValues(alpha: 0.6),
-                      grid: p.line,
-                      text: p.muted,
-                      maxLabel: shortMoney(_top(d), widget.currency),
+                  builder: (context, i, _) => Semantics(
+                    label: 'Chart of spending so far this month compared with last month.',
+                    image: true,
+                    child: CustomPaint(
+                      painter: _CumulativePainter(
+                        current: d.cumulative,
+                        last: d.lastCumulative,
+                        days: d.daysInMonth,
+                        selected: i,
+                        line: TileColors.finance,
+                        lastLine: p.muted.withValues(alpha: 0.6),
+                        grid: p.line,
+                        text: p.muted,
+                        maxLabel: shortMoney(_top(d), widget.currency),
+                      ),
                     ),
                   ),
                 ),
@@ -640,32 +644,36 @@ class _Donut extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: CustomPaint(
-            painter: _DonutPainter(slices: slices, colors: colors, gap: p.surface),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: stroke + 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        centre,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 20,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: _tabular,
+          child: Semantics(
+            label: 'Donut chart of spending by category. Categories are also listed below.',
+            image: true,
+            child: CustomPaint(
+              painter: _DonutPainter(slices: slices, colors: colors, gap: p.surface),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: stroke + 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          centre,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 20,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: _tabular,
+                          ),
                         ),
                       ),
-                    ),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(caption, maxLines: 1, style: TextStyle(color: p.muted, fontSize: 12)),
-                    ),
-                  ],
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(caption, maxLines: 1, style: TextStyle(color: p.muted, fontSize: 12)),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
