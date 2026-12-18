@@ -744,6 +744,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Timer? _resendTimer;
   AppLifecycleListener? _resumeCheck;
   int _resendTry = 0;
+
+  /// The check count carried into the next wait when an automatic resend fails again, so a connection that looks
+  /// up but does not carry requests (a captive Wi-Fi, one bar of signal) cannot keep resending forever.
+  int? _carryTry;
   static List<Duration> resendDelays = const [
     Duration(seconds: 5),
     Duration(seconds: 15),
@@ -752,10 +756,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   ];
   static const _waitingText = "No connection. I'll send it as soon as you're back online.";
 
-  void _waitForConnection(_Turn error) {
+  void _waitForConnection(_Turn error, {int startAt = 0}) {
     _resendTimer?.cancel();
     _waiting = error;
-    _resendTry = 0;
+    _resendTry = startAt;
     _nextResendCheck();
   }
 
@@ -778,7 +782,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (!_stillWaiting) return _stopWaiting();
     if (!online || _busy) return _nextResendCheck();
     _stopWaiting();
-    await _retry(_turns.length - 1);
+    await _retry(_turns.length - 1, auto: true);
   }
 
   /// No luck after a few minutes: the message says so, and Try again stays.
@@ -897,6 +901,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 
   Future<void> _send([String? preset]) async {
+    // Set only when this is an automatic resend, so its checks carry on instead of starting over.
+    final carry = _carryTry;
+    _carryTry = null;
     final text = (preset ?? _input.text).trim();
     if (text.isEmpty || _busy) return;
     final ai = AiSetup(context.settings);
@@ -1008,7 +1015,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         final offline = e.message == AiClient.noConnection;
         final turn = _Turn('assistant', offline ? _waitingText : e.message, error: true);
         setState(() => _turns.add(turn));
-        if (offline) _waitForConnection(turn);
+        if (offline) _waitForConnection(turn, startAt: carry ?? 0);
       }
     } catch (_) {
       // Anything unexpected (a reply in a shape nobody planned for, a storage hiccup) still gets an answer on
@@ -1031,9 +1038,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 
   /// Sends the question behind a failed answer again, like resending a WhatsApp message that did not go.
-  Future<void> _retry(int errorIndex) async {
+  Future<void> _retry(int errorIndex, {bool auto = false}) async {
     if (_busy) return;
     _stopWaiting();
+    _carryTry = auto ? _resendTry : null;
     var u = errorIndex - 1;
     while (u >= 0 && _turns[u].role != 'user') {
       u--;
