@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/wallet/insights.dart' show spendTargetKey;
 import 'package:hub/core/db/database.dart';
