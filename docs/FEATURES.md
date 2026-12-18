@@ -243,6 +243,8 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - **Voice messages**: hold the mic to talk, slide up to lock hands-free, slide left to cancel, let go to send. Free
   on-device voice typing (Android) keeps listening for as long as you hold, through pauses, and the dot grows with
   your voice. Gemini Voice (OpenRouter or Google key) records audio and transcribes it, also on Windows.
+- **Like a messaging app**: Try again under a failed answer, a jump-to-latest arrow after scrolling up, and the
+  half-typed message kept as a draft when the app closes.
 - **History**: every conversation is kept per mode. Reopen, search, rename or delete them; the empty chat lists the
   latest three.
 - **Usage**: tokens per message and per conversation, totals for today, this month and all time per model, and cost
