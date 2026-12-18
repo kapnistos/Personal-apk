@@ -51,7 +51,14 @@ class HistoryChart extends StatelessWidget {
     final p = Palette.of(context);
     final labels = [for (var i = 0; i < 12; i++) DateFormat.MMM().format(history.monthAt(i)).substring(0, 1)];
     return Semantics(
-      label: 'Spending per month for the last 12 months',
+      label: [
+        'Spending per month for the last 12 months',
+        [
+          for (var i = 0; i < 12 && i < history.monthly.length; i++)
+            '${DateFormat.MMM().format(history.monthAt(i))} ${money(history.monthly[i], context.settings.currency)}',
+        ].join(', '),
+        'average ${money(history.average, context.settings.currency)}',
+      ].join('. '),
       child: LayoutBuilder(
         builder: (context, box) {
           final col = box.maxWidth / 12;
