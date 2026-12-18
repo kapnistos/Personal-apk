@@ -129,16 +129,27 @@ class _Spacing extends StatelessWidget {
   final AppSettings settings;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    leading: const RowIcon(Icons.density_medium_rounded),
-    title: const Text('Spacing'),
-    trailing: PillToggle<String>(
+  Widget build(BuildContext context) {
+    final toggle = PillToggle<String>(
       dense: true,
       options: const [('comfortable', 'Roomy'), ('compact', 'Compact')],
       value: settings.raw(homeDensityKey) == 'compact' ? 'compact' : 'comfortable',
       onChanged: (v) => settings.setRaw(homeDensityKey, v),
-    ),
-  );
+    );
+    // With large text the choice goes under the title, where it has the whole width.
+    final big = MediaQuery.textScalerOf(context).scale(10) > 13.5;
+    return ListTile(
+      leading: const RowIcon(Icons.density_medium_rounded),
+      title: const Text('Spacing'),
+      subtitle: big
+          ? Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(alignment: Alignment.centerLeft, child: toggle),
+            )
+          : null,
+      trailing: big ? null : toggle,
+    );
+  }
 }
 
 /// What Home shows, as a sheet over Home's edit mode.
