@@ -525,19 +525,24 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
                   runSpacing: 10,
                   children: [
                     for (var i = 0; i < noteColors.length; i++)
-                      GestureDetector(
-                        onTap: () => Navigator.pop(context, 'color$i'),
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: noteColor(context, i) ?? p.raised,
-                            border: Border.all(color: note.color == i ? p.ink : Colors.transparent, width: 2),
+                      Semantics(
+                        button: true,
+                        selected: note.color == i,
+                        label: i == 0 ? 'No colour' : 'Colour $i',
+                        child: GestureDetector(
+                          onTap: () => Navigator.pop(context, 'color$i'),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: noteColor(context, i) ?? p.raised,
+                              border: Border.all(color: note.color == i ? p.ink : Colors.transparent, width: 2),
+                            ),
+                            child: note.color == i
+                                ? Icon(Icons.check_rounded, size: 16, color: i == 0 ? p.ink : Colors.white)
+                                : null,
                           ),
-                          child: note.color == i
-                              ? Icon(Icons.check_rounded, size: 16, color: i == 0 ? p.ink : Colors.white)
-                              : null,
                         ),
                       ),
                   ],
