@@ -291,6 +291,27 @@ void main() {
       await close(tester, db);
     });
 
+    testWidgets('a round that ends twice (results, then "no match") starts only one new round', (tester) async {
+      final (calls, db) = await open(tester);
+      final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('voice-mic-hold'))));
+      await tester.pump(const Duration(milliseconds: 200));
+      await gesture.moveBy(const Offset(0, -70));
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      await native(tester, 'onDictationPartial', 'call the dentist');
+      await native(tester, 'onDictationFinal', 'call the dentist');
+      await native(tester, 'onDictationError', {'code': 7, 'message': "Didn't catch that."});
+      await native(tester, 'onDictationFinal', 'call the dentist');
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(calls.where((c) => c == 'startDictation'), hasLength(2), reason: 'the first round and one more');
+      expect(find.text('call the dentist'), findsOneWidget, reason: 'the words are not doubled');
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.tap(find.byTooltip('Cancel voice message'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await close(tester, db);
+    });
+
     testWidgets('a real problem stops recording, shows one message and keeps the words', (tester) async {
       final (_, db) = await open(tester);
       final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('voice-mic-hold'))));
