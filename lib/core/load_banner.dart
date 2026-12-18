@@ -91,7 +91,11 @@ class StaleBanner extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
           constraints: const BoxConstraints(minHeight: 44),
-          decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(
+            color: p.raised,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.line),
+          ),
           child: Row(
             children: [
               Icon(Icons.cloud_off_rounded, size: 18, color: p.danger),

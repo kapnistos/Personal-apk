@@ -64,6 +64,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - Hourly forecast for 24 hours, ten days, feels like, humidity, wind with direction, gusts, UV, sunrise and
   sunset, chance of rain and pressure. Wind shows in mph when temperatures are in Fahrenheit. Cities in another
   time zone show their own local times.
+- No connection? The last forecast stays on screen with a line saying it couldn't update, how old it is, and
+  **Try again**.
 
 <br clear="right">
 
@@ -87,7 +89,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - **Calendars on this phone** (Android): shows Google, Outlook and other calendars your phone has, and changes go both
   ways. Repeats Ember cannot follow show as single dates to look at, and calendars you may only read stay that way. They
   stay on this phone: your other Ember devices do not get them, and backups leave them out.
-- Subscribe to any `.ics` link (university timetable, sports fixtures, holidays). Ember refreshes it.
+- Subscribe to any `.ics` link (university timetable, sports fixtures, holidays). Ember refreshes it. If a refresh
+  fails, its events stay and a line on top says which calendar couldn't update and since when, with **Try again**.
 
 <br clear="right">
 
@@ -158,6 +161,7 @@ are on track, ahead or behind plan.
   day and compared on the device, per kilo or litre where the pack size says), so items not on offer find their
   cheapest shop too. An offer wins unless another shop's everyday price is lower.
 - View by shop or by aisle, tick items into the basket, clear the basket.
+- When the price check can't reach the shops, the list stays as it was and a line says why, with **Try again**.
 
 <br clear="right">
 
@@ -203,7 +207,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - Topics: Briefing, Latest, General, Netherlands, Greece, Politics, AI, Tech, Investing, Economy, Sports, Science.
 - Feeds from BBC, The Guardian, NOS, NL Times, Politico Europe, The Verge, Ars Technica, MIT Technology Review, CNBC, MarketWatch and more. Turn any off or add your own RSS or Atom feed.
 - **Summarise with Claude** turns today's headlines into a short briefing in the Claude app.
-- Works offline with the last loaded headlines.
+- Works offline with the last loaded headlines, under a line saying how old they are, with **Try again**.
 
 <br clear="right">
 
@@ -225,7 +229,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   tokens, searchable, with a few suggestions (Claude Haiku, a small GPT, DeepSeek, Llama, Claude Sonnet) on top.
   Chat, the Ember agent and the shopping price check all work through it.
 - Dropped connections are retried once; rate limits and server errors once or twice, then shown in plain words (wrong key, no credit, model not
-  available, no connection, too slow).
+  available, no connection, too slow), with **Try again** under the answer to ask the same question again.
 - **Claude Code (your plan)** answers with your own Claude plan through Claude Code (`claude -p`) on your computer, or on
   the laptop running Ember in Server mode when you are on your phone, with Haiku, Sonnet or Opus. You sign in by running
   `claude` once yourself; Ember never handles the login. Setup is in `server/README.md`.

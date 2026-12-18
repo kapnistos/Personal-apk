@@ -23,6 +23,10 @@ a day has to be right every time. Each item says why it matters and roughly how 
 - Quick add understands "next friday", "next week", "next month", "in 3 days", "on the 15th" and "every other week".
 - Pull to refresh for subscribed calendars.
 - Shopping moved into Lists; a calmer look with Source Serif 4 titles, warm paper colours and hairline cards.
+- One error style for network screens: Weather, News, Shopping prices and subscribed calendars keep the last good
+  data on screen under one calm line ("Couldn't update the weather. No connection. Showing what was loaded at
+  09:40."), with Try again; with nothing saved they say "Couldn't load ..." with Try again. The AI chat offers Try
+  again under a failed answer.
 
 ## Done in the last quality pass
 
@@ -47,6 +51,9 @@ a day has to be right every time. Each item says why it matters and roughly how 
 4. **One error style for network screens (M).** Weather, News, Shopping prices, calendar feeds and the AI each
    word and show errors in their own way. Use one small "couldn't load, try again" banner that keeps the last
    good data on screen and shows how old it is.
+3. **Saving drafts in other editors (S).** The task editor now saves when the app goes to the background. The
+   event editor and the space sheets still lose what you typed if you close them or the phone closes the app.
+   Decide whether closing an unsaved new event should keep it, then use the same save-on-pause.
 
 ## Then: everyday comfort
 

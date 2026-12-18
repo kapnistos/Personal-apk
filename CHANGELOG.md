@@ -11,6 +11,12 @@ Builds are numbered by the CI run. Notable changes, newest first.
   when the phone closes the app, and offered back next time. The event editor and space sheets already did this.
 - Update Ember on your phone and your computer together: this version's notes can't be opened by an older one.
 
+### Calmer when the internet is gone
+- **Weather, News, Shopping prices and subscribed calendars say the same thing when they can't update**: one quiet
+  line on top, such as "Couldn't update the weather. No connection. Showing what was loaded at 09:40.", with Try
+  again. What you saw last stays on screen instead of an error page.
+- When there is nothing saved yet, the screen says it couldn't load and offers Try again.
+
 ### Share to Ember
 - **Share a link or text from any app into Ember** (Android): pick Ember in the share menu and keep it as a
   note or a task, or ask Ember about it. A shared web page uses its title, with the address kept underneath.
