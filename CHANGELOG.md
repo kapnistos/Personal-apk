@@ -4,6 +4,31 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Smoother chat
+- Recording a voice message no longer redraws the whole conversation every second: only the message bar
+  changes, so long chats stay smooth while you talk.
+- Formatted answers are laid out once and kept, so scrolling through a long conversation does less work.
+
+### A chat that feels like a messaging app
+- **Try again** under a failed answer (such as "No connection") sends the same question once more, without
+  typing it again.
+- **Back to the newest message**: scroll up to read and a round arrow appears; tap it to jump back down.
+- An answer that arrives while you are reading older messages no longer pulls you down to it.
+- **Drafts**: a half-typed message in the chat is kept when you switch apps or the phone closes Ember, and is
+  back in the box next time.
+
+### Voice messages that just work
+- **Hold the mic and talk as long as you like**, like a WhatsApp voice note. Android's speech service stops by
+  itself after a pause or when it briefly disconnects ("Voice input stopped (11)"); Ember now quietly keeps
+  listening and sends everything you said when you let go, instead of stopping halfway with a pop-up.
+- No pop-up when you finish: the "didn't match" or "disconnected" message Android sends after you let go is ignored.
+- When voice typing really can't work (no microphone permission, no internet and no offline pack) you get one
+  short message and the words heard so far stay in the text box.
+- The red recording dot grows with your voice, so you can see it hears you.
+- Messages no longer queue up and keep popping up one after another: a new one replaces the old one.
+- Fewer "No connection" errors: when the phone has just woken up or switched between Wi-Fi and mobile data,
+  Ember tries once more before giving up.
+
 ### Sync that follows you
 - **Your phone finds your computer on another network by itself.** At every sync the computer tells the phone all
   its addresses (home Wi-Fi, campus, Tailscale). When the saved one stops answering, the phone tries the others, so
