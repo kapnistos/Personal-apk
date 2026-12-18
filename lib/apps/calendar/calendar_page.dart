@@ -662,11 +662,13 @@ class _MiniMonthState extends State<MiniMonth> {
               child: Text(DateFormat('MMMM y').format(_month), style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
             IconButton(
+              tooltip: 'Previous month',
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.chevron_left_rounded, size: 20),
               onPressed: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
             ),
             IconButton(
+              tooltip: 'Next month',
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.chevron_right_rounded, size: 20),
               onPressed: () => setState(() => _month = DateTime(_month.year, _month.month + 1)),

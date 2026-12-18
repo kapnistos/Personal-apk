@@ -634,7 +634,11 @@ class _PlanState extends State<_Plan> {
                 decoration: InputDecoration(
                   hintText: widget.words.planHint,
                   prefixIcon: const Icon(Icons.add_rounded),
-                  suffixIcon: IconButton(onPressed: _submit, icon: const Icon(Icons.arrow_upward_rounded)),
+                  suffixIcon: IconButton(
+                    tooltip: 'Add',
+                    onPressed: _submit,
+                    icon: const Icon(Icons.arrow_upward_rounded),
+                  ),
                 ),
               ),
             ),
