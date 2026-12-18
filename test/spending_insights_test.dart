@@ -16,7 +16,9 @@ import 'package:hub/core/theme.dart';
 
 var _id = 0;
 
-Finder _semantics(String label) => find.byWidgetPredicate((w) => w is Semantics && w.properties.label == label);
+/// A chart by the start of what it reads out (the rest lists its numbers).
+Finder _semantics(String label) =>
+    find.byWidgetPredicate((w) => w is Semantics && (w.properties.label?.startsWith(label) ?? false));
 
 Entry _e(
   int cents,
@@ -431,6 +433,8 @@ void main() {
           expect(find.text('Corner Market'), findsWidgets);
           // Pick an older month on the chart.
           final chart = _semantics('Spending per month for the last 12 months');
+          final said = tester.widget<Semantics>(chart).properties.label!;
+          expect(said, contains('average'), reason: 'the chart reads its months and average');
           await tester.tapAt(tester.getCenter(chart) - Offset(tester.getSize(chart).width / 2 - 8, 0));
           await settle(tester);
           expect(find.text('Nothing in this month.'), findsOneWidget);

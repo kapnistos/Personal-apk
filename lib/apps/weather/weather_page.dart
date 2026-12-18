@@ -263,7 +263,7 @@ class _NowCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               // With the largest text sizes the number shrinks to fit beside the icon instead of running off.
-              Flexible(
+              Expanded(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.bottomLeft,
@@ -281,7 +281,6 @@ class _NowCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              const Spacer(),
               Icon(WeatherCode.icon(f.code, isDay: f.isDay), size: 56, color: white),
             ],
           ),

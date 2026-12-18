@@ -38,10 +38,15 @@ class MainActivity : FlutterFragmentActivity() {
         calendars = PhoneCalendarPlugin(this, flutterEngine)
         voice = VoicePlugin(this, flutterEngine)
         MadeBuildService.connect(this, flutterEngine)
-        widget = WidgetPlugin(this, flutterEngine).also { if (!restored) it.handleOpen(intent) }
-        share = ShareInPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
+        // Opening from Recents relaunches with the intent that first started the task: not a new share or tap.
+        val fresh = !restored && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+        widget = WidgetPlugin(this, flutterEngine)
+        share = ShareInPlugin(flutterEngine)
+        if (fresh && (share?.handle(intent) == true || widget?.handleOpen(intent) == true)) {
+            setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
+        }
         // A long-press shortcut or the Quick Settings tile that started Ember ("New task", "New note", ...).
-        quick = QuickPlugin(flutterEngine).also { if (!restored) it.handle(intent) }
+        quick = QuickPlugin(flutterEngine).also { if (fresh) it.handle(intent) }
         QuickPlugin.publishShortcuts(this)
     }
 
