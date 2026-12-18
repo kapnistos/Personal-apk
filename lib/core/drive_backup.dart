@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 
 import 'backup.dart';
 import 'backup_crypto.dart';
+import 'backup_health.dart';
 import 'db/database.dart';
 import 'settings.dart';
 
@@ -426,6 +427,7 @@ class DriveBackupService {
     }
     final uploaded = await uploadBackup('ember-backup-$today.json', content);
     await settings.setRaw(lastDriveBackupKey, '${DateTime.now().toIso8601String()}|${uploaded.size}', quiet: true);
+    await markBackedUp(settings, 'drive');
     return uploaded;
   }
 }

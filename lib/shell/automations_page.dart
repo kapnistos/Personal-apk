@@ -10,6 +10,7 @@ import '../apps/calendar/calendar_sheets.dart' show choose;
 import '../core/automations.dart';
 import '../core/backup.dart';
 import '../core/backup_crypto.dart';
+import '../core/backup_health.dart';
 import '../core/drive_backup.dart';
 import '../core/format.dart';
 import '../core/morning_brief.dart';
@@ -22,6 +23,8 @@ import '../core/widgets.dart';
 import 'week_review_page.dart';
 
 import 'package:hub/core/snack.dart';
+
+import 'backup_reminder.dart';
 
 /// What Ember tells you by itself, and when: summaries, alerts and quiet hours.
 class NotificationsPage extends StatefulWidget {
@@ -585,6 +588,7 @@ class _BackupPageState extends State<BackupPage> {
         fileName: backupFileName(),
         bytes: bytes,
       );
+      if (where != null) await markBackedUp(settings, 'export');
       messenger.showOnly(
         SnackBar(
           persist: false,
@@ -824,6 +828,8 @@ class _BackupPageState extends State<BackupPage> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
         children: [
           if (_busy) const LinearProgressIndicator(minHeight: 2),
+          const ContentWidth(child: LastBackupSection()),
+          const SizedBox(height: 22),
           ContentWidth(
             child: GroupSection(
               title: 'Security & verification',

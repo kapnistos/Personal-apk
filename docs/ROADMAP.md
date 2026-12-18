@@ -22,6 +22,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 - New name and icon: Hub is now Ember.
 - A quiet dot on the profile picture when syncing with your own computer keeps failing.
+- Sync details: role, last good sync, the address that worked and the last 20 tries in plain words, with Sync now.
+- "Last backup: 3 days ago" in Backup and export, and a calm reminder in Settings after two weeks without one.
 - The task editor saves what you typed when the app goes to the background.
 - Monthly and yearly repeats keep their day of the month (a new `repeat_day` column, schema 8), plus "every two
   weeks".
