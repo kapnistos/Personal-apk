@@ -11,6 +11,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
   when the phone closes the app, and offered back next time. The event editor and space sheets already did this.
 - Update Ember on your phone and your computer together: this version's notes can't be opened by an older one.
 
+### Ember on your home screen
+- **A "Today" widget for Android**: your next event, money left to spend this month and tasks due today, in
+  Ember's calm colours, light or dark. It updates when your data changes, skips events that have started, and
+  opens Ember on a tap. Hidden amounts stay hidden, and with the app lock on it shows nothing personal.
+
 ### Messages that wait for a connection
 - When a message can't go because the phone is offline (a train, a lift, switching to 5G), Ember says it will
   send it when you're back online, and does: it checks again after a few seconds, then less often, and when you
