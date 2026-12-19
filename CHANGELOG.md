@@ -12,6 +12,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
   recent forecast, instead of showing an old one.
 - It waits until quiet hours end, and tapping it opens Home. While it is on, the longer morning briefing is off.
 
+### Quick capture
+- **Long-press the Ember icon on Android for New task, New note and Add expense.** Each one opens straight into
+  the right place: a small task box, an empty note, or the add-expense sheet.
+- **An "Add task" tile for Quick Settings.** Add it once by editing your Quick Settings tiles; tapping it opens a
+  small box where "dentist friday 10:00" becomes a task with its day and reminder.
+- Both work whether Ember was closed or open, and with the app lock on they wait until you unlock.
+
 ### Polish
 - **Widget rows open their page**: tap the event for Calendar, the money for Wallet, the tasks for your to-do list.
 - A message waiting for a connection gives up after a few minutes even when the network half works (a hotel or
