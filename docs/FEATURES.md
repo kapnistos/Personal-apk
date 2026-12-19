@@ -386,6 +386,17 @@ hours** (22:00 to 07:00 unless you change them) hold bill, balance, overdue and 
 reminders until the morning, so an all-day event no longer rings at midnight. Reminders you set on a task for a
 time of your choosing, and your briefing and habit times, still come when you asked.
 
+- Rate limits and server errors are retried once or twice, then shown in plain words (wrong key, no credit, model not
+## Quick capture (Android)
+
+- **Long-press the Ember icon** for three shortcuts: **New task**, **New note** and **Add expense**. You can also
+  drag one onto your home screen.
+- **Add task tile**: pull down Quick Settings, tap the pencil to edit the tiles, and drag **Add task** in. Tapping
+  it opens a small box: type "dentist friday 10:00" and it becomes a task with its day and reminder, read the same
+  way as quick add in To-do.
+- Works when Ember was closed and when it was already open. With the app lock on, it waits until you unlock.
+- Windows and iPhone don't have these yet.
+
 ## Me
 
 Name, theme (light, dark, system), temperature unit, currency, notifications, privacy and app lock, sync
