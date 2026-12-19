@@ -39,6 +39,11 @@ Claude access using his own Claude plan. Later self-hosted on his own always-on 
   Lists speed-up, voice messages, AirPods socket fix, AES-256-GCM encrypted backups, Google Drive backup,
   restore verification, pre-upgrade snapshots.
 - **2026-12-13:** project moved to plain Claude Code (this folder).
+- **2026-12-17/18 (cloud Claude Code, merged with his OK):** voice messages that keep listening through Android's
+  short rounds and error 11, one message at a time, a retry after a dropped connection (PR 54); Try again,
+  jump-to-latest and chat drafts (PR 55); voice bar redraws alone, markdown kept per turn (PR 56); Share to Ember
+  (PR 57); icon button labels (PR 58); send-when-online (PR 59); the Android "Today" widget (PR 60); then widget
+  rows that open their page, a bounded automatic resend and fixes for 2x text.
 
 ## Plan documents (claude.ai artifacts, his account)
 

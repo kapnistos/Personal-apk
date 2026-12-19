@@ -262,18 +262,25 @@ class _NowCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
-                formatTemp(f.temperature, unit),
-                style: const TextStyle(
-                  fontFamily: display,
-                  fontSize: 84,
-                  height: 0.95,
-                  fontWeight: FontWeight.w400,
-                  color: white,
-                  letterSpacing: -3,
+              // With the largest text sizes the number shrinks to fit beside the icon instead of running off.
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.bottomLeft,
+                  child: Text(
+                    formatTemp(f.temperature, unit),
+                    style: const TextStyle(
+                      fontFamily: display,
+                      fontSize: 84,
+                      height: 0.95,
+                      fontWeight: FontWeight.w400,
+                      color: white,
+                      letterSpacing: -3,
+                    ),
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 12),
               Icon(WeatherCode.icon(f.code, isDay: f.isDay), size: 56, color: white),
             ],
           ),

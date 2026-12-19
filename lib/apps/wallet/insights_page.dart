@@ -322,27 +322,35 @@ class _CumulativeChartState extends State<_CumulativeChart> {
               ),
             ),
             const SizedBox(height: 6),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (e) => _touch(e.localPosition, w),
-              onHorizontalDragStart: (e) => _touch(e.localPosition, w),
-              onHorizontalDragUpdate: (e) => _touch(e.localPosition, w),
-              child: SizedBox(
-                height: 150,
-                width: w,
-                child: ValueListenableBuilder<int?>(
-                  valueListenable: _day,
-                  builder: (context, i, _) => CustomPaint(
-                    painter: _CumulativePainter(
-                      current: d.cumulative,
-                      last: d.lastCumulative,
-                      days: d.daysInMonth,
-                      selected: i,
-                      line: TileColors.finance,
-                      lastLine: p.muted.withValues(alpha: 0.6),
-                      grid: p.line,
-                      text: p.muted,
-                      maxLabel: shortMoney(_top(d), widget.currency),
+            Semantics(
+              label: d.cumulative.isEmpty
+                  ? 'Spending this month'
+                  : 'Spending this month: ${money(d.cumulative.last, widget.currency)} so far'
+                        '${d.lastCumulative.length >= d.cumulative.length ? ', last month by the same day '
+                                  '${money(d.lastCumulative[d.cumulative.length - 1], widget.currency)}' : ''}',
+              excludeSemantics: true,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (e) => _touch(e.localPosition, w),
+                onHorizontalDragStart: (e) => _touch(e.localPosition, w),
+                onHorizontalDragUpdate: (e) => _touch(e.localPosition, w),
+                child: SizedBox(
+                  height: 150,
+                  width: w,
+                  child: ValueListenableBuilder<int?>(
+                    valueListenable: _day,
+                    builder: (context, i, _) => CustomPaint(
+                      painter: _CumulativePainter(
+                        current: d.cumulative,
+                        last: d.lastCumulative,
+                        days: d.daysInMonth,
+                        selected: i,
+                        line: TileColors.finance,
+                        lastLine: p.muted.withValues(alpha: 0.6),
+                        grid: p.line,
+                        text: p.muted,
+                        maxLabel: shortMoney(_top(d), widget.currency),
+                      ),
                     ),
                   ),
                 ),

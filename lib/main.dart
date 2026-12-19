@@ -26,6 +26,7 @@ import 'core/lock/app_lock.dart';
 import 'core/lock/lock_screen.dart';
 import 'core/finance/finance_sync.dart';
 import 'core/reminders.dart';
+import 'core/launch_actions.dart';
 import 'core/settings.dart';
 import 'core/sync/sync_service.dart';
 import 'core/edition.dart';
@@ -36,6 +37,7 @@ import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
+import 'shell/quick_capture.dart';
 import 'shell/share_in.dart';
 import 'shell/shell.dart';
 import 'shell/week_review_page.dart';
@@ -141,6 +143,17 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     final ctx = navigatorKey.currentState?.overlay?.context;
     if (ctx != null && ctx.mounted) unawaited(showSharedSheet(ctx, shared));
   });
+  // Long-press shortcuts on the Ember icon and the Quick Settings tile (Android): New task, New note, Add expense,
+  // after the app lock.
+  unawaited(
+    LaunchActions(
+      source: platformLaunchActionSource(),
+      open: (action) async {
+        final ctx = navigatorKey.currentContext;
+        if (ctx != null) await openLaunchAction(ctx, action);
+      },
+    ).start().catchError((Object e, StackTrace s) => Diagnostics.instance.record(e, s, where: 'quick')),
+  );
   Reminders.instance.onOpen = (payload) {
     final nav = navigatorKey.currentState;
     if (nav == null) return;
@@ -160,6 +173,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     nav.popUntil((r) => r.isFirst);
     if (page != null) nav.push(MaterialPageRoute(builder: (_) => page));
   };
+  // A tapped row on the home screen widget opens its page, the way a tapped notification does.
+  TodayWidget.listenOpen((page) => Reminders.instance.onOpen?.call(page));
   await Reminders.instance.init(db);
   await Reminders.instance.resync(db);
   // Ask for notification permission on first start instead of waiting for a visit to Me.

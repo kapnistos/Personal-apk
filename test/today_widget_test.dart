@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/wallet/insights.dart' show spendTargetKey;
 import 'package:hub/core/db/database.dart';
@@ -38,7 +39,7 @@ void main() {
         date: DateTime(2026, 12, 3),
       ),
     );
-    await db.addTodo('Hand in report', due: DateTime(2026, 12, 18));
+    await db.addTodo('Hand in report', due: DateTime(2026, 12, 18), important: true);
     await db.addTodo('Call the bank', due: DateTime(2026, 12, 18));
     await db.addTodo('Next week', due: DateTime(2026, 12, 25));
   });
@@ -51,6 +52,29 @@ void main() {
     expect(d.money.sub, '€310 · Spent');
     expect(d.tasks.title, 'Hand in report');
     expect(d.tasks.sub, '2 due today');
+  });
+
+  test('a busy day: every event still to come is sent, so a late redraw finds the next one', () async {
+    final cal = (await db.select(db.calendars).get()).first.id;
+    for (var h = 13; h <= 22; h++) {
+      await db.saveEvent(
+        EventsCompanion.insert(
+          calendarId: cal,
+          title: 'Slot $h',
+          start: DateTime(2026, 12, 18, h, 30),
+          end: DateTime(2026, 12, 18, h, 45),
+        ),
+      );
+    }
+    final d = await buildTodayWidget(db, settings: const {'currency': 'EUR'}, locked: false, now: now);
+    expect(d.events.length, greaterThan(6));
+    expect(d.events.last.title, 'Slot 22');
+  });
+
+  test('the tasks line names the same task as Home: the To-do order, an overdue one first', () async {
+    await db.addTodo('Old overdue', due: DateTime(2026, 12, 10));
+    final d = await buildTodayWidget(db, settings: const {'currency': 'EUR'}, locked: false, now: now);
+    expect(d.tasks.title, 'Old overdue');
   });
 
   test('with a monthly target it shows what is left to spend', () async {
@@ -106,5 +130,30 @@ void main() {
     final j = jsonDecode(sent.last) as Map<String, dynamic>;
     expect(j['tasks'], isA<Map<String, dynamic>>());
     expect(j['locked'], isFalse);
+  });
+
+  test('a tapped widget row opens its page, at start and while Ember runs', () async {
+    TodayWidget.debugOverrideAndroid = true;
+    addTearDown(() => TodayWidget.debugOverrideAndroid = null);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final waiting = <String?>['wallet'];
+    messenger.setMockMethodCallHandler(TodayWidget.channel, (call) async {
+      if (call.method == 'takeOpen') return waiting.isEmpty ? null : waiting.removeAt(0);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(TodayWidget.channel, null));
+    final opened = <String>[];
+    TodayWidget.listenOpen(opened.add);
+    await Future<void>.delayed(Duration.zero);
+    expect(opened, ['wallet']);
+
+    waiting.add('todo');
+    await messenger.handlePlatformMessage(
+      TodayWidget.channel.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('onOpen')),
+      (_) {},
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(opened, ['wallet', 'todo']);
   });
 }

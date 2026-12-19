@@ -439,6 +439,9 @@ class AiSetup {
   }
 
   AiModel get model => aiModelById(settings.raw(AiSettings.model));
+
+  /// The host requests go to for the chosen model: the configured server for llama, the company's otherwise.
+  String get endpointHost => AiClient.endpoint(model.provider, baseUrl: llamaUrl).host;
   bool get useApi => settings.raw(AiSettings.billing) == 'api';
 
   /// Your Claude plan through Claude Code.

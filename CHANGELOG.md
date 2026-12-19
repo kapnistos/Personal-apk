@@ -23,6 +23,28 @@ Builds are numbered by the CI run. Notable changes, newest first.
   recent forecast, instead of showing an old one.
 - It waits until quiet hours end, and tapping it opens Home. While it is on, the longer morning briefing is off.
 
+### Quick capture
+- **Long-press the Ember icon on Android for New task, New note and Add expense.** Each one opens straight into
+  the right place: a small task box, an empty note, or the add-expense sheet.
+- **An "Add task" tile for Quick Settings.** Add it once by editing your Quick Settings tiles; tapping it opens a
+  small box where "dentist friday 10:00" becomes a task with its day and reminder.
+- Both work whether Ember was closed or open, and with the app lock on they wait until you unlock.
+
+### Polish
+- **Widget rows open their page**: tap the event for Calendar, the money for Wallet, the tasks for your to-do list.
+- A message waiting for a connection gives up after a few minutes even when the network half works (a hotel or
+  campus Wi-Fi that needs a login), instead of trying again and again.
+- **Largest text size**: every main screen now fits a small phone at Android's largest text setting. The weather
+  temperature, the chat's top row and Home's Spacing switch were cut off before.
+- **Charts for screen readers**: charts in chat answers, the rain chart, the six-month In/Out chart, the planner's
+  balance line, a category's twelve months and this month's spending say what they show, with their numbers.
+- The widget picker's preview of Ember · Today shows what each row is for.
+- Fixed, found in a review: a failed message reopened later no longer promises to send itself; the weather
+  temperature no longer shrinks at normal text on narrow phones; reopening Ember from Recents no longer offers a
+  shared link or a widget tap again; the widget names the same task as Home and keeps every event of a busy day;
+  the online check asks your own Llama server when that is what you use; a voice round that Android ends twice
+  no longer starts two new rounds (which could end a long voice message early).
+
 ### Ember on your home screen
 - **A "Today" widget for Android**: your next event, money left to spend this month and tasks due today, in
   Ember's calm colours, light or dark. It updates when your data changes, skips events that have started, and

@@ -50,6 +50,10 @@ import 'voice_service.dart';
 import 'package:hub/core/drafts.dart';
 import 'package:hub/core/snack.dart';
 
+/// Shown on a failed answer while Ember waits to resend the question. Only true while this page waits, so it is
+/// never saved: a conversation saved or reopened says the plain [AiClient.noConnection] instead.
+const _waitingText = "No connection. I'll send it as soon as you're back online.";
+
 class _Turn {
   _Turn(
     this.role,
@@ -104,7 +108,7 @@ class _Turn {
 
   SavedTurn get saved => SavedTurn(
     role,
-    text,
+    error && text == _waitingText ? AiClient.noConnection : text,
     raw: raw,
     error: error,
     inputTokens: inputTokens,
@@ -120,7 +124,8 @@ class _Turn {
 
   static _Turn restore(SavedTurn t) => _Turn(
     t.role,
-    t.text,
+    // A build from before this fix could save the waiting promise; nothing waits after a reopen.
+    t.error && t.text == _waitingText ? AiClient.noConnection : t.text,
     raw: t.raw,
     error: t.error,
     inputTokens: t.inputTokens,
@@ -261,6 +266,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     };
     _voice.onFinal = (text) {
       if (!mounted || (!_voiceActive && !_voiceStopping)) return;
+      // Android can end one round twice (results, then "no match"). Only the first end starts the next round; a
+      // late final result still keeps its words.
+      final again = !_roundLive && !_voiceStopping;
+      if (again && (text.trim().isEmpty || _voiceHeard.trim().endsWith(text.trim()))) return;
       _roundLive = false;
       _fastFails = 0;
       // The final text replaces the round's partial text.
@@ -271,12 +280,14 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       });
       if (_voiceStopping) {
         _completeVoiceDone();
-      } else {
+      } else if (!again) {
         _nextRound();
       }
     };
     _voice.onError = (msg, code) {
       if (!mounted || (!_voiceActive && !_voiceStopping)) return;
+      // The round already ended (its results came first) and the next one is on its way: nothing to do.
+      if (!_roundLive && !_voiceStopping && VoiceService.isRoundEnded(code)) return;
       _roundLive = false;
       final heard = _voiceText;
       setState(() {
@@ -744,18 +755,21 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Timer? _resendTimer;
   AppLifecycleListener? _resumeCheck;
   int _resendTry = 0;
+
+  /// The check count carried into the next wait when an automatic resend fails again, so a connection that looks
+  /// up but does not carry requests (a captive Wi-Fi, one bar of signal) cannot keep resending forever.
+  int? _carryTry;
   static List<Duration> resendDelays = const [
     Duration(seconds: 5),
     Duration(seconds: 15),
     Duration(seconds: 30),
     Duration(seconds: 60),
   ];
-  static const _waitingText = "No connection. I'll send it as soon as you're back online.";
 
-  void _waitForConnection(_Turn error) {
+  void _waitForConnection(_Turn error, {int startAt = 0}) {
     _resendTimer?.cancel();
     _waiting = error;
-    _resendTry = 0;
+    _resendTry = startAt;
     _nextResendCheck();
   }
 
@@ -773,12 +787,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<void> _checkConnection() async {
     if (!_stillWaiting) return _stopWaiting();
     if (_busy) return _nextResendCheck();
-    final host = AiClient.endpoint(AiSetup(context.settings).model.provider).host;
+    final host = AiSetup(context.settings).endpointHost;
     final online = await AiClient.canReach(host);
     if (!_stillWaiting) return _stopWaiting();
     if (!online || _busy) return _nextResendCheck();
     _stopWaiting();
-    await _retry(_turns.length - 1);
+    await _retry(_turns.length - 1, auto: true);
   }
 
   /// No luck after a few minutes: the message says so, and Try again stays.
@@ -897,6 +911,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 
   Future<void> _send([String? preset]) async {
+    // Set only when this is an automatic resend, so its checks carry on instead of starting over.
+    final carry = _carryTry;
+    _carryTry = null;
     final text = (preset ?? _input.text).trim();
     if (text.isEmpty || _busy) return;
     final ai = AiSetup(context.settings);
@@ -1008,7 +1025,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         final offline = e.message == AiClient.noConnection;
         final turn = _Turn('assistant', offline ? _waitingText : e.message, error: true);
         setState(() => _turns.add(turn));
-        if (offline) _waitForConnection(turn);
+        if (offline) _waitForConnection(turn, startAt: carry ?? 0);
       }
     } catch (_) {
       // Anything unexpected (a reply in a shape nobody planned for, a storage hiccup) still gets an answer on
@@ -1031,9 +1048,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 
   /// Sends the question behind a failed answer again, like resending a WhatsApp message that did not go.
-  Future<void> _retry(int errorIndex) async {
+  Future<void> _retry(int errorIndex, {bool auto = false}) async {
     if (_busy) return;
     _stopWaiting();
+    _carryTry = auto ? _resendTry : null;
     var u = errorIndex - 1;
     while (u >= 0 && _turns[u].role != 'user') {
       u--;
@@ -1517,7 +1535,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                     const SizedBox(width: 6),
                   ],
                   const EmberMascot(size: 26),
-                  if (!canPop || width >= 400) ...[
+                  // At the largest text sizes the word would push the buttons off a small phone: the mascot says it.
+                  if ((!canPop || width >= 400) && MediaQuery.textScalerOf(context).scale(10) <= 15) ...[
                     const SizedBox(width: 6),
                     Flexible(
                       flex: 0,

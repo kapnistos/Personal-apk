@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/ai/ai_service.dart';
+import 'package:hub/apps/ai/chat_memory.dart';
 import 'package:hub/apps/ai/voice_service.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
@@ -101,6 +102,11 @@ void main() {
       await tester.tap(find.byTooltip('Send').last);
       await settle(tester);
       expect(find.text("No connection. I'll send it as soon as you're back online."), findsOneWidget);
+      // Only this page waits: what is saved (and shown after a restart) makes no promise.
+      final memory = ChatMemory(settings);
+      final saved = memory.current(false) ?? memory.current(true);
+      expect(saved, isNotNull);
+      expect(saved!.turns.last.text, AiClient.noConnection);
 
       // Still offline at the first check: it keeps waiting, quietly.
       await tester.pump(const Duration(seconds: 5));
@@ -115,6 +121,33 @@ void main() {
       expect(asked, 1);
       expect(find.text('Sent now.'), findsOneWidget);
       expect(find.textContaining('No connection'), findsNothing);
+      expect(find.text('add milk'), findsOneWidget);
+    });
+  });
+
+  testWidgets('a connection that looks up but carries nothing does not resend forever', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    AiSetup.store = MemoryAiKeyStore()..values['ai-key-openrouter'] = 'k';
+    AiClient.canReach = (_) async => true; // a captive Wi-Fi: names resolve, requests fail
+    var sent = 0;
+    AiSetup.newClient = () => MockClient((r) async {
+      sent++;
+      throw http.ClientException('Connection reset');
+    });
+    await pumpSeeded(tester, apiSetup, (db, settings) async {
+      await openChat(tester);
+      await tester.enterText(find.byType(TextField).last, 'add milk');
+      await tester.tap(find.byTooltip('Send').last);
+      await settle(tester);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(seconds: 60));
+        await settle(tester, 5);
+      }
+      // The first send and one resend per check, each tried twice by the client: bounded, not every few seconds.
+      expect(sent, lessThanOrEqualTo(2 * (1 + 4)));
+      expect(find.text('No connection. Check your internet and try again.'), findsOneWidget);
       expect(find.text('add milk'), findsOneWidget);
     });
   });
@@ -255,5 +288,18 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       },
     );
+  });
+
+  test('the online check looks up the server the model is really on', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final settings = AppSettings(db);
+    await settings.load();
+    await settings.setRaw(AiSettings.model, 'openrouter');
+    expect(AiSetup(settings).endpointHost, 'openrouter.ai');
+    final llama = aiModels.firstWhere((m) => m.provider == AiProvider.llama).id;
+    await settings.setRaw(AiSettings.model, llama);
+    await settings.setRaw(AiSettings.llamaUrl, 'http://my-box.local:8080/v1');
+    expect(AiSetup(settings).endpointHost, 'my-box.local');
   });
 }
