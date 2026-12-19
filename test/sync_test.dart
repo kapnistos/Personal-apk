@@ -97,12 +97,14 @@ void main() {
 
   test('events keep their calendar across devices', () async {
     final cal = await phone.saveCalendar(CalendarsCompanion.insert(name: 'Trips', color: 0xFF000000));
-    await phone.saveEvent(EventsCompanion.insert(
-      calendarId: cal,
-      title: 'Flight',
-      start: DateTime(2026, 11, 1, 9),
-      end: DateTime(2026, 11, 1, 12),
-    ));
+    await phone.saveEvent(
+      EventsCompanion.insert(
+        calendarId: cal,
+        title: 'Flight',
+        start: DateTime(2026, 11, 1, 9),
+        end: DateTime(2026, 11, 1, 12),
+      ),
+    );
     await tick();
     await roundTrip(a, s);
     await roundTrip(b, s);
@@ -123,15 +125,161 @@ void main() {
 
   test('feed events stay local', () async {
     final cal = await phone.saveCalendar(
-        CalendarsCompanion.insert(name: 'Proton', color: 0xFF000000, icsUrl: const Value('https://x/y.ics')));
+      CalendarsCompanion.insert(name: 'Proton', color: 0xFF000000, icsUrl: const Value('https://x/y.ics')),
+    );
     await phone.replaceFeedEvents(cal, [
       EventsCompanion.insert(
-          calendarId: cal, title: 'Feed', start: DateTime(2026, 11, 2), end: DateTime(2026, 11, 2, 1), uid: const Value('u1')),
+        calendarId: cal,
+        title: 'Feed',
+        start: DateTime(2026, 11, 2),
+        end: DateTime(2026, 11, 2, 1),
+        uid: const Value('u1'),
+      ),
     ]);
     await tick();
     await roundTrip(a, s);
     final ev = await server.watchEventsBetween(DateTime(2026, 10, 1), DateTime(2026, 12, 1)).first;
     expect(ev, isEmpty);
     expect((await server.watchCalendars().first).any((c) => c.icsUrl == 'https://x/y.ics'), isTrue);
+  });
+
+  group('the same thing made on two devices', () {
+    const key = 'sub:rent:2026-12-01';
+
+    /// The same recurring payment, booked by a device on its own.
+    Future<void> book(AppDatabase db, {String category = 'Housing'}) => db
+        .into(db.entries)
+        .insert(
+          EntriesCompanion.insert(
+            amountCents: 50000,
+            kind: EntryKind.expense,
+            category: category,
+            date: DateTime(2026, 12),
+            importKey: const Value(key),
+          ),
+        );
+
+    Future<(String, String)> entry(AppDatabase db) async {
+      final r = await db.customSelect('SELECT gid, category FROM entries').getSingle();
+      return (r.read<String>('gid'), r.read<String>('category'));
+    }
+
+    Future<void> setGid(AppDatabase db, String gid) => db.customStatement('UPDATE entries SET gid = ?', [gid]);
+
+    // Whichever device happens to hold the id that stays.
+    for (final (onPhone, onServer) in [('aaa', 'bbb'), ('bbb', 'aaa')]) {
+      test('becomes one row with one id, newest edit kept (phone $onPhone, server $onServer)', () async {
+        await book(phone, category: 'Old');
+        await setGid(phone, onPhone);
+        await tick();
+        await book(server, category: 'New');
+        await setGid(server, onServer);
+        await tick();
+        await book(pc, category: 'Old');
+        await setGid(pc, 'ccc');
+        await tick();
+        await pc.customStatement("UPDATE entries SET category = 'Newest'");
+        await tick();
+        await roundTrip(a, s);
+        expect(await entry(phone), ('aaa', 'New'));
+        expect(await entry(server), ('aaa', 'New'));
+        await roundTrip(b, s);
+        await tick();
+        await roundTrip(a, s);
+        for (final db in [phone, server, pc]) {
+          expect(await entry(db), ('aaa', 'Newest'));
+        }
+      });
+
+      test('then edits and deletes reach the other device (phone $onPhone, server $onServer)', () async {
+        await book(phone);
+        await setGid(phone, onPhone);
+        await book(server);
+        await setGid(server, onServer);
+        await tick();
+        await roundTrip(a, s);
+        await tick();
+        await phone.customStatement("UPDATE entries SET category = 'Edited'");
+        await tick();
+        await roundTrip(a, s);
+        expect((await entry(server)).$2, 'Edited');
+        await tick();
+        await server.customStatement('DELETE FROM entries');
+        await tick();
+        await roundTrip(a, s);
+        expect(await phone.select(phone.entries).get(), isEmpty);
+      });
+
+      test('a mismatch from before is healed by one full check (phone $onPhone, server $onServer)', () async {
+        await book(phone);
+        await setGid(phone, onPhone);
+        await book(server);
+        await setGid(server, onServer);
+        await tick();
+        // Both sides already think this row was sent and received.
+        await a.saveState(lastPull: SyncEngine.now(), lastPush: SyncEngine.now());
+        await tick();
+        await roundTrip(a, s);
+        expect((await entry(phone)).$1, isNot((await entry(server)).$1));
+
+        expect(await a.recheckOnce(), isTrue);
+        await roundTrip(a, s);
+        expect((await entry(phone)).$1, 'aaa');
+        expect((await entry(server)).$1, 'aaa');
+        expect(await a.recheckOnce(), isFalse, reason: 'only once');
+      });
+    }
+
+    test('a full check does not bring deleted things back', () async {
+      final id = await phone.saveNote(title: 'Gone', body: '');
+      await tick();
+      await roundTrip(a, s);
+      await roundTrip(b, s);
+      await tick();
+      await phone.deleteNote(id);
+      await tick();
+      await roundTrip(a, s);
+      await b.recheckOnce();
+      await roundTrip(b, s);
+      await a.recheckOnce();
+      await roundTrip(a, s);
+      for (final db in [phone, server, pc]) {
+        expect(await db.watchNotes().first, isEmpty);
+      }
+    });
+
+    test('an edit made while the answer was on its way is kept and sent', () async {
+      await book(phone, category: 'Mine');
+      await setGid(phone, 'bbb');
+      await tick();
+      await book(server, category: 'Theirs');
+      await setGid(server, 'aaa');
+      final answer = await s.collect(0);
+      await tick();
+      await phone.customStatement("UPDATE entries SET category = 'Just now'");
+      await tick();
+      final before = SyncEngine.now();
+      await tick();
+      await a.apply(answer);
+      expect(await entry(phone), ('aaa', 'Just now'));
+      await a.saveState(lastPush: before);
+      await tick();
+      await roundTrip(a, s);
+      expect(await entry(server), ('aaa', 'Just now'));
+    });
+
+    test('a habit ticked on both devices is one tick', () async {
+      final habit = await phone.into(phone.habits).insert(HabitsCompanion.insert(name: 'Walk', color: 0xFF000000));
+      await tick();
+      await roundTrip(a, s);
+      final there = (await server.select(server.habits).get()).single.id;
+      await phone.into(phone.habitChecks).insert(HabitChecksCompanion.insert(habitId: habit, day: '2026-12-19'));
+      await server.into(server.habitChecks).insert(HabitChecksCompanion.insert(habitId: there, day: '2026-12-19'));
+      await tick();
+      await roundTrip(a, s);
+      Future<String> gid(AppDatabase db) async =>
+          (await db.customSelect('SELECT gid FROM habit_checks').getSingle()).read<String>('gid');
+      expect(await gid(phone), await gid(server));
+    });
   });
 }

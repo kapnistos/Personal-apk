@@ -65,6 +65,9 @@ Sync works without any cloud service:
 Rows that every install creates (the starter calendars, spaces and bank cards) get fixed gids so two
 devices merge them instead of duplicating.
 
+Two devices can also make the same row on their own, such as a recurring payment both booked. `syncUniqueKeys` says what
+makes such rows the same; the engine joins them under the lowest of the two gids and keeps the newest edit.
+
 ## Apps Ember makes
 
 `lib/apps/made` and `assets/made`. An app is one HTML page in the `made_apps` table, with its earlier pages in
