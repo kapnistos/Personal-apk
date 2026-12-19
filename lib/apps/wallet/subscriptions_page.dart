@@ -438,8 +438,12 @@ class _CategoryBars extends StatelessWidget {
                 Expanded(
                   child: SizedBox(
                     height: 10,
-                    child: CustomPaint(
-                      painter: _BarPainter(fraction: cents / max, color: color, track: p.raised),
+                    child: Semantics(
+                      label: 'Bar showing this subscription compared with the largest one.',
+                      image: true,
+                      child: CustomPaint(
+                        painter: _BarPainter(fraction: cents / max, color: color, track: p.raised),
+                      ),
                     ),
                   ),
                 ),
@@ -492,7 +496,11 @@ class _PriceSpark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (points.length < 2) return const SizedBox.shrink();
-    return SizedBox(width: 52, height: 16, child: CustomPaint(painter: _SparkPainter(points, color)));
+    return SizedBox(
+      width: 52,
+      height: 16,
+      child: ExcludeSemantics(child: CustomPaint(painter: _SparkPainter(points, color))),
+    );
   }
 }
 

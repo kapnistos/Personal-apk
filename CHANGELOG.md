@@ -4,12 +4,76 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Faster start
+- **Ember opens a little quicker on older phones**: the daily backup, news refresh, phone calendars and made apps now
+  wait about two seconds after Home is on screen, so Home can load its weather, events and lists first. Nothing
+  else changes: the same things still run, just a moment later. Settings > About > Usage and errors keeps showing
+  how long the last starts took.
+
+### Easier with a screen reader
+- **Every button that only shows an icon now has a name** a screen reader can read out (for example Add item,
+  Previous month, Remove reminder), and it shows as a hint when you hold it.
+- **Charts say what they show** (balance, rain, spending, investments and more) instead of being silent.
+- A test now fails if a new icon-only button or chart is added without a name.
+
+### Notes and drafts
+- **Archive for notes**: put a note away without deleting it, from its menu or by holding it, with Undo. The archive
+  button at the top of Notes shows them, and you can bring one back from there. Search still finds archived notes.
+- **New emails, replies and internships are kept as a draft** when you leave the page without sending or saving, or
+  when the phone closes the app, and offered back next time. The event editor and space sheets already did this.
+- Update Ember on your phone and your computer together: this version's notes can't be opened by an older one.
+
+### Calmer when the internet is gone
+- **Weather, News, Shopping prices and subscribed calendars say the same thing when they can't update**: one quiet
+  line on top, such as "Couldn't update the weather. No connection. Showing what was loaded at 09:40.", with Try
+  again. What you saw last stays on screen instead of an error page.
+- When there is nothing saved yet, the screen says it couldn't load and offers Try again.
+
+### Search and Wallet
+- **Search opens things where they live.** Tap an event and the Calendar opens on its day with the event on top;
+  tap something saved in a space and the space opens scrolled to it, marked in its colour; tap a task from a space
+  and that space's task list opens with the task on top. Tasks from a space also say which space they are in.
+- Fixed: Wallet's In and Out for this month counted entries dated later in the month, such as rent you entered
+  ahead of time. They now count only what has happened so far, and planned money out shows apart ("€900 planned").
+  The monthly report's "so far" figures and the category breakdown follow the same rule.
+
+### A weekly review
+- **One quiet notification a week** (Settings → Notifications → Weekly review, off until you turn it on; Sunday at
+  19:00 is offered, and you can pick another day and time): tasks done, what you spent against your usual week,
+  habits kept and how many events are coming next week, for example "14 tasks done · €212 spent (usual €260) ·
+  Gym 3 of 4 · 5 events next week".
+- Tapping it opens **Your week**, a page with the same numbers in more detail. You can also open it any time from
+  Notifications without turning the review on. Amounts stay out while amounts are hidden.
+- While the weekly review is on, it takes the place of the old Sunday "week ahead" note.
+- Fixed: alarms, reminders and automations could occasionally share a notification number and replace each other.
+  Alarms now have a range of their own.
+
+### A morning brief
+- **One quiet notification each morning**, at a time you pick (Settings → Notifications → Morning brief, off until
+  you turn it on). One line: the weather, your first event, the tasks due today and what is left to spend until
+  payday, for example "12°, rain from 14:00 · Lecture at 09:00 · 3 tasks due · €42 left to spend".
+- Each piece has its own switch. Money stays out while amounts are hidden, and weather stays out when there is no
+  recent forecast, instead of showing an old one.
+- It waits until quiet hours end, and tapping it opens Home. While it is on, the longer morning briefing is off.
+
+### Sync
+- **The same thing made on two devices is now one thing.** When phone and laptop each booked the same recurring
+  payment, or you ticked a habit on both, they kept separate copies: an edit or delete on one never reached the
+  other. They now settle on one shared copy with the newest edit. Pairs from before are joined by one full
+  comparison at the first sync after updating both devices; a safety copy is made first.
+
 ### Quick capture
 - **Long-press the Ember icon on Android for New task, New note and Add expense.** Each one opens straight into
   the right place: a small task box, an empty note, or the add-expense sheet.
 - **An "Add task" tile for Quick Settings.** Add it once by editing your Quick Settings tiles; tapping it opens a
   small box where "dentist friday 10:00" becomes a task with its day and reminder.
 - Both work whether Ember was closed or open, and with the app lock on they wait until you unlock.
+
+### Bank access, before it runs out
+- **Ember tells you before a bank stops syncing.** Bank access lasts about six months. Connections and the bank's
+  page now say how long is left ("Access ends in 12 days"), and a week before the end it turns into a warning with
+  Reconnect. You get one notification a week before and one the day before, never more, and not during quiet hours.
+- On the phone it says "Reconnect on your computer", since the bank key lives there.
 
 ### Polish
 - **Widget rows open their page**: tap the event for Calendar, the money for Wallet, the tasks for your to-do list.
@@ -76,6 +140,14 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Your sync key only goes to the address you saved, or to one that first proves it has the same key: someone else
   who ends up on an old address never sees it.
 - The laptop's AI and agent follow sync to the address that works.
+- **Sync details** (Settings → Sync): whether this device is the computer or the phone, when it last synced and over
+  which address, how many changes went each way, and the last 20 tries in plain words ("Laptop not reachable",
+  "Wrong key", "Timed out"), with Sync now. Keys and your data are never in that list.
+
+### Backups you don't forget
+- Settings → Backup and export says when this device last backed up: "Last backup: 3 days ago", or "Never".
+- After two weeks without a backup, a calm card at the top of Settings offers "Back up now". "Not now" hides it for a
+  week. Importing a file from another device never changes this device's record.
 
 ### Quicker
 - Ember looks for transfers between your own accounts once after a bank sync, not after every transaction it

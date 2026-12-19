@@ -20,8 +20,16 @@ Todo todo(String title, {DateTime? due, DateTime? remindAt, bool important = fal
   repeat: 'none',
 );
 
-Note note(String title, {required DateTime created, required DateTime updated, bool pinned = false}) =>
-    Note(id: title.hashCode, title: title, body: '', pinned: pinned, createdAt: created, updatedAt: updated, color: 0);
+Note note(String title, {required DateTime created, required DateTime updated, bool pinned = false}) => Note(
+  id: title.hashCode,
+  title: title,
+  body: '',
+  pinned: pinned,
+  createdAt: created,
+  updatedAt: updated,
+  color: 0,
+  archived: false,
+);
 
 Future<void> pumpWithDb(
   WidgetTester tester,

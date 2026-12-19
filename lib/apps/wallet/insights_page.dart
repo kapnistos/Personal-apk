@@ -648,32 +648,36 @@ class _Donut extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: CustomPaint(
-            painter: _DonutPainter(slices: slices, colors: colors, gap: p.surface),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: stroke + 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        centre,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 20,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: _tabular,
+          child: Semantics(
+            label: 'Donut chart of spending by category. Categories are also listed below.',
+            image: true,
+            child: CustomPaint(
+              painter: _DonutPainter(slices: slices, colors: colors, gap: p.surface),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: stroke + 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          centre,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 20,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: _tabular,
+                          ),
                         ),
                       ),
-                    ),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(caption, maxLines: 1, style: TextStyle(color: p.muted, fontSize: 12)),
-                    ),
-                  ],
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(caption, maxLines: 1, style: TextStyle(color: p.muted, fontSize: 12)),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

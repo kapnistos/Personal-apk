@@ -73,6 +73,35 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
+  test('a version 14 database gains note archiving and keeps its notes in the list', () async {
+    final dir = Directory.systemTemp.createTempSync('hub');
+    final file = File('${dir.path}/hub.db');
+    // Built here instead of a fixture file: today's database, taken back to version 14.
+    final old = AppDatabase(NativeDatabase(file));
+    await old.saveNote(title: 'Before the archive', body: 'still here');
+    await old.customStatement('ALTER TABLE notes DROP COLUMN archived');
+    await old.customStatement('PRAGMA user_version = 14');
+    await old.close();
+
+    final db = AppDatabase(NativeDatabase(file));
+    final note = (await db.watchNotes().first).single;
+    expect((note.title, note.body, note.archived), ('Before the archive', 'still here', false));
+    expect(
+      (await db.customSelect("SELECT name FROM pragma_table_info('notes')").get()).map((r) => r.data['name']),
+      contains('archived'),
+    );
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 15);
+    // The new column syncs like the rest: archiving counts as a change.
+    final before = (await db.customSelect('SELECT modified FROM notes').getSingle()).read<int>('modified');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await db.setNoteArchived(note.id, true);
+    final after = (await db.customSelect('SELECT modified FROM notes').getSingle()).read<int>('modified');
+    expect(after, greaterThan(before));
+    expect(await db.watchNotes().first, isEmpty);
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
   test('finishing a repeating task adds the next one', () async {
     final db = AppDatabase(NativeDatabase.memory());
     final today = dateOnly(DateTime.now());

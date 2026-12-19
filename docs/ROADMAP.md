@@ -5,14 +5,23 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Done in December 2026
 
+- Notes: archive a note instead of deleting it (a new `archived` column, schema 15), with an Archive page, Undo,
+  and search that still finds archived notes. Checklist lines could already be dragged into a new order.
+- Saving drafts in other editors: the event editor and space sheets, then mail compose (new emails and replies)
+  and the internship editor keep what you typed when you close them or the phone closes the app.
+- Morning brief: one short notification at a chosen time with weather, first event, tasks due and left to spend.
+- Weekly review: one notification a week and a "Your week" page with tasks done, spending against your usual week and habits kept.
 - Quick capture on Android: long-press shortcuts (New task, New note, Add expense) and an "Add task" Quick
   Settings tile. A Windows jump list and iPhone shortcuts are still to do.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.
+- Search opens a result where it lives: an event on its day in the Calendar, a saved item in its space, a space's
+  task in that space's task list.
 - Optional app lock (PIN plus biometrics), an AI on/off switch, quiet hours, and a private on-device error log
   with usage counts and start-up time.
-
 - New name and icon: Hub is now Ember.
 - A quiet dot on the profile picture when syncing with your own computer keeps failing.
+- Sync details: role, last good sync, the address that worked and the last 20 tries in plain words, with Sync now.
+- "Last backup: 3 days ago" in Backup and export, and a calm reminder in Settings after two weeks without one.
 - The task editor saves what you typed when the app goes to the background.
 - Monthly and yearly repeats keep their day of the month (a new `repeat_day` column, schema 8), plus "every two
   weeks".
@@ -21,6 +30,10 @@ a day has to be right every time. Each item says why it matters and roughly how 
 - Quick add understands "next friday", "next week", "next month", "in 3 days", "on the 15th" and "every other week".
 - Pull to refresh for subscribed calendars.
 - Shopping moved into Lists; a calmer look with Source Serif 4 titles, warm paper colours and hairline cards.
+- One error style for network screens: Weather, News, Shopping prices and subscribed calendars keep the last good
+  data on screen under one calm line ("Couldn't update the weather. No connection. Showing what was loaded at
+  09:40."), with Try again; with nothing saved they say "Couldn't load ..." with Try again. The AI chat offers Try
+  again under a failed answer.
 
 ## Done in the last quality pass
 
@@ -51,8 +64,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 6. **Pull to refresh everywhere it makes sense (S).** Done: Calendar, Shopping, Spaces, News, Weather, Mail and
    Investing refresh on pull.
-9. **Notes: checklist reordering and archive (M).** Reordering is done (the checklist view ticks and drags). Still
-   open: archive instead of delete, which needs a new column (schema change: back up and update both devices).
+9. **Notes: checklist reordering and archive (M).** Done: reordering (the checklist view ticks and drags) and archive
+   instead of delete (a new `archived` column, schema 15: back up and update both devices).
 10. **Search: jump to a result's place (S).** Done for events (the calendar opens on the day) and space items
     (the space opens on the item).
 
@@ -66,7 +79,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
     IconButton labelled), main charts are described, and every main screen fits the smallest phone at 2x text
     (tested).
 14. **Faster start on older phones (M).** Measure the time to the first frame and move more of the startup work
-    after it.
+    after it. (First step done: the heavy housekeeping now waits two seconds after Home appears; measure on the
+    phone next.)
 
 ## How to keep it reliable
 

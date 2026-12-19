@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/db/database.dart';
+import '../../core/format.dart';
 import '../../core/finance/own_transfers.dart';
 
 class CategoryInfo {
@@ -107,6 +108,25 @@ class MonthSummary {
   final byCategory = <String, int>{};
 
   int get net => income - out;
+}
+
+/// Entries dated today or earlier: what has happened so far. Planned entries dated later are left out of
+/// "this month so far" totals (they still show in the transaction list).
+List<Entry> bookedSoFar(Iterable<Entry> entries, DateTime now) {
+  final end = addDays(dateOnly(now), 1);
+  return [
+    for (final e in entries)
+      if (e.date.isBefore(end)) e,
+  ];
+}
+
+/// Entries dated after today: planned, not booked yet.
+List<Entry> plannedAfterToday(Iterable<Entry> entries, DateTime now) {
+  final end = addDays(dateOnly(now), 1);
+  return [
+    for (final e in entries)
+      if (!e.date.isBefore(end)) e,
+  ];
 }
 
 /// Monthly cost of a subscription, for "per month" totals.

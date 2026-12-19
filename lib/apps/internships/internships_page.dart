@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/db/database.dart';
+import '../../core/drafts.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
@@ -381,7 +382,9 @@ class _ApplicationEditor extends StatefulWidget {
   State<_ApplicationEditor> createState() => _ApplicationEditorState();
 }
 
-class _ApplicationEditorState extends State<_ApplicationEditor> {
+class _ApplicationEditorState extends State<_ApplicationEditor> with WidgetsBindingObserver {
+  static const _draft = Draft('draft.application');
+
   late final _company = TextEditingController(text: widget.a?.company ?? '');
   late final _role = TextEditingController(text: widget.a?.role ?? '');
   late final _location = TextEditingController(text: widget.a?.location ?? '');
@@ -392,33 +395,132 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
   late DateTime? _remind = widget.a?.remindAt;
   late bool _favourite = widget.a?.favourite ?? false;
 
+  late AppDatabase _db;
+  late AppSettings _settings;
+
+  /// Set once Save or Delete has dealt with the application, so closing the page does nothing more.
+  bool _done = false;
+
+  /// What is in the database now (or, for a new one, what the page opened with), to tell what was changed.
+  late String _stored;
+
+  String _snapshot() => [
+    _company.text.trim(),
+    _role.text.trim(),
+    _location.text.trim(),
+    _url.text.trim(),
+    _notes.text.trim(),
+    _status,
+    _deadline,
+    _remind,
+    _favourite,
+  ].join('|');
+
+  @override
+  void initState() {
+    super.initState();
+    _db = context.db;
+    _settings = context.settingsOnce;
+    _stored = _snapshot();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.a == null) WidgetsBinding.instance.addPostFrameCallback((_) => _offerDraft());
+  }
+
+  /// The phone may close the app while it is in the background, so what was typed is kept as it leaves.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) _keep();
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // Closed without Save: keep what was typed rather than losing it.
+    _keep();
     for (final c in [_company, _role, _location, _url, _notes]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  /// An existing application saves what was changed; a new one is only kept as a draft, so a half-filled one
+  /// never turns up in the list on its own.
+  /// Set while a draft written by this page is stored, so emptying the page again takes it away.
+  bool _kept = false;
+
+  void _keep() {
+    if (_done) return;
+    final now = _snapshot();
+    if (widget.a != null) {
+      if (now == _stored || _company.text.trim().isEmpty) return;
+      _stored = now;
+      _db.saveApplication(_companion());
+    } else if (![_company, _role, _location, _url].any((c) => c.text.trim().isNotEmpty)) {
+      // A star or a status alone is not worth asking about next time, and a draft kept before the text was
+      // taken out again is no longer wanted.
+      if (_kept) _draft.clear(_settings);
+      _kept = false;
+    } else if (now != _stored) {
+      _kept = true;
+      _draft.write(_settings, {
+        'company': _company.text,
+        'role': _role.text,
+        'location': _location.text,
+        'url': _url.text,
+        'notes': _notes.text,
+        'status': _status,
+        'deadline': _deadline?.toIso8601String(),
+        'remind': _remind?.toIso8601String(),
+        'favourite': _favourite,
+      });
+    }
+  }
+
+  /// Offers back an application started earlier and never saved.
+  Future<void> _offerDraft() async {
+    final d = _draft.read(_settings);
+    if (d == null || !mounted) return;
+    final restore = await askRestoreDraft(context, 'internship');
+    if (restore == null) return;
+    // Either way it is answered: a restored draft lives on the page now and is kept again if it is left.
+    _draft.clear(_settings);
+    if (!restore || !mounted) return;
+    setState(() {
+      _company.text = d['company'] as String? ?? '';
+      _role.text = d['role'] as String? ?? '';
+      _location.text = d['location'] as String? ?? '';
+      _url.text = d['url'] as String? ?? '';
+      _notes.text = d['notes'] as String? ?? _notes.text;
+      _status = d['status'] as String? ?? _status;
+      _deadline = DateTime.tryParse(d['deadline'] as String? ?? '');
+      _remind = DateTime.tryParse(d['remind'] as String? ?? '');
+      _favourite = d['favourite'] as bool? ?? false;
+    });
+  }
+
+  ApplicationsCompanion _companion() {
+    final a = widget.a;
+    return ApplicationsCompanion(
+      id: a == null ? const Value.absent() : Value(a.id),
+      company: Value(_company.text.trim()),
+      role: Value(_role.text.trim()),
+      location: Value(_location.text.trim()),
+      url: Value(_url.text.trim()),
+      status: Value(_status),
+      deadline: Value(_deadline),
+      remindAt: Value(_remind),
+      appliedAt: Value(_status == 'applied' && a?.appliedAt == null ? DateTime.now() : a?.appliedAt),
+      notes: Value(_notes.text.trim()),
+      favourite: Value(_favourite),
+      createdAt: a == null ? const Value.absent() : Value(a.createdAt),
+    );
+  }
+
   Future<void> _save() async {
     if (_company.text.trim().isEmpty) return;
-    final a = widget.a;
-    await context.db.saveApplication(
-      ApplicationsCompanion(
-        id: a == null ? const Value.absent() : Value(a.id),
-        company: Value(_company.text.trim()),
-        role: Value(_role.text.trim()),
-        location: Value(_location.text.trim()),
-        url: Value(_url.text.trim()),
-        status: Value(_status),
-        deadline: Value(_deadline),
-        remindAt: Value(_remind),
-        appliedAt: Value(_status == 'applied' && a?.appliedAt == null ? DateTime.now() : a?.appliedAt),
-        notes: Value(_notes.text.trim()),
-        favourite: Value(_favourite),
-        createdAt: a == null ? const Value.absent() : Value(a.createdAt),
-      ),
-    );
+    _done = true;
+    await _db.saveApplication(_companion());
+    if (widget.a == null) _draft.clear(_settings);
     if (_remind != null || _deadline != null) await Reminders.instance.ensurePermission();
     if (mounted) Navigator.pop(context);
   }
@@ -462,6 +564,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
                 final db = context.db;
                 final a = widget.a!;
                 final messenger = ScaffoldMessenger.of(context);
+                _done = true;
                 db.deleteApplication(a.id);
                 Navigator.pop(context);
                 messenger.showOnly(

@@ -269,7 +269,8 @@ class _SearchPageState extends State<SearchPage> {
     final notes =
         (db.select(db.notes)
               ..where((n) => has(n.title) | has(n.body))
-              ..orderBy([(n) => OrderingTerm.desc(n.updatedAt)])
+              // Archived notes are found too, after the others.
+              ..orderBy([(n) => OrderingTerm.asc(n.archived), (n) => OrderingTerm.desc(n.updatedAt)])
               ..limit(n(SearchFilter.notes)))
             .get();
     final todos =
@@ -356,6 +357,12 @@ class _SearchPageState extends State<SearchPage> {
       context,
       Occurrence(e, start, occurrenceEnd(e, start), Color(_cals[e.calendarId]?.color ?? 0xFF888888)),
     );
+  }
+
+  /// Opens the space's task list with the task's details on top, so closing them leaves you among its tasks.
+  void _openSpaceTask(Todo t) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => TodoPage(spaceId: t.spaceId)));
+    editTodo(context, t);
   }
 
   Widget _recent(Palette p) {
@@ -482,12 +489,26 @@ class _SearchPageState extends State<SearchPage> {
                         child: ListTile(
                           leading: const RowIcon(Icons.sticky_note_2_outlined, color: TileColors.notes),
                           title: Text(n.title.isEmpty ? 'Untitled' : n.title),
-                          subtitle: Text(n.body.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(
+                            '${n.archived ? 'Archived · ' : ''}${n.body.replaceAll('\n', ' ')}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           onTap: () => _open(() => openNote(context, note: n)),
                         ),
                       ),
                   ]),
-                if (r.todos.isNotEmpty) _group('Tasks', [for (final t in r.todos) TodoTile(todo: t, dense: true)]),
+                if (r.todos.isNotEmpty)
+                  _group('Tasks', [
+                    for (final t in r.todos)
+                      TodoTile(
+                        todo: t,
+                        dense: true,
+                        space: _spaces[t.spaceId],
+                        // A space's task opens on that space's task list; other tasks open as before.
+                        onOpen: _spaces.containsKey(t.spaceId) ? () => _open(() => _openSpaceTask(t)) : null,
+                      ),
+                  ]),
                 if (r.events.isNotEmpty)
                   _group('Events', [
                     for (final e in r.events)

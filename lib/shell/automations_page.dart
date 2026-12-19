@@ -6,18 +6,25 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../apps/calendar/calendar_sheets.dart' show choose;
 import '../core/automations.dart';
 import '../core/backup.dart';
 import '../core/backup_crypto.dart';
+import '../core/backup_health.dart';
 import '../core/drive_backup.dart';
 import '../core/format.dart';
+import '../core/morning_brief.dart';
 import '../core/press.dart';
 import '../core/reminders.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
+import '../core/weekly_review.dart';
 import '../core/widgets.dart';
+import 'week_review_page.dart';
 
 import 'package:hub/core/snack.dart';
+
+import 'backup_reminder.dart';
 
 /// What Ember tells you by itself, and when: summaries, alerts and quiet hours.
 class NotificationsPage extends StatefulWidget {
@@ -69,6 +76,19 @@ class _NotificationsPageState extends State<NotificationsPage> {
     if (quietHours(value) != null) await _set('auto.quiet', value);
   }
 
+  static const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  Future<void> _pickReviewDay() async {
+    final current = ReviewSettings({reviewDayKey: context.settings.raw(reviewDayKey) ?? ''}).day;
+    final v = await choose(
+      context,
+      title: 'Weekly review on',
+      options: [for (var d = 1; d <= 7; d++) (d, _weekdays[d - 1])],
+      value: current,
+    );
+    if (v != null) await _set(reviewDayKey, '${v.value}');
+  }
+
   Future<void> _pickTime(String key, String current) async {
     final parts = current.split(':');
     final t = await showTimePicker(
@@ -98,6 +118,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
       ])
         if (s.raw(k) != null) k: s.raw(k)!,
     });
+    final brief = BriefSettings({
+      for (final k in [briefKey, for (final x in briefPieces) '$briefKey.$x'])
+        if (s.raw(k) != null) k: s.raw(k)!,
+    });
+    final briefTime = s.raw(briefKey) ?? 'off';
+    final review = ReviewSettings({
+      for (final k in [reviewKey, reviewDayKey])
+        if (s.raw(k) != null) k: s.raw(k)!,
+    });
+    final reviewTime = s.raw(reviewKey) ?? 'off';
     final briefing = s.raw('auto.briefing') ?? '07:30';
     final evening = s.raw('auto.evening') ?? 'off';
     final threshold = a.lowBalanceCents;
@@ -156,14 +186,63 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 live: true,
                 children: [
                   toggle(
-                    'auto.briefing',
-                    a.briefing != null,
-                    Icons.wb_twilight_rounded,
-                    'Morning briefing',
-                    'Events, tasks, bills and habits for the day',
-                    yes: '07:30',
+                    briefKey,
+                    brief.time != null,
+                    Icons.wb_sunny_outlined,
+                    'Morning brief',
+                    'One short line: weather, first event, tasks and money',
+                    yes: briefSuggestedTime,
                   ),
-                  if (a.briefing != null)
+                  if (brief.time != null) ...[
+                    detail(briefKey, 'Time', briefTime, () => _pickTime(briefKey, briefTime)),
+                    if (afterQuietHours(DateTime(2000, 1, 1, brief.time!.$1, brief.time!.$2), a.quiet) !=
+                        DateTime(2000, 1, 1, brief.time!.$1, brief.time!.$2))
+                      Padding(
+                        key: const ValueKey('$briefKey.quiet'),
+                        padding: const EdgeInsets.fromLTRB(70, 0, 16, 8),
+                        child: Text(
+                          'Inside quiet hours, so it comes at ${_hm(a.quiet!.$2)}',
+                          style: TextStyle(fontSize: 13, color: p.muted),
+                        ),
+                      ),
+                    for (final (key, on, title, note) in [
+                      ('weather', brief.weather, 'Weather', 'Your first city, if the forecast is recent'),
+                      ('event', brief.event, 'First event', null),
+                      ('tasks', brief.tasks, 'Tasks due', 'Due today, and any overdue'),
+                      (
+                        'money',
+                        brief.money,
+                        'Left to spend',
+                        s.hideAmounts ? 'Left out while amounts are hidden' : 'Until payday, from Plan ahead',
+                      ),
+                    ])
+                      SwitchListTile(
+                        key: ValueKey('$briefKey.$key'),
+                        contentPadding: const EdgeInsets.only(left: 70, right: 16),
+                        title: Text(title),
+                        subtitle: note == null ? null : Text(note),
+                        value: on,
+                        onChanged: (v) => _set('$briefKey.$key', v ? 'on' : 'off'),
+                      ),
+                  ],
+                  if (brief.time != null)
+                    const ListTile(
+                      key: ValueKey('auto.briefing.replaced'),
+                      leading: RowIcon(Icons.wb_twilight_rounded),
+                      title: Text('Morning briefing'),
+                      subtitle: Text('Off while the morning brief is on'),
+                      enabled: false,
+                    )
+                  else
+                    toggle(
+                      'auto.briefing',
+                      a.briefing != null,
+                      Icons.wb_twilight_rounded,
+                      'Morning briefing',
+                      'Events, tasks, bills and habits for the day',
+                      yes: '07:30',
+                    ),
+                  if (brief.time == null && a.briefing != null)
                     detail('auto.briefing', 'Time', briefing, () => _pickTime('auto.briefing', briefing)),
                   toggle(
                     'auto.evening',
@@ -176,12 +255,53 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   if (a.evening != null)
                     detail('auto.evening', 'Time', evening, () => _pickTime('auto.evening', evening)),
                   toggle(
-                    'auto.weekly',
-                    a.weekly,
-                    Icons.event_note_outlined,
+                    reviewKey,
+                    review.time != null,
+                    Icons.event_available_outlined,
                     'Weekly review',
-                    'Sunday at 19:00: the week ahead and what this one cost',
+                    'Tasks done, spending against your usual week, habits kept and next week',
+                    yes: reviewSuggestedTime,
                   ),
+                  if (review.time != null) ...[
+                    detail(reviewDayKey, 'Day', _weekdays[review.day - 1], _pickReviewDay),
+                    detail(reviewKey, 'Time', reviewTime, () => _pickTime(reviewKey, reviewTime)),
+                    if (afterQuietHours(DateTime(2000, 1, 1, review.time!.$1, review.time!.$2), a.quiet) !=
+                        DateTime(2000, 1, 1, review.time!.$1, review.time!.$2))
+                      Padding(
+                        key: const ValueKey('$reviewKey.quiet'),
+                        padding: const EdgeInsets.fromLTRB(70, 0, 16, 8),
+                        child: Text(
+                          'Inside quiet hours, so it comes at ${_hm(a.quiet!.$2)}',
+                          style: TextStyle(fontSize: 13, color: p.muted),
+                        ),
+                      ),
+                  ],
+                  Press(
+                    key: const ValueKey('$reviewKey.open'),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.only(left: 70, right: 16),
+                      title: const Text("Open this week's review"),
+                      trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
+                      onTap: () =>
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WeekReviewPage())),
+                    ),
+                  ),
+                  if (review.time != null)
+                    const ListTile(
+                      key: ValueKey('auto.weekly.replaced'),
+                      leading: RowIcon(Icons.event_note_outlined),
+                      title: Text('Week ahead'),
+                      subtitle: Text('Off while the weekly review is on'),
+                      enabled: false,
+                    )
+                  else
+                    toggle(
+                      'auto.weekly',
+                      a.weekly,
+                      Icons.event_note_outlined,
+                      'Week ahead',
+                      'Sunday at 19:00: the week ahead and what this one cost',
+                    ),
                 ],
               ),
               GroupSection(
@@ -230,7 +350,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 title: 'Quiet hours',
                 live: true,
                 note:
-                    'Alerts wait until quiet hours end. Task reminders and summaries still come at the time you chose.',
+                    'Alerts, the morning brief and the weekly review wait until quiet hours end. Task reminders and '
+                    'other summaries still come at the time you chose.',
                 children: [
                   SwitchListTile(
                     key: const ValueKey('auto.quiet'),
@@ -467,6 +588,7 @@ class _BackupPageState extends State<BackupPage> {
         fileName: backupFileName(),
         bytes: bytes,
       );
+      if (where != null) await markBackedUp(settings, 'export');
       messenger.showOnly(
         SnackBar(
           persist: false,
@@ -505,9 +627,8 @@ class _BackupPageState extends State<BackupPage> {
         return await decryptBackupJson(raw, pw);
       } on BackupWrongPasswordException {
         if (!mounted) return null;
-        ScaffoldMessenger.of(context).showOnly(
-          const SnackBar(persist: false, content: Text('Wrong backup password. Try again.')),
-        );
+        ScaffoldMessenger.of(context)
+            .showOnly(const SnackBar(persist: false, content: Text('Wrong backup password. Try again.')));
       }
     }
     return null;
@@ -707,6 +828,8 @@ class _BackupPageState extends State<BackupPage> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
         children: [
           if (_busy) const LinearProgressIndicator(minHeight: 2),
+          const ContentWidth(child: LastBackupSection()),
+          const SizedBox(height: 22),
           ContentWidth(
             child: GroupSection(
               title: 'Security & verification',

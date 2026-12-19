@@ -72,6 +72,17 @@ const syncRequiredKeys = {
   'habit_checks': 'habit_id',
 };
 
+/// What makes a row the same thing on every device, besides its gid. Two devices can each make such a row on their
+/// own (a recurring payment booked by both, a habit ticked on both); sync then turns the two into one.
+const syncUniqueKeys = {
+  'entries': ['import_key'],
+  'habit_checks': ['habit_id', 'day'],
+  'balance_snapshots': ['account', 'day'],
+  'broker_positions': ['provider', 'ticker'],
+  'invest_activity': ['external_id'],
+  'portfolio_snapshots': ['provider', 'day'],
+};
+
 /// Rows that stay on one device: feed calendars and their events are re-downloaded per device.
 const syncLocalOnly = {'events': 'uid IS NOT NULL'};
 

@@ -64,6 +64,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - Hourly forecast for 24 hours, ten days, feels like, humidity, wind with direction, gusts, UV, sunrise and
   sunset, chance of rain and pressure. Wind shows in mph when temperatures are in Fahrenheit. Cities in another
   time zone show their own local times.
+- No connection? The last forecast stays on screen with a line saying it couldn't update, how old it is, and
+  **Try again**.
 
 <br clear="right">
 
@@ -87,7 +89,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - **Calendars on this phone** (Android): shows Google, Outlook and other calendars your phone has, and changes go both
   ways. Repeats Ember cannot follow show as single dates to look at, and calendars you may only read stay that way. They
   stay on this phone: your other Ember devices do not get them, and backups leave them out.
-- Subscribe to any `.ics` link (university timetable, sports fixtures, holidays). Ember refreshes it.
+- Subscribe to any `.ics` link (university timetable, sports fixtures, holidays). Ember refreshes it. If a refresh
+  fails, its events stay and a line on top says which calendar couldn't update and since when, with **Try again**.
 
 <br clear="right">
 
@@ -112,6 +115,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - Checklists: tick items straight from the grid. Lists continue when you press Enter.
 - Toolbar for checklist, bullets and a timestamp; word count; copy; untick all.
 - Full-text search.
+- Archive: put a note away from its menu without deleting it (with Undo); the archive button shows them and brings
+  them back. Global search still finds archived notes.
 
 <br clear="right">
 
@@ -126,7 +131,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
   where the month will end at this rate, and the bills still to come. Recurring bills are counted as fixed costs
   first, so the pace only measures everyday spending.
 - Month view with a month picker, a "Now" button and swipe to change month.
-- In, out and net; a six-month trend; spending by category against budgets.
+- In, out and net; a six-month trend; spending by category against budgets. These count what has happened so far:
+  entries dated later this month show as planned, apart from what is spent.
 - **Bank cards:** one card per account (ABN AMRO, Revolut and Eurobank come ready; add more). Set the balance once and Ember keeps it current from the entries booked to that account. Each card shows money in and out this month and the next payment. Open a card to choose which recurring payments go through it and see its activity.
 - **Recurring:** subscriptions, rent, insurance, salary and allowances. Ember books each one on its date and shows fixed costs and recurring income per month.
 - **Import** bank exports: Revolut CSV, ABN AMRO TXT, Eurobank CSV. **Export** everything to CSV.
@@ -137,7 +143,10 @@ are on track, ahead or behind plan.
 
 **Investing:** holdings (ETFs, stocks, crypto, funds) with live prices from Yahoo Finance, converted to your currency; value, gain and allocation.
 
-**Connections:** a read-only Trading 212 API key brings in positions, cash, profit and loss and dividends; Enable Banking prepares bank sync. Keys stay on one device. See [FINANCE.md](FINANCE.md).
+**Connections:** a read-only Trading 212 API key brings in positions, cash, profit and loss and dividends; Enable Banking prepares bank sync. Keys stay on one device. Each bank shows how long its access has left
+("Access ends in 12 days"); a week before it ends Connections, the account page and Wallet warn with **Reconnect**
+(on the phone: "Reconnect on your computer"), and a money alert comes 7 days and 1 day before. See
+[FINANCE.md](FINANCE.md).
 
 <br clear="right">
 
@@ -156,6 +165,7 @@ are on track, ahead or behind plan.
   day and compared on the device, per kilo or litre where the pack size says), so items not on offer find their
   cheapest shop too. An offer wins unless another shop's everyday price is lower.
 - View by shop or by aisle, tick items into the basket, clear the basket.
+- When the price check can't reach the shops, the list stays as it was and a line says why, with **Try again**.
 
 <br clear="right">
 
@@ -201,7 +211,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - Topics: Briefing, Latest, General, Netherlands, Greece, Politics, AI, Tech, Investing, Economy, Sports, Science.
 - Feeds from BBC, The Guardian, NOS, NL Times, Politico Europe, The Verge, Ars Technica, MIT Technology Review, CNBC, MarketWatch and more. Turn any off or add your own RSS or Atom feed.
 - **Summarise with Claude** turns today's headlines into a short briefing in the Claude app.
-- Works offline with the last loaded headlines.
+- Works offline with the last loaded headlines, under a line saying how old they are, with **Try again**.
 
 <br clear="right">
 
@@ -223,7 +233,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   tokens, searchable, with a few suggestions (Claude Haiku, a small GPT, DeepSeek, Llama, Claude Sonnet) on top.
   Chat, the Ember agent and the shopping price check all work through it.
 - Dropped connections are retried once; rate limits and server errors once or twice, then shown in plain words (wrong key, no credit, model not
-  available, no connection, too slow).
+  available, no connection, too slow), with **Try again** under the answer to ask the same question again.
 - **Claude Code (your plan)** answers with your own Claude plan through Claude Code (`claude -p`) on your computer, or on
   the laptop running Ember in Server mode when you are on your phone, with Haiku, Sonnet or Opus. You sign in by running
   `claude` once yourself; Ember never handles the login. Setup is in `server/README.md`.
@@ -355,6 +365,8 @@ Tap the search field on Home, or press **Ctrl+K** anywhere on a PC.
 - **Go to**: type part of an app or setting and jump straight there. "wea" opens Weather, "dark mode" opens
   Appearance, "fingerprint" opens the app lock. The places you open most come first.
 - **Filters**: chips under the box narrow the results to one kind (Tasks 3, Money 5…) and show up to 40 of it.
+- **Opens where it lives**: an event opens the Calendar on its day with the event on top, a saved item opens its
+  space scrolled to it and marked, and a task in a space opens that space's task list with the task on top.
 - **Do**: turn what you typed into a task ("dentist fri 9am" with its date and time), or ask the assistant.
 - With nothing typed, **Jump back in** lists the places you use most, above your recent searches.
 
@@ -382,6 +394,22 @@ hours** (22:00 to 07:00 unless you change them) hold bill, balance, overdue and 
 reminders until the morning, so an all-day event no longer rings at midnight. Reminders you set on a task for a
 time of your choosing, and your briefing and habit times, still come when you asked.
 
+**Morning brief** (off until you turn it on; 07:30 is offered): one quiet notification a day in one short line,
+for example "12°, rain from 14:00 · Lecture at 09:00 · 3 tasks due · €42 left to spend". Each piece has its own
+switch: weather for your chosen (or first) city, the first event of the day, tasks due today plus overdue ones, and
+what is left to spend until payday from Plan ahead (left out while amounts are hidden). While it is on, it takes the
+place of the longer morning briefing. It waits until quiet hours end, and tapping it opens Home. Ember has no
+background worker, so the line is worked out each time the app opens, goes to the background or your data changes,
+and handed to the phone or Windows to show later: weather is only included when the forecast loaded last still
+covers that hour, and money only in the next brief, so nothing stale is guessed. On iPhone it is best effort.
+
+**Weekly review** (off until you turn it on; Sunday 19:00 is offered, day and time are yours to pick): one quiet
+notification a week, for example "14 tasks done · €212 spent (usual €260) · Gym 3 of 4 · 5 events next week". The
+spending is compared with your usual week (the average of the four weeks before, future-dated payments left out),
+and money is left out while amounts are hidden. Tapping it opens **Your week**, which also opens from Notifications
+without switching the review on. While it is on, it takes the place of the Sunday week-ahead note. Every
+notification number now comes from one list (`lib/core/notification_ids.dart`), so alarms, reminders and
+automations can no longer replace each other.
 - Rate limits and server errors are retried once or twice, then shown in plain words (wrong key, no credit, model not
 ## Quick capture (Android)
 
@@ -392,6 +420,24 @@ time of your choosing, and your briefing and habit times, still come when you as
   way as quick add in To-do.
 - Works when Ember was closed and when it was already open. With the app lock on, it waits until you unlock.
 - Windows and iPhone don't have these yet.
+## Sync and backup
+
+- **Sync details** (Settings → Sync → Sync details) says in plain words whether this device is the computer or the
+  phone, when it last synced, which address worked, how many changes went each way, and the last 20 tries with why
+  one failed ("Laptop not reachable", "Wrong key", "Timed out"). Sync now is there too. The list stays on this
+  device and holds no keys and none of your data.
+- **Last backup** at the top of Settings → Backup and export: "3 days ago", or "Never". An exported file or a Google
+  Drive backup counts. Each device keeps its own; importing a file never changes it.
+- **Backup reminder**: after two weeks without a backup (or two weeks of use with none at all), a quiet card at the
+  top of Settings offers "Back up now". "Not now" hides it for a week.
+
+## Start-up
+Home appears first. Housekeeping nobody waits for (the daily backup, news refresh, phone calendars, made apps) starts
+about two seconds later. Settings > About > Usage and errors shows how long recent starts took.
+
+## Screen readers
+Every icon-only button has a name a screen reader reads out (and a hint when held), and the charts describe what they
+show. A test keeps new buttons and charts honest.
 
 ## Me
 

@@ -143,7 +143,7 @@ void main() {
         await settle(tester);
         expect(find.textContaining('4821'), findsOneWidget);
         expect(find.textContaining('Synced'), findsOneWidget);
-        expect(find.textContaining('Reconnect within'), findsOneWidget);
+        expect(find.textContaining('Access ends in 9 days'), findsOneWidget);
         expect(find.byType(BalanceChart), findsOneWidget);
         expect(find.text('Money in', skipOffstage: false), findsOneWidget);
 

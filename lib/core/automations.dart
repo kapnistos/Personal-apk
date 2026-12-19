@@ -1,9 +1,14 @@
 import '../apps/calendar/calendar_model.dart' show expand;
 import '../apps/wallet/accounts_page.dart' show AccountState;
 import '../apps/wallet/wallet_model.dart';
+import '../apps/weather/weather_service.dart' show Forecast, WeatherService;
 import 'db/database.dart';
+import 'finance/planner.dart' show buildPaydayPlan, planKeepAsideKey;
 import 'format.dart';
+import 'morning_brief.dart';
+import 'notification_ids.dart';
 import 'settings.dart';
+import 'weekly_review.dart';
 
 /// A notification an automation wants to show at a set time.
 class PlannedNote {
@@ -78,16 +83,26 @@ DateTime afterQuietHours(DateTime at, ((int, int), (int, int))? quiet) {
 }
 
 /// The automation settings as one string, to tell when any of them changed.
-String automationSignature(AppSettings s) => const [
-  'briefing',
-  'evening',
-  'bills',
-  'lowBalance',
-  'weekly',
-  'overdue',
-  'habits',
-  'quiet',
-].map((k) => s.raw('auto.$k')).join('|');
+String automationSignature(AppSettings s) => [
+  ...[
+    'briefing',
+    'evening',
+    'bills',
+    'lowBalance',
+    'weekly',
+    'overdue',
+    'habits',
+    'quiet',
+    'brief',
+    for (final k in briefPieces) 'brief.$k',
+    'review',
+    'review.day',
+  ].map((k) => s.raw('auto.$k')),
+  // The morning brief and the weekly review leave money out while amounts are hidden.
+  s.raw(hideAmountsKey),
+  // The weekly review's week follows the calendar's.
+  s.raw('calendar.firstDay'),
+].join('|');
 
 String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
@@ -98,10 +113,19 @@ String _euro(int cents) {
 
 /// Every automation notification for the next week, worked out from what is in
 /// the database right now. Reminders reschedules them whenever data changes.
-Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async {
+///
+/// [forecast] gives the morning brief a forecast already loaded for a place, without going online; by default
+/// the one Weather and Home loaded last.
+Future<List<PlannedNote>> planAutomations(
+  AppDatabase db, {
+  DateTime? now,
+  Forecast? Function(double lat, double lon)? forecast,
+}) async {
   final n = now ?? DateTime.now();
   final today = dateOnly(n);
-  final s = AutomationSettings(await db.readSettings());
+  final raw = await db.readSettings();
+  final s = AutomationSettings(raw);
+  final brief = BriefSettings(raw);
   final out = <PlannedNote>[];
 
   final subs = (await db.watchSubscriptions().first).where((x) => x.active).toList();
@@ -116,8 +140,81 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
 
   bool habitDue(Habit h, DateTime d) => h.days.length == 7 && h.days[d.weekday - 1] == '1';
 
+  // The morning brief: one short line at the chosen time, after quiet hours. It takes the place of the briefing.
+  final bt = brief.time;
+  if (bt != null) {
+    final times = briefTimes(n, bt, s.quiet);
+    final cities = brief.weather ? await db.watchCities().first : const <City>[];
+    final cityId = int.tryParse(raw['weather.city'] ?? '');
+    final city = cities.where((c) => c.id == cityId).firstOrNull ?? cities.firstOrNull;
+    final f = city == null ? null : (forecast ?? WeatherService.instance.lastKnown)(city.latitude, city.longitude);
+    final unit = TempUnit.values.asNameMap()[raw['tempUnit']] ?? TempUnit.celsius;
+    final hidden = raw[hideAmountsKey] == 'on';
+    // Left to spend changes with every payment, so only the next brief, within a day, says it.
+    int? safe;
+    if (brief.money && !hidden && times.isNotEmpty && times.first.difference(n) <= const Duration(hours: 24)) {
+      final accounts = await db.watchAccounts().first;
+      if (accounts.any((a) => a.balanceAt != null && a.kind != 'broker')) {
+        safe = buildPaydayPlan(
+          accounts: accounts,
+          entries: await db.entriesFrom(DateTime(n.year - 1, n.month, n.day)),
+          subs: await db.watchSubscriptions().first,
+          now: n,
+          keepAsideCents: int.tryParse(raw[planKeepAsideKey] ?? '') ?? 0,
+        ).safeCents;
+      }
+    }
+    for (final (i, at) in times.indexed) {
+      final day = dateOnly(at);
+      final o = brief.event ? briefEvent(occ, at) : null;
+      final open = todos.where((t) => !t.done && t.due != null);
+      out.add(
+        PlannedNote(
+          briefIds + i,
+          at,
+          briefTitle(at),
+          briefText(
+            at: at,
+            weather: brief.weather ? briefWeather(f, at, unit) : null,
+            event: o == null ? null : (title: o.event.title, start: o.start, allDay: o.allDay),
+            dueToday: brief.tasks ? open.where((t) => dateOnly(t.due!) == day).length : 0,
+            overdue: brief.tasks ? open.where((t) => dateOnly(t.due!).isBefore(day)).length : 0,
+            safeCents: i == 0 ? safe : null,
+            currency: raw['currency'] ?? 'EUR',
+            hideAmounts: hidden,
+          ),
+          'today',
+        ),
+      );
+    }
+  }
+
+  // The weekly review: what the week brought, on the chosen day and time, after quiet hours. It takes the place of
+  // the week ahead.
+  final review = ReviewSettings(raw);
+  final rt = review.time;
+  if (rt != null) {
+    final at = nextReviewTime(n, review.day, rt, s.quiet);
+    final r = await loadWeekReview(db, at: at, now: n);
+    out.add(
+      PlannedNote(
+        weeklyReviewId,
+        at,
+        reviewTitle,
+        reviewLine(
+          r,
+          // Card payments come in without Ember seeing them, so only a review within a day names the spending.
+          money: at.difference(n) <= const Duration(hours: 24),
+          hideAmounts: raw[hideAmountsKey] == 'on',
+          currency: raw['currency'] ?? 'EUR',
+        ),
+        'review',
+      ),
+    );
+  }
+
   // Morning briefing: what the day holds, at the chosen time, for the next 7 days.
-  final b = s.briefing;
+  final b = bt == null ? s.briefing : null;
   if (b != null) {
     for (var i = 0; i < 7; i++) {
       final day = addDays(today, i);
@@ -153,7 +250,7 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
         for (final a in deadlines) 'apply to ${a.company} by ${friendlyDay(a.deadline!, now: day).toLowerCase()}',
         if (habitCount > 0) '$habitCount ${habitCount == 1 ? 'habit' : 'habits'}',
       ];
-      out.add(PlannedNote(500000 + i, at, 'Your ${i == 0 ? 'day' : _weekday(day)}', parts.join(' · '), 'today'));
+      out.add(PlannedNote(briefingIds + i, at, 'Your ${i == 0 ? 'day' : _weekday(day)}', parts.join(' · '), 'today'));
     }
   }
 
@@ -192,7 +289,7 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
       final body = parts.join(' · ');
       out.add(
         PlannedNote(
-          560000 + i,
+          eveningIds + i,
           at,
           i == 0 ? 'Your day in short' : 'End of ${_weekday(day)}',
           '${body[0].toUpperCase()}${body.substring(1)}',
@@ -211,7 +308,7 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
       if (!at.isAfter(n) || at.isAfter(addDays(n, 8))) continue;
       out.add(
         PlannedNote(
-          510000 + i++,
+          billIds + i++,
           at,
           'Tomorrow: ${x.name} ${_euro(x.amountCents)}',
           x.account.isEmpty ? 'Recurring payment' : 'From ${x.account}',
@@ -250,7 +347,7 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
           }
           out.add(
             PlannedNote(
-              520000 + i++,
+              lowBalanceIds + i++,
               at,
               '${a.name} may run low',
               'After $name on ${friendlyDay(d, now: dateOnly(at)).toLowerCase()} it would be at ${balance < 0 ? '-' : ''}${_euro(balance)}',
@@ -264,7 +361,7 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
   }
 
   // Sunday evening: the week ahead, and what this week cost.
-  if (s.weekly) {
+  if (s.weekly && rt == null) {
     var sunday = addDays(today, (7 - today.weekday) % 7);
     var at = DateTime(sunday.year, sunday.month, sunday.day, 19);
     if (!at.isAfter(n)) {
@@ -285,7 +382,7 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
         .fold<int>(0, (t, x) => t + x.amountCents);
     out.add(
       PlannedNote(
-        530000,
+        weekAheadId,
         at,
         'Your week ahead',
         [
@@ -306,7 +403,7 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
     if (late.isNotEmpty && at.isAfter(n)) {
       out.add(
         PlannedNote(
-          540000,
+          overdueId,
           at,
           '${late.length} overdue ${late.length == 1 ? 'task' : 'tasks'}',
           late.take(3).map((t) => t.title).join(', '),
@@ -326,7 +423,7 @@ Future<List<PlannedNote>> planAutomations(AppDatabase db, {DateTime? now}) async
         final day = addDays(today, d);
         final at = DateTime(day.year, day.month, day.day, int.parse(m[1]!), int.parse(m[2]!));
         if (!at.isAfter(n) || !habitDue(h, day) || done.contains('${h.id}:${AppDatabase.dayKey(day)}')) continue;
-        out.add(PlannedNote(550000 + i++, at, h.name, 'Keep your streak going', 'habit'));
+        out.add(PlannedNote(habitIds + i++, at, h.name, 'Keep your streak going', 'habit'));
       }
     }
   }

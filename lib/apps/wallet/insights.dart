@@ -180,8 +180,11 @@ class SpendingHero extends StatelessWidget {
     final isPast = month.isBefore(current);
     final daysInMonth = DateUtils.getDaysInMonth(month.year, month.month);
     final lastDay = isCurrent ? now.day : (isPast ? daysInMonth : 0);
-    final spentSoFar = MonthSummary(monthEntries.where((e) => !e.date.isAfter(now)).toList()).out;
-    final cumulative = cumulativeSpend(monthEntries.where((e) => !e.date.isAfter(now)).toList(), month, lastDay);
+    // Only what has happened so far counts; entries dated after today are planned and shown apart.
+    final booked = bookedSoFar(monthEntries, now);
+    final planned = MonthSummary(plannedAfterToday(monthEntries, now)).out;
+    final spentSoFar = MonthSummary(booked).out;
+    final cumulative = cumulativeSpend(booked, month, lastDay);
     final free = lastDay == 0
         ? 0
         : noSpendDays(monthEntries, isCurrent ? now : DateTime(month.year, month.month, daysInMonth));
@@ -190,7 +193,7 @@ class SpendingHero extends StatelessWidget {
       return _HeroShell(
         compact: compact,
         children: [
-          _NetHeader(entries: monthEntries, currency: currency, canSetBudget: !hasTarget, compact: compact),
+          _NetHeader(entries: booked, planned: planned, currency: currency, canSetBudget: !hasTarget, compact: compact),
           if (!compact && spentSoFar > 0) ...[
             const SizedBox(height: 20),
             _ChartBlock(
@@ -207,7 +210,7 @@ class SpendingHero extends StatelessWidget {
     }
     if (!isCurrent) {
       final diff = target - spentSoFar;
-      final s = MonthSummary(monthEntries);
+      final s = MonthSummary(booked);
       return _HeroShell(
         compact: compact,
         children: [
@@ -222,7 +225,7 @@ class SpendingHero extends StatelessWidget {
           ),
           if (compact) ...[
             const SizedBox(height: 6),
-            _CashflowInline(summary: s, currency: currency),
+            _CashflowInline(summary: s, planned: planned, currency: currency),
           ] else ...[
             const SizedBox(height: 20),
             _ChartBlock(
@@ -237,7 +240,7 @@ class SpendingHero extends StatelessWidget {
         ],
       );
     }
-    final monthSummary = MonthSummary(monthEntries);
+    final monthSummary = MonthSummary(booked);
     return StreamBuilder<List<Subscription>>(
       stream: context.db.watchSubscriptions(),
       builder: (context, snap) {
@@ -278,7 +281,7 @@ class SpendingHero extends StatelessWidget {
             ),
             if (compact) ...[
               const SizedBox(height: 6),
-              _CashflowInline(summary: monthSummary, currency: currency),
+              _CashflowInline(summary: monthSummary, planned: planned, currency: currency),
             ] else ...[
               const SizedBox(height: 20),
               _ChartBlock(
@@ -439,9 +442,12 @@ class _StatusLine extends StatelessWidget {
 }
 
 class _CashflowInline extends StatelessWidget {
-  const _CashflowInline({required this.summary, required this.currency});
+  const _CashflowInline({required this.summary, required this.currency, this.planned = 0});
   final MonthSummary summary;
   final String currency;
+
+  /// Money out dated after today, shown apart so it does not count as spent yet.
+  final int planned;
 
   @override
   Widget build(BuildContext context) {
@@ -457,6 +463,11 @@ class _CashflowInline extends StatelessWidget {
             text: ' · ${money(summary.out, currency)} out',
             style: TextStyle(color: p.muted),
           ),
+          if (planned > 0)
+            TextSpan(
+              text: ' · ${money(planned, currency)} planned',
+              style: TextStyle(color: p.muted),
+            ),
         ],
       ),
       style: const TextStyle(fontSize: 13.5),
@@ -466,8 +477,15 @@ class _CashflowInline extends StatelessWidget {
 
 /// "Net this month" with money in and out, for months without a budget.
 class _NetHeader extends StatelessWidget {
-  const _NetHeader({required this.entries, required this.currency, required this.canSetBudget, this.compact = false});
+  const _NetHeader({
+    required this.entries,
+    required this.currency,
+    required this.canSetBudget,
+    this.compact = false,
+    this.planned = 0,
+  });
   final List<Entry> entries;
+  final int planned;
   final String currency;
   final bool canSetBudget;
   final bool compact;
@@ -482,7 +500,10 @@ class _NetHeader extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text('Net this month', style: TextStyle(color: p.muted, fontSize: compact ? 13.5 : 15)),
+              child: Text(
+                'Net this month',
+                style: TextStyle(color: p.muted, fontSize: compact ? 13.5 : 15),
+              ),
             ),
             if (canSetBudget && compact)
               TextButton.icon(
@@ -504,7 +525,7 @@ class _NetHeader extends StatelessWidget {
         const SizedBox(height: 4),
         _Amount(money(s.net, currency, signed: true), compact: compact),
         SizedBox(height: compact ? 6 : 10),
-        _CashflowInline(summary: s, currency: currency),
+        _CashflowInline(summary: s, planned: planned, currency: currency),
         if (canSetBudget && !compact) ...[
           const SizedBox(height: 14),
           Align(
@@ -625,7 +646,11 @@ class _LegendItem extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(width: 18, height: 10, child: CustomPaint(painter: _LegendMark(color, dashed))),
+        SizedBox(
+          width: 18,
+          height: 10,
+          child: ExcludeSemantics(child: CustomPaint(painter: _LegendMark(color, dashed))),
+        ),
         const SizedBox(width: 8),
         Text(label, style: TextStyle(color: p.muted, fontSize: 14)),
       ],

@@ -613,6 +613,7 @@ class _Alerts extends StatelessWidget {
     MoneyAlertKind.budget => Icons.pie_chart_outline_rounded,
     MoneyAlertKind.change => Icons.sync_alt_rounded,
     MoneyAlertKind.trial => Icons.hourglass_bottom_rounded,
+    MoneyAlertKind.consent => Icons.link_off_rounded,
   };
 
   @override

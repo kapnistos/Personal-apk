@@ -55,9 +55,19 @@ one-time code back: on a phone it opens Ember by itself (`ember://eb-callback`),
 paste in the window that is waiting. The code is useless without the private key on your device.
 
 The first current account goes on the card named after the bank (your ABN AMRO, Revolut and Eurobank cards keep
-their colour and history); savings accounts and other currencies get their own cards. Two weeks before a consent
-ends, Spending shows a banner and the bank shows **Reconnect**, which renews the same connection and cards.
-Disconnect ends the consent and turns the cards back into cards kept by hand; transactions stay.
+their colour and history); savings accounts and other currencies get their own cards. Disconnect ends the consent
+and turns the cards back into cards kept by hand; transactions stay.
+
+**Before a consent ends.** The end date comes from Enable Banking (`access.valid_until` of the session) and is kept on
+the connection (`fin_connections.valid_until`), which syncs, so the phone knows it too. Days left are calendar days
+(`consentDaysLeft` in `lib/core/finance/bank_consent.dart`, built on `daysBetween`/`dateOnly`, so summer time does
+not shift them). Connections and the bank's account page show a quiet "Access ends in 12 days"; from 7 days left it
+turns into a warning, "ABN AMRO access ends in 5 days", with **Reconnect** (the same flow, which renews the same
+connection and cards) and the banner at the top of Wallet. Where the bank key is not on the device (the phone) it
+says "Reconnect on your computer" instead of offering the button. A money alert (kind `consent`, always on) is
+raised once 7 days before (`consent7:<id>:<end date>`, or the first check after that if none ran on the day) and
+once the day before (`consent1:…`). It uses the same seen list as the other money alerts, so it is never repeated,
+and its notification waits for the end of quiet hours. A reconnect has a new end date and so gets alerts of its own.
 
 The return page needs GitHub Pages on the repository: Settings → Pages → Deploy from a branch → `main`, folder
 `/docs`. Add the same address as an allowed redirect URL of the Enable Banking application.

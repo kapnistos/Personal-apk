@@ -69,17 +69,21 @@ class HistoryChart extends StatelessWidget {
             child: SizedBox(
               height: height,
               width: box.maxWidth,
-              child: CustomPaint(
-                painter: _BarsPainter(
-                  values: history.monthly,
-                  average: history.average,
-                  selected: selected,
-                  labels: labels,
-                  bar: TileColors.finance,
-                  rest: TileColors.finance.withValues(alpha: 0.3),
-                  guide: p.muted,
-                  text: p.muted,
-                  selectedText: p.ink,
+              child: Semantics(
+                label: 'Bar chart of spending in this category for the last 12 months.',
+                image: true,
+                child: CustomPaint(
+                  painter: _BarsPainter(
+                    values: history.monthly,
+                    average: history.average,
+                    selected: selected,
+                    labels: labels,
+                    bar: TileColors.finance,
+                    rest: TileColors.finance.withValues(alpha: 0.3),
+                    guide: p.muted,
+                    text: p.muted,
+                    selectedText: p.ink,
+                  ),
                 ),
               ),
             ),

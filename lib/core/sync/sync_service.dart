@@ -15,6 +15,7 @@ import '../backup.dart';
 import '../db/database.dart';
 import 'sync_addresses.dart';
 import 'sync_engine.dart';
+import 'sync_log.dart';
 import 'sync_schema.dart';
 
 const syncPort = 8787;
@@ -31,6 +32,9 @@ class SyncService {
   /// this reaches [failuresToShow], so a dead connection doesn't go unnoticed for days.
   final failures = ValueNotifier<int>(0);
   static const failuresToShow = 3;
+
+  /// The last attempts, for Settings → Sync → Sync details. Only written beside sync, never read by it.
+  final log = SyncLog();
   HttpServer? _server;
   Timer? _timer;
   StreamSubscription? _changes;
@@ -46,6 +50,7 @@ class SyncService {
   Future<void> configure(AppDatabase db, {required String mode, required String url, required String token}) async {
     await stop();
     failures.value = 0;
+    await log.load(db);
     final engine = SyncEngine(db);
     if (mode == 'server' && token.isNotEmpty) {
       await engine.setRole('server');
@@ -103,6 +108,21 @@ class SyncService {
       if (req.headers.value('authorization') != 'Bearer $token') {
         res.statusCode = HttpStatus.unauthorized;
         res.write(jsonEncode({'error': 'wrong token'}));
+        // Beside the answer, not before it: the log never holds a device up.
+        if (req.uri.path == '/sync') {
+          unawaited(
+            log.record(
+              engine.db,
+              SyncAttempt(
+                at: SyncLog.clock(),
+                ok: false,
+                server: true,
+                via: _from(req),
+                reason: 'A device used the wrong key',
+              ),
+            ),
+          );
+        }
         return;
       }
       if (req.method == 'GET' && req.uri.path == '/ping') {
@@ -113,11 +133,24 @@ class SyncService {
         final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;
         // A device syncing for the first time: keep a copy of the server's data before it merges in.
         if (((body['since'] as num?)?.toInt() ?? 0) == 0) await safetyBackup(engine.db, 'first-sync');
-        await engine.apply((body['changes'] as Map).cast<String, dynamic>());
+        final received = await engine.apply((body['changes'] as Map).cast<String, dynamic>());
         final now = SyncEngine.now();
         final changes = await engine.collect((body['since'] as num?)?.toInt() ?? 0);
-        res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': await advertisedHosts()}));
+        res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': await advertisedHosts(), 'joins': true}));
         status.value = 'Last device synced at ${_hm(DateTime.now())}';
+        unawaited(
+          log.record(
+            engine.db,
+            SyncAttempt(
+              at: SyncLog.clock(),
+              ok: true,
+              server: true,
+              via: _from(req),
+              sent: countChanges(changes),
+              received: received,
+            ),
+          ),
+        );
         return;
       }
       // The Ember agent (Mastra) on this laptop, for phones.
@@ -320,9 +353,14 @@ class SyncService {
       // The first time this device meets the server, keep a copy of how it was. Only once there is something to merge
       // in: a server that can't be reached would otherwise leave a new copy at every try.
       if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
-      await engine.apply((body['changes'] as Map).cast<String, dynamic>());
+      final received = await engine.apply((body['changes'] as Map).cast<String, dynamic>());
       await _remember(engine.db, body['addresses']);
       await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
+      // A server that can join rows both sides made: compare everything once, so the ones from before are joined too.
+      if (body['joins'] == true && await engine.recheckOnce()) {
+        _debounce?.cancel();
+        _debounce = Timer(const Duration(seconds: 1), syncNow);
+      }
       // Then the files those rows point at. A file that doesn't make it is tried again next time.
       final files = await syncResearchFiles(
         engine.db,
@@ -334,12 +372,25 @@ class SyncService {
           ? 'Synced at ${_hm(DateTime.now())}$via'
           : 'Synced at ${_hm(DateTime.now())}$via, ${files.failed} research ${files.failed == 1 ? 'file' : 'files'} still to send';
       failures.value = 0;
-    } on SocketException {
+      await log.record(
+        engine.db,
+        SyncAttempt(
+          at: SyncLog.clock(),
+          ok: true,
+          via: endpoint(url, '').host,
+          sent: countChanges(changes),
+          received: received,
+        ),
+      );
+    } on SocketException catch (e) {
       _failed('Server not reachable. Is the laptop on and Tailscale connected?');
-    } on TimeoutException {
+      await log.failed(engine.db, e);
+    } on TimeoutException catch (e) {
       _failed('Server not reachable (timed out).');
+      await log.failed(engine.db, e);
     } catch (e) {
       _failed('Sync failed: $e');
+      await log.failed(engine.db, e);
     } finally {
       _running = false;
     }
@@ -363,6 +414,15 @@ class SyncService {
       return null;
     } catch (_) {
       return 'Could not reach the server. Check the address and that Tailscale is connected.';
+    }
+  }
+
+  /// The address a device came from, for the computer's log.
+  static String? _from(HttpRequest req) {
+    try {
+      return req.connectionInfo?.remoteAddress.address;
+    } catch (_) {
+      return null;
     }
   }
 
