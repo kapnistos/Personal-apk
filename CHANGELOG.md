@@ -11,6 +11,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
   when the phone closes the app, and offered back next time. The event editor and space sheets already did this.
 - Update Ember on your phone and your computer together: this version's notes can't be opened by an older one.
 
+### Quick capture
+- **Long-press the Ember icon on Android for New task, New note and Add expense.** Each one opens straight into
+  the right place: a small task box, an empty note, or the add-expense sheet.
+- **An "Add task" tile for Quick Settings.** Add it once by editing your Quick Settings tiles; tapping it opens a
+  small box where "dentist friday 10:00" becomes a task with its day and reminder.
+- Both work whether Ember was closed or open, and with the app lock on they wait until you unlock.
+
 ### Polish
 - **Widget rows open their page**: tap the event for Calendar, the money for Wallet, the tasks for your to-do list.
 - A message waiting for a connection gives up after a few minutes even when the network half works (a hotel or

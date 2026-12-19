@@ -9,10 +9,11 @@ a day has to be right every time. Each item says why it matters and roughly how 
   and search that still finds archived notes. Checklist lines could already be dragged into a new order.
 - Saving drafts in other editors: the event editor and space sheets, then mail compose (new emails and replies)
   and the internship editor keep what you typed when you close them or the phone closes the app.
+- Quick capture on Android: long-press shortcuts (New task, New note, Add expense) and an "Add task" Quick
+  Settings tile. A Windows jump list and iPhone shortcuts are still to do.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.
 - Optional app lock (PIN plus biometrics), an AI on/off switch, quiet hours, and a private on-device error log
   with usage counts and start-up time.
-
 - New name and icon: Hub is now Ember.
 - A quiet dot on the profile picture when syncing with your own computer keeps failing.
 - The task editor saves what you typed when the app goes to the background.
