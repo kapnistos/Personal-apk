@@ -11,7 +11,6 @@ a day has to be right every time. Each item says why it matters and roughly how 
   and the internship editor keep what you typed when you close them or the phone closes the app.
 - Morning brief: one short notification at a chosen time with weather, first event, tasks due and left to spend.
 - Weekly review: one notification a week and a "Your week" page with tasks done, spending against your usual week and habits kept.
-
 - Quick capture on Android: long-press shortcuts (New task, New note, Add expense) and an "Add task" Quick
   Settings tile. A Windows jump list and iPhone shortcuts are still to do.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.
@@ -19,7 +18,6 @@ a day has to be right every time. Each item says why it matters and roughly how 
   task in that space's task list.
 - Optional app lock (PIN plus biometrics), an AI on/off switch, quiet hours, and a private on-device error log
   with usage counts and start-up time.
-
 - New name and icon: Hub is now Ember.
 - A quiet dot on the profile picture when syncing with your own computer keeps failing.
 - Sync details: role, last good sync, the address that worked and the last 20 tries in plain words, with Sync now.
