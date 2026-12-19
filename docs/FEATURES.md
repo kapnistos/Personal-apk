@@ -401,6 +401,14 @@ covers that hour, and money only in the next brief, so nothing stale is guessed.
 - Works when Ember was closed and when it was already open. With the app lock on, it waits until you unlock.
 - Windows and iPhone don't have these yet.
 
+**Weekly review** (off until you turn it on; Sunday 19:00 is offered, day and time are yours to pick): one quiet
+notification a week, for example "14 tasks done · €212 spent (usual €260) · Gym 3 of 4 · 5 events next week". The
+spending is compared with your usual week (the average of the four weeks before, future-dated payments left out),
+and money is left out while amounts are hidden. Tapping it opens **Your week**, which also opens from Notifications
+without switching the review on. While it is on, it takes the place of the Sunday week-ahead note. Every
+notification number now comes from one list (`lib/core/notification_ids.dart`), so alarms, reminders and
+automations can no longer replace each other.
+
 ## Me
 
 Name, theme (light, dark, system), temperature unit, currency, notifications, privacy and app lock, sync
