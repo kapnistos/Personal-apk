@@ -116,7 +116,7 @@ class SyncService {
         await engine.apply((body['changes'] as Map).cast<String, dynamic>());
         final now = SyncEngine.now();
         final changes = await engine.collect((body['since'] as num?)?.toInt() ?? 0);
-        res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': await advertisedHosts()}));
+        res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': await advertisedHosts(), 'joins': true}));
         status.value = 'Last device synced at ${_hm(DateTime.now())}';
         return;
       }
@@ -323,6 +323,11 @@ class SyncService {
       await engine.apply((body['changes'] as Map).cast<String, dynamic>());
       await _remember(engine.db, body['addresses']);
       await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
+      // A server that can join rows both sides made: compare everything once, so the ones from before are joined too.
+      if (body['joins'] == true && await engine.recheckOnce()) {
+        _debounce?.cancel();
+        _debounce = Timer(const Duration(seconds: 1), syncNow);
+      }
       // Then the files those rows point at. A file that doesn't make it is tried again next time.
       final files = await syncResearchFiles(
         engine.db,

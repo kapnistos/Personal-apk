@@ -4,6 +4,12 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Sync
+- **The same thing made on two devices is now one thing.** When phone and laptop each booked the same recurring
+  payment, or you ticked a habit on both, they kept separate copies: an edit or delete on one never reached the
+  other. They now settle on one shared copy with the newest edit. Pairs from before are joined by one full
+  comparison at the first sync after updating both devices; a safety copy is made first.
+
 ### Quick capture
 - **Long-press the Ember icon on Android for New task, New note and Add expense.** Each one opens straight into
   the right place: a small task box, an empty note, or the add-expense sheet.
