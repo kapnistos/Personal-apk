@@ -23,6 +23,9 @@ Builds are numbered by the CI run. Notable changes, newest first.
   and **Bring back all** returns a whole day at once. Sync takes it to your other devices too.
 - It also keeps what another device deleted through sync. When that is ten things or more at once, Ember makes a safety
   copy first and tells you in Settings, with a dot on the profile picture, so nothing disappears unnoticed.
+- **For something from longer ago, pick it out of a backup** (Settings → Backup and export → Restore on a daily copy, or
+  Import a file → Pick): Ember shows what is in that copy but not here any more, and brings back only what you tick.
+  What you changed or added since stays as it is.
 - The list stays on each device and is not in backups. Hold an item to delete it for good, or tap Empty.
 - Update Ember on your phone and your computer together: an older one can't open this version's data.
 

@@ -28,23 +28,6 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage> {
   /// The table to show, or null for everything.
   String? _only;
 
-  static const _names = {
-    'todos': 'Tasks',
-    'notes': 'Notes',
-    'events': 'Events',
-    'calendars': 'Calendars',
-    'shopping_items': 'Shopping',
-    'spaces': 'Spaces',
-    'space_items': 'In spaces',
-    'habits': 'Habits',
-    'entries': 'Wallet',
-    'subscriptions': 'Recurring',
-    'savings_goals': 'Goals',
-    'holdings': 'Investments',
-    'applications': 'Internships',
-    'accounts': 'Accounts',
-  };
-
   static const _icons = {
     'todos': Icons.check_circle_outline_rounded,
     'notes': Icons.sticky_note_2_outlined,
@@ -122,7 +105,7 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage> {
       builder: (context, snap) {
         final all = snap.data ?? const <DeletedItem>[];
         final kinds = [
-          for (final t in _names.keys)
+          for (final t in deletedGroupNames.keys)
             if (all.any((d) => d.tbl == t)) t,
         ];
         final only = kinds.contains(_only) ? _only : null;
@@ -142,7 +125,7 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage> {
                 children: [
                   for (final t in [null, ...kinds])
                     ChoiceChip(
-                      label: Text(t == null ? 'All' : _names[t]!),
+                      label: Text(t == null ? 'All' : deletedGroupNames[t]!),
                       selected: only == t,
                       onSelected: (_) => setState(() => _only = t),
                     ),
@@ -198,7 +181,8 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage> {
                         ? Padding(
                             padding: const EdgeInsets.only(bottom: 14),
                             child: Text(
-                              'Kept on this device for $keepDeletedDays days. Hold an item to delete it for good.',
+                              'Kept on this device for $keepDeletedDays days. Hold an item to delete it for good. '
+                              'For something from longer ago, open a copy under Backup and export.',
                               style: TextStyle(color: p.muted, height: 1.4),
                             ),
                           )

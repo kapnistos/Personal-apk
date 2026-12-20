@@ -432,6 +432,8 @@ automations can no longer replace each other.
   30 days, by day and with a filter for each kind. Bring back one item or a whole day; a space, habit, goal or calendar
   returns with what was in it. Events from a link or the phone's own calendars are not kept, as they are read again.
   When sync deletes ten things or more at once, a safety copy is made first and a card in Settings says so.
+- **Pick from a backup**: opening a daily copy or an exported file offers Pick, next to Merge and Replace everything. It
+  lists what the copy has and Ember has not, by kind, and brings back only what you choose, on your other devices too.
 - **Last backup** at the top of Settings → Backup and export: "3 days ago", or "Never". An exported file or a Google
   Drive backup counts. Each device keeps its own; importing a file never changes it.
 - **Backup reminder**: after two weeks without a backup (or two weeks of use with none at all), a quiet card at the

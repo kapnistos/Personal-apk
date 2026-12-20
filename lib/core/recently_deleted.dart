@@ -17,7 +17,7 @@ const bigDeletionFrom = 10;
 const bigDeletionKey = 'device.deleted.big';
 
 /// Things that went away together with the thing they belong to: they are not listed, and come back with it.
-const _parents = {
+const deletedParents = {
   'events': ('calendar_id', 'calendars'),
   'space_items': ('space_id', 'spaces'),
   'habit_checks': ('habit_id', 'habits'),
@@ -25,7 +25,7 @@ const _parents = {
 };
 
 /// Never listed by themselves: a habit that was unticked, or a move of a savings goal, means nothing alone.
-const _onlyWithParent = {'habit_checks', 'savings_moves'};
+const deletedOnlyWithParent = {'habit_checks', 'savings_moves'};
 
 /// Deleted within this time of each other counts as deleted together.
 const _together = 60 * 1000;
@@ -47,6 +47,27 @@ String deletedKind(String table, Map<String, Object?> row) => switch (table) {
   'applications' => 'Internship',
   'accounts' => 'Account',
   _ => 'Item',
+};
+
+/// The heading it is listed under.
+String deletedGroup(String table, Map<String, Object?> row) =>
+    table == 'todos' && row['done'] == 1 ? 'Finished tasks' : deletedGroupNames[table] ?? 'Other';
+
+const deletedGroupNames = {
+  'todos': 'Tasks',
+  'notes': 'Notes',
+  'events': 'Events',
+  'calendars': 'Calendars',
+  'shopping_items': 'Shopping',
+  'spaces': 'Spaces',
+  'space_items': 'In spaces',
+  'habits': 'Habits',
+  'entries': 'Wallet',
+  'subscriptions': 'Recurring',
+  'savings_goals': 'Goals',
+  'holdings': 'Investments',
+  'applications': 'Internships',
+  'accounts': 'Accounts',
 };
 
 extension RecentlyDeleted on AppDatabase {
@@ -76,12 +97,12 @@ extension RecentlyDeleted on AppDatabase {
     }
     return [
       for (final d in all)
-        if (!_onlyWithParent.contains(d.tbl) && !_wentWith(d, whole)) d,
+        if (!deletedOnlyWithParent.contains(d.tbl) && !_wentWith(d, whole)) d,
     ];
   }
 
   bool _wentWith(DeletedItem d, Map<(String, int), List<int>> whole) {
-    final parent = _parents[d.tbl];
+    final parent = deletedParents[d.tbl];
     if (parent == null) return false;
     final id = (jsonDecode(d.data) as Map)[parent.$1];
     return id is int && (whole[(parent.$2, id)] ?? const []).any((at) => (at - d.at).abs() <= _together);
@@ -99,7 +120,7 @@ extension RecentlyDeleted on AppDatabase {
   Future<int> bringBackAll(Iterable<DeletedItem> items) async {
     // Calendars and spaces first, so what was in them finds them again.
     final order = deletedLabels.keys.toList();
-    int rank(String t) => _parents.values.any((p) => p.$2 == t) ? -1 : order.indexOf(t);
+    int rank(String t) => deletedParents.values.any((p) => p.$2 == t) ? -1 : order.indexOf(t);
     final sorted = items.toList()..sort((a, b) => rank(a.tbl).compareTo(rank(b.tbl)));
     var back = 0;
     await transaction(() async {
@@ -140,7 +161,7 @@ extension RecentlyDeleted on AppDatabase {
     );
     await (delete(deletedItems)..where((x) => x.id.equals(d.id))).go();
 
-    for (final MapEntry(key: child, value: link) in _parents.entries) {
+    for (final MapEntry(key: child, value: link) in deletedParents.entries) {
       if (link.$2 != d.tbl) continue;
       for (final part in await _partsOf(d, child, link.$1)) {
         final data = (jsonDecode(part.data) as Map)..[link.$1] = row['id'] ?? id;
@@ -193,7 +214,7 @@ extension RecentlyDeleted on AppDatabase {
 
   /// Forgets [d] and its parts now, so it can't be brought back.
   Future<void> forgetDeleted(DeletedItem d) => transaction(() async {
-    for (final MapEntry(key: child, value: link) in _parents.entries) {
+    for (final MapEntry(key: child, value: link) in deletedParents.entries) {
       if (link.$2 != d.tbl) continue;
       for (final part in await _partsOf(d, child, link.$1)) {
         await (delete(deletedItems)..where((x) => x.id.equals(part.id))).go();
@@ -217,7 +238,7 @@ extension RecentlyDeleted on AppDatabase {
     for (final raw in tombstones) {
       final m = (raw as Map).cast<String, Object?>();
       final t = m['tbl'];
-      if (_onlyWithParent.contains(t) || !deletedLabels.containsKey(t)) continue;
+      if (deletedOnlyWithParent.contains(t) || !deletedLabels.containsKey(t)) continue;
       final hit = await customSelect(
         'SELECT 1 FROM "$t" WHERE gid = ? AND modified <= ?',
         variables: [Variable.withString('${m['gid']}'), Variable.withInt((m['at'] as num).toInt())],
