@@ -123,10 +123,10 @@ class TodayWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(ids.title, openIntent(context, "todo", 3))
                 tick(context, views, ids.tick, task)
             }
-            // Ticked by mistake: the line under the first task takes it back.
+            // Ticked by mistake: the line under the first task takes it back. "Undo" first, as a long name is cut off.
             val undo = WidgetTicks.undoable(context)?.takeIf { u -> due.none { it.first == u.first } }
             if (undo != null && raw != null && !raw.contains("\"locked\":true")) {
-                views.setTextViewText(R.id.tasks_sub, "Done: ${undo.second} · Undo")
+                views.setTextViewText(R.id.tasks_sub, "Undo: ${undo.second}")
                 views.setOnClickPendingIntent(R.id.tasks_sub, WidgetTicks.intent(context, undo.first, undo.second, false))
             } else {
                 views.setOnClickPendingIntent(R.id.tasks_sub, openIntent(context, "todo", 3))
