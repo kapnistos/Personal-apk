@@ -27,6 +27,8 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Fixed: something added to a space, calendar, habit or goal on one device, while another device deleted it, stayed in
   the database where no screen showed it. It now goes to Recently deleted together with the space, and comes back with
   it. A task keeps existing and only loses its link to the space.
+- Fixed: after deleting a calendar, its space still pointed at it, differently on each device.
+- Sync is now tested with random changes on three devices at once, which must always end the same everywhere.
 
 ### Recently deleted
 - **What you delete can come back for 30 days** (Settings → Recently deleted): tasks, notes, events, calendars,

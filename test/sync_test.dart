@@ -93,6 +93,44 @@ void main() {
     expect(await server.select(server.workDays).get(), isEmpty);
   });
 
+  test('a space deleted on one device and renamed on another: its task is the same everywhere', () async {
+    await roundTrip(a, s);
+    await roundTrip(b, s);
+    await tick();
+    final job = (await phone.watchSpaces().first).firstWhere((x) => x.name == 'Job');
+    await phone.addTodo('Fill in hours', spaceId: job.id);
+    await tick();
+    await roundTrip(a, s);
+    await tick();
+    await pc.deleteSpace((await pc.watchSpaces().first).firstWhere((x) => x.name == 'Job').id);
+    await tick();
+    await phone.customStatement("UPDATE spaces SET name = 'Work' WHERE id = ?", [job.id]);
+    await tick();
+    for (final e in [b, a, b, a]) {
+      await roundTrip(e, s);
+      await tick();
+    }
+    Future<String?> spaceOfTask(AppDatabase db) async =>
+        (await db.customSelect('SELECT (SELECT gid FROM spaces WHERE id = t.space_id) AS g FROM todos t').getSingle())
+            .read<String?>('g');
+    for (final db in [server, phone, pc]) {
+      expect((await db.watchSpaces().first).map((x) => x.name), contains('Work'));
+    }
+    expect({await spaceOfTask(server), await spaceOfTask(phone), await spaceOfTask(pc)}, hasLength(1));
+  });
+
+  test('deleting a calendar takes it off its space, on every device', () async {
+    await roundTrip(a, s);
+    await tick();
+    final space = (await phone.watchSpaces().first).firstWhere((x) => x.calendarId != null);
+    await phone.deleteCalendar(space.calendarId!);
+    await tick();
+    await roundTrip(a, s);
+    for (final db in [phone, server]) {
+      expect((await db.watchSpaces().first).firstWhere((x) => x.name == space.name).calendarId, isNull);
+    }
+  });
+
   test('later edit wins and deletes propagate', () async {
     final id = await phone.saveNote(title: 'Draft', body: '');
     await tick();

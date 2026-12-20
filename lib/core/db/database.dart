@@ -1109,6 +1109,8 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteCalendar(int id) => transaction(() async {
     await (delete(events)..where((e) => e.calendarId.equals(id))).go();
+    // A space that used it has no calendar now, here and on the other devices.
+    await (update(spaces)..where((s) => s.calendarId.equals(id))).write(const SpacesCompanion(calendarId: Value(null)));
     await (delete(calendars)..where((c) => c.id.equals(id))).go();
   });
 

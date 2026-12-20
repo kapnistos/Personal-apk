@@ -98,6 +98,7 @@ class SyncEngine {
     var changed = 0;
     final touched = <String>{};
     await db.transaction(() async {
+      final client = await _isClient();
       await db.customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
       try {
         final rows = (payload['rows'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -126,6 +127,8 @@ class SyncEngine {
               if (!m.containsKey('${col}_gid')) continue;
               final parentGid = m.remove('${col}_gid') as String?;
               m[col] = parentGid == null ? null : await _idOf(parent, parentGid);
+              // Losing the link here is a change the sender has to hear about, or the two stay different.
+              if (parentGid != null && m[col] == null && !client) m['modified'] = modified + 1;
             }
             // A child whose required parent is unknown here is skipped until the parent arrives.
             final required = syncRequiredKeys[t];
@@ -195,13 +198,16 @@ class SyncEngine {
     if (!syncForeignKeys.values.any((links) => links.containsValue(t))) return changed;
     final id = await _idOf(t, gid);
     if (id == null) return changed;
+    final client = await _isClient();
     for (final MapEntry(key: child, value: links) in syncForeignKeys.entries) {
       for (final MapEntry(key: column, value: parent) in links.entries) {
         if (parent != t) continue;
         final n = await db.customUpdate(
           syncRequiredKeys[child] == column
               ? 'DELETE FROM $child WHERE $column = ?'
-              : 'UPDATE $child SET $column = NULL WHERE $column = ?',
+              // On the computer a hair newer than before, so devices that still have the link drop it too: the parent
+              // may live on there, when it was edited after it was deleted.
+              : 'UPDATE $child SET $column = NULL${client ? '' : ', modified = modified + 1'} WHERE $column = ?',
           variables: [Variable.withInt(id)],
         );
         if (n > 0) changed.add(child);
