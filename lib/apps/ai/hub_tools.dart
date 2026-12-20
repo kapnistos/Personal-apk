@@ -20,7 +20,8 @@ import '../wallet/pace.dart';
 import '../wallet/wallet_model.dart';
 import '../weather/weather_service.dart';
 import 'ai_service.dart';
-import 'agent_activity.dart' show agentAreaOf;
+import '../../core/recently_deleted.dart';
+import 'agent_activity.dart' show agentAreaOf, agentAreaOfTable;
 import 'hub_agent.dart';
 
 /// Reads weather for a city; swapped in tests so nothing goes to the network.
@@ -200,6 +201,20 @@ class HubTools {
       ),
     ),
     AiTool(
+      'get_recently_deleted',
+      'What was deleted in the last $keepDeletedDays days, by the user or through sync, newest first: the id to bring it '
+          'back with, what kind of thing it is, its name and when it was deleted. Use it when something is missing or '
+          'the user wants something back.',
+      _obj({
+        'query': {'type': 'string', 'description': 'Only things whose name contains this.'},
+        'kind': {
+          'type': 'string',
+          'enum': ['Task', 'Note', 'Event', 'Shopping', 'Habit', 'Space', 'Wallet entry', 'Recurring payment', 'Goal'],
+        },
+        'limit': {'type': 'integer', 'description': 'Default 60.'},
+      }),
+    ),
+    AiTool(
       'search_hub',
       'Searches everything at once: notes, tasks, events (a year back and ahead), wallet entries (two years), '
           'recurring payments, shopping and space items. Use it to find when or where something was.',
@@ -301,6 +316,19 @@ class HubTools {
       'propose_delete_task',
       'Proposes deleting a task for good. Only when the user asks to delete or remove it. $_saved',
       _obj({'id': _id}, ['id']),
+    ),
+    AiTool(
+      'propose_bring_back',
+      'Proposes bringing back deleted things, all on one card. Give their ids from get_recently_deleted. $_saved',
+      _obj(
+        {
+          'ids': {
+            'type': 'array',
+            'items': {'type': 'integer'},
+          },
+        },
+        ['ids'],
+      ),
     ),
     AiTool(
       'propose_event',
@@ -667,6 +695,7 @@ class HubTools {
     'search_notes' => 'notes',
     'get_habits' => 'habits',
     'get_shopping_list' => 'shopping list',
+    'get_recently_deleted' => 'recently deleted',
     'get_spaces' => 'spaces',
     'get_work_log' => 'work log',
     'get_applications' => 'applications',
@@ -735,6 +764,8 @@ class HubTools {
           to: _parseDay(s('due_to')),
           query: s('query'),
         );
+      case 'get_recently_deleted':
+        return recentlyDeleted(query: s('query'), kind: s('kind'), limit: (a['limit'] as num?)?.toInt() ?? 60);
       case 'get_transactions':
         final from = _parseDay(s('from')) ?? DateTime(today.year, today.month);
         final to = _parseDay(s('to')) ?? today;
@@ -826,6 +857,32 @@ class HubTools {
     'airpods_mode': 'airpods',
   };
 
+  Future<Map<String, Object?>> recentlyDeleted({String? query, String? kind, int limit = 60}) async {
+    final all = [
+      for (final d in await db.recentlyDeleted())
+        (d, deletedKind(d.tbl, (jsonDecode(d.data) as Map).cast<String, Object?>())),
+    ];
+    final found = [
+      for (final (d, k) in all)
+        if ((query == null || d.label.toLowerCase().contains(query.toLowerCase())) &&
+            (kind == null || k.toLowerCase().endsWith(kind.toLowerCase())))
+          (d, k),
+    ];
+    return {
+      'total': found.length,
+      'deleted': [
+        for (final (d, k) in found.take(limit))
+          {
+            'id': d.id,
+            'kind': k,
+            'name': _clip(d.label, 120),
+            'deletedAt': _dayTime.format(DateTime.fromMillisecondsSinceEpoch(d.at)),
+          },
+      ],
+      if (found.length > limit) 'more': found.length - limit,
+    };
+  }
+
   Future<Map<String, Object?>> _propose(String what, Map<String, dynamic> a) async {
     final fields = Map<String, dynamic>.of(a);
     final type = _proposeTypes[what] ?? what;
@@ -840,6 +897,9 @@ class HubTools {
     }
     final problem = await action.resolve(db, now: clock());
     if (problem != null) return {'proposed': false, 'error': problem};
+    if (type == 'bring_back' && (await action.deletedItems(db)).any((d) => blocked.contains(agentAreaOfTable(d.tbl)))) {
+      return {'proposed': false, 'error': 'The owner switched off changes to this part of the app.'};
+    }
     proposals.add(action);
     final detail = action.detailIn(currency);
     return {

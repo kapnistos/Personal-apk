@@ -1113,6 +1113,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     'complete' || 'edit_task' || 'delete_task' => 'Could not find that task',
     'edit_event' || 'delete_event' => 'Could not find that event',
     'edit_note' => 'Could not find that note',
+    'bring_back' => 'Could not bring that back',
     'edit_app' || 'app_record' => 'Could not find that app',
     _ => 'Could not do that',
   };
@@ -2648,6 +2649,7 @@ class _ActionCard extends StatelessWidget {
     'event' => Icons.event_outlined,
     'edit_event' => Icons.edit_calendar_rounded,
     'delete_event' || 'delete_task' => Icons.delete_outline_rounded,
+    'bring_back' => Icons.restore_rounded,
     'shopping' => Icons.shopping_basket_outlined,
     'alarm' => Icons.alarm_rounded,
     'timer' => Icons.timer_outlined,

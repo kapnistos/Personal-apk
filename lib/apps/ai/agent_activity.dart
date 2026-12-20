@@ -25,10 +25,20 @@ String agentAreaOf(String type) => switch (type) {
   'expense' || 'income' || 'recurring' || 'edit_recurring' || 'saving' || 'purchase_goal' || 'budget_target' => 'money',
   'event' || 'edit_event' || 'delete_event' => 'calendar',
   'note' || 'edit_note' || 'shopping' => 'notes',
+  // Each thing is checked by what it is (agentAreaOfTable).
+  'bring_back' => '',
   'alarm' || 'timer' => 'clock',
   'airpods' => 'airpods',
   'app' || 'edit_app' || 'app_record' => 'apps',
   'connected_app' => 'connected',
+  _ => 'tasks',
+};
+
+/// The part of the app a deleted thing belongs to, for bringing it back.
+String agentAreaOfTable(String table) => switch (table) {
+  'entries' || 'subscriptions' || 'savings_goals' || 'holdings' || 'accounts' => 'money',
+  'events' || 'calendars' => 'calendar',
+  'notes' || 'shopping_items' => 'notes',
   _ => 'tasks',
 };
 

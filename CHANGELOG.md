@@ -29,6 +29,8 @@ Builds are numbered by the CI run. Notable changes, newest first.
   and **Bring back all** returns a whole day at once. Sync takes it to your other devices too.
 - It also keeps what another device deleted through sync. When that is ten things or more at once, Ember makes a safety
   copy first and tells you in Settings, with a dot on the profile picture, so nothing disappears unnoticed.
+- **Or ask Ember in the chat**: "bring back the dentist task" or "I lost my shopping list" gives one card with what it
+  found; nothing changes until you tap Bring back.
 - Clearing the basket in Shopping and clearing finished tasks now offer Undo.
 - **For something from longer ago, pick it out of a backup** (Settings → Backup and export → Restore on a daily copy, or
   Import a file → Pick): Ember shows what is in that copy but not here any more, and brings back only what you tick.

@@ -132,6 +132,22 @@ extension RecentlyDeleted on AppDatabase {
     return back;
   }
 
+  /// Undo of [bringBackAll]: deletes [items] again, with what came back with them.
+  Future<void> deleteAgain(Iterable<DeletedItem> items) async {
+    await transaction(() async {
+      for (final d in items) {
+        for (final MapEntry(key: child, value: link) in deletedParents.entries) {
+          if (link.$2 != d.tbl) continue;
+          await customStatement('DELETE FROM "$child" WHERE ${link.$1} = (SELECT id FROM "${d.tbl}" WHERE gid = ?)', [
+            d.gid,
+          ]);
+        }
+        await customStatement('DELETE FROM "${d.tbl}" WHERE gid = ?', [d.gid]);
+      }
+    });
+    notifyUpdates({TableUpdate.onTable(deletedItems), for (final t in deletedLabels.keys) TableUpdate(t)});
+  }
+
   /// Runs [job] and returns what it deleted, for an Undo with [bringBackAll].
   Future<List<DeletedItem>> deletedBy(Future<void> Function() job) => transaction(() async {
     final before = (await customSelect(
