@@ -60,10 +60,9 @@ class KeptFiles {
     return '$_scheme$rel';
   }
 
-  /// Keeps a picked file where that is needed, and returns what to write down for it. Computers leave it where it is:
-  /// that is the person's own document.
-  static Future<String> keepPicked(String path, String name) async =>
-      _android || (!kIsWeb && Platform.isIOS) ? keep(path, name) : path;
+  /// Whether a picked file is only a temporary copy, as on phones, so it has to be kept. On a computer it is the
+  /// person's own document.
+  static bool get picksAreTemporary => _android || (!kIsWeb && Platform.isIOS);
 
   /// Moves files that spaces on this phone still have in temporary storage to safety. Runs after start-up.
   static Future<int> rescue(AppDatabase db) async {

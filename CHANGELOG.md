@@ -18,7 +18,7 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Fixed on Android: a file you added to a space sat in temporary storage, which the phone may clear. Ember now keeps its
   own copy, and moves the ones that are still there to safety.
 - **Files you add to a space on the phone now sync**: the next sync brings them to your computer, so they open there too.
-  A full export includes them.
+  Adding one on the computer asks whether a copy should go to your phone. A full export includes them.
 - Search finds Recently deleted too ("trash", "restore", "undo").
 - Fixed: a question that was too long for Claude Code on your computer showed up on the phone as a lost connection. It
   now says it is too long.

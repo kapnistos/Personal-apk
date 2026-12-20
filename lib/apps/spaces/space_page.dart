@@ -779,8 +779,25 @@ class _SavedState extends State<_Saved> {
   }
 }
 
+/// On a computer that syncs: whether a picked file also goes to the other devices. Null when closed.
+Future<bool?> askKeepCopy(BuildContext context, String name) => showDialog<bool>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Open it on your phone too?'),
+    content: Text(
+      'Ember can keep a copy of $name and sync it to your other devices. Later changes to your own file don\'t go into '
+      'that copy.\n\nOr it only points to the file on this computer, and always opens the latest version here.',
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Only here')),
+      FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sync a copy')),
+    ],
+  ),
+);
+
 Future<void> pickSpaceFile(BuildContext context, Space space) async {
   final db = context.db;
+  final syncs = context.settingsOnce.syncMode != 'off';
   final messenger = ScaffoldMessenger.maybeOf(context);
   final List<PlatformFile> res;
   try {
@@ -791,9 +808,19 @@ Future<void> pickSpaceFile(BuildContext context, Space space) async {
   }
   final f = res.firstOrNull;
   if (f == null || f.path == null) return;
+  final bool copy;
+  if (KeptFiles.picksAreTemporary) {
+    copy = true;
+  } else if (syncs && context.mounted) {
+    final answer = await askKeepCopy(context, f.name);
+    if (answer == null) return;
+    copy = answer;
+  } else {
+    copy = false;
+  }
   final String path;
   try {
-    path = await KeptFiles.keepPicked(f.path!, f.name);
+    path = copy ? await KeptFiles.keep(f.path!, f.name) : f.path!;
   } catch (_) {
     messenger?.showOnly(const SnackBar(persist: false, content: Text('Could not save that file')));
     return;

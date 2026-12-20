@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/io_client.dart';
 import 'package:hub/apps/research/research_file_sync.dart';
+import 'package:hub/apps/spaces/space_page.dart' show askKeepCopy;
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/kept_files.dart';
 import 'package:hub/shell/share_in.dart';
@@ -41,13 +43,13 @@ void main() {
 
   test('a picked file outlives its temporary copy, under its own name', () async {
     final f = temporary('Lecture 3.pdf');
-    final kept = await KeptFiles.keepPicked(f.path, 'Lecture 3.pdf');
+    final kept = await KeptFiles.keep(f.path, 'Lecture 3.pdf');
     f.deleteSync();
     expect((await KeptFiles.fileOf(kept)).readAsStringSync(), 'content');
     expect((await KeptFiles.fileOf(kept)).path, startsWith(at('support')));
     expect(kept, endsWith('/Lecture 3.pdf'));
     // The same name twice stays two files.
-    final again = await KeptFiles.keepPicked(temporary('b', 'other').path, 'Lecture 3.pdf');
+    final again = await KeptFiles.keep(temporary('b', 'other').path, 'Lecture 3.pdf');
     expect((await KeptFiles.fileOf(kept)).readAsStringSync(), 'content');
     expect((await KeptFiles.fileOf(again)).readAsStringSync(), 'other');
   });
@@ -60,10 +62,31 @@ void main() {
     expect(bad.path, at('support/space_files/hub.sqlite'));
   });
 
-  test('on a computer the file stays where it is', () async {
+  test('only phones hand out temporary copies', () {
+    expect(KeptFiles.picksAreTemporary, isTrue);
     KeptFiles.debugOverrideAndroid = false;
-    final f = temporary('Report.docx');
-    expect(await KeptFiles.keepPicked(f.path, 'Report.docx'), f.path);
+    expect(KeptFiles.picksAreTemporary, isFalse);
+  });
+
+  testWidgets('a computer asks whether the file goes along', (t) async {
+    bool? answer;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => answer = await askKeepCopy(context, 'Plan.pdf'),
+            child: const Text('add'),
+          ),
+        ),
+      ),
+    );
+    for (final (button, expected) in [('Sync a copy', true), ('Only here', false)]) {
+      await t.tap(find.text('add'));
+      await t.pumpAndSettle();
+      await t.tap(find.text(button));
+      await t.pumpAndSettle();
+      expect(answer, expected);
+    }
   });
 
   test('files that spaces still have in temporary storage are moved to safety once', () async {
