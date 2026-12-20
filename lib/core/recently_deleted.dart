@@ -132,6 +132,15 @@ extension RecentlyDeleted on AppDatabase {
     return back;
   }
 
+  /// Runs [job] and returns what it deleted, for an Undo with [bringBackAll].
+  Future<List<DeletedItem>> deletedBy(Future<void> Function() job) => transaction(() async {
+    final before = (await customSelect(
+      'SELECT coalesce(max(id), 0) AS n FROM deleted_items',
+    ).getSingle()).read<int>('n');
+    await job();
+    return (select(deletedItems)..where((x) => x.id.isBiggerThanValue(before))).get();
+  });
+
   Future<bool> _bringBack(DeletedItem d) async {
     if (!deletedLabels.containsKey(d.tbl)) return false;
     final still = await (select(deletedItems)..where((x) => x.id.equals(d.id))).getSingleOrNull();

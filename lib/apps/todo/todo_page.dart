@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/recently_deleted.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/live_column.dart';
@@ -80,7 +81,9 @@ class _TodoPageState extends State<TodoPage> {
                   context: context,
                   builder: (d) => AlertDialog(
                     title: const Text('Clear completed tasks?'),
-                    content: const Text('All finished tasks are deleted for good.'),
+                    content: const Text(
+                      'All finished tasks go to Recently deleted, where they stay for $keepDeletedDays days.',
+                    ),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
                       FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Clear')),
@@ -88,10 +91,15 @@ class _TodoPageState extends State<TodoPage> {
                   ),
                 );
                 if (sure != true) return;
-                final n = await db.clearCompletedTodos();
+                final gone = await db.deletedBy(db.clearCompletedTodos);
+                final n = gone.length;
                 if (context.mounted && n > 0) {
                   ScaffoldMessenger.of(context).showOnly(
-                    SnackBar(persist: false, content: Text('Cleared $n completed ${n == 1 ? 'task' : 'tasks'}')),
+                    SnackBar(
+                      persist: false,
+                      content: Text('Cleared $n completed ${n == 1 ? 'task' : 'tasks'}'),
+                      action: SnackBarAction(label: 'Undo', onPressed: () => db.bringBackAll(gone)),
+                    ),
                   );
                 }
               },
@@ -171,8 +179,7 @@ class _TodoPageState extends State<TodoPage> {
                                       TodoFilter.important =>
                                         'Tap the star on a task, or end it with "!" when you add it.',
                                       TodoFilter.today => 'Enjoy the rest of the day',
-                                      TodoFilter.open =>
-                                        'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
+                                      TodoFilter.open => 'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
                                     },
                                   )
                                 : ContentWidth(

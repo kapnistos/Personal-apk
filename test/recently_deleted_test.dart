@@ -143,6 +143,22 @@ void main() {
       expect(await db.recentlyDeleted(), isEmpty);
     });
 
+    test('clearing the basket or finished tasks can be undone, and only that', () async {
+      await db.addShoppingItem('Deleted earlier');
+      await db.deleteShoppingItem((await db.watchShopping().first).single.id);
+      for (final name in ['Milk', 'Bread', 'Still to buy']) {
+        await db.addShoppingItem(name);
+      }
+      await db.customStatement("UPDATE shopping_items SET done = 1 WHERE name <> 'Still to buy'");
+      final before = await db.watchShopping().first;
+      final gone = await db.deletedBy(db.clearBoughtShopping);
+      expect(gone.map((d) => d.label), unorderedEquals(['Milk', 'Bread']));
+      expect((await db.watchShopping().first).single.name, 'Still to buy');
+      expect(await db.bringBackAll(gone), 2);
+      expect(await db.watchShopping().first, unorderedEquals(before));
+      expect(await _labels(db), ['Deleted earlier']);
+    });
+
     test('after 30 days it is gone for good', () async {
       await db.addTodo('Old');
       await db.deleteTodo((await db.watchTodos().first).single.id);

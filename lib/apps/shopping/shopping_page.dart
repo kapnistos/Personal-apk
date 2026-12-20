@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/recently_deleted.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/live_column.dart';
@@ -390,7 +391,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                   if (v == 'sort') await _sortAll(items);
                   if (v == 'claude') await _bestPrices(items);
                   if (v == 'paste') await _pasteAnswer(items);
-                  if (v == 'clear') await db.clearBoughtShopping();
+                  if (v == 'clear' && context.mounted) await clearBasket(context);
                   if (v == 'copy') {
                     final text = keys
                         .map(
@@ -577,7 +578,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                           padding: const EdgeInsets.only(top: 16),
                           child: GroupSection(
                             title: 'In the basket · ${bought.length}',
-                            trailing: TextButton(onPressed: db.clearBoughtShopping, child: const Text('Clear')),
+                            trailing: TextButton(onPressed: () => clearBasket(context), child: const Text('Clear')),
                             indent: 64,
                             live: true,
                             children: [
@@ -757,4 +758,19 @@ class _ShopRulesPageState extends State<ShopRulesPage> {
       ),
     );
   }
+}
+
+/// Takes what is in the basket off the list, with Undo.
+Future<void> clearBasket(BuildContext context) async {
+  final db = context.db;
+  final messenger = ScaffoldMessenger.of(context);
+  final gone = await db.deletedBy(db.clearBoughtShopping);
+  if (gone.isEmpty) return;
+  messenger.showOnly(
+    SnackBar(
+      persist: false,
+      content: Text('${gone.length} ${gone.length == 1 ? 'item' : 'items'} cleared'),
+      action: SnackBarAction(label: 'Undo', onPressed: () => db.bringBackAll(gone)),
+    ),
+  );
 }
