@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The folders whose files another app may be handed one at a time. Never the database or the settings. -->
+<paths>
+    <files-path name="space" path="space_files/"/>
+    <files-path name="research" path="../app_flutter/research_files/"/>
+    <cache-path name="picked" path="file_picker/"/>
+    <cache-path name="shared" path="shared/"/>
+</paths>

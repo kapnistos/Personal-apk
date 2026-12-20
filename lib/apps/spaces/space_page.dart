@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +10,7 @@ import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/kept_files.dart';
 import '../../core/db/database.dart';
 import '../../core/drafts.dart';
 import '../../core/format.dart';
@@ -760,14 +763,20 @@ class _SavedState extends State<_Saved> {
       editSpaceItem(context, space, item: i, kind: 'note');
       return;
     }
-    final uri = i.kind == 'file' ? Uri.file(i.url) : Uri.tryParse(i.url.contains('://') ? i.url : 'https://${i.url}');
-    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+    if (i.kind == 'file') {
+      if (await KeptFiles.open(i.url)) return;
+      final here = await File(i.url).exists();
       messenger.showOnly(
         SnackBar(
           persist: false,
-          content: Text(i.kind == 'file' ? 'That file is not on this device.' : 'Could not open the link.'),
+          content: Text(here ? 'No app here can open this file.' : 'That file is not on this device.'),
         ),
       );
+      return;
+    }
+    final uri = Uri.tryParse(i.url.contains('://') ? i.url : 'https://${i.url}');
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      messenger.showOnly(const SnackBar(persist: false, content: Text('Could not open the link.')));
     }
   }
 }
@@ -784,8 +793,15 @@ Future<void> pickSpaceFile(BuildContext context, Space space) async {
   }
   final f = res.firstOrNull;
   if (f == null || f.path == null) return;
+  final String path;
+  try {
+    path = await KeptFiles.keepPicked(f.path!, f.name);
+  } catch (_) {
+    messenger?.showOnly(const SnackBar(persist: false, content: Text('Could not save that file')));
+    return;
+  }
   await db.saveSpaceItem(
-    SpaceItemsCompanion.insert(spaceId: space.id, kind: 'file', title: Value(f.name), url: Value(f.path!)),
+    SpaceItemsCompanion.insert(spaceId: space.id, kind: 'file', title: Value(f.name), url: Value(path)),
   );
 }
 

@@ -72,7 +72,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/today_widget_info"/>
         </receiver>
-        <!-- "Share to Ember" from other apps. It only hands the text to MainActivity and closes. -->
+        <!-- Hands one file Ember keeps to the app that opens it. Not exported; each file needs its own permission. -->
+        <provider
+            android:name=".EmberFileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ember_files"/>
+        </provider>
+        <!-- "Share to Ember" from other apps. It only hands the text or file to MainActivity and closes. -->
         <activity
             android:name=".ShareReceiverActivity"
             android:exported="true"
@@ -84,6 +94,14 @@
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <!-- One picture, PDF or other file, to keep in a space. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="application/*"/>
+                <data android:mimeType="text/*"/>
             </intent-filter>
         </activity>
         <!-- Long-press shortcuts on the Ember icon (New task, New note, Add expense) land here and are handed to

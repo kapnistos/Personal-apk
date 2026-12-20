@@ -12,19 +12,25 @@ import '../apps/notes/notes_page.dart';
 import '../apps/spaces/space_model.dart';
 import '../apps/spaces/space_page.dart' show SpacePage;
 import '../core/db/database.dart';
+import '../core/kept_files.dart';
 import '../core/settings.dart';
 import '../core/sheet.dart';
 import '../core/snack.dart';
 import '../core/theme.dart';
 
-/// Text or a link shared into Ember from another app ("Share" → Ember).
+/// Text, a link or a file shared into Ember from another app ("Share" → Ember).
 @immutable
 class SharedText {
-  const SharedText(this.text, {this.subject = ''});
+  const SharedText(this.text, {this.subject = '', this.file = '', this.fileName = ''});
   final String text;
 
   /// The page or message title some apps send along (a browser sends the page title).
   final String subject;
+
+  /// A temporary copy of the shared file, or empty, and what it was called.
+  final String file;
+  final String fileName;
+  bool get isFile => file.isNotEmpty;
 
   static final _url = RegExp(r'https?://\S+');
 
@@ -38,6 +44,7 @@ class SharedText {
   String get title {
     final s = subject.trim();
     if (s.isNotEmpty) return _short(s);
+    if (isFile) return _short(fileName.isEmpty ? 'Shared file' : fileName);
     final words = text.replaceAll(_url, ' ').trim();
     final first = (words.isEmpty ? text : words)
         .split('\n')
@@ -64,8 +71,20 @@ Future<int> saveSharedAsNote(AppDatabase db, SharedText s) => db.saveNote(title:
 /// Adds [s] as an open task, with the full text under it, and returns its id.
 Future<int> saveSharedAsTask(AppDatabase db, SharedText s) => db.addTodo(s.title, details: s.details);
 
-/// Keeps [s] in a space, as a link when it has an address and else as a note, and returns its id.
-Future<int> saveSharedInSpace(AppDatabase db, SharedText s, int spaceId) {
+/// Keeps [s] in a space, as a file, a link when it has an address or else a note, and returns its id.
+Future<int> saveSharedInSpace(AppDatabase db, SharedText s, int spaceId) async {
+  if (s.isFile) {
+    final path = await KeptFiles.keep(s.file, s.fileName);
+    return db.saveSpaceItem(
+      SpaceItemsCompanion.insert(
+        spaceId: spaceId,
+        kind: 'file',
+        title: Value(s.title),
+        body: Value(s.text.trim()),
+        url: Value(path),
+      ),
+    );
+  }
   final link = s.link;
   final details = s.onlyLink ? '' : s.details;
   return db.saveSpaceItem(
@@ -128,8 +147,9 @@ class ShareIn {
     try {
       final m = await channel.invokeMapMethod<String, dynamic>('takeShared');
       final text = '${m?['text'] ?? ''}'.trim();
-      if (text.isEmpty) return;
-      show(SharedText(text, subject: '${m?['subject'] ?? ''}'));
+      final file = '${m?['file'] ?? ''}';
+      if (text.isEmpty && file.isEmpty) return;
+      show(SharedText(text, subject: '${m?['subject'] ?? ''}', file: file, fileName: '${m?['name'] ?? ''}'));
     } catch (_) {
       // An older build without the share channel: nothing to offer.
     }
@@ -206,17 +226,20 @@ Future<void> showSharedSheet(BuildContext context, SharedText shared) {
                   ],
                 ),
               ),
-              row(Icons.sticky_note_2_outlined, 'Note', 'Keep it in Notes', () async {
-                await saveSharedAsNote(db, shared);
-                done('note', () => nav.push(MaterialPageRoute(builder: (_) => const NotesPage())));
-              }),
-              row(Icons.check_circle_outline_rounded, 'Task', 'Add it to your to-do list', () async {
-                await saveSharedAsTask(db, shared);
-                done(
-                  'task',
-                  () => nav.push(MaterialPageRoute(builder: (_) => const ListsPage(initial: ListsView.todo))),
-                );
-              }),
+              // A file goes to a space; notes and tasks hold only text.
+              if (!shared.isFile)
+                row(Icons.sticky_note_2_outlined, 'Note', 'Keep it in Notes', () async {
+                  await saveSharedAsNote(db, shared);
+                  done('note', () => nav.push(MaterialPageRoute(builder: (_) => const NotesPage())));
+                }),
+              if (!shared.isFile)
+                row(Icons.check_circle_outline_rounded, 'Task', 'Add it to your to-do list', () async {
+                  await saveSharedAsTask(db, shared);
+                  done(
+                    'task',
+                    () => nav.push(MaterialPageRoute(builder: (_) => const ListsPage(initial: ListsView.todo))),
+                  );
+                }),
               row(Icons.folder_outlined, 'A space', 'Keep it with your studies, work or research', () async {
                 final spaces = await db.allSpaces().get();
                 if (!nav.mounted) return;
@@ -226,7 +249,13 @@ Future<void> showSharedSheet(BuildContext context, SharedText shared) {
                 }
                 final space = spaces.length == 1 ? spaces.single : await _pickSpace(nav.context, spaces);
                 if (space == null) return;
-                final id = await saveSharedInSpace(db, shared, space.id);
+                final int id;
+                try {
+                  id = await saveSharedInSpace(db, shared, space.id);
+                } catch (_) {
+                  messenger?.showOnly(const SnackBar(content: Text('Could not save that file')));
+                  return;
+                }
                 messenger?.showOnly(
                   SnackBar(
                     content: Text('Saved in ${space.name}'),
@@ -241,7 +270,7 @@ Future<void> showSharedSheet(BuildContext context, SharedText shared) {
                   ),
                 );
               }),
-              if (context.settingsOnce.aiEnabled)
+              if (!shared.isFile && context.settingsOnce.aiEnabled)
                 row(Icons.auto_awesome_outlined, 'Ask Ember', 'Summarise it, plan it or add it for you', () async {
                   await nav.push(MaterialPageRoute(builder: (_) => AiChatPage(agent: true, initialText: shared.text)));
                 }),

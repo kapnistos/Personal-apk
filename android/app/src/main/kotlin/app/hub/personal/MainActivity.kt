@@ -13,6 +13,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var share: ShareInPlugin? = null
     private var quick: QuickPlugin? = null
     private var widget: WidgetPlugin? = null
+    private var files: FilesPlugin? = null
 
     /// True when Android re-creates the activity (rotation, coming back after being closed in the background):
     /// its starting intent was handled already, so shared text is not offered twice.
@@ -41,6 +42,7 @@ class MainActivity : FlutterFragmentActivity() {
         // Opening from Recents relaunches with the intent that first started the task: not a new share or tap.
         val fresh = !restored && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         widget = WidgetPlugin(this, flutterEngine)
+        files = FilesPlugin(this, flutterEngine)
         share = ShareInPlugin(flutterEngine)
         if (fresh && (share?.handle(intent) == true || widget?.handleOpen(intent) == true)) {
             setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
@@ -63,6 +65,8 @@ class MainActivity : FlutterFragmentActivity() {
         quick = null
         widget?.dispose()
         widget = null
+        files?.dispose()
+        files = null
         // The build runs in this engine, which goes with the activity.
         if (isFinishing) MadeBuildService.show(this, null)
         super.onDestroy()

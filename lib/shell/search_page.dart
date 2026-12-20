@@ -35,6 +35,7 @@ import 'customize.dart';
 import 'menu_editor_page.dart';
 import 'settings_page.dart';
 import 'privacy_page.dart';
+import 'recently_deleted_page.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -75,6 +76,7 @@ List<GoTo> goToPlaces({Diagnostics? usage, List<MiniApp> made = const []}) {
   Widget pageFor(String key) => switch (key) {
     'automations' => const NotificationsPage(),
     'backup' => const BackupPage(),
+    'deleted' => const RecentlyDeletedPage(),
     'appearance' => const AppearancePage(),
     'privacy' => const PrivacyPage(),
     'sync' => const SyncPage(),
@@ -94,6 +96,7 @@ List<GoTo> goToPlaces({Diagnostics? usage, List<MiniApp> made = const []}) {
           'privacy' => Icons.lock_outline_rounded,
           'tabs' => Icons.space_dashboard_outlined,
           'backup' => Icons.import_export_rounded,
+          'deleted' => Icons.restore_from_trash_outlined,
           'sync' => Icons.sync_rounded,
           _ => Icons.insights_outlined,
         },

@@ -11,9 +11,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - If Ember is closed, the tick is kept and goes into your list (and to your computer) the next time Ember opens.
   With the app lock on, the widget shows no tasks, so there is nothing to tick.
 
-### Share into a space
-- **Share to Ember can now keep a link or text in a space** (Android): pick A space, then which one. Links keep their
-  title and address.
+### Files and sharing
+- **Share to Ember can now keep a link, a text or a file in a space** (Android): a PDF, a photo, a document. Pick A
+  space, then which one.
+- Fixed on Android: **files in a space and saved papers open again** in your PDF or photo app. Tapping one did nothing.
+- Fixed on Android: a file you added to a space sat in temporary storage, which the phone may clear. Ember now keeps its
+  own copy, and moves the ones that are still there to safety.
+- Search finds Recently deleted too ("trash", "restore", "undo").
 - Fixed: a question that was too long for Claude Code on your computer showed up on the phone as a lost connection. It
   now says it is too long.
 

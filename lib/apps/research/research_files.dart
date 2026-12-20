@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:hub/core/kept_files.dart';
 import 'package:hub/core/snack.dart';
 
 /// Replaces characters that are invalid in Windows/POSIX file or folder names.
@@ -122,10 +122,7 @@ Future<bool> openResearchFile(BuildContext context, String? relPath, {Directory?
     messenger?.showOnly(const SnackBar(persist: false, content: Text('File not found on this device')));
     return false;
   }
-  try {
-    final launched = await launchUrl(Uri.file(file.path), mode: LaunchMode.externalApplication);
-    if (launched) return true;
-  } catch (_) {}
+  if (await KeptFiles.open(file.path)) return true;
   if (!kIsWeb && Platform.isWindows) {
     try {
       await Process.run('explorer.exe', [file.path]);

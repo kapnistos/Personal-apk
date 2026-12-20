@@ -151,6 +151,7 @@ const goToPages = <String, (String, String)>{
   'privacy': ('Privacy and app lock', 'pin lock fingerprint face windows hello security ai help'),
   'tabs': ('Menu and bar', 'navigation bar tabs start tab'),
   'backup': ('Backup and export', 'backup restore export import data file move'),
+  'deleted': ('Recently deleted', 'trash bin undo undelete restore recover lost gone bring back removed'),
   'sync': ('Sync with your computer', 'sync server laptop phone pc devices'),
   'usage': ('Usage and errors', 'diagnostics crash errors log stats analytics startup speed'),
 };

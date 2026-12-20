@@ -116,6 +116,25 @@ void main() {
     await tester.runAsync(db.close);
   });
 
+  test('a shared file is offered with its name, also without any text', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    ShareIn.debugOverrideAndroid = true;
+    addTearDown(() => ShareIn.debugOverrideAndroid = null);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      ShareIn.channel,
+      (call) async => {'text': '', 'subject': '', 'file': '/cache/shared/1/Lecture 3.pdf', 'name': 'Lecture 3.pdf'},
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(ShareIn.channel, null));
+    final got = <SharedText>[];
+    ShareIn.start(got.add);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      (got.single.isFile, got.single.title, got.single.file),
+      (true, 'Lecture 3.pdf', '/cache/shared/1/Lecture 3.pdf'),
+    );
+  });
+
   testWidgets('what Android hands over is offered once, at start and when it arrives later', (tester) async {
     ShareIn.debugOverrideAndroid = true;
     addTearDown(() => ShareIn.debugOverrideAndroid = null);
