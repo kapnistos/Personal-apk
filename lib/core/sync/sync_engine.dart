@@ -241,7 +241,8 @@ class SyncEngine {
     next['gid'] = stays;
     // A newer edit on a client has not been sent yet, or was sent under a gid the server did not know. Writing it as
     // an edit made here sends it again. On the server every write goes out to the others anyway.
-    final resend = !theirsWins && modified != oursAt && await _isClient();
+    // The same goes for an id that stays ours: the server has the pair under the other one and has to change too.
+    final resend = (stays == ours || !theirsWins && modified != oursAt) && await _isClient();
     if (resend) await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
     await db.customUpdate(
       'UPDATE $t SET ${next.keys.map((k) => '$k = ?').join(', ')} WHERE gid = ?',

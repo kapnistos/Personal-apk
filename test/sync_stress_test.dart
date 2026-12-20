@@ -1,6 +1,7 @@
 // Random changes on three devices that sync in any order: nothing may fail, stay behind or end up different.
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value, Variable, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -10,6 +11,8 @@ import 'package:hub/core/edition.dart';
 import 'package:hub/core/recently_deleted.dart';
 import 'package:hub/core/sync/sync_engine.dart';
 import 'package:hub/core/sync/sync_schema.dart';
+// ignore: depend_on_referenced_packages, drift brings it; only for [AllowedArgumentCount].
+import 'package:sqlite3/sqlite3.dart' show AllowedArgumentCount;
 
 import 'sync_test.dart' show roundTrip;
 
@@ -33,6 +36,17 @@ const _tables = [
   'savings_goals',
   'savings_moves',
 ];
+
+/// A database whose sync ids come from [r], so the same story can be played again.
+NativeDatabase _repeatable(Random r) => NativeDatabase.memory(
+  setup: (raw) => raw.createFunction(
+    functionName: 'randomblob',
+    argumentCount: const AllowedArgumentCount(1),
+    // The sync triggers call it.
+    directOnly: false,
+    function: (args) => Uint8List.fromList([for (var i = 0; i < (args[0]! as int); i++) r.nextInt(256)]),
+  ),
+);
 
 class _Device {
   _Device(this.name, this.db) : engine = SyncEngine(db);
@@ -178,7 +192,7 @@ void main() {
     Future<void> play(int seed) async {
       final r = Random(seed);
       final devices = [
-        for (final n in ['laptop', 'phone', 'pc']) _Device(n, AppDatabase(NativeDatabase.memory())),
+        for (final n in ['laptop', 'phone', 'pc']) _Device(n, AppDatabase(_repeatable(Random('$seed $n'.hashCode)))),
       ];
       final [laptop, phone, pc] = devices;
       await laptop.engine.setRole('server');
@@ -233,8 +247,8 @@ void main() {
     }
 
     // Each story has its own databases, so several can go at once: most of the time is waiting for the clock.
-    for (var first = 0; first < _stories; first += 10) {
-      await Future.wait([for (var seed = first; seed < min(first + 10, _stories); seed++) play(seed)]);
+    for (var first = 0; first < _stories; first += 20) {
+      await Future.wait([for (var seed = first; seed < min(first + 20, _stories); seed++) play(seed)]);
     }
     // One example of each kind, so a rare one is not hidden behind a common one.
     final kinds = <String, List<String>>{};

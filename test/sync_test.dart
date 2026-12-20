@@ -131,6 +131,40 @@ void main() {
     }
   });
 
+  test('a habit ticked on two devices ends under one id, also when one tick never reached the computer', () async {
+    final habit = await phone.saveHabit(HabitsCompanion.insert(name: 'Read', color: 1));
+    await tick();
+    await roundTrip(a, s);
+    await roundTrip(b, s);
+    final day = DateTime(2026, 12, 4);
+    Future<void> tickAs(AppDatabase db, int habitId, String gid) async {
+      await db.setHabitDone(habitId, day, true);
+      await db.customStatement('UPDATE habit_checks SET gid = ?', [gid]);
+    }
+
+    // The PC's tick has the id that wins, but counts as sent while the computer never got it.
+    await tickAs(pc, (await pc.watchHabits().first).single.id, 'a-from-pc');
+    await tick();
+    await b.saveState(lastPush: SyncEngine.now());
+    await tick();
+    await tickAs(phone, habit, 'b-from-phone');
+    await tick();
+    for (final e in [a, b, b, a]) {
+      await roundTrip(e, s);
+      await tick();
+    }
+    for (final db in [server, phone, pc]) {
+      final rows = await db.customSelect('SELECT gid FROM habit_checks').get();
+      expect(rows.map((r) => r.read<String>('gid')), ['a-from-pc']);
+    }
+    // So unticking it on one takes it off everywhere.
+    await phone.setHabitDone(habit, day, false);
+    await tick();
+    await roundTrip(a, s);
+    await roundTrip(b, s);
+    expect(await pc.select(pc.habitChecks).get(), isEmpty);
+  });
+
   test('later edit wins and deletes propagate', () async {
     final id = await phone.saveNote(title: 'Draft', body: '');
     await tick();
