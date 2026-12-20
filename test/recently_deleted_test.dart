@@ -235,6 +235,12 @@ void main() {
       final first = (await server.watchTodos().first).first;
       await server.updateTodo(first.copyWith(title: 'Edited'));
       expect(await server.countDeletions(changes['tombstones'] as List), 11);
+      // Clearing what was ticked is tidying, not a loss.
+      await server.customStatement("UPDATE todos SET done = 1, modified = 1 WHERE title = 'Task 5'");
+      await server.customStatement("UPDATE sync_state SET applying = 1");
+      await server.customStatement("UPDATE todos SET modified = 1 WHERE title = 'Task 5'");
+      await server.customStatement("UPDATE sync_state SET applying = 0");
+      expect(await server.countDeletions(changes['tombstones'] as List), 10);
       await s.apply(changes);
       expect((await server.watchTodos().first).single.title, 'Edited');
       expect(await server.recentlyDeleted(), hasLength(11));

@@ -18,26 +18,50 @@ class KeptFiles {
   static bool? debugOverrideAndroid;
   static bool get _android => debugOverrideAndroid ?? (!kIsWeb && Platform.isAndroid);
 
-  /// Where a phone keeps them. Computers leave a picked file where it is: that is the person's own document.
-  static Future<Directory> folder() async {
-    final base = await getApplicationSupportDirectory();
-    return Directory('${base.path}${Platform.pathSeparator}space_files').create(recursive: true);
+  /// A kept file is written down as `ember:~spaces/<number>/<name>`: the same on every device, so the row syncs and
+  /// each device finds its own copy. Sync brings the file itself (see research_file_sync.dart).
+  static const _scheme = 'ember:';
+  static const prefix = '~spaces/';
+
+  static Future<Directory> _folder([Directory? baseDir]) async {
+    final base = baseDir ?? await getApplicationSupportDirectory();
+    return Directory('${base.path}${Platform.pathSeparator}space_files');
   }
 
-  /// Copies the file at [path] into Ember's own folder and returns where it is now. Phones hand out picked and
-  /// shared files as temporary copies, which the system may clear at any time.
+  /// The part of [url] that names a kept file ("~spaces/12/Plan.pdf"), or null for a plain path or a link.
+  static String? relOf(String url) => url.startsWith('$_scheme$prefix') ? url.substring(_scheme.length) : null;
+
+  /// Where the kept file [rel] is (or would be) on this device. Never outside Ember's own folder.
+  static Future<File> fileAt(String rel, [Directory? baseDir]) async {
+    final parts = rel
+        .substring(prefix.length)
+        .split(RegExp(r'[/\\]'))
+        .where((p) => p.isNotEmpty && p != '.' && p != '..' && !p.contains(':'));
+    return File([(await _folder(baseDir)).path, ...parts].join(Platform.pathSeparator));
+  }
+
+  /// The file an item points at: a kept one, or a plain path on this device.
+  static Future<File> fileOf(String url) async {
+    final rel = relOf(url);
+    return rel == null ? File(url) : fileAt(rel);
+  }
+
+  static Future<bool> isHere(String url) async => (await fileOf(url)).exists();
+
+  /// Copies the file at [path] into Ember's own folder and returns what to write down for it. Phones hand out picked
+  /// and shared files as temporary copies, which the system may clear at any time.
   static Future<String> keep(String path, String name) async {
-    final clean = name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_').trim();
-    final dir = await (Directory(
-      '${(await folder()).path}${Platform.pathSeparator}${DateTime.now().microsecondsSinceEpoch}',
-    )).create();
     // The name goes last and whole, so the app that opens it shows it as it was.
-    final kept = '${dir.path}${Platform.pathSeparator}${clean.isEmpty ? 'file' : clean}';
-    await File(path).copy(kept);
-    return kept;
+    final clean = name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_').replaceAll(RegExp(r'[ .]+$'), '').trim();
+    final rel = '$prefix${DateTime.now().microsecondsSinceEpoch}/${clean.isEmpty ? 'file' : clean}';
+    final kept = await fileAt(rel);
+    await kept.parent.create(recursive: true);
+    await File(path).copy(kept.path);
+    return '$_scheme$rel';
   }
 
-  /// Keeps a picked file where that is needed, and returns its path.
+  /// Keeps a picked file where that is needed, and returns what to write down for it. Computers leave it where it is:
+  /// that is the person's own document.
   static Future<String> keepPicked(String path, String name) async =>
       _android || (!kIsWeb && Platform.isIOS) ? keep(path, name) : path;
 
@@ -58,10 +82,12 @@ class KeptFiles {
     return n;
   }
 
-  /// Opens [path] in the app for it. False when it is not on this device or no app can open it.
-  static Future<bool> open(String path) async {
+  /// Opens the file [url] points at in the app for it. False when it is not on this device or no app can open it.
+  static Future<bool> open(String url) async {
     try {
-      if (!await File(path).exists()) return false;
+      final file = await fileOf(url);
+      if (!await file.exists()) return false;
+      final path = file.path;
       if (_android) {
         return await channel.invokeMethod<bool>('open', {'path': path, 'mime': mimeOf(path)}) ?? false;
       }

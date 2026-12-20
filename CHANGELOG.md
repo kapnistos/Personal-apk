@@ -17,6 +17,8 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Fixed on Android: **files in a space and saved papers open again** in your PDF or photo app. Tapping one did nothing.
 - Fixed on Android: a file you added to a space sat in temporary storage, which the phone may clear. Ember now keeps its
   own copy, and moves the ones that are still there to safety.
+- **Files you add to a space on the phone now sync**: the next sync brings them to your computer, so they open there too.
+  A full export includes them.
 - Search finds Recently deleted too ("trash", "restore", "undo").
 - Fixed: a question that was too long for Claude Code on your computer showed up on the phone as a lost connection. It
   now says it is too long.

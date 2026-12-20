@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -765,7 +763,7 @@ class _SavedState extends State<_Saved> {
     }
     if (i.kind == 'file') {
       if (await KeptFiles.open(i.url)) return;
-      final here = await File(i.url).exists();
+      final here = await KeptFiles.isHere(i.url);
       messenger.showOnly(
         SnackBar(
           persist: false,

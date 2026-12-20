@@ -5,6 +5,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/io_client.dart';
+import 'package:hub/apps/research/research_file_sync.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/kept_files.dart';
 import 'package:hub/shell/share_in.dart';
@@ -41,18 +43,21 @@ void main() {
     final f = temporary('Lecture 3.pdf');
     final kept = await KeptFiles.keepPicked(f.path, 'Lecture 3.pdf');
     f.deleteSync();
-    expect(File(kept).readAsStringSync(), 'content');
-    expect(File(kept).uri.pathSegments.last, 'Lecture 3.pdf');
-    expect(kept, startsWith(at('support')));
+    expect((await KeptFiles.fileOf(kept)).readAsStringSync(), 'content');
+    expect((await KeptFiles.fileOf(kept)).path, startsWith(at('support')));
+    expect(kept, endsWith('/Lecture 3.pdf'));
     // The same name twice stays two files.
     final again = await KeptFiles.keepPicked(temporary('b', 'other').path, 'Lecture 3.pdf');
-    expect(File(kept).readAsStringSync(), 'content');
-    expect(File(again).readAsStringSync(), 'other');
+    expect((await KeptFiles.fileOf(kept)).readAsStringSync(), 'content');
+    expect((await KeptFiles.fileOf(again)).readAsStringSync(), 'other');
   });
 
   test('a name can not lead out of the folder', () async {
     final kept = await KeptFiles.keep(temporary('x').path, '../../hub.sqlite');
-    expect(File(kept).parent.parent.path, at('support/space_files'));
+    expect((await KeptFiles.fileOf(kept)).parent.parent.path, at('support/space_files'));
+    // Nor can an address another device sends.
+    final bad = await KeptFiles.fileOf('ember:~spaces/../../../hub.sqlite');
+    expect(bad.path, at('support/space_files/hub.sqlite'));
   });
 
   test('on a computer the file stays where it is', () async {
@@ -72,7 +77,7 @@ void main() {
     expect(await KeptFiles.rescue(db), 1);
     f.deleteSync();
     final urls = [for (final i in await db.select(db.spaceItems).get()) i.url];
-    expect(File(urls[0]).readAsStringSync(), 'content');
+    expect((await KeptFiles.fileOf(urls[0])).readAsStringSync(), 'content');
     expect(urls.sublist(1), [at('cache/already gone.pdf'), 'https://example.com']);
     expect(await KeptFiles.rescue(db), 0);
   });
@@ -99,6 +104,41 @@ void main() {
     f.deleteSync();
     final i = await db.select(db.spaceItems).getSingle();
     expect((i.kind, i.title, i.body), ('file', 'Poster.png', 'For the hallway'));
-    expect(File(i.url).readAsStringSync(), 'content');
+    expect((await KeptFiles.fileOf(i.url)).readAsStringSync(), 'content');
+  });
+
+  test('a file shared on the phone reaches the laptop with the row, and is in a full export', () async {
+    final space = (await db.allSpaces().get()).first.id;
+    await saveSharedInSpace(db, SharedText('', file: temporary('Plan.pdf').path, fileName: 'Plan.pdf'), space);
+    final url = (await db.select(db.spaceItems).getSingle()).url;
+
+    final laptop = Directory(at('laptop'))..createSync();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) async {
+      await handleResearchFiles(req, baseDir: laptop);
+      await req.response.close();
+    });
+    Uri endpoint(String path, [Map<String, String>? query]) =>
+        Uri(scheme: 'http', host: '127.0.0.1', port: server.port, path: path, queryParameters: query);
+    // Widget tests swap in a fake HTTP client that answers 400; this one talks to a real local server.
+    final fakeHttp = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = fakeHttp);
+    final client = IOClient(HttpClient());
+    addTearDown(client.close);
+    final sent = await syncResearchFiles(db, endpoint, 'k', client: client);
+    expect((sent.uploaded, sent.failed), (1, 0));
+    expect((await KeptFiles.fileAt(KeptFiles.relOf(url)!, laptop)).readAsStringSync(), 'content');
+    // Not among the research data.
+    expect(Directory(at('laptop/research_files')).existsSync(), isFalse);
+
+    // Another phone with the same row gets it from the laptop.
+    final other = Directory(at('other'))..createSync();
+    final got = await syncResearchFiles(db, endpoint, 'k', client: client, baseDir: other);
+    expect((got.downloaded, got.failed), (1, 0));
+    expect((await KeptFiles.fileAt(KeptFiles.relOf(url)!, other)).readAsStringSync(), 'content');
+
+    expect((await researchFilesForBackup(db)).keys.single, KeptFiles.relOf(url));
   });
 }

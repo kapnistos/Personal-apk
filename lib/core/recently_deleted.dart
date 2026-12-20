@@ -241,7 +241,8 @@ extension RecentlyDeleted on AppDatabase {
           ))
           .go();
 
-  /// How many things here the [tombstones] of another device would delete.
+  /// How many things here the [tombstones] of another device would delete. Clearing finished tasks or the basket is
+  /// everyday tidying, so ticked ones don't count.
   Future<int> countDeletions(List<Object?> tombstones) async {
     var n = 0;
     for (final raw in tombstones) {
@@ -249,7 +250,8 @@ extension RecentlyDeleted on AppDatabase {
       final t = m['tbl'];
       if (deletedOnlyWithParent.contains(t) || !deletedLabels.containsKey(t)) continue;
       final hit = await customSelect(
-        'SELECT 1 FROM "$t" WHERE gid = ? AND modified <= ?',
+        'SELECT 1 FROM "$t" WHERE gid = ? AND modified <= ?'
+        '${t == 'todos' || t == 'shopping_items' ? ' AND done = 0' : ''}',
         variables: [Variable.withString('${m['gid']}'), Variable.withInt((m['at'] as num).toInt())],
       ).getSingleOrNull();
       if (hit != null) n++;
