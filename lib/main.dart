@@ -97,7 +97,7 @@ Future<void> _startHeavy(AppDatabase db, AppSettings settings) async {
     unawaited(DriveBackupService.instance.syncDailyIfNeeded(db, settings).catchError((_) => null));
   }
   // What was deleted more than 30 days ago goes for good.
-  unawaited(db.forgetOldDeleted().then((_) {}, onError: (_) {}));
+  unawaited(KeptFiles.forgetting(db, db.forgetOldDeleted).then((_) {}, onError: (_) {}));
   unawaited(KeptFiles.rescue(db).then((_) {}, onError: (_) {}));
   unawaited(FeedSync.instance.syncStale(db));
   Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));

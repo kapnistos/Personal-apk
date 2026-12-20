@@ -43,6 +43,7 @@ Builds are numbered by the CI run. Notable changes, newest first.
   Import a file → Pick): Ember shows what is in that copy but not here any more, and brings back only what you tick.
   What you changed or added since stays as it is.
 - The list stays on each device and is not in backups. Hold an item to delete it for good, or tap Empty.
+  A file Ember kept for it is then removed from that device too.
 - Update Ember on your phone and your computer together: an older one can't open this version's data.
 
 ### Faster start

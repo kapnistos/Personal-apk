@@ -31,7 +31,7 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
   Credential Manager).
 - Optional API keys stay in the local settings.
 - Deleted items stay on the device for 30 days (Settings → Recently deleted) so they can come back. They are not synced
-  or in backups; Empty removes them at once.
+  or in backups; Empty removes them at once, with the files Ember kept for them on that device.
 - The app lock's PIN is stored salted and hashed (SHA-256) in the system's secure storage, never in backups or
   sync, so each device has its own.
 - The error log and usage counts (Settings → About → Usage and errors) are one small file in the app's private

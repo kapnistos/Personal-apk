@@ -81,6 +81,33 @@ class KeptFiles {
     return n;
   }
 
+  /// Runs [job], which deletes things for good, and then removes the kept files of items that are gone now. A file
+  /// that any item still points at stays, also when that item is in Recently deleted. Files outside Ember's own folder
+  /// are never touched.
+  static Future<T> forgetting<T>(AppDatabase db, Future<T> Function() job) async {
+    Future<Set<String>> urls(String sql) async => {
+      for (final r in await db.customSelect(sql).get())
+        if (r.data['url'] case final String url when relOf(url) != null) url,
+    };
+    const inDeleted = "SELECT json_extract(data, '\$.url') AS url FROM deleted_items WHERE tbl = 'space_items'";
+    final before = await urls(inDeleted);
+    final result = await job();
+    if (before.isEmpty) return result;
+    final used = {...await urls(inDeleted), ...await urls("SELECT url FROM space_items WHERE kind = 'file'")};
+    for (final url in before.difference(used)) {
+      try {
+        final file = await fileOf(url);
+        if (!await file.exists()) continue;
+        await file.delete();
+        // Its own numbered folder, empty now. Fails harmlessly when something else is in it.
+        if (file.parent.parent.path == (await _folder()).path) await file.parent.delete();
+      } catch (e) {
+        debugPrint('Kept file: $e');
+      }
+    }
+    return result;
+  }
+
   /// Opens the file [url] points at in the app for it. False when it is not on this device or no app can open it.
   static Future<bool> open(String url) async {
     try {

@@ -16,8 +16,9 @@ import 'package:sqlite3/sqlite3.dart' show AllowedArgumentCount;
 
 import 'sync_test.dart' show roundTrip;
 
-/// How many random stories to play; more with STRESS=300.
+/// How many random stories to play; more with STRESS=400, and others with STRESS_FROM=400.
 final _stories = int.tryParse(Platform.environment['STRESS'] ?? '') ?? 25;
+final _from = int.tryParse(Platform.environment['STRESS_FROM'] ?? '') ?? 0;
 
 const _tables = [
   'todos',
@@ -248,7 +249,7 @@ void main() {
 
     // Each story has its own databases, so several can go at once: most of the time is waiting for the clock.
     for (var first = 0; first < _stories; first += 20) {
-      await Future.wait([for (var seed = first; seed < min(first + 20, _stories); seed++) play(seed)]);
+      await Future.wait([for (var seed = first; seed < min(first + 20, _stories); seed++) play(_from + seed)]);
     }
     // One example of each kind, so a rare one is not hidden behind a common one.
     final kinds = <String, List<String>>{};
@@ -262,5 +263,5 @@ void main() {
       isEmpty,
       reason: kinds.entries.map((k) => '${k.value.length} x ${k.key}: ${k.value.first}').join('\n'),
     );
-  }, timeout: const Timeout(Duration(minutes: 8)));
+  }, timeout: Timeout(Duration(minutes: 5 + _stories ~/ 25)));
 }

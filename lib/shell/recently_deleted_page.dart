@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../apps/wallet/savings_page.dart' show confirmDelete;
 import '../core/db/database.dart';
 import '../core/format.dart';
+import '../core/kept_files.dart';
 import '../core/press.dart';
 import '../core/recently_deleted.dart';
 import '../core/settings.dart';
@@ -69,14 +70,14 @@ class _RecentlyDeletedPageState extends State<RecentlyDeletedPage> {
   Future<void> _empty() async {
     final db = context.db;
     if (await confirmDelete(context, 'Delete everything here for good? It can\'t be brought back after this.')) {
-      await db.forgetAllDeleted();
+      await KeptFiles.forgetting(db, db.forgetAllDeleted);
     }
   }
 
   Future<void> _forget(DeletedItem d) async {
     final db = context.db;
     if (await confirmDelete(context, 'Delete "${_title(d)}" for good? It can\'t be brought back after this.')) {
-      await db.forgetDeleted(d);
+      await KeptFiles.forgetting(db, () => db.forgetDeleted(d));
     }
   }
 

@@ -11,6 +11,7 @@ import 'package:hub/apps/research/research_file_sync.dart';
 import 'package:hub/apps/spaces/space_page.dart' show askKeepCopy;
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/kept_files.dart';
+import 'package:hub/core/recently_deleted.dart';
 import 'package:hub/shell/share_in.dart';
 
 void main() {
@@ -147,6 +148,48 @@ void main() {
     File(files.last).deleteSync();
     await expectLater(saveSharedInSpace(db, shared, space), throwsA(isA<FileSystemException>()));
     expect(await db.select(db.spaceItems).get(), hasLength(3));
+  });
+
+  test('deleting for good removes the file too, but never one that is still used', () async {
+    final space = (await db.allSpaces().get()).first.id;
+    Future<(int, File)> add(String name) async {
+      final id = await saveSharedInSpace(db, SharedText('', files: [temporary(name).path]), space);
+      final item = await (db.select(db.spaceItems)..where((i) => i.id.equals(id))).getSingle();
+      return (id, await KeptFiles.fileOf(item.url));
+    }
+
+    final (gone, goneFile) = await add('Gone.pdf');
+    final (later, laterFile) = await add('Deleted but kept.pdf');
+    final (_, usedFile) = await add('Used.pdf');
+    final (shared, sharedFile) = await add('Two items.pdf');
+    // The person's own document, which Ember only points at.
+    final own = temporary('My own.pdf');
+    final pointer = await db.saveSpaceItem(
+      SpaceItemsCompanion.insert(spaceId: space, kind: 'file', title: const Value('Own'), url: Value(own.path)),
+    );
+    final twin = (await db.select(db.spaceItems).get()).firstWhere((i) => i.id == shared);
+    await db.saveSpaceItem(
+      SpaceItemsCompanion.insert(spaceId: space, kind: 'file', title: const Value('Copy'), url: Value(twin.url)),
+    );
+
+    for (final id in [gone, shared, pointer]) {
+      await db.deleteSpaceItem(id);
+    }
+    // In Recently deleted they can still come back, so nothing is removed yet.
+    expect(goneFile.existsSync(), isTrue);
+    await KeptFiles.forgetting(db, db.forgetAllDeleted);
+    expect(goneFile.existsSync(), isFalse);
+    expect(goneFile.parent.existsSync(), isFalse);
+    expect([usedFile, sharedFile, own].map((f) => f.existsSync()), everyElement(isTrue));
+
+    // Only what is past 30 days goes at start-up.
+    await db.deleteSpaceItem(later);
+    await KeptFiles.forgetting(db, db.forgetOldDeleted);
+    expect(laterFile.existsSync(), isTrue);
+    await db.customStatement('UPDATE deleted_items SET at = 0');
+    await KeptFiles.forgetting(db, db.forgetOldDeleted);
+    expect(laterFile.existsSync(), isFalse);
+    expect(usedFile.existsSync(), isTrue);
   });
 
   test('a file shared on the phone reaches the laptop with the row, and is in a full export', () async {
