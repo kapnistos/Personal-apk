@@ -241,6 +241,8 @@ void main() {
           'seed $seed failed: ${'$e'.split('\n').take(3).join(' ')}\n  ${story.reversed.take(4).join(' < ')}',
         );
       } finally {
+        // Playing one story again (STRESS=1 STRESS_FROM=its number): tell it.
+        if (_stories == 1) printOnFailure(story.join('\n'));
         for (final d in devices) {
           await d.db.close();
         }

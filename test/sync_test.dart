@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/core/edition.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/recently_deleted.dart';
 import 'package:hub/core/sync/sync_engine.dart';
 import 'package:hub/core/sync/sync_schema.dart';
 
@@ -163,6 +164,78 @@ void main() {
     await roundTrip(a, s);
     await roundTrip(b, s);
     expect(await pc.select(pc.habitChecks).get(), isEmpty);
+  });
+
+  group('a space deleted on one device and changed later on another comes back', () {
+    late int onServer, onPhone, onPc;
+    Future<int> uni(AppDatabase db) async =>
+        (await db.watchSpaces().first).firstWhere((x) => x.name.startsWith('University')).id;
+    Future<void> item(AppDatabase db, int space, String title) =>
+        db.saveSpaceItem(SpaceItemsCompanion.insert(spaceId: space, kind: 'note', title: Value(title)));
+    Future<List<String>> items(AppDatabase db) async =>
+        [for (final i in await db.watchSpaceItems(await uni(db)).first) i.title]..sort();
+    Future<void> everyone() async {
+      for (final e in [a, b, a, b, a]) {
+        await tick();
+        await roundTrip(e, s);
+      }
+      await tick();
+    }
+
+    setUp(() async {
+      await item(phone, await uni(phone), 'Known to all');
+      await everyone();
+      (onServer, onPhone, onPc) = (await uni(server), await uni(phone), await uni(pc));
+      // The phone deletes it while offline.
+      await phone.deleteSpace(onPhone);
+      await tick();
+    });
+    Future<void> changeOnPc() =>
+        pc.customStatement("UPDATE spaces SET name = 'University, year 3' WHERE id = ?", [onPc]);
+
+    test('with what the laptop had added to it, which the phone never knew', () async {
+      await item(server, onServer, 'Added on the laptop');
+      await tick();
+      await roundTrip(b, s);
+      await tick();
+      await changeOnPc();
+      await everyone();
+      // What was deleted on purpose stays deleted; what only went along is back everywhere.
+      for (final db in [server, phone, pc]) {
+        expect(await items(db), ['Added on the laptop']);
+      }
+    });
+
+    test('with what another phone had added to it, and its newest text', () async {
+      await item(pc, onPc, 'Draft');
+      await tick();
+      await roundTrip(b, s);
+      await tick();
+      await roundTrip(a, s);
+      await tick();
+      await changeOnPc();
+      await pc.customStatement("UPDATE space_items SET title = 'Final' WHERE title = 'Draft'");
+      await everyone();
+      for (final db in [server, phone, pc]) {
+        expect(await items(db), ['Final']);
+      }
+    });
+
+    test('also when the one who added it was offline all along', () async {
+      await roundTrip(a, s);
+      await tick();
+      // The PC does not know yet that the space is gone on the laptop.
+      await item(pc, onPc, 'Offline idea');
+      await tick();
+      await roundTrip(b, s);
+      await tick();
+      // Brought back on the phone.
+      await phone.bringBack((await phone.recentlyDeleted()).singleWhere((d) => d.tbl == 'spaces'));
+      await everyone();
+      for (final db in [server, phone, pc]) {
+        expect(await items(db), ['Known to all', 'Offline idea']);
+      }
+    });
   });
 
   test('later edit wins and deletes propagate', () async {
