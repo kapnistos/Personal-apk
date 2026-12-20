@@ -767,7 +767,8 @@ Sure!
         expect(find.text('Your Claude plan'), findsOneWidget);
         await tester.tap(find.text('Your own key'));
         await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.text('Paste'));
+        // Windows has a second one further down, for the voice key.
+        await tester.tap(find.text('Paste').first);
         for (var i = 0; i < 6; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }

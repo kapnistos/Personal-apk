@@ -71,7 +71,8 @@ void main() {
             await settle(800);
             await tap(find.text('Your own key'));
             await settle();
-            expect(find.text('Paste'), findsOneWidget);
+            // Windows has a second one, for the voice key.
+            expect(find.text('Paste'), findsWidgets);
             await tap(find.text('Anthropic'));
             await settle();
             await tap(find.text('Claude Sonnet'));
