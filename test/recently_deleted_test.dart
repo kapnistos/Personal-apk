@@ -128,6 +128,30 @@ void main() {
       expect(await db.recentlyDeleted(), isEmpty);
     });
 
+    test('a bank entry that was read again is not doubled, and one that is refused stays in the list', () async {
+      EntriesCompanion entry(String key) => EntriesCompanion.insert(
+        amountCents: 1200,
+        kind: EntryKind.expense,
+        category: 'Food',
+        date: DateTime(2026, 12, 3),
+        importKey: Value(key),
+      );
+      await db.deleteEntry(await db.addEntry(entry('bank-1')));
+      final gone = (await db.recentlyDeleted()).single;
+      await db.addEntry(entry('bank-1'));
+      expect(await db.bringBack(gone), isTrue);
+      expect(await db.select(db.entries).get(), hasLength(1));
+      expect(await db.recentlyDeleted(), isEmpty);
+
+      await db.addTodo('Damaged');
+      await db.deleteTodo((await db.watchTodos().first).single.id);
+      await db.customStatement("UPDATE deleted_items SET data = json_set(data, '\$.title', NULL)");
+      expect(await db.bringBack((await db.recentlyDeleted()).single), isFalse);
+      expect(await _labels(db), ['Damaged']);
+      // Still known as deleted to the other devices too.
+      expect(await db.customSelect("SELECT * FROM sync_tombstones WHERE tbl = 'todos'").get(), hasLength(1));
+    });
+
     test('everything comes back at once', () async {
       for (var i = 0; i < 20; i++) {
         await db.addTodo('Task $i');

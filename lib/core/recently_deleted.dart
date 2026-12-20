@@ -176,7 +176,6 @@ extension RecentlyDeleted on AppDatabase {
       if (row[col] == null && syncRequiredKeys[d.tbl] == col) return false;
     }
     if (await _exists(d.tbl, 'id', row['id'])) row.remove('id');
-    if (d.gid != null) await customStatement('DELETE FROM sync_tombstones WHERE gid = ?', [d.gid]);
     final keys = row.keys.toList();
     // Ignored when the same thing is here already under another id (a bank entry that was read again).
     final id = await customInsert(
@@ -184,6 +183,9 @@ extension RecentlyDeleted on AppDatabase {
       'VALUES (${List.filled(keys.length, '?').join(', ')})',
       variables: [for (final k in keys) _value(row[k])],
     );
+    // Refused for another reason: it stays in the list rather than being lost.
+    if (!await _exists(d.tbl, 'gid', d.gid) && !await _exists('entries', 'import_key', row['import_key'])) return false;
+    if (d.gid != null) await customStatement('DELETE FROM sync_tombstones WHERE gid = ?', [d.gid]);
     await (delete(deletedItems)..where((x) => x.id.equals(d.id))).go();
 
     for (final MapEntry(key: child, value: link) in deletedParents.entries) {
