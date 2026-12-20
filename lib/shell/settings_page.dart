@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'automations_page.dart';
 import 'backup_reminder.dart';
+import 'recently_deleted_page.dart';
 import 'connectors_page.dart';
 import 'customize.dart';
 import 'privacy_page.dart';
@@ -27,7 +28,7 @@ class SettingsPage extends StatelessWidget {
     void open(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
     return _SettingsList(
       title: 'Settings',
-      top: const BackupReminderCard(),
+      top: const Column(children: [BigDeletionCard(), BackupReminderCard()]),
       children: (context) => [
         GroupCard(
           children: [
@@ -112,6 +113,7 @@ class SettingsPage extends StatelessWidget {
               onTap: () => open(const UnitsPage()),
             ),
             _Go(Icons.import_export_rounded, 'Backup and export', onTap: () => open(const BackupPage())),
+            _Go(Icons.restore_from_trash_outlined, 'Recently deleted', onTap: () => open(const RecentlyDeletedPage())),
           ],
         ),
         GroupCard(

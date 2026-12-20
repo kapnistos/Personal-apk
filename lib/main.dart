@@ -25,6 +25,7 @@ import 'core/finance/bank_link.dart';
 import 'core/lock/app_lock.dart';
 import 'core/lock/lock_screen.dart';
 import 'core/finance/finance_sync.dart';
+import 'core/recently_deleted.dart';
 import 'core/reminders.dart';
 import 'core/launch_actions.dart';
 import 'core/settings.dart';
@@ -94,6 +95,8 @@ Future<void> _startHeavy(AppDatabase db, AppSettings settings) async {
   } else {
     unawaited(DriveBackupService.instance.syncDailyIfNeeded(db, settings).catchError((_) => null));
   }
+  // What was deleted more than 30 days ago goes for good.
+  unawaited(db.forgetOldDeleted().then((_) {}, onError: (_) {}));
   unawaited(FeedSync.instance.syncStale(db));
   Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
   if (const PhoneCalendarStore().here) {

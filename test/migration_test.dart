@@ -5,6 +5,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/core/edition.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/format.dart';
+import 'package:hub/core/recently_deleted.dart';
+
+/// Takes today's database back to before version 16, which keeps what is deleted.
+Future<void> undoVersion16(AppDatabase db) async {
+  for (final t
+      in await db.customSelect("SELECT name FROM sqlite_master WHERE name LIKE '%\\_keep\\_%' ESCAPE '\\'").get()) {
+    await db.customStatement('DROP TRIGGER ${t.read<String>('name')}');
+  }
+  await db.customStatement('DROP TABLE deleted_items');
+}
 
 void main() {
   test('a version 4 database upgrades and keeps its data', () async {
@@ -79,6 +89,7 @@ void main() {
     // Built here instead of a fixture file: today's database, taken back to version 14.
     final old = AppDatabase(NativeDatabase(file));
     await old.saveNote(title: 'Before the archive', body: 'still here');
+    await undoVersion16(old);
     await old.customStatement('ALTER TABLE notes DROP COLUMN archived');
     await old.customStatement('PRAGMA user_version = 14');
     await old.close();
@@ -90,7 +101,7 @@ void main() {
       (await db.customSelect("SELECT name FROM pragma_table_info('notes')").get()).map((r) => r.data['name']),
       contains('archived'),
     );
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 15);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 16);
     // The new column syncs like the rest: archiving counts as a change.
     final before = (await db.customSelect('SELECT modified FROM notes').getSingle()).read<int>('modified');
     await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -98,6 +109,27 @@ void main() {
     final after = (await db.customSelect('SELECT modified FROM notes').getSingle()).read<int>('modified');
     expect(after, greaterThan(before));
     expect(await db.watchNotes().first, isEmpty);
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('a version 15 database starts keeping what is deleted, and keeps everything it had', () async {
+    final dir = Directory.systemTemp.createTempSync('hub');
+    final file = File('${dir.path}/hub.db');
+    final old = AppDatabase(NativeDatabase(file));
+    await old.addTodo('Kept task');
+    await old.saveNote(title: 'Kept note', body: 'still here');
+    await undoVersion16(old);
+    await old.customStatement('PRAGMA user_version = 15');
+    await old.close();
+
+    final db = AppDatabase(NativeDatabase(file));
+    final todo = (await db.watchTodos().first).single;
+    expect((todo.title, (await db.watchNotes().first).single.title), ('Kept task', 'Kept note'));
+    expect(await db.recentlyDeleted(), isEmpty);
+    await db.deleteTodo(todo.id);
+    expect((await db.recentlyDeleted()).single.label, 'Kept task');
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 16);
     await db.close();
     dir.deleteSync(recursive: true);
   });

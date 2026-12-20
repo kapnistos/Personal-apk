@@ -17580,6 +17580,448 @@ class MadeDataCompanion extends UpdateCompanion<MadeDataData> {
   }
 }
 
+class $DeletedItemsTable extends DeletedItems
+    with TableInfo<$DeletedItemsTable, DeletedItem> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DeletedItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _tblMeta = const VerificationMeta('tbl');
+  @override
+  late final GeneratedColumn<String> tbl = GeneratedColumn<String>(
+    'tbl',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _gidMeta = const VerificationMeta('gid');
+  @override
+  late final GeneratedColumn<String> gid = GeneratedColumn<String>(
+    'gid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _rowNumberMeta = const VerificationMeta(
+    'rowNumber',
+  );
+  @override
+  late final GeneratedColumn<int> rowNumber = GeneratedColumn<int>(
+    'row_number',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _atMeta = const VerificationMeta('at');
+  @override
+  late final GeneratedColumn<int> at = GeneratedColumn<int>(
+    'at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dataMeta = const VerificationMeta('data');
+  @override
+  late final GeneratedColumn<String> data = GeneratedColumn<String>(
+    'data',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    tbl,
+    gid,
+    rowNumber,
+    label,
+    at,
+    data,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'deleted_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DeletedItem> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('tbl')) {
+      context.handle(
+        _tblMeta,
+        tbl.isAcceptableOrUnknown(data['tbl']!, _tblMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tblMeta);
+    }
+    if (data.containsKey('gid')) {
+      context.handle(
+        _gidMeta,
+        gid.isAcceptableOrUnknown(data['gid']!, _gidMeta),
+      );
+    }
+    if (data.containsKey('row_number')) {
+      context.handle(
+        _rowNumberMeta,
+        rowNumber.isAcceptableOrUnknown(data['row_number']!, _rowNumberMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_rowNumberMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_labelMeta);
+    }
+    if (data.containsKey('at')) {
+      context.handle(_atMeta, at.isAcceptableOrUnknown(data['at']!, _atMeta));
+    } else if (isInserting) {
+      context.missing(_atMeta);
+    }
+    if (data.containsKey('data')) {
+      context.handle(
+        _dataMeta,
+        this.data.isAcceptableOrUnknown(data['data']!, _dataMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dataMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  DeletedItem map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DeletedItem(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      tbl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tbl'],
+      )!,
+      gid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}gid'],
+      ),
+      rowNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}row_number'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      )!,
+      at: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}at'],
+      )!,
+      data: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}data'],
+      )!,
+    );
+  }
+
+  @override
+  $DeletedItemsTable createAlias(String alias) {
+    return $DeletedItemsTable(attachedDatabase, alias);
+  }
+}
+
+class DeletedItem extends DataClass implements Insertable<DeletedItem> {
+  final int id;
+
+  /// The table the row was in.
+  final String tbl;
+
+  /// Its sync id, and the number it had on this device.
+  final String? gid;
+  final int rowNumber;
+
+  /// What it was called, for the list.
+  final String label;
+
+  /// When it was deleted, in ms since 1970.
+  final int at;
+
+  /// The whole row as JSON.
+  final String data;
+  const DeletedItem({
+    required this.id,
+    required this.tbl,
+    this.gid,
+    required this.rowNumber,
+    required this.label,
+    required this.at,
+    required this.data,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['tbl'] = Variable<String>(tbl);
+    if (!nullToAbsent || gid != null) {
+      map['gid'] = Variable<String>(gid);
+    }
+    map['row_number'] = Variable<int>(rowNumber);
+    map['label'] = Variable<String>(label);
+    map['at'] = Variable<int>(at);
+    map['data'] = Variable<String>(data);
+    return map;
+  }
+
+  DeletedItemsCompanion toCompanion(bool nullToAbsent) {
+    return DeletedItemsCompanion(
+      id: Value(id),
+      tbl: Value(tbl),
+      gid: gid == null && nullToAbsent ? const Value.absent() : Value(gid),
+      rowNumber: Value(rowNumber),
+      label: Value(label),
+      at: Value(at),
+      data: Value(data),
+    );
+  }
+
+  factory DeletedItem.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DeletedItem(
+      id: serializer.fromJson<int>(json['id']),
+      tbl: serializer.fromJson<String>(json['tbl']),
+      gid: serializer.fromJson<String?>(json['gid']),
+      rowNumber: serializer.fromJson<int>(json['rowNumber']),
+      label: serializer.fromJson<String>(json['label']),
+      at: serializer.fromJson<int>(json['at']),
+      data: serializer.fromJson<String>(json['data']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'tbl': serializer.toJson<String>(tbl),
+      'gid': serializer.toJson<String?>(gid),
+      'rowNumber': serializer.toJson<int>(rowNumber),
+      'label': serializer.toJson<String>(label),
+      'at': serializer.toJson<int>(at),
+      'data': serializer.toJson<String>(data),
+    };
+  }
+
+  DeletedItem copyWith({
+    int? id,
+    String? tbl,
+    Value<String?> gid = const Value.absent(),
+    int? rowNumber,
+    String? label,
+    int? at,
+    String? data,
+  }) => DeletedItem(
+    id: id ?? this.id,
+    tbl: tbl ?? this.tbl,
+    gid: gid.present ? gid.value : this.gid,
+    rowNumber: rowNumber ?? this.rowNumber,
+    label: label ?? this.label,
+    at: at ?? this.at,
+    data: data ?? this.data,
+  );
+  DeletedItem copyWithCompanion(DeletedItemsCompanion data) {
+    return DeletedItem(
+      id: data.id.present ? data.id.value : this.id,
+      tbl: data.tbl.present ? data.tbl.value : this.tbl,
+      gid: data.gid.present ? data.gid.value : this.gid,
+      rowNumber: data.rowNumber.present ? data.rowNumber.value : this.rowNumber,
+      label: data.label.present ? data.label.value : this.label,
+      at: data.at.present ? data.at.value : this.at,
+      data: data.data.present ? data.data.value : this.data,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DeletedItem(')
+          ..write('id: $id, ')
+          ..write('tbl: $tbl, ')
+          ..write('gid: $gid, ')
+          ..write('rowNumber: $rowNumber, ')
+          ..write('label: $label, ')
+          ..write('at: $at, ')
+          ..write('data: $data')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, tbl, gid, rowNumber, label, at, data);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DeletedItem &&
+          other.id == this.id &&
+          other.tbl == this.tbl &&
+          other.gid == this.gid &&
+          other.rowNumber == this.rowNumber &&
+          other.label == this.label &&
+          other.at == this.at &&
+          other.data == this.data);
+}
+
+class DeletedItemsCompanion extends UpdateCompanion<DeletedItem> {
+  final Value<int> id;
+  final Value<String> tbl;
+  final Value<String?> gid;
+  final Value<int> rowNumber;
+  final Value<String> label;
+  final Value<int> at;
+  final Value<String> data;
+  const DeletedItemsCompanion({
+    this.id = const Value.absent(),
+    this.tbl = const Value.absent(),
+    this.gid = const Value.absent(),
+    this.rowNumber = const Value.absent(),
+    this.label = const Value.absent(),
+    this.at = const Value.absent(),
+    this.data = const Value.absent(),
+  });
+  DeletedItemsCompanion.insert({
+    this.id = const Value.absent(),
+    required String tbl,
+    this.gid = const Value.absent(),
+    required int rowNumber,
+    required String label,
+    required int at,
+    required String data,
+  }) : tbl = Value(tbl),
+       rowNumber = Value(rowNumber),
+       label = Value(label),
+       at = Value(at),
+       data = Value(data);
+  static Insertable<DeletedItem> custom({
+    Expression<int>? id,
+    Expression<String>? tbl,
+    Expression<String>? gid,
+    Expression<int>? rowNumber,
+    Expression<String>? label,
+    Expression<int>? at,
+    Expression<String>? data,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (tbl != null) 'tbl': tbl,
+      if (gid != null) 'gid': gid,
+      if (rowNumber != null) 'row_number': rowNumber,
+      if (label != null) 'label': label,
+      if (at != null) 'at': at,
+      if (data != null) 'data': data,
+    });
+  }
+
+  DeletedItemsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? tbl,
+    Value<String?>? gid,
+    Value<int>? rowNumber,
+    Value<String>? label,
+    Value<int>? at,
+    Value<String>? data,
+  }) {
+    return DeletedItemsCompanion(
+      id: id ?? this.id,
+      tbl: tbl ?? this.tbl,
+      gid: gid ?? this.gid,
+      rowNumber: rowNumber ?? this.rowNumber,
+      label: label ?? this.label,
+      at: at ?? this.at,
+      data: data ?? this.data,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (tbl.present) {
+      map['tbl'] = Variable<String>(tbl.value);
+    }
+    if (gid.present) {
+      map['gid'] = Variable<String>(gid.value);
+    }
+    if (rowNumber.present) {
+      map['row_number'] = Variable<int>(rowNumber.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (at.present) {
+      map['at'] = Variable<int>(at.value);
+    }
+    if (data.present) {
+      map['data'] = Variable<String>(data.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DeletedItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('tbl: $tbl, ')
+          ..write('gid: $gid, ')
+          ..write('rowNumber: $rowNumber, ')
+          ..write('label: $label, ')
+          ..write('at: $at, ')
+          ..write('data: $data')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -17624,6 +18066,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $MadeAppsTable madeApps = $MadeAppsTable(this);
   late final $MadeVersionsTable madeVersions = $MadeVersionsTable(this);
   late final $MadeDataTable madeData = $MadeDataTable(this);
+  late final $DeletedItemsTable deletedItems = $DeletedItemsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -17663,6 +18106,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     madeApps,
     madeVersions,
     madeData,
+    deletedItems,
   ];
 }
 
@@ -26955,6 +27399,247 @@ typedef $$MadeDataTableProcessedTableManager =
       MadeDataData,
       PrefetchHooks Function()
     >;
+typedef $$DeletedItemsTableCreateCompanionBuilder =
+    DeletedItemsCompanion Function({
+      Value<int> id,
+      required String tbl,
+      Value<String?> gid,
+      required int rowNumber,
+      required String label,
+      required int at,
+      required String data,
+    });
+typedef $$DeletedItemsTableUpdateCompanionBuilder =
+    DeletedItemsCompanion Function({
+      Value<int> id,
+      Value<String> tbl,
+      Value<String?> gid,
+      Value<int> rowNumber,
+      Value<String> label,
+      Value<int> at,
+      Value<String> data,
+    });
+
+class $$DeletedItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $DeletedItemsTable> {
+  $$DeletedItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tbl => $composableBuilder(
+    column: $table.tbl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get gid => $composableBuilder(
+    column: $table.gid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get rowNumber => $composableBuilder(
+    column: $table.rowNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get at => $composableBuilder(
+    column: $table.at,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DeletedItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $DeletedItemsTable> {
+  $$DeletedItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tbl => $composableBuilder(
+    column: $table.tbl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get gid => $composableBuilder(
+    column: $table.gid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get rowNumber => $composableBuilder(
+    column: $table.rowNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get at => $composableBuilder(
+    column: $table.at,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DeletedItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DeletedItemsTable> {
+  $$DeletedItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get tbl =>
+      $composableBuilder(column: $table.tbl, builder: (column) => column);
+
+  GeneratedColumn<String> get gid =>
+      $composableBuilder(column: $table.gid, builder: (column) => column);
+
+  GeneratedColumn<int> get rowNumber =>
+      $composableBuilder(column: $table.rowNumber, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<int> get at =>
+      $composableBuilder(column: $table.at, builder: (column) => column);
+
+  GeneratedColumn<String> get data =>
+      $composableBuilder(column: $table.data, builder: (column) => column);
+}
+
+class $$DeletedItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DeletedItemsTable,
+          DeletedItem,
+          $$DeletedItemsTableFilterComposer,
+          $$DeletedItemsTableOrderingComposer,
+          $$DeletedItemsTableAnnotationComposer,
+          $$DeletedItemsTableCreateCompanionBuilder,
+          $$DeletedItemsTableUpdateCompanionBuilder,
+          (
+            DeletedItem,
+            BaseReferences<_$AppDatabase, $DeletedItemsTable, DeletedItem>,
+          ),
+          DeletedItem,
+          PrefetchHooks Function()
+        > {
+  $$DeletedItemsTableTableManager(_$AppDatabase db, $DeletedItemsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DeletedItemsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DeletedItemsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DeletedItemsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> tbl = const Value.absent(),
+                Value<String?> gid = const Value.absent(),
+                Value<int> rowNumber = const Value.absent(),
+                Value<String> label = const Value.absent(),
+                Value<int> at = const Value.absent(),
+                Value<String> data = const Value.absent(),
+              }) => DeletedItemsCompanion(
+                id: id,
+                tbl: tbl,
+                gid: gid,
+                rowNumber: rowNumber,
+                label: label,
+                at: at,
+                data: data,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String tbl,
+                Value<String?> gid = const Value.absent(),
+                required int rowNumber,
+                required String label,
+                required int at,
+                required String data,
+              }) => DeletedItemsCompanion.insert(
+                id: id,
+                tbl: tbl,
+                gid: gid,
+                rowNumber: rowNumber,
+                label: label,
+                at: at,
+                data: data,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DeletedItemsTable, DeletedItem>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DeletedItemsTable,
+                    DeletedItem
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DeletedItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DeletedItemsTable,
+      DeletedItem,
+      $$DeletedItemsTableFilterComposer,
+      $$DeletedItemsTableOrderingComposer,
+      $$DeletedItemsTableAnnotationComposer,
+      $$DeletedItemsTableCreateCompanionBuilder,
+      $$DeletedItemsTableUpdateCompanionBuilder,
+      (
+        DeletedItem,
+        BaseReferences<_$AppDatabase, $DeletedItemsTable, DeletedItem>,
+      ),
+      DeletedItem,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -27027,4 +27712,6 @@ class $AppDatabaseManager {
       $$MadeVersionsTableTableManager(_db, _db.madeVersions);
   $$MadeDataTableTableManager get madeData =>
       $$MadeDataTableTableManager(_db, _db.madeData);
+  $$DeletedItemsTableTableManager get deletedItems =>
+      $$DeletedItemsTableTableManager(_db, _db.deletedItems);
 }

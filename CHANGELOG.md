@@ -4,6 +4,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Recently deleted
+- **What you delete can come back for 30 days** (Settings → Recently deleted): tasks, notes, events, calendars,
+  shopping, spaces, habits, wallet entries, goals and more. A space or habit comes back with everything that was in it,
+  and **Bring back all** returns a whole day at once. Sync takes it to your other devices too.
+- It also keeps what another device deleted through sync. When that is ten things or more at once, Ember makes a safety
+  copy first and tells you in Settings, with a dot on the profile picture, so nothing disappears unnoticed.
+- The list stays on each device and is not in backups. Hold an item to delete it for good, or tap Empty.
+- Update Ember on your phone and your computer together: an older one can't open this version's data.
+
 ### Faster start
 - **Ember opens a little quicker on older phones**: the daily backup, news refresh, phone calendars and made apps now
   wait about two seconds after Home is on screen, so Home can load its weather, events and lists first. Nothing

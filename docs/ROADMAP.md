@@ -5,6 +5,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Done in December 2026
 
+- Recently deleted: everything deleted, by hand or through sync, can come back for 30 days (a new `deleted_items`
+  table, schema 16), and a warning when another device deletes a lot at once.
 - Notes: archive a note instead of deleting it (a new `archived` column, schema 15), with an Archive page, Undo,
   and search that still finds archived notes. Checklist lines could already be dragged into a new order.
 - Saving drafts in other editors: the event editor and space sheets, then mail compose (new emails and replies)

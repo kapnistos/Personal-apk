@@ -45,6 +45,10 @@ Main tables:
 | Spaces | `spaces`, `space_items`, `work_days` |
 | Other | `applications`, `shopping_items`, `cities`, `mailbox_accounts`, `settings` |
 
+`deleted_items` holds a copy of every deleted row for 30 days. Triggers fill it (`lib/core/db/deleted_tables.dart`), so
+deletes by sync and raw SQL are in it too. They name every column and are made again after each upgrade. The table is
+not synced and not in backups. A test that drops a column has to drop these triggers first.
+
 Settings that do not need their own column (home layout, news sources, shop rules, selected weather place)
 are JSON strings under "raw" keys in `settings`, for example `home.layout`, `news.sources`,
 `shopping.cheapest`, `weather.city`.
