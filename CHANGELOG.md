@@ -4,6 +4,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Tick tasks from your home screen
+- **Each task on the Ember · Today widget has a circle: tap it and the task is done**, without opening Ember. The next
+  one takes its place, and "Undo" under it takes the tick back for half an hour.
+- Make the widget taller and it shows up to four tasks.
+- If Ember is closed, the tick is kept and goes into your list (and to your computer) the next time Ember opens.
+  With the app lock on, the widget shows no tasks, so there is nothing to tick.
+
 ### Recently deleted
 - **What you delete can come back for 30 days** (Settings → Recently deleted): tasks, notes, events, calendars,
   shopping, spaces, habits, wallet entries, goals and more. A space or habit comes back with everything that was in it,

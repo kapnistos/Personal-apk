@@ -58,6 +58,8 @@
                 <data android:scheme="ember" android:host="connected"/>
             </intent-filter>
         </activity>
+        <!-- A task ticked off on the widget. Only Ember's own widget can reach it. -->
+        <receiver android:name=".WidgetTickReceiver" android:exported="false"/>
         <!-- The "Today" home screen widget. -->
         <receiver
             android:name=".TodayWidgetProvider"

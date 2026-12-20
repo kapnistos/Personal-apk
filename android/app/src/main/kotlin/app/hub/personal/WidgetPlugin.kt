@@ -5,10 +5,20 @@ import android.content.Intent
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/// Receives the widget's lines from Ember ("update", a JSON string), keeps them and redraws the widget.
+/// Receives the widget's lines from Ember ("update", a JSON string), keeps them and redraws the widget. Hands Ember the
+/// tasks that were ticked there ("ticks"), and forgets them once Ember did them ("ticksDone").
 class WidgetPlugin(context: Context, engine: FlutterEngine) {
     private val app = context.applicationContext
     private val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "app.hub.personal/widget")
+
+    companion object {
+        /// The running Ember, if there is one.
+        var live: WidgetPlugin? = null
+            private set
+    }
+
+    /// Tells Ember that a task was ticked on the widget.
+    fun onTick() = channel.invokeMethod("onTick", null)
 
     /// The page a tapped widget row asked for, kept until Ember takes it ("takeOpen").
     private var pendingPage: String? = null
@@ -22,6 +32,7 @@ class WidgetPlugin(context: Context, engine: FlutterEngine) {
     }
 
     init {
+        live = this
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "update" -> {
@@ -39,12 +50,19 @@ class WidgetPlugin(context: Context, engine: FlutterEngine) {
                     result.success(pendingPage)
                     pendingPage = null
                 }
+                "ticks" -> result.success(WidgetTicks.waiting(app).toString())
+                "ticksDone" -> {
+                    WidgetTicks.clear(app, (call.arguments as? Number)?.toLong() ?: 0L)
+                    TodayWidgetProvider.updateAll(app)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
     }
 
     fun dispose() {
+        if (live === this) live = null
         channel.setMethodCallHandler(null)
     }
 }

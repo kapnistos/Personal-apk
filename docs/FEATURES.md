@@ -348,6 +348,8 @@ read in lib/apps/airpods/aap.dart.
   (spent, or left to spend with a target) and tasks due today. Ember refreshes it when your data changes, when you
   leave or come back to the app and every half hour; Android redraws it every 30 minutes and skips events that have
   started. Respects hidden amounts; with the app lock on it only says to open Ember.
+- Tap a task's circle on the widget to tick it off; Undo stays under it for half an hour. Taller widgets show up to four
+  tasks. When Ember is closed, the tick goes into your list the next time it opens.
 
 ## Share to Ember (Android)
 

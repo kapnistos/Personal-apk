@@ -82,30 +82,120 @@
             android:textSize="12.5sp"/>
     </LinearLayout>
     <LinearLayout
-        android:id="@+id/row_tasks"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:gravity="center_vertical"
-        android:orientation="vertical">
+        android:orientation="horizontal">
+        <LinearLayout
+            android:id="@+id/row_tasks"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/tasks_title"
+                android:text="Tasks"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/ember_widget_ink"
+                android:textSize="14sp"
+                android:textStyle="bold"/>
+            <TextView
+                android:id="@+id/tasks_sub"
+                android:text="Due today"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/ember_widget_muted"
+                android:textSize="12.5sp"/>
+        </LinearLayout>
+        <ImageView
+            android:id="@+id/tasks_tick"
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:paddingStart="18dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_tick"
+            android:visibility="gone"/>
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/row_more1"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="0.7"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
         <TextView
-            android:id="@+id/tasks_title"
-            android:text="Tasks"
-            android:layout_width="match_parent"
+            android:id="@+id/more1_title"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/ember_widget_ink"
-            android:textSize="14sp"
-            android:textStyle="bold"/>
+            android:textSize="14sp"/>
+        <ImageView
+            android:id="@+id/more1_tick"
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:paddingStart="18dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_tick"/>
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/row_more2"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="0.7"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
         <TextView
-            android:id="@+id/tasks_sub"
-            android:text="Due today"
-            android:layout_width="match_parent"
+            android:id="@+id/more2_title"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/ember_widget_muted"
-            android:textSize="12.5sp"/>
+            android:textColor="@color/ember_widget_ink"
+            android:textSize="14sp"/>
+        <ImageView
+            android:id="@+id/more2_tick"
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:paddingStart="18dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_tick"/>
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/row_more3"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="0.7"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+        <TextView
+            android:id="@+id/more3_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/ember_widget_ink"
+            android:textSize="14sp"/>
+        <ImageView
+            android:id="@+id/more3_tick"
+            android:layout_width="44dp"
+            android:layout_height="match_parent"
+            android:paddingStart="18dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_tick"/>
     </LinearLayout>
 </LinearLayout>

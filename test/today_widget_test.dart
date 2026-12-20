@@ -156,4 +156,89 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(opened, ['wallet', 'todo']);
   });
+
+  group('ticking off a task on the widget', () {
+    late List<(String, Object?)> calls;
+    var waiting = '[]';
+
+    setUp(() {
+      calls = [];
+      waiting = '[]';
+      TodayWidget.debugOverrideAndroid = true;
+      TodayWidget.debugReset();
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(TodayWidget.channel, (call) async {
+        calls.add((call.method, call.arguments));
+        return call.method == 'ticks' ? waiting : null;
+      });
+      addTearDown(() {
+        TodayWidget.debugOverrideAndroid = null;
+        messenger.setMockMethodCallHandler(TodayWidget.channel, null);
+      });
+    });
+
+    Future<String> gid(String title) async =>
+        (await db
+                .customSelect('SELECT gid FROM todos WHERE title = ?', variables: [Variable.withString(title)])
+                .getSingle())
+            .read<String>('gid');
+
+    Future<bool> isDone(String title) async =>
+        (await (db.select(db.todos)..where((t) => t.title.equals(title))).get()).first.done;
+
+    test('the widget gets the tasks due today by sync id, and none when locked', () async {
+      final d = await buildTodayWidget(db, settings: const {}, locked: false, now: now);
+      expect(d.toJson()['todo'], [
+        {'id': await gid('Hand in report'), 't': 'Hand in report'},
+        {'id': await gid('Call the bank'), 't': 'Call the bank'},
+      ]);
+      final locked = await buildTodayWidget(db, settings: const {}, locked: true, now: now);
+      expect(locked.toJson().containsKey('todo'), isFalse);
+    });
+
+    test('a tick makes the task done, and is forgotten only after the new lines went out', () async {
+      final settings = AppSettings(db);
+      await settings.load();
+      waiting = jsonEncode([
+        {'gid': await gid('Hand in report'), 'done': true, 'at': 100},
+        {'gid': 'deleted-meanwhile', 'done': true, 'at': 200},
+      ]);
+      await TodayWidget.takeTicks(db, settings);
+      expect(await isDone('Hand in report'), isTrue);
+      expect(await isDone('Call the bank'), isFalse);
+      expect(calls.map((c) => c.$1), ['ticks', 'update', 'ticksDone']);
+      expect(calls.last.$2, 200);
+    });
+
+    test('Undo on the widget makes it open again', () async {
+      final settings = AppSettings(db);
+      await settings.load();
+      final id = (await (db.select(db.todos)..where((t) => t.title.equals('Call the bank'))).getSingle()).id;
+      await db.setTodoDone(id, true);
+      waiting = jsonEncode([
+        {'gid': await gid('Call the bank'), 'done': false, 'at': 100},
+      ]);
+      await TodayWidget.takeTicks(db, settings);
+      expect(await isDone('Call the bank'), isFalse);
+    });
+
+    test('a repeating task ticked once gets one next copy, also when two triggers come at once', () async {
+      final settings = AppSettings(db);
+      await settings.load();
+      await db.addTodo('Water plants', due: DateTime.now(), repeat: 'weekly');
+      waiting = jsonEncode([
+        {'gid': await gid('Water plants'), 'done': true, 'at': 100},
+      ]);
+      await Future.wait([TodayWidget.takeTicks(db, settings), TodayWidget.takeTicks(db, settings)]);
+      final all = await (db.select(db.todos)..where((t) => t.title.equals('Water plants'))).get();
+      expect(all.map((t) => t.done), unorderedEquals([true, false]));
+    });
+
+    test('nothing ticked: nothing is sent', () async {
+      final settings = AppSettings(db);
+      await settings.load();
+      await TodayWidget.takeTicks(db, settings);
+      expect(calls.map((c) => c.$1), ['ticks']);
+    });
+  });
 }
