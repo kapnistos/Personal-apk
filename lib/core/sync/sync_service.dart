@@ -242,13 +242,22 @@ class SyncService {
     }
   }
 
-  /// The request body as text, or null when it is longer than [maxBytes].
+  /// The request body as text, or null when it is longer than [maxBytes]. The rest of a long one is still read (and
+  /// dropped), up to a point: hanging up on a device that is still sending looks like a lost connection there, and it
+  /// never sees why.
   static Future<String?> _readCapped(HttpRequest req, int maxBytes) async {
     final bytes = BytesBuilder(copy: false);
+    var length = 0;
     await for (final chunk in req) {
-      bytes.add(chunk);
-      if (bytes.length > maxBytes) return null;
+      length += chunk.length;
+      if (length <= maxBytes) {
+        bytes.add(chunk);
+      } else {
+        bytes.clear();
+        if (length > maxBytes + 16 * 1024 * 1024) return null;
+      }
     }
+    if (length > maxBytes) return null;
     return utf8.decode(bytes.takeBytes(), allowMalformed: true);
   }
 

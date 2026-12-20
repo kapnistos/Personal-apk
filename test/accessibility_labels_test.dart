@@ -36,7 +36,7 @@ void main() {
     for (final f in Directory(
       'lib',
     ).listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
-      if (decorative.contains(f.path)) continue;
+      if (decorative.contains(f.path.replaceAll(r'\', '/'))) continue;
       final lines = f.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
         if (!lines[i].contains('CustomPaint(')) continue;

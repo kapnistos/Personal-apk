@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,8 @@ import 'package:flutter/services.dart';
 import '../apps/ai/ai_chat_page.dart';
 import '../apps/lists/lists_page.dart';
 import '../apps/notes/notes_page.dart';
+import '../apps/spaces/space_model.dart';
+import '../apps/spaces/space_page.dart' show SpacePage;
 import '../core/db/database.dart';
 import '../core/settings.dart';
 import '../core/sheet.dart';
@@ -60,6 +63,49 @@ Future<int> saveSharedAsNote(AppDatabase db, SharedText s) => db.saveNote(title:
 
 /// Adds [s] as an open task, with the full text under it, and returns its id.
 Future<int> saveSharedAsTask(AppDatabase db, SharedText s) => db.addTodo(s.title, details: s.details);
+
+/// Keeps [s] in a space, as a link when it has an address and else as a note, and returns its id.
+Future<int> saveSharedInSpace(AppDatabase db, SharedText s, int spaceId) {
+  final link = s.link;
+  final details = s.onlyLink ? '' : s.details;
+  return db.saveSpaceItem(
+    SpaceItemsCompanion.insert(
+      spaceId: spaceId,
+      kind: link == null ? 'note' : 'link',
+      title: Value(s.title),
+      body: Value(details),
+      url: Value(link ?? ''),
+    ),
+  );
+}
+
+/// Asks which space; null when the sheet is closed.
+Future<Space?> _pickSpace(BuildContext context, List<Space> spaces) => showSheet<Space>(
+  context: context,
+  showDragHandle: true,
+  isScrollControlled: true,
+  builder: (sheet) => SafeArea(
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('Which space?', style: Theme.of(sheet).textTheme.titleLarge),
+          ),
+          for (final s in spaces)
+            ListTile(
+              leading: Icon(spaceIcon(s.icon), color: Color(s.color)),
+              title: Text(s.name),
+              onTap: () => Navigator.pop(sheet, s),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  ),
+);
 
 /// Listens for text shared into Ember on Android and offers it with [show].
 class ShareIn {
@@ -169,6 +215,30 @@ Future<void> showSharedSheet(BuildContext context, SharedText shared) {
                 done(
                   'task',
                   () => nav.push(MaterialPageRoute(builder: (_) => const ListsPage(initial: ListsView.todo))),
+                );
+              }),
+              row(Icons.folder_outlined, 'A space', 'Keep it with your studies, work or research', () async {
+                final spaces = await db.allSpaces().get();
+                if (!nav.mounted) return;
+                if (spaces.isEmpty) {
+                  messenger?.showOnly(const SnackBar(content: Text('Make a space first, under Apps & Spaces')));
+                  return;
+                }
+                final space = spaces.length == 1 ? spaces.single : await _pickSpace(nav.context, spaces);
+                if (space == null) return;
+                final id = await saveSharedInSpace(db, shared, space.id);
+                messenger?.showOnly(
+                  SnackBar(
+                    content: Text('Saved in ${space.name}'),
+                    action: SnackBarAction(
+                      label: 'Open',
+                      onPressed: () => nav.push(
+                        MaterialPageRoute(
+                          builder: (_) => SpacePage(spaceId: space.id, showItemId: id),
+                        ),
+                      ),
+                    ),
+                  ),
                 );
               }),
               if (context.settingsOnce.aiEnabled)

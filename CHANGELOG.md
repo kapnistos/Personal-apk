@@ -11,6 +11,12 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - If Ember is closed, the tick is kept and goes into your list (and to your computer) the next time Ember opens.
   With the app lock on, the widget shows no tasks, so there is nothing to tick.
 
+### Share into a space
+- **Share to Ember can now keep a link or text in a space** (Android): pick A space, then which one. Links keep their
+  title and address.
+- Fixed: a question that was too long for Claude Code on your computer showed up on the phone as a lost connection. It
+  now says it is too long.
+
 ### Recently deleted
 - **What you delete can come back for 30 days** (Settings → Recently deleted): tasks, notes, events, calendars,
   shopping, spaces, habits, wallet entries, goals and more. A space or habit comes back with everything that was in it,

@@ -354,7 +354,7 @@ read in lib/apps/airpods/aap.dart.
 ## Share to Ember (Android)
 
 - In any app's share menu, pick **Ember**: the shared text or link opens in a small sheet to keep as a **Note** or a
-  **Task**, or to **Ask Ember** about. A browser share uses the page title; the full text and address go
+  **Task**, in **A space**, or to **Ask Ember** about. A browser share uses the page title; the full text and address go
   underneath. The app lock still comes first.
 
 ## Search
