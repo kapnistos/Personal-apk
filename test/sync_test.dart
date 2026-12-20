@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/core/edition.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/sync/sync_engine.dart';
+import 'package:hub/core/sync/sync_schema.dart';
 
 /// Simulates the HTTP round trip between a client and the server.
 Future<void> roundTrip(SyncEngine client, SyncEngine server) async {
@@ -66,6 +67,30 @@ void main() {
     await roundTrip(a, s);
     await roundTrip(b, s);
     expect((await pc.watchCalendars().first).map((c) => c.name), containsAll(['Personal', 'Job', 'Study']));
+  });
+
+  test('a deletion in any synced table reaches the other device', () async {
+    for (final t in syncedTables) {
+      final payload = {
+        'rows': <String, Object?>{},
+        'tombstones': [
+          {'gid': 'gone-$t', 'tbl': t, 'at': SyncEngine.now()},
+        ],
+      };
+      await a.apply(payload);
+    }
+    // With a row there to delete, in the tables that have no id of their own.
+    await phone.setBudget('Food', 20000);
+    await phone.setWorkDay(DateTime(2026, 12, 1), 'work');
+    await tick();
+    await roundTrip(a, s);
+    await tick();
+    await phone.setBudget('Food', null);
+    await phone.setWorkDay(DateTime(2026, 12, 1), null);
+    await tick();
+    await roundTrip(a, s);
+    expect(await server.watchBudgets().first, isEmpty);
+    expect(await server.select(server.workDays).get(), isEmpty);
   });
 
   test('later edit wins and deletes propagate', () async {

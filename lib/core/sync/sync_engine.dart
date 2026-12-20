@@ -191,6 +191,8 @@ class SyncEngine {
   /// it; the rest only loses the link. Returns the tables that changed.
   Future<Set<String>> _leaveNothingBehind(String t, String gid) async {
     final changed = <String>{};
+    // Most tables have nothing that belongs to them, and some (budgets, made apps) have no id at all.
+    if (!syncForeignKeys.values.any((links) => links.containsValue(t))) return changed;
     final id = await _idOf(t, gid);
     if (id == null) return changed;
     for (final MapEntry(key: child, value: links) in syncForeignKeys.entries) {
