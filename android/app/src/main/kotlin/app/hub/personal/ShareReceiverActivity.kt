@@ -9,7 +9,7 @@ import android.provider.OpenableColumns
 import java.io.File
 import kotlin.concurrent.thread
 
-/// Receives text, a link or a file shared from another app and hands it to the Ember that is already running (or starts
+/// Receives text, a link or files shared from another app and hands it to the Ember that is already running (or starts
 /// it). It has no screen of its own and closes at once. Sharing straight into MainActivity could open a second
 /// copy of Ember inside the other app, and two copies must never use the same database.
 class ShareReceiverActivity : Activity() {
@@ -17,9 +17,9 @@ class ShareReceiverActivity : Activity() {
         const val ACTION_SHARE_IN = "app.hub.personal.SHARE_IN"
         const val EXTRA_SHARED_TEXT = "app.hub.personal.shared_text"
         const val EXTRA_SHARED_SUBJECT = "app.hub.personal.shared_subject"
-        const val EXTRA_SHARED_FILE = "app.hub.personal.shared_file"
-        const val EXTRA_SHARED_NAME = "app.hub.personal.shared_name"
+        const val EXTRA_SHARED_FILES = "app.hub.personal.shared_files"
         private const val MAX_BYTES = 200L * 1024 * 1024
+        private const val MAX_FILES = 50
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,36 +27,35 @@ class ShareReceiverActivity : Activity() {
         val src = intent
         val text = src?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val subject = src?.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.trim().orEmpty()
-        if (src?.action != Intent.ACTION_SEND) {
+        if (src?.action != Intent.ACTION_SEND && src?.action != Intent.ACTION_SEND_MULTIPLE) {
             finish()
             return
         }
-        val stream = streamOf(src)
-        if (stream == null) {
-            handOver(text, subject, null)
+        val streams = streamsOf(src)
+        if (streams.isEmpty()) {
+            handOver(text, subject, emptyList())
             return
         }
         // Copied now, beside the screen's own thread: the permission to read it ends when this activity does.
         thread {
-            val file = try {
-                copy(stream)
-            } catch (_: Throwable) {
-                null
+            val files = streams.take(MAX_FILES).mapIndexedNotNull { i, uri ->
+                try {
+                    copy(uri, i)
+                } catch (_: Throwable) {
+                    null
+                }
             }
-            runOnUiThread { handOver(text, subject, file) }
+            runOnUiThread { handOver(text, subject, files) }
         }
     }
 
-    private fun handOver(text: String, subject: String, file: File?) {
-        if (text.isNotEmpty() || file != null) {
+    private fun handOver(text: String, subject: String, files: List<File>) {
+        if (text.isNotEmpty() || files.isNotEmpty()) {
             val open = Intent(this, MainActivity::class.java).apply {
                 action = ACTION_SHARE_IN
                 putExtra(EXTRA_SHARED_TEXT, text.take(20000))
                 putExtra(EXTRA_SHARED_SUBJECT, subject.take(500))
-                if (file != null) {
-                    putExtra(EXTRA_SHARED_FILE, file.path)
-                    putExtra(EXTRA_SHARED_NAME, file.name)
-                }
+                putExtra(EXTRA_SHARED_FILES, files.map { it.path }.toTypedArray())
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             startActivity(open)
@@ -64,19 +63,23 @@ class ShareReceiverActivity : Activity() {
         finish()
     }
 
-    /// The shared file. Only real content of another app: an address inside Ember itself could trick it into handing
+    /// The shared files. Only real content of another app: an address inside Ember itself could trick it into handing
     /// out its own private files.
-    private fun streamOf(src: Intent): Uri? {
-        val uri = if (Build.VERSION.SDK_INT >= 33) {
-            src.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+    private fun streamsOf(src: Intent): List<Uri> {
+        val several = src.action == Intent.ACTION_SEND_MULTIPLE
+        val uris: List<Uri?> = if (Build.VERSION.SDK_INT >= 33) {
+            if (several) src.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else listOf(src.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
         } else {
-            @Suppress("DEPRECATION") src.getParcelableExtra(Intent.EXTRA_STREAM)
+            @Suppress("DEPRECATION")
+            if (several) src.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            else listOf(src.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
         }
-        return uri?.takeIf { it.scheme == "content" && it.authority?.substringAfter('@')?.startsWith(packageName) != true }
+        return uris.filterNotNull().filter { it.scheme == "content" && it.authority?.substringAfter('@')?.startsWith(packageName) != true }
     }
 
     /// Copies [uri] into a folder of its own in the cache, under its own name. Null when it is too big.
-    private fun copy(uri: Uri): File? {
+    private fun copy(uri: Uri, index: Int): File? {
         val shown = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         }
@@ -87,7 +90,7 @@ class ShareReceiverActivity : Activity() {
             listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 24 * 3600 * 1000L }
                 ?.forEach { it.deleteRecursively() }
         }
-        val dir = File(shared, System.currentTimeMillis().toString()).apply { mkdirs() }
+        val dir = File(shared, "${System.currentTimeMillis()}-$index").apply { mkdirs() }
         val file = File(dir, name)
         var total = 0L
         contentResolver.openInputStream(uri)?.use { input ->

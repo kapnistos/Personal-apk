@@ -356,7 +356,7 @@ read in lib/apps/airpods/aap.dart.
 - In any app's share menu, pick **Ember**: the shared text or link opens in a small sheet to keep as a **Note** or a
   **Task**, in **A space**, or to **Ask Ember** about. A browser share uses the page title; the full text and address go
   underneath. The app lock still comes first.
-- A shared **file** (PDF, photo, document, up to 200 MB) goes into a space. Ember keeps its own copy, and the
+- Shared **files** (PDF, photo, document, up to 200 MB each) go into a space, also several at once. Ember keeps its own copy, and the
   next sync brings it to your computer and other devices. Export everything includes it.
 
 ## Search

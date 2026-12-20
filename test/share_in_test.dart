@@ -123,14 +123,18 @@ void main() {
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
       ShareIn.channel,
-      (call) async => {'text': '', 'subject': '', 'file': '/cache/shared/1/Lecture 3.pdf', 'name': 'Lecture 3.pdf'},
+      (call) async => {
+        'text': '',
+        'subject': '',
+        'files': ['/cache/shared/1/Lecture 3.pdf'],
+      },
     );
     addTearDown(() => messenger.setMockMethodCallHandler(ShareIn.channel, null));
     final got = <SharedText>[];
     ShareIn.start(got.add);
     await Future<void>.delayed(Duration.zero);
     expect(
-      (got.single.isFile, got.single.title, got.single.file),
+      (got.single.isFile, got.single.title, got.single.files.single),
       (true, 'Lecture 3.pdf', '/cache/shared/1/Lecture 3.pdf'),
     );
   });

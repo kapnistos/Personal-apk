@@ -12,8 +12,8 @@ Builds are numbered by the CI run. Notable changes, newest first.
   With the app lock on, the widget shows no tasks, so there is nothing to tick.
 
 ### Files and sharing
-- **Share to Ember can now keep a link, a text or a file in a space** (Android): a PDF, a photo, a document. Pick A
-  space, then which one.
+- **Share to Ember can now keep a link, a text or a file in a space** (Android): a PDF, a photo, a document, or several at
+  once. Pick A space, then which one.
 - Fixed on Android: **files in a space and saved papers open again** in your PDF or photo app. Tapping one did nothing.
 - Fixed on Android: a file you added to a space sat in temporary storage, which the phone may clear. Ember now keeps its
   own copy, and moves the ones that are still there to safety.

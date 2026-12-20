@@ -18,19 +18,20 @@ import '../core/sheet.dart';
 import '../core/snack.dart';
 import '../core/theme.dart';
 
-/// Text, a link or a file shared into Ember from another app ("Share" → Ember).
+/// Text, a link or files shared into Ember from another app ("Share" → Ember).
 @immutable
 class SharedText {
-  const SharedText(this.text, {this.subject = '', this.file = '', this.fileName = ''});
+  const SharedText(this.text, {this.subject = '', this.files = const []});
   final String text;
 
   /// The page or message title some apps send along (a browser sends the page title).
   final String subject;
 
-  /// A temporary copy of the shared file, or empty, and what it was called.
-  final String file;
-  final String fileName;
-  bool get isFile => file.isNotEmpty;
+  /// Temporary copies of the shared files, each under its own name.
+  final List<String> files;
+  bool get isFile => files.isNotEmpty;
+
+  static String nameOf(String path) => path.split(RegExp(r'[/\\]')).last;
 
   static final _url = RegExp(r'https?://\S+');
 
@@ -44,7 +45,7 @@ class SharedText {
   String get title {
     final s = subject.trim();
     if (s.isNotEmpty) return _short(s);
-    if (isFile) return _short(fileName.isEmpty ? 'Shared file' : fileName);
+    if (isFile) return files.length == 1 ? _short(nameOf(files.single)) : '${files.length} files';
     final words = text.replaceAll(_url, ' ').trim();
     final first = (words.isEmpty ? text : words)
         .split('\n')
@@ -71,19 +72,27 @@ Future<int> saveSharedAsNote(AppDatabase db, SharedText s) => db.saveNote(title:
 /// Adds [s] as an open task, with the full text under it, and returns its id.
 Future<int> saveSharedAsTask(AppDatabase db, SharedText s) => db.addTodo(s.title, details: s.details);
 
-/// Keeps [s] in a space, as a file, a link when it has an address or else a note, and returns its id.
+/// Keeps [s] in a space, as files, a link when it has an address or else a note, and returns the
+/// id (of the first file).
 Future<int> saveSharedInSpace(AppDatabase db, SharedText s, int spaceId) async {
   if (s.isFile) {
-    final path = await KeptFiles.keep(s.file, s.fileName);
-    return db.saveSpaceItem(
-      SpaceItemsCompanion.insert(
-        spaceId: spaceId,
-        kind: 'file',
-        title: Value(s.title),
-        body: Value(s.text.trim()),
-        url: Value(path),
-      ),
-    );
+    // All copied before the first is saved, so a full phone never leaves half of them.
+    final kept = [for (final f in s.files) (SharedText.nameOf(f), await KeptFiles.keep(f, SharedText.nameOf(f)))];
+    return db.transaction(() async {
+      final ids = [
+        for (final (name, url) in kept)
+          await db.saveSpaceItem(
+            SpaceItemsCompanion.insert(
+              spaceId: spaceId,
+              kind: 'file',
+              title: Value(kept.length == 1 ? s.title : name),
+              body: Value(s.text.trim()),
+              url: Value(url),
+            ),
+          ),
+      ];
+      return ids.first;
+    });
   }
   final link = s.link;
   final details = s.onlyLink ? '' : s.details;
@@ -147,9 +156,9 @@ class ShareIn {
     try {
       final m = await channel.invokeMapMethod<String, dynamic>('takeShared');
       final text = '${m?['text'] ?? ''}'.trim();
-      final file = '${m?['file'] ?? ''}';
-      if (text.isEmpty && file.isEmpty) return;
-      show(SharedText(text, subject: '${m?['subject'] ?? ''}', file: file, fileName: '${m?['name'] ?? ''}'));
+      final files = [for (final f in m?['files'] as List? ?? const []) '$f'];
+      if (text.isEmpty && files.isEmpty) return;
+      show(SharedText(text, subject: '${m?['subject'] ?? ''}', files: files));
     } catch (_) {
       // An older build without the share channel: nothing to offer.
     }

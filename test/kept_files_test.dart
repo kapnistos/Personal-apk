@@ -123,16 +123,35 @@ void main() {
   test('a shared file is saved in a space, with the words that came along', () async {
     final space = (await db.allSpaces().get()).first.id;
     final f = temporary('Poster.png');
-    await saveSharedInSpace(db, SharedText('For the hallway', file: f.path, fileName: 'Poster.png'), space);
+    await saveSharedInSpace(db, SharedText('For the hallway', files: [f.path]), space);
     f.deleteSync();
     final i = await db.select(db.spaceItems).getSingle();
     expect((i.kind, i.title, i.body), ('file', 'Poster.png', 'For the hallway'));
     expect((await KeptFiles.fileOf(i.url)).readAsStringSync(), 'content');
   });
 
+  test('several files become one item each, and nothing is saved when one can not be copied', () async {
+    final space = (await db.allSpaces().get()).first.id;
+    final files = [
+      for (final n in ['Front.jpg', 'Back.jpg', 'Side.jpg']) temporary(n, n).path,
+    ];
+    final shared = SharedText('', files: files);
+    expect(shared.title, '3 files');
+    await saveSharedInSpace(db, shared, space);
+    final items = await db.select(db.spaceItems).get();
+    expect(items.map((i) => i.title), ['Front.jpg', 'Back.jpg', 'Side.jpg']);
+    for (final i in items) {
+      expect((await KeptFiles.fileOf(i.url)).readAsStringSync(), i.title);
+    }
+
+    File(files.last).deleteSync();
+    await expectLater(saveSharedInSpace(db, shared, space), throwsA(isA<FileSystemException>()));
+    expect(await db.select(db.spaceItems).get(), hasLength(3));
+  });
+
   test('a file shared on the phone reaches the laptop with the row, and is in a full export', () async {
     final space = (await db.allSpaces().get()).first.id;
-    await saveSharedInSpace(db, SharedText('', file: temporary('Plan.pdf').path, fileName: 'Plan.pdf'), space);
+    await saveSharedInSpace(db, SharedText('', files: [temporary('Plan.pdf').path]), space);
     final url = (await db.select(db.spaceItems).getSingle()).url;
 
     final laptop = Directory(at('laptop'))..createSync();
