@@ -245,6 +245,71 @@ void main() {
       });
     }
 
+    test('added on the phone to a space the laptop deleted meanwhile: it can come back with the space', () async {
+      await phone.saveSpace(SpacesCompanion.insert(name: 'Thesis', color: 1));
+      await tick();
+      await roundTrip(a, s);
+      await tick();
+      // Offline from each other: one deletes the space, the other adds to it.
+      await server.deleteSpace((await server.watchSpaces().first).singleWhere((x) => x.name == 'Thesis').id);
+      final onPhone = (await phone.watchSpaces().first).singleWhere((x) => x.name == 'Thesis');
+      await phone.saveSpaceItem(
+        SpaceItemsCompanion.insert(spaceId: onPhone.id, kind: 'note', title: const Value('New idea')),
+      );
+      await phone.addTodo('Read chapter 3', spaceId: onPhone.id);
+      await tick();
+      await roundTrip(a, s);
+      expect((await phone.watchSpaces().first).map((x) => x.name), isNot(contains('Thesis')));
+
+      // Nothing is left pointing at a space that is gone.
+      Future<int> lost(AppDatabase db, String table) async =>
+          (await db
+                  .customSelect(
+                    'SELECT count(*) AS n FROM $table WHERE space_id IS NOT NULL '
+                    'AND space_id NOT IN (SELECT id FROM spaces)',
+                  )
+                  .getSingle())
+              .read<int>('n');
+      expect((await lost(phone, 'space_items'), await lost(phone, 'todos')), (0, 0));
+      expect((await phone.watchTodos().first).single.title, 'Read chapter 3');
+      expect((await server.watchTodos().first).single.title, 'Read chapter 3');
+
+      await tick();
+      expect(await _labels(phone), ['Thesis']);
+      await phone.bringBack((await phone.recentlyDeleted()).single);
+      for (var i = 0; i < 2; i++) {
+        await tick();
+        await roundTrip(a, s);
+      }
+      for (final db in [phone, server]) {
+        final back = (await db.watchSpaces().first).singleWhere((x) => x.name == 'Thesis');
+        expect((await db.watchSpaceItems(back.id).first).map((i) => i.title), ['New idea']);
+      }
+    });
+
+    test('an event added to a calendar that was deleted elsewhere goes with the calendar', () async {
+      await phone.saveCalendar(CalendarsCompanion.insert(name: 'Trips', color: 1));
+      await tick();
+      await roundTrip(a, s);
+      await tick();
+      await server.deleteCalendar((await server.watchCalendars().first).singleWhere((c) => c.name == 'Trips').id);
+      final cal = (await phone.watchCalendars().first).singleWhere((c) => c.name == 'Trips').id;
+      await phone.saveEvent(
+        EventsCompanion.insert(
+          calendarId: cal,
+          title: 'Train',
+          start: DateTime(2026, 12, 24),
+          end: DateTime(2026, 12, 25),
+        ),
+      );
+      await tick();
+      await roundTrip(a, s);
+      expect(await phone.eventsOf(cal), isEmpty);
+      await phone.bringBack((await phone.recentlyDeleted()).singleWhere((d) => d.label == 'Trips'));
+      final back = (await phone.watchCalendars().first).singleWhere((c) => c.name == 'Trips').id;
+      expect((await phone.eventsOf(back)).single.title, 'Train');
+    });
+
     test('counts what another device would really delete here', () async {
       for (var i = 0; i < 12; i++) {
         await phone.addTodo('Task $i');

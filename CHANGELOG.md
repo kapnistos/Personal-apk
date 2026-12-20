@@ -23,6 +23,11 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Fixed: a question that was too long for Claude Code on your computer showed up on the phone as a lost connection. It
   now says it is too long.
 
+### Nothing left behind by sync
+- Fixed: something added to a space, calendar, habit or goal on one device, while another device deleted it, stayed in
+  the database where no screen showed it. It now goes to Recently deleted together with the space, and comes back with
+  it. A task keeps existing and only loses its link to the space.
+
 ### Recently deleted
 - **What you delete can come back for 30 days** (Settings → Recently deleted): tasks, notes, events, calendars,
   shopping, spaces, habits, wallet entries, goals and more. A space or habit comes back with everything that was in it,

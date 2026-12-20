@@ -165,6 +165,7 @@ class SyncEngine {
               .getSingleOrNull();
           if (local != null && local.read<int>('modified') > at) continue;
           if (local != null) {
+            touched.addAll(await _leaveNothingBehind(t, gid));
             await db.customUpdate('DELETE FROM $t WHERE gid = ?', variables: [Variable.withString(gid)]);
             changed++;
             touched.add(t);
@@ -181,6 +182,28 @@ class SyncEngine {
     });
     if (touched.isNotEmpty) {
       db.notifyUpdates({for (final t in touched) TableUpdate(t)});
+    }
+    return changed;
+  }
+
+  /// Before [t]'s row [gid] goes because another device deleted it: what was added to it here meanwhile would stay
+  /// behind where no screen shows it. What can't be without it goes along, to Recently deleted, and comes back with
+  /// it; the rest only loses the link. Returns the tables that changed.
+  Future<Set<String>> _leaveNothingBehind(String t, String gid) async {
+    final changed = <String>{};
+    final id = await _idOf(t, gid);
+    if (id == null) return changed;
+    for (final MapEntry(key: child, value: links) in syncForeignKeys.entries) {
+      for (final MapEntry(key: column, value: parent) in links.entries) {
+        if (parent != t) continue;
+        final n = await db.customUpdate(
+          syncRequiredKeys[child] == column
+              ? 'DELETE FROM $child WHERE $column = ?'
+              : 'UPDATE $child SET $column = NULL WHERE $column = ?',
+          variables: [Variable.withInt(id)],
+        );
+        if (n > 0) changed.add(child);
+      }
     }
     return changed;
   }
