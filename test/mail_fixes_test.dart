@@ -1,7 +1,6 @@
 // Sending, reading and drafts in Mail, against a stand-in for the mail server. Nothing here ever leaves the test.
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter/gestures.dart';
@@ -476,8 +475,8 @@ void main() {
       client.fullMessage = withFiles();
       final db = await inbox(t);
       final space = (await t.runAsync(
-        () => db.into(db.spaces).insert(SpacesCompanion.insert(name: 'University', color: 0xFF336699)),
-      ))!;
+        () => db.customSelect("SELECT id FROM spaces WHERE name = 'University'").getSingle(),
+      ))!.read<int>('id');
       await t.tap(find.text('Lecture notes'));
       await flows.settle(t);
       expect(find.text('2 attachments'), findsOneWidget);
@@ -487,6 +486,8 @@ void main() {
       expect(find.byTooltip('Save to a space'), findsOneWidget, reason: 'not for the program');
 
       await t.tap(find.byTooltip('Save to a space'));
+      await flows.settle(t);
+      await t.tap(find.text('University'));
       for (var i = 0; i < 60 && find.text('Saved in University').evaluate().isEmpty; i++) {
         await flows.settle(t, 1);
       }

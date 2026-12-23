@@ -1,12 +1,10 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../../core/db/database.dart';
 import '../../core/kept_files.dart';
 import '../../core/settings.dart';
 import '../../core/snack.dart';

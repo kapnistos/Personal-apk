@@ -177,7 +177,7 @@ bool linkLies(MailSpan s) {
   return goes != says && !goes.endsWith('.$says');
 }
 
-/// Reads "Sam <sam@example.org>, kim@example.org" as typed. Commas and semicolons separate people, and so do
+/// Reads `Sam <sam@example.org>, kim@example.org` as typed. Commas and semicolons separate people, and so do
 /// spaces when only addresses were typed. The second value is the first part that is no address, or null.
 (List<MailAddress>, String?) parseRecipients(String typed) {
   final out = <MailAddress>[];
