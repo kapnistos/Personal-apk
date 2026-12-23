@@ -180,8 +180,7 @@ Future<void> setBarTabs(AppSettings s, List<int> tabs) =>
 
 /// The tab Hub opens on, if it is still on the bar; Home otherwise.
 int startTab(AppSettings s) {
-  // Android may have closed Ember a moment ago: then it opens where it was.
-  final raw = lastTab(s) ?? s.raw(startTabKey);
+  final raw = s.raw(startTabKey);
   final id = raw == 'notes' ? 'todo' : raw;
   final tabs = shownTabs(s);
   for (final t in tabs) {
@@ -272,7 +271,9 @@ class _ShellState extends State<Shell> {
     // later never changes the menu.
     if (s.raw(sideMenuKey) == null) s.setRaw(sideMenuKey, sideMenuIds(s).join(','), quiet: true);
     _order = [ShellTab.home, ...shownTabs(s)];
-    _tab = startTab(s);
+    // The phone may have closed Ember a moment ago: then it opens where it was.
+    final last = lastTab(s);
+    _tab = _order.where((t) => tabSpec(t).id == last).firstOrNull ?? startTab(s);
     _visited.add(_tab);
   }
 

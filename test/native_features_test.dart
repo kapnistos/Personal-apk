@@ -1,12 +1,11 @@
 // Ember as an app of its own: the Windows window, notifications that open the item itself, hiding in the list of
 // recent apps, and coming back to the tab that was open.
-import 'package:flutter/foundation.dart';
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/calendar/calendar_page.dart';
 import 'package:hub/apps/lists/lists_page.dart';
-import 'package:hub/core/db/database.dart';
 import 'package:hub/core/desk_window.dart';
 import 'package:hub/core/format.dart';
 import 'package:hub/core/hide_in_recents.dart';
@@ -74,12 +73,13 @@ void main() {
         DeskWindow.instance.follow(settings);
         await settle(tester);
         expect(calls.last, ('closeToTray', false));
-        await tester.runAsync(() => settings.setRaw('sync.mode', 'server'));
-        expect(DeskWindow.closesToTray(settings), settings.syncMode == 'server');
+        settings.syncMode = 'server';
+        await tester.runAsync(() => settings.setRaw('made.up', '1'));
+        await settle(tester);
+        expect(calls.last, ('closeToTray', true));
         await tester.tap(find.text('Keep running when closed'));
         await settle(tester);
-        final on = DeskWindow.closesToTray(settings);
-        expect(calls.last, ('closeToTray', on));
+        expect(calls.last, ('closeToTray', false));
 
         // Started with a window until now; out of sight is one switch.
         await tester.tap(find.text('Start out of sight'));
@@ -98,22 +98,19 @@ void main() {
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
       await settle(tester);
       late int todo, event;
+      // Written past the streams: a write that redraws the pages can hold up the next one here.
+      final start = addDays(DateTime.now(), 40);
       await tester.runAsync(() async {
-        final now = DateTime.now();
-        final cal = (await db.watchCalendars().first).first;
-        todo = await db
-            .into(db.todos)
-            .insert(TodosCompanion.insert(title: 'Water the plants'));
-        event = await db
-            .into(db.events)
-            .insert(
-              EventsCompanion.insert(
-                calendarId: cal.id,
-                title: 'Dentist',
-                start: addDays(now, 40),
-                end: addDays(now, 40).add(const Duration(hours: 1)),
-              ),
-            );
+        todo = await db.customInsert("INSERT INTO todos (title) VALUES ('Water the plants')");
+        final cal = (await db.customSelect('SELECT id FROM calendars LIMIT 1').getSingle()).read<int>('id');
+        event = await db.customInsert(
+          "INSERT INTO events (calendar_id, title, start, end) VALUES (?, 'Dentist', ?, ?)",
+          variables: [
+            Variable.withInt(cal),
+            Variable.withDateTime(start),
+            Variable.withDateTime(start.add(const Duration(hours: 1))),
+          ],
+        );
       });
       Future<void> open(String payload) async {
         await tester.runAsync(() => openPayload(navigatorKey.currentState!, db, payload));
@@ -180,15 +177,22 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('Ember comes back on the tab that was open, for half an hour', (tester) async {
+    size(tester, const Size(412, 915));
+    final now = DateTime.now();
+    late AppSettings s;
     await pumpWithDb(
       tester,
-      (db, s) => Hub(db: db, settings: s, child: const SizedBox()),
+      (db, settings) {
+        s = settings;
+        return Hub(db: db, settings: settings, child: const SizedBox());
+      },
       (db) async {
-        final s = tester.widget<Hub>(find.byType(Hub)).settings;
-        final now = DateTime.now();
-        expect(startTab(s), ShellTab.home);
         await tester.runAsync(() => saveLastTab(s, tabSpec(ShellTab.wallet).id, now: now));
-        expect(startTab(s), ShellTab.wallet);
+        await tester.pumpWidget(HubApp(db: db, settings: s));
+        await settle(tester);
+        expect(Shell.openTab, ShellTab.wallet);
+        // The chosen start tab itself stays what it was.
+        expect(startTab(s), ShellTab.home);
         expect(lastTab(s, now: now.add(const Duration(minutes: 29))), isNotNull);
         expect(lastTab(s, now: now.add(const Duration(minutes: 31))), isNull);
       },

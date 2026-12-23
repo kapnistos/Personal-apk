@@ -33,7 +33,15 @@ void main() {
       db = AppDatabase(NativeDatabase.memory());
       await db
           .into(db.subscriptions)
-          .insert(SubscriptionsCompanion.insert(name: 'Gym', amountCents: 2500, kind: EntryKind.expense, category: 'Sport', nextDate: DateTime.now()));
+          .insert(
+            SubscriptionsCompanion.insert(
+              name: 'Gym',
+              amountCents: 2500,
+              kind: EntryKind.expense,
+              category: 'Sport',
+              nextDate: DateTime.now(),
+            ),
+          );
     });
     tearDown(() => db.close());
     Future<List<int>> booked() async => [for (final e in await db.select(db.entries).get()) e.amountCents];

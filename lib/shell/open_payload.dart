@@ -36,8 +36,7 @@ Future<void> openPayload(NavigatorState nav, AppDatabase db, String payload) asy
           event = await db.eventById(id);
           if (event != null) {
             final cal = event.calendarId;
-            color =
-                (await (db.select(db.calendars)..where((c) => c.id.equals(cal))).getSingleOrNull())?.color ?? color;
+            color = (await (db.select(db.calendars)..where((c) => c.id.equals(cal))).getSingleOrNull())?.color ?? color;
           }
         case 'application':
           application = await (db.select(db.applications)..where((a) => a.id.equals(id))).getSingleOrNull();
