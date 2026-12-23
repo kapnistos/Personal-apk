@@ -17,6 +17,7 @@ import 'apps/lists/lists_page.dart';
 import 'apps/wallet/wallet_page.dart';
 import 'core/automations.dart';
 import 'core/backup.dart';
+import 'core/daily.dart';
 import 'core/drive_backup.dart';
 import 'core/db/database.dart';
 import 'core/db/demo_seed.dart';
@@ -40,6 +41,7 @@ import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
+import 'shell/app_keys.dart';
 import 'shell/quick_capture.dart';
 import 'shell/share_in.dart';
 import 'shell/shell.dart';
@@ -82,8 +84,8 @@ Future<void> main() async {
   );
 }
 
-/// Housekeeping that nobody is waiting for: the daily backup, feeds, phone calendars and made apps.
-Future<void> _startHeavy(AppDatabase db, AppSettings settings) async {
+/// Once a day: a backup, and clearing out what was deleted long ago.
+Future<void> _daily(AppDatabase db, AppSettings settings) async {
   // A copy of everything, once a day, kept for two weeks (Settings → Backup and export),
   // verified with a dry-run restore and optionally uploaded to Google Drive.
   if (settings.raw('auto.backup') != 'off') {
@@ -98,6 +100,11 @@ Future<void> _startHeavy(AppDatabase db, AppSettings settings) async {
   }
   // What was deleted more than 30 days ago goes for good.
   unawaited(KeptFiles.forgetting(db, db.forgetOldDeleted).then((_) {}, onError: (_) {}));
+}
+
+/// Housekeeping that nobody is waiting for: the daily backup, feeds, phone calendars and made apps.
+Future<void> _startHeavy(AppDatabase db, AppSettings settings, Daily daily) async {
+  unawaited(daily.start());
   unawaited(KeptFiles.rescue(db).then((_) {}, onError: (_) {}));
   unawaited(FeedSync.instance.syncStale(db));
   Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
@@ -118,11 +125,27 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // Reading the time zone table takes tens of milliseconds; only reminders and calendar feeds need it.
   tzdata.initializeTimeZones();
   await settings.startSync();
+  final sync = SyncService.instance;
+  final daily = Daily(() => _daily(db, settings));
+  final booking = Daily(
+    () => bookDue(
+      db,
+      follows: settings.syncMode == 'client',
+      settled: () {
+        unawaited(sync.syncNow()); // Does nothing when one runs, as at the start.
+        return sync.settled();
+      },
+    ),
+  );
+  var housekeeping = false;
   // Days pass while the app sits in the background, so the reminder schedule is
   // checked again too; it skips the work when nothing changed.
   AppLifecycleListener(
     onResume: () {
-      SyncService.instance.syncNow();
+      sync.syncNow();
+      // Not before the housekeeping of the start itself, which waits for Home.
+      if (housekeeping) unawaited(daily.check());
+      unawaited(booking.check().catchError((_) {}));
       unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
       Reminders.instance.resync(db);
       unawaited(PhoneCalendars.instance?.sync());
@@ -134,7 +157,9 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       Reminders.instance.resync(db);
     },
   );
-  await db.bookDueSubscriptions();
+  // A device that follows the computer waits for its first sync, so nothing else waits with it.
+  final booked = booking.start();
+  settings.syncMode == 'client' ? unawaited(booked.catchError((_) {})) : await booked;
   // Banks and the broker, on the device that holds their keys.
   FinanceSync.start(db);
   // A bank consent coming back from the browser (ember://eb-callback?code=...).
@@ -166,7 +191,10 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   );
   // The heavy, non-urgent work waits a moment more, so Home can load its own data first (see startup.dart).
   unawaited(
-    afterGrace(() => _startHeavy(db, settings), onError: (e, s) => Diagnostics.instance.record(e, s, where: 'startup')),
+    afterGrace(() {
+      housekeeping = true;
+      return _startHeavy(db, settings, daily);
+    }, onError: (e, s) => Diagnostics.instance.record(e, s, where: 'startup')),
   );
   Reminders.instance.onOpen = (payload) {
     final nav = navigatorKey.currentState;
@@ -185,6 +213,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     };
     // Start from Home so taps on several notifications don't pile pages up.
     nav.popUntil((r) => r.isFirst);
+    if (payload == 'today') Shell.openHome();
     if (page != null) nav.push(MaterialPageRoute(builder: (_) => page));
   };
   // A tapped row on the home screen widget opens its page, the way a tapped notification does.
@@ -274,16 +303,20 @@ class _HubAppState extends State<HubApp> {
   @override
   void initState() {
     super.initState();
+    // Before the app's own, so Back on the lock screen never reaches the page under it.
+    WidgetsBinding.instance.addObserver(_lockBack);
     widget.settings.addListener(_settingsChanged);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(_lockBack);
     widget.settings.removeListener(_settingsChanged);
     super.dispose();
   }
 
   final _doneTyping = DoneTyping();
+  final _lockBack = LockBack();
 
   // Screens that read a setting redraw through Hub; the app itself only cares about the theme.
   void _settingsChanged() {
@@ -318,13 +351,18 @@ class _HubAppState extends State<HubApp> {
         locale: const Locale('en', 'GB'),
         // Settings → Appearance → Text size draws all text a step larger than the phone's own setting.
         // Settings → Privacy → App lock covers everything with the PIN screen while locked.
-        // Escape closes the page on top, as its back button does.
+        // Escape closes the page on top, as its back button does. Ctrl+K and Ctrl+1 to 9 work on every page.
         builder: (context, child) {
-          final gated = LockGate(child: EscapeToClose(child: child!));
-          if (_textSize == 1.0) return gated;
+          final gated = LockGate(
+            child: AppKeys(
+              navigator: navigatorKey,
+              child: EscapeToClose(child: child!),
+            ),
+          );
           final mq = MediaQuery.of(context);
+          // Always there, so another text size does not build the lock and the keys anew.
           return MediaQuery(
-            data: mq.copyWith(textScaler: BoostedTextScaler(mq.textScaler, _textSize)),
+            data: _textSize == 1.0 ? mq : mq.copyWith(textScaler: BoostedTextScaler(mq.textScaler, _textSize)),
             child: gated,
           );
         },

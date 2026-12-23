@@ -23,7 +23,6 @@ import 'apps_page.dart';
 import 'customize.dart';
 import 'menu_layout.dart';
 import 'nav_menu.dart';
-import 'search_page.dart';
 
 /// The bottom tabs, by a fixed id that does not change when the owner reorders them (Settings → Menu and bar).
 /// Home's shortcuts open them through [HomePage.onOpenTab]; a tab that is not on the bar opens as a page.
@@ -199,6 +198,17 @@ class Shell extends StatefulWidget {
   /// Opens the mobile navigation drawer when present.
   static void openMenu(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.openMenu();
 
+  static _ShellState? _open;
+
+  /// Opens a tab by its place on the bar, from the keyboard (see app_keys.dart).
+  static void selectByKey(int position) => _open?.select(position, byKey: true);
+
+  /// Opens the Ember tab.
+  static void openHome() => _open?._show(ShellTab.home);
+
+  /// The open tab, by its [ShellTab] id.
+  static int? get openTab => _open?._tab;
+
   @override
   State<Shell> createState() => _ShellState();
 }
@@ -243,6 +253,12 @@ class _ShellState extends State<Shell> {
   });
 
   @override
+  void initState() {
+    super.initState();
+    Shell._open = this;
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Listened to directly, not through Hub, so the shell only redraws when the tabs change.
@@ -260,6 +276,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    if (Shell._open == this) Shell._open = null;
     _barHold?.cancel();
     _settings?.removeListener(_settingsChanged);
     super.dispose();
@@ -305,32 +322,22 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    final body = CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
-            Navigator.of(context).push(InstantRoute(builder: (_) => const SearchPage())),
-        // Ctrl+1, Ctrl+2 and on jump to the tabs in their order on the bar.
-        for (var i = 0; i < _order.length; i++)
-          SingleActivator(LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + i), control: true): () =>
-              select(i, byKey: true),
-      },
-      child: Focus(
-        autofocus: true,
-        child: IndexedStack(
-          index: _order.indexOf(_tab),
-          children: [
-            for (final t in _order)
-              _visited.contains(t)
-                  ? RepaintBoundary(
-                      key: ValueKey('tab-$t'),
-                      child: TickerMode(
-                        enabled: t == _tab,
-                        child: HubWhenShown(shown: t == _tab, child: _page(t)),
-                      ),
-                    )
-                  : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
-          ],
-        ),
+    final body = Focus(
+      autofocus: true,
+      child: IndexedStack(
+        index: _order.indexOf(_tab),
+        children: [
+          for (final t in _order)
+            _visited.contains(t)
+                ? RepaintBoundary(
+                    key: ValueKey('tab-$t'),
+                    child: TickerMode(
+                      enabled: t == _tab,
+                      child: HubWhenShown(shown: t == _tab, child: _page(t)),
+                    ),
+                  )
+                : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
+        ],
       ),
     );
     final wide = MediaQuery.sizeOf(context).width >= 720;
@@ -339,7 +346,11 @@ class _ShellState extends State<Shell> {
     return PopScope(
       canPop: _tab == ShellTab.home,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && _tab != ShellTab.home) _show(ShellTab.home);
+        if (popped) return;
+        // The open side menu goes first. The route asks this before it closes the menu by itself.
+        final scaffold = _scaffoldKey.currentState;
+        if (scaffold != null && scaffold.isDrawerOpen) return scaffold.closeDrawer();
+        if (_tab != ShellTab.home) _show(ShellTab.home);
       },
       child: wide ? _rail(context, body) : _bar(context, body),
     );
