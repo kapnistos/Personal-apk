@@ -100,12 +100,13 @@ void main() {
             await settle(800);
             await tap(find.text('Appearance'));
             await settle(800);
+            await show(find.byTooltip('Plum'), AppearancePage);
             await tap(find.byTooltip('Plum'));
             await settle();
             final pink = accentById('plum').forBrightness(mode == ThemeMode.dark ? Brightness.dark : Brightness.light);
             expect(Palette.of(tester.element(find.byType(AppearancePage))).accent, pink);
-            await show(find.text('True black'), AppearancePage);
-            await tap(find.text('True black'));
+            await show(find.byTooltip('True black'), AppearancePage);
+            await tap(find.byTooltip('True black'));
             await settle();
             await tester.pageBack();
             await settle(800);

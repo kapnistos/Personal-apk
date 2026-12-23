@@ -71,7 +71,7 @@ class AstryxNavSection extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 child: Text(
                   actionLabel!,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.accent),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.accentText),
                 ),
               ),
             ),

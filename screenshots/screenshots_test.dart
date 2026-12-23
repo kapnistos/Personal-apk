@@ -721,4 +721,48 @@ void main() {
       }
     }
   }
+
+  // Every theme, light and dark: Home and the page where it is chosen.
+  for (final (n, t) in lookThemes.indexed) {
+    for (final dark in [false, true]) {
+      for (final page in ['home', 'appearance']) {
+        testWidgets('theme ${n + 1} ${dark ? 'dark' : 'light'} $page', (tester) async {
+          tester.view.physicalSize = const Size(1080, 2340);
+          tester.view.devicePixelRatio = 2.625;
+          addTearDown(tester.view.reset);
+          final db = AppDatabase(NativeDatabase.memory());
+          final settings = AppSettings(db);
+          await tester.runAsync(() async {
+            await settings.load();
+            await seed(db, settings);
+            await settings.setRaw(accentKey, t.accent);
+            await settings.setRaw(lightBackgroundKey, t.light);
+            await settings.setRaw(darkBackgroundKey, t.dark);
+            await settings.setThemeMode(dark ? ThemeMode.dark : ThemeMode.light);
+          });
+          final app = HubApp(db: db, settings: settings);
+          await tester.pumpWidget(app);
+          Future<void> settle() async {
+            for (var i = 0; i < 6; i++) {
+              await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+          }
+
+          await settle();
+          if (page == 'appearance') {
+            navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AppearancePage()));
+            await settle();
+          }
+          await expectLater(
+            find.byWidget(app),
+            matchesGoldenFile('out/theme-${n + 1}-${dark ? 'dark' : 'light'}-$page.png'),
+          );
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 15));
+          await tester.runAsync(db.close);
+        });
+      }
+    }
+  }
 }

@@ -259,11 +259,21 @@ class _SettingSelectorState<T> extends State<SettingSelector<T>> {
 
 /// A row of colour dots; the chosen one gets a ring.
 class ColorDots extends StatelessWidget {
-  const ColorDots({super.key, required this.colors, required this.selected, required this.onSelected, this.labels});
+  const ColorDots({
+    super.key,
+    required this.colors,
+    required this.selected,
+    required this.onSelected,
+    this.labels,
+    this.outlined = false,
+  });
   final List<Color> colors;
   final int selected;
   final ValueChanged<int> onSelected;
   final List<String>? labels;
+
+  /// A hairline around each colour, for backgrounds: they would vanish on the page otherwise.
+  final bool outlined;
 
   @override
   Widget build(BuildContext context) {
@@ -292,8 +302,19 @@ class ColorDots extends StatelessWidget {
                     border: Border.all(color: i == selected ? p.ink : Colors.transparent, width: 2),
                   ),
                   child: DecoratedBox(
-                    decoration: BoxDecoration(color: c, shape: BoxShape.circle),
-                    child: i == selected ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null,
+                    decoration: BoxDecoration(
+                      color: c,
+                      shape: BoxShape.circle,
+                      border: outlined ? Border.all(color: p.line) : null,
+                    ),
+                    child: i == selected
+                        ? Icon(
+                            Icons.check_rounded,
+                            size: 18,
+                            // A white tick, except on the pale colours where it could not be seen.
+                            color: contrast(Colors.white, c) >= 3 ? Colors.white : const Color(0xFF111315),
+                          )
+                        : null,
                   ),
                 ),
               ),
@@ -585,7 +606,9 @@ class AppCircle extends StatelessWidget {
                             child: Text(
                               badge > 99 ? '99+' : '$badge',
                               style: TextStyle(
-                                color: Theme.of(context).brightness == Brightness.dark ? p.background : Colors.white,
+                                color: Theme.of(context).brightness == Brightness.dark
+                                    ? p.background
+                                    : textOn(p.danger),
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
                                 height: 1,

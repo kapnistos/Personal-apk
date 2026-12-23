@@ -178,6 +178,11 @@ void main() {
       expect(find.byType(SettingsPage), findsOneWidget);
       await tester.tap(find.text('Appearance'));
       await settle(tester, 800);
+      await tester.scrollUntilVisible(
+        find.text('Largest'),
+        200,
+        scrollable: find.descendant(of: find.byType(AppearancePage), matching: find.byType(Scrollable)).first,
+      );
       await tester.tap(find.text('Largest'));
       await settle(tester);
       final scaler = MediaQuery.textScalerOf(tester.element(find.byType(AppearancePage)));
