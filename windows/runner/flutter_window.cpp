@@ -3,6 +3,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include <optional>
+#include <string>
 #include <utility>
 
 #include <shellapi.h>
@@ -47,6 +48,13 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     HandleCall(call, std::move(result));
+  });
+  tray_.SetActionHandler([this](const std::string& action) {
+    ComeForward();
+    if (channel_) {
+      channel_->InvokeMethod(
+          "trayAction", std::make_unique<flutter::EncodableValue>(action));
+    }
   });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -130,6 +138,7 @@ void FlutterWindow::HandleCall(
 }
 
 void FlutterWindow::OnDestroy() {
+  tray_.SetActionHandler(nullptr);
   tray_.Remove();
   channel_ = nullptr;
   if (flutter_controller_) {
@@ -166,7 +175,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (lparam == WM_LBUTTONUP || lparam == NIN_BALLOONUSERCLICK) {
         ComeForward();
       } else if (lparam == WM_RBUTTONUP) {
-        const int picked = desk::TrayIcon::Menu(hwnd);
+        const int picked = tray_.ShowMenu(hwnd);
         if (picked == static_cast<int>(desk::kShow)) {
           ComeForward();
         } else if (picked == static_cast<int>(desk::kQuit)) {

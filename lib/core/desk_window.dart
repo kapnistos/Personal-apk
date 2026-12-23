@@ -18,6 +18,23 @@ class DeskWindow {
   final bool here;
   static const _channel = MethodChannel('app.hub.personal/window');
 
+  void Function(String action)? _onAction;
+  bool _listening = false;
+
+  /// Called when a quick-capture item is picked from the Windows tray menu
+  /// (`'task'`, `'note'`, or `'expense'`).
+  void Function(String action)? get onAction => _onAction;
+  set onAction(void Function(String action)? handler) {
+    _onAction = handler;
+    if (!here || _listening) return;
+    _listening = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'trayAction' && call.arguments is String) {
+        _onAction?.call(call.arguments as String);
+      }
+    });
+  }
+
   /// Only for this computer, like every `shell.` setting.
   static const closeKey = 'shell.closeToTray';
 
