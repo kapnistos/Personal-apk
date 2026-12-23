@@ -44,6 +44,10 @@ class SyncService {
   StreamSubscription? _changes;
   Timer? _debounce;
   bool _running = false;
+  Future<void>? _round;
+
+  /// Done once the sync that runs now has finished or failed; at once when none runs.
+  Future<void> settled() => _running ? _round! : Future.value();
 
   static String newToken() {
     final r = Random.secure();
@@ -371,6 +375,8 @@ class SyncService {
     if (c == null || _running) return;
     final (engine, saved, token) = c;
     _running = true;
+    final round = Completer<void>();
+    _round = round.future;
     try {
       final url = await _address(saved, token);
       final state = await engine.state();
@@ -429,6 +435,7 @@ class SyncService {
       await log.failed(engine.db, e);
     } finally {
       _running = false;
+      round.complete();
     }
   }
 
