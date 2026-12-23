@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' hide Column;
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Table;
 import 'package:intl/intl.dart';
 
 import '../apps/calendar/calendar_model.dart';
@@ -22,6 +22,7 @@ import '../apps/ai/ai_chat_page.dart';
 import '../apps/registry.dart';
 import '../core/db/database.dart';
 import '../core/diagnostics.dart';
+import '../core/fold.dart';
 import '../core/mini_app.dart';
 import '../core/repeat.dart';
 import '../core/reminders.dart';
@@ -57,8 +58,8 @@ class GoTo {
   /// Whether every word of [q] starts a word of the title, subtitle or [words]: "wea" finds Weather and
   /// "dark mode" finds Appearance.
   bool matches(String q) {
-    final hay = '$title $subtitle $words'.toLowerCase().split(RegExp(r'[^a-z0-9]+'));
-    final wanted = q.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.isNotEmpty);
+    final hay = foldWords('$title $subtitle $words');
+    final wanted = foldWords(q);
     return wanted.isNotEmpty && wanted.every((w) => hay.any((h) => h.startsWith(w)));
   }
 }
@@ -233,6 +234,7 @@ class _SearchPageState extends State<SearchPage> {
     // Results follow the data: a task ticked off here, a note deleted after opening it, or an event moved show
     // as they are now rather than as they were when the search ran.
     _updates ??= context.db.tableUpdates().listen((_) {
+      _index.clear();
       if (_results != null) _changed(_controller.text);
     });
   }
@@ -244,6 +246,23 @@ class _SearchPageState extends State<SearchPage> {
     _controller.dispose();
     super.dispose();
   }
+
+  /// The words of every row by table, folded and in the order Search shows them. SQLite only knows upper and lower
+  /// case for a to z, so Greek and accents are compared here. Read once, until something changes.
+  final _index = <String, Future<List<(int, String)>>>{};
+
+  static Future<List<(int, String)>> _read(
+    AppDatabase db,
+    String table,
+    List<GeneratedColumn<String>> columns,
+    String order,
+  ) async => [
+    for (final r
+        in await db
+            .customSelect('SELECT id, ${columns.map((c) => '"${c.name}"').join(', ')} FROM $table ORDER BY $order')
+            .get())
+      (r.read<int>('id'), foldText([for (final c in columns) '${r.data[c.name] ?? ''}'].join('\n'))),
+  ];
 
   void _changed(String q) {
     _debounce?.cancel();
@@ -262,62 +281,68 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
     final db = context.db;
-    // Escape LIKE wildcards so "50%" or "a_b" match literally.
-    final like = '%${text.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_')}%';
-    Expression<bool> has(Expression<String> column) => column.like(like, escapeChar: r'\');
+    final want = foldText(text);
     // Narrowed to one kind, that kind shows many more.
     final f = _filter;
     int n(SearchFilter kind) => f == SearchFilter.all ? 8 : (f == kind ? 40 : 0);
+    // Reads the rows of [table] that hold the words, in the order [index] has them.
+    Future<List<D>> hits<T extends Table, D>(
+      SearchFilter kind,
+      TableInfo<T, D> table,
+      Expression<int> Function(T) id,
+      int Function(D) idOf,
+      List<GeneratedColumn<String>> columns,
+      String order,
+    ) async {
+      if (n(kind) == 0) return [];
+      final index = await (_index[table.actualTableName] ??= _read(db, table.actualTableName, columns, order));
+      final ids = [
+        for (final (id, words) in index)
+          if (words.contains(want)) id,
+      ].take(n(kind)).toList();
+      if (ids.isEmpty) return [];
+      final rows = {for (final r in await (db.select(table)..where((t) => id(t).isIn(ids))).get()) idOf(r): r};
+      return [for (final id in ids) ?rows[id]];
+    }
+
     // All at once: each is small, and together they answer faster than one after another.
-    final notes =
-        (db.select(db.notes)
-              ..where((n) => has(n.title) | has(n.body))
-              // Archived notes are found too, after the others.
-              ..orderBy([(n) => OrderingTerm.asc(n.archived), (n) => OrderingTerm.desc(n.updatedAt)])
-              ..limit(n(SearchFilter.notes)))
-            .get();
-    final todos =
-        (db.select(db.todos)
-              ..where((t) => has(t.title) | has(t.details))
-              ..orderBy([(t) => OrderingTerm.asc(t.done)])
-              ..limit(n(SearchFilter.tasks)))
-            .get();
-    final events =
-        (db.select(db.events)
-              ..where((e) => has(e.title) | has(e.location) | has(e.notes))
-              ..orderBy([(e) => OrderingTerm.desc(e.start)])
-              ..limit(n(SearchFilter.events)))
-            .get();
-    final entries =
-        (db.select(db.entries)
-              ..where((e) => has(e.note) | has(e.category) | has(e.account))
-              ..orderBy([(e) => OrderingTerm.desc(e.date)])
-              ..limit(n(SearchFilter.money)))
-            .get();
-    final recurring =
-        (db.select(db.subscriptions)
-              ..where((x) => has(x.name) | has(x.category) | has(x.account))
-              ..orderBy([(x) => OrderingTerm.desc(x.active), (x) => OrderingTerm.asc(x.nextDate)])
-              ..limit(n(SearchFilter.money)))
-            .get();
-    final saved =
-        (db.select(db.spaceItems)
-              ..where((i) => has(i.title) | has(i.body) | has(i.url))
-              ..orderBy([(i) => OrderingTerm.desc(i.updatedAt)])
-              ..limit(n(SearchFilter.spaces)))
-            .get();
-    final shopping =
-        (db.select(db.shoppingItems)
-              ..where((i) => has(i.name) | has(i.store) | has(i.category))
-              ..orderBy([(i) => OrderingTerm.asc(i.done)])
-              ..limit(n(SearchFilter.shopping)))
-            .get();
-    final habits =
-        (db.select(db.habits)
-              ..where((h) => has(h.name))
-              ..orderBy([(h) => OrderingTerm.asc(h.archived), (h) => OrderingTerm.asc(h.position)])
-              ..limit(n(SearchFilter.habits)))
-            .get();
+    // Archived notes are found too, after the others.
+    final notes = hits(SearchFilter.notes, db.notes, (t) => t.id, (r) => r.id, [
+      db.notes.title,
+      db.notes.body,
+    ], 'archived, updated_at DESC');
+    final todos = hits(SearchFilter.tasks, db.todos, (t) => t.id, (r) => r.id, [
+      db.todos.title,
+      db.todos.details,
+    ], 'done');
+    final events = hits(SearchFilter.events, db.events, (t) => t.id, (r) => r.id, [
+      db.events.title,
+      db.events.location,
+      db.events.notes,
+    ], 'start DESC');
+    final entries = hits(SearchFilter.money, db.entries, (t) => t.id, (r) => r.id, [
+      db.entries.note,
+      db.entries.category,
+      db.entries.account,
+    ], 'date DESC');
+    final recurring = hits(SearchFilter.money, db.subscriptions, (t) => t.id, (r) => r.id, [
+      db.subscriptions.name,
+      db.subscriptions.category,
+      db.subscriptions.account,
+    ], 'active DESC, next_date');
+    final saved = hits(SearchFilter.spaces, db.spaceItems, (t) => t.id, (r) => r.id, [
+      db.spaceItems.title,
+      db.spaceItems.body,
+      db.spaceItems.url,
+    ], 'updated_at DESC');
+    final shopping = hits(SearchFilter.shopping, db.shoppingItems, (t) => t.id, (r) => r.id, [
+      db.shoppingItems.name,
+      db.shoppingItems.store,
+      db.shoppingItems.category,
+    ], 'done');
+    final habits = hits(SearchFilter.habits, db.habits, (t) => t.id, (r) => r.id, [
+      db.habits.name,
+    ], 'archived, position');
     final calsF = db.watchCalendars().first;
     final spacesF = db.watchSpaces().first;
     final made = madeMiniApps(await db.watchMadeApps().first);
