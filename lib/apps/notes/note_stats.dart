@@ -38,7 +38,7 @@ String formatNoteStats(NoteStats stats) {
   final parts = <String>[
     if (stats.words > 0) '${stats.words} ${stats.words == 1 ? 'word' : 'words'}',
     if (stats.readMinutes > 0) '${stats.readMinutes} min read',
-    if (stats.checksTotal > 0) '${stats.checksDone}/${stats.checksTotal} done',
+    if (stats.checksTotal > 0) '${stats.checksDone} of ${stats.checksTotal} done',
   ];
   return parts.join(' · ');
 }

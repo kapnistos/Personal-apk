@@ -40,13 +40,13 @@ void main() {
       const body = '- [x] Milk\n- [ ] Whole grain bread\n* [X] Coffee\n- [ ] Eggs';
       final stats = computeNoteStats('Groceries', body);
       expect(stats, (words: 7, readMinutes: 1, checksDone: 2, checksTotal: 4));
-      expect(formatNoteStats(stats), '7 words · 1 min read · 2/4 done');
+      expect(formatNoteStats(stats), '7 words · 1 min read · 2 of 4 done');
     });
 
     test('formats checklist-only empty item without word count', () {
       final stats = computeNoteStats('', '- [ ] ');
       expect(stats, (words: 0, readMinutes: 0, checksDone: 0, checksTotal: 1));
-      expect(formatNoteStats(stats), '0/1 done');
+      expect(formatNoteStats(stats), '0 of 1 done');
     });
   });
 
@@ -65,7 +65,7 @@ void main() {
       await t.enterText(bodyField, '- [x] Buy milk\n- [ ] Call Alex');
       await t.pump();
 
-      expect(find.text('5 words · 1 min read · 1/2 done'), findsOneWidget);
+      expect(find.text('5 words · 1 min read · 1 of 2 done'), findsOneWidget);
 
       await t.pump(const Duration(seconds: 1));
       await settle(t);
