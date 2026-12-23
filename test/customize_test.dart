@@ -49,7 +49,7 @@ void main() {
       final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
       await tester.runAsync(() => setBarTabs(s, [ShellTab.todo, ShellTab.research, ShellTab.calendar]));
       await settle(tester);
-      expect(labels(tester), ['Ember', 'Lists', 'Research', 'Today']);
+      expect(labels(tester), ['Ember', 'Lists', 'Research', 'Calendar']);
 
       // Ctrl+2 is the second tab on the bar, now Lists.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -102,7 +102,7 @@ void main() {
       await settle(tester);
       await tester.binding.handlePopRoute();
       await settle(tester, 800);
-      expect(labels(tester), ['Ember', 'Today', 'Wallet', 'Apps & Spaces', 'Lists']);
+      expect(labels(tester), ['Ember', 'Calendar', 'Wallet', 'Apps & Spaces', 'Lists']);
       final s = tester.element(find.byType(Shell)).getInheritedWidgetOfExactType<Hub>()!.settings;
       expect(startTab(s), ShellTab.todo);
       expect(tester.takeException(), isNull);
@@ -186,7 +186,7 @@ void main() {
       await settle(tester, 800);
       await tester.tap(find.descendant(of: find.byType(SettingsPage), matching: find.text('Home')));
       await settle(tester, 800);
-      expect(find.text('Group apps'), findsOneWidget);
+      expect(find.text('Greeting'), findsOneWidget);
       await tester.pageBack();
       await settle(tester, 800);
       expect(tester.takeException(), isNull);
@@ -251,7 +251,7 @@ void main() {
       // Not awaited: the route's future only completes when the page closes.
       unawaited(openMenuEditor(tester.element(find.byType(Shell))));
       await settle(tester, 800);
-      await tester.tap(find.byTooltip('Remove Today'));
+      await tester.tap(find.byTooltip('Remove Calendar'));
       await settle(tester);
       await tester.ensureVisible(find.text('Convert'));
       await settle(tester);
@@ -274,13 +274,13 @@ void main() {
       expect(sideMenuIds(s), menuBefore);
       await tester.binding.handlePopRoute();
       await settle(tester, 800);
-      expect(labels(tester), ['Ember', 'Today', 'Wallet', 'Apps & Spaces', 'Weather']);
+      expect(labels(tester), ['Ember', 'Calendar', 'Wallet', 'Apps & Spaces', 'Weather']);
 
       // The drawer lists the menu's own choice; Weather on the bar switches tab, Clock opens as a page.
       Shell.openMenu(tester.element(find.byType(NavigationBar)));
       await settle(tester, 800);
       final drawer = find.byType(Drawer);
-      expect(find.descendant(of: drawer, matching: find.text('Today')), findsNothing);
+      expect(find.descendant(of: drawer, matching: find.text('Calendar')), findsNothing);
       expect(find.descendant(of: drawer, matching: find.text('Convert')), findsOneWidget);
       await tester.tap(find.descendant(of: drawer, matching: find.text('Clock')));
       await settle(tester, 800);

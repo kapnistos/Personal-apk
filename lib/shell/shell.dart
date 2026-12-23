@@ -70,7 +70,7 @@ final tabSpecs = <TabSpec>[
     'calendar',
     Icons.calendar_today_outlined,
     Icons.calendar_today_rounded,
-    'Today',
+    'Calendar',
     () => const CalendarPage(),
   ),
   TabSpec(
@@ -222,7 +222,7 @@ class _ShellScope extends InheritedWidget {
   bool updateShouldNotify(_ShellScope old) => false;
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   /// The open tab, by [ShellTab] id.
@@ -232,6 +232,13 @@ class _ShellState extends State<Shell> {
   Timer? _barHold;
   Offset? _barDown;
   bool _barHeld = false;
+
+  /// Fades a tab in when it is picked, so the change of page is seen and not a jump.
+  late final _fade = AnimationController(vsync: this, duration: Motion.press, value: 1);
+  late final _fadeIn = Tween(begin: 0.15, end: 1.0).animate(CurvedAnimation(parent: _fade, curve: Motion.out));
+
+  /// A list position per tab, so picking the open tab again can take that page back to its top.
+  final _scrolls = <int, ScrollController>{};
 
   /// The open tab was picked from the keyboard, so the bar shows it without moving.
   bool _byKey = false;
@@ -282,6 +289,10 @@ class _ShellState extends State<Shell> {
     if (Shell._open == this) Shell._open = null;
     _barHold?.cancel();
     _settings?.removeListener(_settingsChanged);
+    _fade.dispose();
+    for (final c in _scrolls.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -297,12 +308,27 @@ class _ShellState extends State<Shell> {
   /// Opens a tab by position on the bar (taps, Ctrl+1 to Ctrl+N).
   void select(int position, {bool byKey = false}) {
     if (position < 0 || position >= _order.length) return;
-    _show(_order[position], byKey: byKey);
+    final tab = _order[position];
+    if (tab == _tab) return _toTop(tab);
+    _show(tab, byKey: byKey);
+  }
+
+  /// The open tab was picked again: its page scrolls back to the top, as in other phone apps.
+  void _toTop(int tab) {
+    for (final p in [...?_scrolls[tab]?.positions]) {
+      if (!p.hasContentDimensions || p.pixels <= p.minScrollExtent) continue;
+      Motion.reduced(context)
+          ? p.jumpTo(p.minScrollExtent)
+          : p.animateTo(p.minScrollExtent, duration: Motion.page, curve: Motion.out);
+    }
   }
 
   void _show(int tab, {bool byKey = false}) {
     _byKey = byKey;
-    if (tab != _tab) Diagnostics.instance.opened('tab:${tabSpec(tab).id}');
+    if (tab != _tab) {
+      Diagnostics.instance.opened('tab:${tabSpec(tab).id}');
+      byKey || Motion.reduced(context) ? _fade.value = 1 : _fade.forward(from: 0);
+    }
     setState(() {
       _tab = tab;
       _visited.add(tab);
@@ -327,20 +353,26 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final body = Focus(
       autofocus: true,
-      child: IndexedStack(
-        index: _order.indexOf(_tab),
-        children: [
-          for (final t in _order)
-            _visited.contains(t)
-                ? RepaintBoundary(
-                    key: ValueKey('tab-$t'),
-                    child: TickerMode(
-                      enabled: t == _tab,
-                      child: HubWhenShown(shown: t == _tab, child: _page(t)),
-                    ),
-                  )
-                : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
-        ],
+      child: FadeTransition(
+        opacity: _fadeIn,
+        child: IndexedStack(
+          index: _order.indexOf(_tab),
+          children: [
+            for (final t in _order)
+              _visited.contains(t)
+                  ? RepaintBoundary(
+                      key: ValueKey('tab-$t'),
+                      child: PrimaryScrollController(
+                        controller: _scrolls.putIfAbsent(t, ScrollController.new),
+                        child: TickerMode(
+                          enabled: t == _tab,
+                          child: HubWhenShown(shown: t == _tab, child: _page(t)),
+                        ),
+                      ),
+                    )
+                  : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
+          ],
+        ),
       ),
     );
     final wide = MediaQuery.sizeOf(context).width >= 720;
@@ -432,6 +464,7 @@ class _ShellState extends State<Shell> {
                 _barHeld = false;
                 return;
               }
+              HapticFeedback.selectionClick();
               select(i);
             },
             backgroundColor: Colors.transparent,

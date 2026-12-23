@@ -257,6 +257,8 @@ class _NavMenuBody extends StatelessWidget {
             ],
           ),
         ),
+        // What scrolls away under the bottom row ends at a line, not in the middle of a word.
+        Divider(height: 1, color: p.line),
         _bottomRow(context, p, aiOn: context.settings.aiEnabled, newChat: () => toHomeThen(() => HomeChat.newChat)),
       ],
     );
@@ -314,8 +316,8 @@ class _NavMenuBody extends StatelessWidget {
               style: TextStyle(
                 fontFamily: display,
                 fontSize: 30,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.6,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.5,
                 color: p.ink,
               ),
             ),

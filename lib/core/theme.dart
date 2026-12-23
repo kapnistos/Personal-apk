@@ -1,18 +1,26 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
 
-/// Palette: warm paper (or warm charcoal) ground, flat cards drawn with a hairline, one quiet clay accent.
-/// Taken from the owner's study site, so Hub reads like something written rather than generated.
+/// Every colour the app draws with. [light] and [dark] are the default look, white and blue; the themes and
+/// backgrounds people pick under Appearance swap the grounds, the ink and the accent (see [lookPalette]).
 class Palette extends ThemeExtension<Palette> {
   final Color background;
   final Color surface;
   final Color raised;
+
+  /// One step darker than [raised]: icon tiles on a raised card, and what is chosen in a menu or bar.
+  final Color fill;
   final Color ink;
   final Color muted;
   final Color line;
   final Color accent;
   final Color onAccent;
+
+  /// The accent for words: the same hue, a little stronger where [accent] itself is too faint to read as text.
+  final Color accentText;
   final Color danger;
   final Color positive;
 
@@ -20,11 +28,13 @@ class Palette extends ThemeExtension<Palette> {
     required this.background,
     required this.surface,
     required this.raised,
+    required this.fill,
     required this.ink,
     required this.muted,
     required this.line,
     required this.accent,
     required this.onAccent,
+    required this.accentText,
     required this.danger,
     required this.positive,
   });
@@ -33,11 +43,13 @@ class Palette extends ThemeExtension<Palette> {
     background: Color(0xFFFFFFFF),
     surface: Color(0xFFFFFFFF),
     raised: Color(0xFFF4F5F7),
+    fill: Color(0xFFECEEF1),
     ink: Color(0xFF111315),
     muted: Color(0xFF666B75),
-    line: Color(0xFFEAECEF),
+    line: Color(0xFFE4E7EB),
     accent: Color(0xFF1A63FF),
     onAccent: Color(0xFFFFFFFF),
+    accentText: Color(0xFF1A63FF),
     danger: Color(0xFFDC2626),
     positive: Color(0xFF16A34A),
   );
@@ -46,11 +58,13 @@ class Palette extends ThemeExtension<Palette> {
     background: Color(0xFF0E1012),
     surface: Color(0xFF14171A),
     raised: Color(0xFF181B1F),
+    fill: Color(0xFF23272D),
     ink: Color(0xFFF3F4F6),
     muted: Color(0xFF9CA3AF),
-    line: Color(0xFF262A30),
+    line: Color(0xFF2B3037),
     accent: Color(0xFF2A6BF2),
     onAccent: Color(0xFFFFFFFF),
+    accentText: Color(0xFF2A6BF2),
     danger: Color(0xFFF87171),
     positive: Color(0xFF4ADE80),
   );
@@ -66,22 +80,26 @@ class Palette extends ThemeExtension<Palette> {
     Color? background,
     Color? surface,
     Color? raised,
+    Color? fill,
     Color? ink,
     Color? muted,
     Color? line,
     Color? accent,
     Color? onAccent,
+    Color? accentText,
     Color? danger,
     Color? positive,
   }) => Palette(
     background: background ?? this.background,
     surface: surface ?? this.surface,
     raised: raised ?? this.raised,
+    fill: fill ?? this.fill,
     ink: ink ?? this.ink,
     muted: muted ?? this.muted,
     line: line ?? this.line,
     accent: accent ?? this.accent,
     onAccent: onAccent ?? this.onAccent,
+    accentText: accentText ?? this.accentText,
     danger: danger ?? this.danger,
     positive: positive ?? this.positive,
   );
@@ -94,11 +112,13 @@ class Palette extends ThemeExtension<Palette> {
       background: l(background, other.background),
       surface: l(surface, other.surface),
       raised: l(raised, other.raised),
+      fill: l(fill, other.fill),
       ink: l(ink, other.ink),
       muted: l(muted, other.muted),
       line: l(line, other.line),
       accent: l(accent, other.accent),
       onAccent: l(onAccent, other.onAccent),
+      accentText: l(accentText, other.accentText),
       danger: l(danger, other.danger),
       positive: l(positive, other.positive),
     );
@@ -126,22 +146,145 @@ const accentChoices = [
   AccentChoice('ink', 'Ink', Color(0xFFF3F4F6), Color(0xFF111315)),
 ];
 
-/// Dark backgrounds: Muse slate or pure black (lights no pixels on OLED).
-const darkBackgrounds = {'warm': 'Slate', 'black': 'True black'};
+/// Backgrounds for light mode, by the id saved under [lightBackgroundKey].
+const lightBackgrounds = {'white': 'White', 'paper': 'Warm paper', 'stone': 'Stone', 'mist': 'Mist'};
+
+/// Backgrounds for dark mode, by the id saved under [darkBackgroundKey]. True black lights no pixels on OLED.
+const darkBackgrounds = {
+  'warm': 'Slate',
+  'black': 'True black',
+  'charcoal': 'Charcoal',
+  'moss': 'Forest',
+  'navy': 'Night blue',
+};
+
+const _paper = Palette(
+  background: Color(0xFFFAF9F5),
+  surface: Color(0xFFFFFFFF),
+  raised: Color(0xFFF3F1EA),
+  fill: Color(0xFFEAE7DD),
+  ink: Color(0xFF29261B),
+  muted: Color(0xFF6A655B),
+  line: Color(0xFFE3DFD3),
+  danger: Color(0xFFB3261E),
+  positive: Color(0xFF3F7048),
+  accent: Color(0xFF1A63FF),
+  onAccent: Color(0xFFFFFFFF),
+  accentText: Color(0xFF1A63FF),
+);
+
+const _stone = Palette(
+  background: Color(0xFFF5F6F2),
+  surface: Color(0xFFFFFFFF),
+  raised: Color(0xFFECEEE7),
+  fill: Color(0xFFE2E5DB),
+  ink: Color(0xFF1E231D),
+  muted: Color(0xFF5B6259),
+  line: Color(0xFFDBDFD4),
+  danger: Color(0xFFB3261E),
+  positive: Color(0xFF2F7145),
+  accent: Color(0xFF1A63FF),
+  onAccent: Color(0xFFFFFFFF),
+  accentText: Color(0xFF1A63FF),
+);
+
+const _mist = Palette(
+  background: Color(0xFFF3F6F9),
+  surface: Color(0xFFFFFFFF),
+  raised: Color(0xFFE9EEF3),
+  fill: Color(0xFFDEE5EC),
+  ink: Color(0xFF14202E),
+  muted: Color(0xFF55606D),
+  line: Color(0xFFD7DFE7),
+  danger: Color(0xFFB4232A),
+  positive: Color(0xFF1F7350),
+  accent: Color(0xFF1A63FF),
+  onAccent: Color(0xFFFFFFFF),
+  accentText: Color(0xFF1A63FF),
+);
+
+const _charcoal = Palette(
+  background: Color(0xFF262624),
+  surface: Color(0xFF30302D),
+  raised: Color(0xFF363632),
+  fill: Color(0xFF42413C),
+  ink: Color(0xFFF2EFE8),
+  muted: Color(0xFFB8B2A6),
+  line: Color(0xFF484740),
+  danger: Color(0xFFF2938A),
+  positive: Color(0xFF8FC79A),
+  accent: Color(0xFF2A6BF2),
+  onAccent: Color(0xFFFFFFFF),
+  accentText: Color(0xFF2A6BF2),
+);
+
+const _moss = Palette(
+  background: Color(0xFF161A17),
+  surface: Color(0xFF1D221E),
+  raised: Color(0xFF232924),
+  fill: Color(0xFF2F3630),
+  ink: Color(0xFFEEF1EB),
+  muted: Color(0xFFA5AEA3),
+  line: Color(0xFF343C35),
+  danger: Color(0xFFF08A82),
+  positive: Color(0xFF86C795),
+  accent: Color(0xFF2A6BF2),
+  onAccent: Color(0xFFFFFFFF),
+  accentText: Color(0xFF2A6BF2),
+);
+
+const _navy = Palette(
+  background: Color(0xFF101722),
+  surface: Color(0xFF172030),
+  raised: Color(0xFF1C2738),
+  fill: Color(0xFF29364A),
+  ink: Color(0xFFEAF0F7),
+  muted: Color(0xFF9DAABB),
+  line: Color(0xFF2C394D),
+  danger: Color(0xFFF58B8B),
+  positive: Color(0xFF74CC9C),
+  accent: Color(0xFF2A6BF2),
+  onAccent: Color(0xFFFFFFFF),
+  accentText: Color(0xFF2A6BF2),
+);
+
+/// A ready-made look: a light background, a dark background and an accent that belong together. Picking one
+/// writes those three settings, so any of them can still be changed on top.
+class LookTheme {
+  const LookTheme(this.label, {required this.light, required this.dark, required this.accent});
+  final String label;
+  final String light;
+  final String dark;
+  final String accent;
+}
+
+/// The first one is what the app looks like when nothing was chosen.
+const lookThemes = [
+  LookTheme('White and blue', light: 'white', dark: 'warm', accent: 'cobalt'),
+  LookTheme('Warm paper', light: 'paper', dark: 'charcoal', accent: 'clay'),
+  LookTheme('Forest', light: 'stone', dark: 'moss', accent: 'sage'),
+  LookTheme('Harbour', light: 'mist', dark: 'navy', accent: 'harbour'),
+  LookTheme('Black and white', light: 'white', dark: 'black', accent: 'ink'),
+];
 
 /// Text sizes on top of the phone's own font size setting.
 const textSizes = {'system': ('Standard', 1.0), 'large': ('Larger', 1.12), 'larger': ('Largest', 1.25)};
 
 /// Appearance keys kept in raw settings.
 const accentKey = 'look.tint';
+const lightBackgroundKey = 'look.light';
 const darkBackgroundKey = 'look.dark';
 
 /// The defaults for the keys above.
 const defaultAccent = 'cobalt';
+const defaultLightBackground = 'white';
 const defaultDarkBackground = 'warm';
 
 /// The one family in the app: Inter, for body text and titles alike.
 const display = 'Inter';
+
+/// The corner of every card: single cards and groups of rows alike.
+const cardRadius = 22.0;
 const textSizeKey = 'look.textSize';
 
 /// How much bigger than the phone's own setting text is drawn, for the saved [textSizeKey] value.
@@ -170,22 +313,58 @@ class BoostedTextScaler extends TextScaler {
 
 AccentChoice accentById(String? id) => accentChoices.firstWhere((a) => a.id == id, orElse: () => accentChoices.first);
 
-Palette _paletteFor(Brightness brightness, String accent, String background) {
-  final base = brightness == Brightness.dark ? Palette.dark : Palette.light;
-  final a = accentById(accent).forBrightness(brightness);
-  // On the ink accent, buttons are dark on light (or light on dark), not white on ink.
-  final on = accent == 'ink' ? base.background : base.onAccent;
-  if (brightness == Brightness.dark && background == 'black') {
-    return base.copyWith(
-      accent: a,
-      onAccent: on,
-      background: const Color(0xFF000000),
-      surface: const Color(0xFF14171A),
-      raised: const Color(0xFF181B1F),
-      line: const Color(0xFF262A30),
-    );
+/// How well [a] reads on [b], from 1 to 21. Text needs 4.5 or more.
+double contrast(Color a, Color b) {
+  final x = a.computeLuminance(), y = b.computeLuminance();
+  return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+}
+
+/// White where it can be read on [color], near-black where it can't.
+Color textOn(Color color) => contrast(Colors.white, color) >= 4.5 ? Colors.white : const Color(0xFF111315);
+
+/// [color] moved towards [ink] just far enough to be read as text on every one of [grounds].
+Color _readable(Color color, Color ink, List<Color> grounds) {
+  for (var t = 0.0; t < 1; t += 0.05) {
+    final c = Color.lerp(color, ink, t)!;
+    if (grounds.every((g) => contrast(c, g) >= 4.5)) return c;
   }
-  return base.copyWith(accent: a, onAccent: on);
+  return ink;
+}
+
+/// Blue on the first three backgrounds is the look everyone had before there were themes. It stays exactly as
+/// it was, including blue words that are a little faint on dark.
+bool _firstLook(String accent, String ground) =>
+    accent == defaultAccent && !const {'paper', 'stone', 'mist', 'charcoal', 'moss', 'navy'}.contains(ground);
+
+/// The colours for one combination of settings. Ids it doesn't know fall back to the default look.
+Palette lookPalette(
+  Brightness brightness, {
+  String accent = defaultAccent,
+  String light = defaultLightBackground,
+  String dark = defaultDarkBackground,
+}) {
+  final ground = brightness == Brightness.dark ? dark : light;
+  final base = switch ((brightness, ground)) {
+    (Brightness.light, 'paper') => _paper,
+    (Brightness.light, 'stone') => _stone,
+    (Brightness.light, 'mist') => _mist,
+    (Brightness.light, _) => Palette.light,
+    (Brightness.dark, 'black') => Palette.dark.copyWith(background: const Color(0xFF000000)),
+    (Brightness.dark, 'charcoal') => _charcoal,
+    (Brightness.dark, 'moss') => _moss,
+    (Brightness.dark, 'navy') => _navy,
+    (Brightness.dark, _) => Palette.dark,
+  };
+  final choice = accentById(accent);
+  final a = choice.forBrightness(brightness);
+  return base.copyWith(
+    accent: a,
+    // On the ink accent, buttons are dark on light (or light on dark), not white on ink.
+    onAccent: choice.id == 'ink' ? (brightness == Brightness.dark ? Palette.dark.background : Colors.white) : textOn(a),
+    accentText: _firstLook(choice.id, ground)
+        ? a
+        : _readable(a, base.ink, [base.background, base.surface, base.raised]),
+  );
 }
 
 final _themeCache = <String, ThemeData>{};
@@ -213,11 +392,17 @@ class SkyColors {
 ThemeData buildTheme(
   Brightness brightness, {
   String accent = defaultAccent,
+  String light = defaultLightBackground,
   String background = defaultDarkBackground,
-}) => _themeCache.putIfAbsent('${brightness.name}/$accent/$background', () => _build(brightness, accent, background));
+}) => _themeCache.putIfAbsent(
+  '${brightness.name}/$accent/${brightness == Brightness.dark ? background : light}',
+  () => _build(brightness, accent, light, background),
+);
 
-ThemeData _build(Brightness brightness, String accent, String background) {
-  final p = _paletteFor(brightness, accent, background);
+ThemeData _build(Brightness brightness, String accent, String light, String dark) {
+  final p = lookPalette(brightness, accent: accent, light: light, dark: dark);
+  final opposite = accentById(accent).forBrightness(brightness == Brightness.dark ? Brightness.light : Brightness.dark);
+  final firstLook = _firstLook(accentById(accent).id, brightness == Brightness.dark ? dark : light);
   final scheme = ColorScheme(
     brightness: brightness,
     primary: p.accent,
@@ -225,7 +410,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     secondary: p.accent,
     onSecondary: p.onAccent,
     error: p.danger,
-    onError: Colors.white,
+    onError: textOn(p.danger),
     surface: p.surface,
     onSurface: p.ink,
     surfaceContainerLowest: p.background,
@@ -259,9 +444,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     height: 1.18,
     fontFeatures: tabular,
   );
-  const radius = 22.0;
   final hairline = BorderSide(color: p.line);
-  final dark = brightness == Brightness.dark;
 
   return base.copyWith(
     extensions: [p],
@@ -314,7 +497,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius), side: hairline),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cardRadius), side: hairline),
     ),
     tabBarTheme: TabBarThemeData(
       dividerColor: p.line,
@@ -362,7 +545,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: p.accent,
+        foregroundColor: p.accentText,
         shape: const StadiumBorder(),
         textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w500),
       ),
@@ -380,7 +563,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: dark ? const Color(0xFF23272D) : const Color(0xFFF2F3F5),
+      indicatorColor: p.fill,
       indicatorShape: const StadiumBorder(),
       overlayColor: WidgetStateProperty.all(Colors.transparent),
       elevation: 0,
@@ -427,9 +610,8 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       backgroundColor: p.ink,
       elevation: 0,
       contentTextStyle: TextStyle(fontFamily: 'Inter', color: p.background),
-      actionTextColor: accentById(accent)
-          .forBrightness(brightness == Brightness.dark ? Brightness.light : Brightness.dark),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      actionTextColor: firstLook ? opposite : _readable(opposite, p.background, [p.ink]),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: p.surface,
@@ -449,8 +631,15 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     popupMenuTheme: PopupMenuThemeData(
       color: p.surface,
       surfaceTintColor: Colors.transparent,
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: hairline),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: hairline),
+    ),
+    tooltipTheme: TooltipThemeData(
+      // A mouse that only passes over leaves no trail of labels.
+      waitDuration: const Duration(milliseconds: 400),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: p.ink, borderRadius: BorderRadius.circular(8)),
+      textStyle: TextStyle(fontFamily: 'Inter', fontSize: 12.5, fontWeight: FontWeight.w500, color: p.background),
     ),
     switchTheme: SwitchThemeData(
       trackOutlineColor: WidgetStateProperty.resolveWith(

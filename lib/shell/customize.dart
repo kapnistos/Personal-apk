@@ -14,6 +14,9 @@ import 'menu_editor_page.dart';
 /// Parts of the fixed top of Home the owner switched off: 'weather', 'today' and 'apps'.
 const homeHiddenTopKey = 'home.hiddenTop';
 
+/// 'off' leaves today's events, tasks and money out above the chat on Home.
+const homeTodayKey = 'home.show.today';
+
 /// 'off' shows the apps as one grid instead of under Plan, Life and Work and chat.
 const homeAppGroupsKey = 'home.appGroups';
 
@@ -177,7 +180,7 @@ Widget _sheetTitle(BuildContext context, String title, String subtitle) {
       children: [
         Text(
           title,
-          style: const TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.4),
+          style: const TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -0.4),
         ),
         const SizedBox(height: 4),
         Text(subtitle, style: TextStyle(color: p.muted, height: 1.35)),

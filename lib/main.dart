@@ -287,11 +287,12 @@ class HubApp extends StatefulWidget {
 class _HubAppState extends State<HubApp> {
   late ThemeMode _mode = widget.settings.themeMode;
   late String _accent = widget.settings.raw(accentKey) ?? defaultAccent;
+  late String _lightBackground = widget.settings.raw(lightBackgroundKey) ?? defaultLightBackground;
   late String _background = widget.settings.raw(darkBackgroundKey) ?? defaultDarkBackground;
   late double _textSize = textSizeFactor(widget.settings.raw(textSizeKey));
 
   // buildTheme caches by its arguments, so these stay the same object until a colour changes.
-  ThemeData get _light => buildTheme(Brightness.light, accent: _accent);
+  ThemeData get _light => buildTheme(Brightness.light, accent: _accent, light: _lightBackground);
   ThemeData get _dark => buildTheme(Brightness.dark, accent: _accent, background: _background);
 
   @override
@@ -316,12 +317,20 @@ class _HubAppState extends State<HubApp> {
   void _settingsChanged() {
     final s = widget.settings;
     final accent = s.raw(accentKey) ?? defaultAccent;
+    final lightBackground = s.raw(lightBackgroundKey) ?? defaultLightBackground;
     final background = s.raw(darkBackgroundKey) ?? defaultDarkBackground;
     final textSize = textSizeFactor(s.raw(textSizeKey));
-    if (s.themeMode == _mode && accent == _accent && background == _background && textSize == _textSize) return;
+    if (s.themeMode == _mode &&
+        accent == _accent &&
+        lightBackground == _lightBackground &&
+        background == _background &&
+        textSize == _textSize) {
+      return;
+    }
     setState(() {
       _mode = s.themeMode;
       _accent = accent;
+      _lightBackground = lightBackground;
       _background = background;
       _textSize = textSize;
     });

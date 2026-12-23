@@ -101,7 +101,12 @@ class EmptyState extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 title,
-                style: const TextStyle(fontFamily: display, fontSize: 21, fontWeight: FontWeight.w500),
+                style: const TextStyle(
+                  fontFamily: display,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
@@ -254,11 +259,21 @@ class _SettingSelectorState<T> extends State<SettingSelector<T>> {
 
 /// A row of colour dots; the chosen one gets a ring.
 class ColorDots extends StatelessWidget {
-  const ColorDots({super.key, required this.colors, required this.selected, required this.onSelected, this.labels});
+  const ColorDots({
+    super.key,
+    required this.colors,
+    required this.selected,
+    required this.onSelected,
+    this.labels,
+    this.outlined = false,
+  });
   final List<Color> colors;
   final int selected;
   final ValueChanged<int> onSelected;
   final List<String>? labels;
+
+  /// A hairline around each colour, for backgrounds: they would vanish on the page otherwise.
+  final bool outlined;
 
   @override
   Widget build(BuildContext context) {
@@ -287,8 +302,19 @@ class ColorDots extends StatelessWidget {
                     border: Border.all(color: i == selected ? p.ink : Colors.transparent, width: 2),
                   ),
                   child: DecoratedBox(
-                    decoration: BoxDecoration(color: c, shape: BoxShape.circle),
-                    child: i == selected ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null,
+                    decoration: BoxDecoration(
+                      color: c,
+                      shape: BoxShape.circle,
+                      border: outlined ? Border.all(color: p.line) : null,
+                    ),
+                    child: i == selected
+                        ? Icon(
+                            Icons.check_rounded,
+                            size: 18,
+                            // A white tick, except on the pale colours where it could not be seen.
+                            color: contrast(Colors.white, c) >= 3 ? Colors.white : const Color(0xFF111315),
+                          )
+                        : null,
                   ),
                 ),
               ),
@@ -323,7 +349,7 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
     super.initState();
     _wait = Timer(const Duration(milliseconds: 250), () {
       setState(() => _shown = true);
-      _pulse.repeat(reverse: true);
+      if (!Motion.reduced(context)) _pulse.repeat(reverse: true);
     });
   }
 
@@ -415,7 +441,7 @@ class PillToggle<T> extends StatelessWidget {
     return IntrinsicWidth(
       child: Container(
         padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(999)),
         child: Stack(
           children: [
             if (index >= 0)
@@ -429,8 +455,8 @@ class PillToggle<T> extends StatelessWidget {
                     builder: (_, at, mark) => FractionalTranslation(translation: Offset(at * way, 0), child: mark),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: p.surface,
-                        borderRadius: BorderRadius.circular(8),
+                        color: Theme.of(context).brightness == Brightness.dark ? p.fill : p.surface,
+                        borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: p.line),
                       ),
                     ),
@@ -452,9 +478,9 @@ class PillToggle<T> extends StatelessWidget {
                           onChanged(v);
                         },
                         child: ConstrainedBox(
-                          constraints: BoxConstraints(minHeight: dense ? 34 : 40, minWidth: dense ? 52 : 64),
+                          constraints: BoxConstraints(minHeight: dense ? 38 : 40, minWidth: dense ? 52 : 64),
                           child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 16, vertical: 6),
+                            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                             child: Center(
                               child: AnimatedDefaultTextStyle(
                                 duration: Motion.swap,
@@ -579,8 +605,10 @@ class AppCircle extends StatelessWidget {
                             ),
                             child: Text(
                               badge > 99 ? '99+' : '$badge',
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: Theme.of(context).brightness == Brightness.dark
+                                    ? p.background
+                                    : textOn(p.danger),
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
                                 height: 1,

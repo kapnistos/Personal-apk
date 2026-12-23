@@ -4,6 +4,19 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### A more polished look
+- **Apps is now a grid of icons**, in groups, like the app drawer on a phone. It was a long list.
+- **Tap the tab you are already on to go back to the top** of its page. Changing tabs fades in softly, with a small tick
+  you can feel.
+- The calendar tab is called **Calendar** (it said Today).
+- One look for every page: the same heading, the same card corners, slightly clearer lines around cards, round buttons
+  and rounder switches. Menus lost their shadow, and the chosen option is easier to see in the dark.
+- The Ember page names the tab you are on, since its tabs are only icons.
+- Labels that show when the mouse rests on a button follow Ember's own look and no longer pop up in passing.
+- Fixed: **the switches under Settings → Home** did nothing, apart from Greeting. There are now two, Greeting and Today,
+  and both work. The rest belonged to an earlier Home.
+- Loading placeholders stay still when your device asks for less motion.
+
 ### Tick tasks from your home screen
 - **Each task on the Ember · Today widget has a circle: tap it and the task is done**, without opening Ember. The next
   one takes its place, and "Undo" under it takes the tick back for half an hour.

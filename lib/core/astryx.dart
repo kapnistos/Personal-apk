@@ -71,7 +71,7 @@ class AstryxNavSection extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 child: Text(
                   actionLabel!,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.accent),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.accentText),
                 ),
               ),
             ),
@@ -112,8 +112,6 @@ class AstryxNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final selectedFill = dark ? const Color(0xFF23272D) : const Color(0xFFE8EAEE);
     final activeIcon = selected ? (selectedIcon ?? icon) : icon;
     final resolvedIconColor = selected ? (iconColor ?? p.ink) : (iconColor ?? p.muted);
 
@@ -124,7 +122,7 @@ class AstryxNavItem extends StatelessWidget {
           message: label,
           child: Press(
             child: Material(
-              color: selected ? selectedFill : Colors.transparent,
+              color: selected ? p.fill : Colors.transparent,
               borderRadius: BorderRadius.circular(12),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
@@ -147,7 +145,7 @@ class AstryxNavItem extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       child: Press(
         child: Material(
-          color: selected ? selectedFill : Colors.transparent,
+          color: selected ? p.fill : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
           child: InkWell(
             borderRadius: BorderRadius.circular(999),

@@ -303,7 +303,8 @@ and on the Claude plan Sonnet (or Opus when you chat with Opus). On Windows, app
 
 ## Apps & Spaces
 
-Two tabs: Spaces, with the apps Ember made for you and your own spaces as cards, and Apps, with everything built in.
+Two tabs: Spaces, with the apps Ember made for you and your own spaces as cards, and Apps, with everything built in as a
+grid of icons under Plan, Life and Work and chat. Tap a tab on the bar again to go back to the top of its page.
 
 - A card shows what is inside: today's total, what is coming up, the open tasks.
 - **Pin** (hold a card) keeps it at the top. Hold and drag to put the cards in your own order.

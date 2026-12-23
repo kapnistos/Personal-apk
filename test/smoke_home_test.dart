@@ -57,7 +57,7 @@ void main() {
             await settle();
 
             // Every tab in the Muse 5-icon dock.
-            for (final tab in ['Today', 'Research', 'Wallet', 'Apps & Spaces', 'Ember']) {
+            for (final tab in ['Calendar', 'Research', 'Wallet', 'Apps & Spaces', 'Ember']) {
               step = 'tab $tab';
               await tap(nav(tab));
               await settle();
@@ -100,20 +100,18 @@ void main() {
             await settle(800);
             await tap(find.text('Appearance'));
             await settle(800);
+            await show(find.byTooltip('Plum'), AppearancePage);
             await tap(find.byTooltip('Plum'));
             await settle();
             final pink = accentById('plum').forBrightness(mode == ThemeMode.dark ? Brightness.dark : Brightness.light);
             expect(Palette.of(tester.element(find.byType(AppearancePage))).accent, pink);
-            await show(find.text('True black'), AppearancePage);
-            await tap(find.text('True black'));
+            await show(find.byTooltip('True black'), AppearancePage);
+            await tap(find.byTooltip('True black'));
             await settle();
             await tester.pageBack();
             await settle(800);
             await tap(find.descendant(of: find.byType(SettingsPage), matching: find.text('Home')));
             await settle(800);
-            await show(find.text('Compact'), HomeSettingsPage);
-            await tap(find.text('Compact'));
-            await settle();
             await show(find.text('Greeting'), HomeSettingsPage);
             await tap(find.text('Greeting'));
             await settle();

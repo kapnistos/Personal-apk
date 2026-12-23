@@ -122,7 +122,7 @@ class _HomePageState extends State<HomePage> {
   Widget _topRow(BuildContext context, String name, bool hidden) {
     final p = Palette.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final chromeBorder = dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0);
+    final chromeBorder = p.line;
     final hasMenu = MediaQuery.sizeOf(context).width < 720 && Shell.hasMenu(context);
     final chromeShadow = [
       BoxShadow(
@@ -572,7 +572,7 @@ class _Glass extends StatelessWidget {
       decoration: BoxDecoration(
         color: p.raised,
         borderRadius: radius,
-        border: Border.all(color: dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0)),
+        border: Border.all(color: p.line),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: dark ? 0.25 : 0.04),
@@ -1047,9 +1047,9 @@ String _wholeMoney(int cents, String currency) =>
 
 /// Where each app sits on Home. Your own spaces join Life, apps Ember made have their own group; anything new lands under More.
 const _appGroups = [
-  ('Plan', ['calendar', 'todo', 'habits', 'weather']),
-  ('Life', ['wallet', 'shopping', 'space:', 'news']),
-  ('Work and chat', ['job', 'uni', 'lab', 'internships', 'spaces', 'mail', 'claude']),
+  ('Plan', ['calendar', 'todo', 'habits', 'weather', 'clock']),
+  ('Life', ['wallet', 'shopping', 'space:', 'news', 'convert']),
+  ('Work and chat', ['job', 'uni', 'lab', 'research', 'internships', 'spaces', 'mail', 'claude']),
   ('Made for you', ['made:']),
 ];
 
