@@ -110,7 +110,7 @@ Future<DateTime?> pickMonth(BuildContext context, DateTime initial, {DateTime? l
                       final isNow = d.year == now.year && d.month == now.month;
                       final disabled = latest != null && d.isAfter(latest);
                       return Material(
-                        color: selected ? TileColors.finance : (isNow ? p.raised : Colors.transparent),
+                        color: selected ? p.accent : (isNow ? p.raised : Colors.transparent),
                         borderRadius: BorderRadius.circular(10),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(10),
@@ -119,7 +119,7 @@ Future<DateTime?> pickMonth(BuildContext context, DateTime initial, {DateTime? l
                             child: Text(
                               DateFormat.MMM().format(d),
                               style: TextStyle(
-                                color: selected ? Colors.white : (disabled ? p.muted.withValues(alpha: 0.5) : p.ink),
+                                color: selected ? p.onAccent : (disabled ? p.muted.withValues(alpha: 0.5) : p.ink),
                                 fontWeight: selected || isNow ? FontWeight.w600 : FontWeight.w400,
                               ),
                             ),

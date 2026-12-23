@@ -293,7 +293,7 @@ class _Header extends StatelessWidget {
               decoration: BoxDecoration(color: Color(a.color), shape: BoxShape.circle),
               child: Text(
                 initial,
-                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                style: TextStyle(color: textOn(Color(a.color)), fontSize: 17, fontWeight: FontWeight.w700),
               ),
             ),
             const SizedBox(width: 12),

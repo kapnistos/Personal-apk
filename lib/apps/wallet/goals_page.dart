@@ -63,8 +63,10 @@ class GoalsTab extends StatelessWidget {
           final bought = goals.where((g) => g.archived).toList()
             ..sort((a, b) => (b.doneAt ?? b.createdAt).compareTo(a.doneAt ?? a.createdAt));
           final pad = EdgeInsets.fromLTRB(16, 12, 16, 96 + MediaQuery.paddingOf(context).bottom);
+          final maxWidth = MediaQuery.sizeOf(context).width >= 820 ? 1040.0 : 720.0;
           if (goals.isEmpty) {
             return ListView(
+              primary: PrimaryScrollController.maybeOf(context) != null,
               padding: pad,
               children: [
                 EmptyState(
@@ -81,26 +83,31 @@ class GoalsTab extends StatelessWidget {
           final saved = active.fold(0, (t, g) => t + savedFor(g.id, moves).clamp(0, math.max(0, g.targetCents)));
           final target = active.fold(0, (t, g) => t + g.targetCents);
           return ListView(
+            primary: PrimaryScrollController.maybeOf(context) != null,
             padding: pad,
             children: [
               if (active.isNotEmpty) ...[
                 ContentWidth(
+                  maxWidth: maxWidth,
                   child: _Summary(saved: saved, target: target, count: active.length, currency: currency),
                 ),
                 const SizedBox(height: 12),
               ],
               for (final g in active)
                 ContentWidth(
+                  maxWidth: maxWidth,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: PurchaseGoalCard(goal: g, plan: planFor(g, moves), currency: currency),
                   ),
                 ),
               if (bought.isNotEmpty) ...[
-                const ContentWidth(
-                  child: Padding(padding: EdgeInsets.fromLTRB(4, 14, 4, 8), child: SectionLabel('Bought')),
+                ContentWidth(
+                  maxWidth: maxWidth,
+                  child: const Padding(padding: EdgeInsets.fromLTRB(4, 14, 4, 8), child: SectionLabel('Bought')),
                 ),
                 ContentWidth(
+                  maxWidth: maxWidth,
                   child: Card(
                     child: Column(
                       children: [
@@ -138,28 +145,30 @@ class _Summary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     final left = target - saved;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: const Color(0xFF2F5FA8)),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(cardRadius),
+        color: p.surface,
+        border: Border.all(color: p.line),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Put aside for purchases',
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontWeight: FontWeight.w500),
-          ),
-          const SizedBox(height: 4),
-          BigAmount(money(saved, currency), size: 38, color: Colors.white),
+          const SectionLabel('Put aside for purchases'),
+          const SizedBox(height: 6),
+          BigAmount(money(saved, currency), size: 38, color: p.ink),
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: target <= 0 ? 0 : (saved / target).clamp(0, 1).toDouble(),
               minHeight: 6,
-              color: Colors.white,
-              backgroundColor: Colors.white.withValues(alpha: 0.22),
+              color: p.accent,
+              backgroundColor: p.raised,
             ),
           ),
           const SizedBox(height: 8),
@@ -167,7 +176,7 @@ class _Summary extends StatelessWidget {
             left > 0
                 ? '${money(left, currency)} to go across $count ${count == 1 ? 'goal' : 'goals'}'
                 : 'Everything on your list is covered',
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.85)),
+            style: TextStyle(color: p.muted),
           ),
         ],
       ),
@@ -936,7 +945,7 @@ class _PurchaseEditorState extends State<_PurchaseEditor> {
                       child: CircleAvatar(
                         radius: 15,
                         backgroundColor: Color(c),
-                        child: _color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                        child: _color == c ? Icon(Icons.check_rounded, size: 16, color: textOn(Color(c))) : null,
                       ),
                     ),
                   ),

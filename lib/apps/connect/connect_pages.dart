@@ -162,7 +162,7 @@ class AppMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = knownAppAt(url);
-    return AppGlyph(icon: a?.icon ?? Icons.link_rounded, color: a?.color ?? const Color(0xFF6B6F76), size: 38);
+    return AppGlyph(icon: a?.icon ?? Icons.link_rounded, color: a?.color ?? Palette.of(context).muted, size: 38);
   }
 }
 

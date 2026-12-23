@@ -71,7 +71,11 @@ class _ClaudePageState extends State<ClaudePage> {
           ContentWidth(
             child: Container(
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.line)),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.line),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -98,7 +102,7 @@ class _ClaudePageState extends State<ClaudePage> {
                         child: FilledButton.icon(
                           style: FilledButton.styleFrom(
                             backgroundColor: TileColors.claude,
-                            foregroundColor: Colors.white,
+                            foregroundColor: textOn(TileColors.claude),
                           ),
                           onPressed: () => ClaudeBridge.ask(context, _controller.text),
                           icon: const Icon(Icons.north_east_rounded, size: 18),

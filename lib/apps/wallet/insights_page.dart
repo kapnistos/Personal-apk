@@ -801,7 +801,7 @@ class _CalendarSection extends StatelessWidget {
       final v = data.daily[day - 1];
       final level = top == 0 || v == 0 ? 0.0 : 0.18 + 0.72 * math.sqrt(v / top);
       final bg = future ? Colors.transparent : (v == 0 ? p.raised : heat.withValues(alpha: level));
-      final fg = level > 0.55 ? Colors.white : (future ? p.muted.withValues(alpha: 0.6) : p.ink);
+      final fg = level > 0.55 ? textOn(heat) : (future ? p.muted.withValues(alpha: 0.6) : p.ink);
       return Padding(
         padding: const EdgeInsets.all(2),
         child: Material(

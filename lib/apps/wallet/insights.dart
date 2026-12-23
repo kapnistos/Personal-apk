@@ -818,26 +818,23 @@ class WalletSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 8, 0, 10),
+          padding: const EdgeInsets.fromLTRB(4, 6, 0, 8),
           child: Row(
             children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontFamily: display,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: -0.4,
-                    color: p.ink,
-                  ),
-                ),
-              ),
+              Expanded(child: SectionLabel(title)),
               ?trailing,
             ],
           ),
         ),
-        Material(color: p.surface, borderRadius: BorderRadius.circular(14), clipBehavior: Clip.antiAlias, child: child),
+        Material(
+          color: p.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(cardRadius),
+            side: BorderSide(color: p.line),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        ),
       ],
     );
   }
@@ -918,7 +915,11 @@ class InsightsCard extends StatelessWidget {
                       width: 34,
                       height: 34,
                       decoration: BoxDecoration(color: categoryInfo(i.category).color, shape: BoxShape.circle),
-                      child: Icon(categoryInfo(i.category).icon, size: 18, color: Colors.white),
+                      child: Icon(
+                        categoryInfo(i.category).icon,
+                        size: 18,
+                        color: textOn(categoryInfo(i.category).color),
+                      ),
                     ),
                     title: Text(i.category, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                     subtitle: Text(i.usual == 0 ? 'New this month' : 'Usually ${money(i.usual, currency)} a month'),
@@ -1085,7 +1086,7 @@ class RoundUpTile extends StatelessWidget {
         contentPadding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
         leading: CircleAvatar(
           backgroundColor: p.positive,
-          child: Icon(Icons.savings_outlined, color: Colors.white),
+          child: Icon(Icons.savings_outlined, color: textOn(p.positive)),
         ),
         title: const Text('Round-ups'),
         subtitle: Text(
@@ -1266,7 +1267,7 @@ class PaydayTile extends StatelessWidget {
                     contentPadding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
                     leading: CircleAvatar(
                       backgroundColor: p.positive,
-                      child: Icon(Icons.event_repeat_rounded, color: Colors.white),
+                      child: Icon(Icons.event_repeat_rounded, color: textOn(p.positive)),
                     ),
                     title: const Text('Save on payday'),
                     subtitle: Text(

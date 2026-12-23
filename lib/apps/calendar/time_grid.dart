@@ -506,7 +506,6 @@ class _Ghost extends StatelessWidget {
           color: Color.alphaBlend(color.withValues(alpha: 0.28), p.raised),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: color, width: 1.5),
-          boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 14, offset: Offset(0, 4))],
         ),
         child: ClipRect(
           child: Padding(
@@ -827,7 +826,7 @@ class _AllDay extends StatelessWidget {
             o.event.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+            style: TextStyle(color: textOn(o.color), fontSize: 12.5, fontWeight: FontWeight.w600),
           ),
         ),
       ),

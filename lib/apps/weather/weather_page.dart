@@ -187,6 +187,7 @@ class _CityForecastState extends State<_CityForecast> {
     return RefreshIndicator(
       onRefresh: () => _load(force: true),
       child: ListView(
+        primary: true,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
           if (error != null)
@@ -790,7 +791,12 @@ class RainNowcastCardState extends State<RainNowcastCard> {
     final hm = DateFormat.Hm().format;
     final n = _data?.upcoming();
     if (n == null || n.points.isEmpty) {
-      if (n == null && !_failed) return const GroupSection(title: 'Rain, next hours', child: SizedBox(height: 190));
+      if (n == null && !_failed) {
+        return const GroupSection(
+          title: 'Rain, next hours',
+          child: SizedBox(height: 190, child: Skeleton(lines: 2, leading: false)),
+        );
+      }
       return GroupSection(
         title: 'Rain, next hours',
         child: Padding(

@@ -250,7 +250,7 @@ class _DayCell extends StatelessWidget {
     final status = entry?.status;
     final color = workStatusColors[status];
     final hours = isWorkStatus(status) ? entry!.hours : null;
-    final ink = color != null ? Colors.white : (inMonth ? p.ink : p.muted.withValues(alpha: 0.5));
+    final ink = color != null ? textOn(color) : (inMonth ? p.ink : p.muted.withValues(alpha: 0.5));
     // Days the contract has no hours on sit back a little, so the working week stands out.
     final fill =
         color?.withValues(alpha: inMonth ? 0.9 : 0.35) ??

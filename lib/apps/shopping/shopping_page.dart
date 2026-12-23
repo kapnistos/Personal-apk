@@ -417,6 +417,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
           body: RefreshIndicator(
             onRefresh: () => _bestPrices(items, askAi: false),
             child: ListView(
+              primary: true,
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
               children: [
@@ -621,7 +622,7 @@ class _ItemTile extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
         color: p.danger,
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+        child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
       ),
       onDismissed: (_) async {
         await db.deleteShoppingItem(item.id);

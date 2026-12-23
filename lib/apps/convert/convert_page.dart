@@ -155,79 +155,131 @@ class _ConvertPageState extends State<ConvertPage> {
         ],
       ),
       body: ContentWidth(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 140),
-          children: [
-            SizedBox(
-              height: 40,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final (id, name) in [('currency', 'Currency'), for (final k in unitKinds) (k.id, k.name)])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(label: Text(name), selected: _kind == id, onSelected: (_) => _setKind(id)),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            TextField(
+        maxWidth: 960,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final wide = box.maxWidth >= 760;
+            final amountField = TextField(
               controller: _amount,
               keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
               inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\s-]'))],
               style: numeralStyle(40),
               decoration: const InputDecoration(border: InputBorder.none, hintText: '0'),
               onChanged: (_) => setState(() {}),
-            ),
-            _Picker(
+            );
+            final fromPicker = _Picker(
               value: from,
               choices: choices,
               onChanged: (v) {
                 setState(() => _from = v);
                 _remember();
               },
-            ),
-            Center(
-              child: Press(
-                child: IconButton(
-                  tooltip: 'Swap',
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    setState(() {
-                      final t = _from;
-                      _from = _to;
-                      _to = t;
-                    });
-                    _remember();
-                  },
-                  icon: const Icon(Icons.swap_vert_rounded),
-                ),
-              ),
-            ),
-            _Picker(
+            );
+            final toPicker = _Picker(
               value: to,
               choices: choices,
               onChanged: (v) {
                 setState(() => _to = v);
                 _remember();
               },
-            ),
-            const SizedBox(height: 16),
-            SelectableText(result == null ? '–' : tidyNumber(result), style: numeralStyle(44, color: p.accent)),
-            const SizedBox(height: 12),
-            if (_kind == 'currency')
-              Text(
-                [
-                  if (_loading) 'Getting today\'s rates…',
-                  if (!_loading && _ratesDay != null) 'ECB reference rates of $_ratesDay',
-                  ?_error,
-                ].join(' · '),
-                style: TextStyle(color: p.muted, fontSize: 13),
+            );
+            final swapButton = Press(
+              child: IconButton(
+                tooltip: 'Swap',
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    final t = _from;
+                    _from = _to;
+                    _to = t;
+                  });
+                  _remember();
+                },
+                icon: Icon(wide ? Icons.swap_horiz_rounded : Icons.swap_vert_rounded),
               ),
-          ],
+            );
+            final resultText = SelectableText(
+              result == null ? '–' : tidyNumber(result),
+              style: numeralStyle(44, color: p.accent),
+            );
+            return ListView(
+              primary: true,
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 140),
+              children: [
+                SizedBox(
+                  height: 40,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final (id, name) in [('currency', 'Currency'), for (final k in unitKinds) (k.id, k.name)])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(name),
+                              selected: _kind == id,
+                              onSelected: (_) => _setKind(id),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                if (wide)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [fromPicker, const SizedBox(height: 16), amountField],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: swapButton),
+                      Expanded(
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                toPicker,
+                                const SizedBox(height: 16),
+                                Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: resultText),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else ...[
+                  amountField,
+                  fromPicker,
+                  Center(child: swapButton),
+                  toPicker,
+                  const SizedBox(height: 16),
+                  resultText,
+                ],
+                const SizedBox(height: 12),
+                if (_kind == 'currency')
+                  Text(
+                    [
+                      if (_loading) 'Getting today\'s rates…',
+                      if (!_loading && _ratesDay != null) 'ECB reference rates of $_ratesDay',
+                      ?_error,
+                    ].join(' · '),
+                    style: TextStyle(color: p.muted, fontSize: 13),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

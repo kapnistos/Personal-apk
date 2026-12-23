@@ -425,18 +425,14 @@ class _Lifted extends StatelessWidget {
       child: child,
       builder: (context, child) {
         final t = up * (1 - Motion.out.transform(landing.value));
+        final p = Palette.of(context);
         return Transform.scale(
           scale: Motion.reduced(context) ? 1 : lerpDouble(1, 1.04, t),
           child: DecoratedBox(
+            position: DecorationPosition.foreground,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(22),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.22 * t),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-              ],
+              border: Border.all(color: p.line.withValues(alpha: t)),
             ),
             child: Material(type: MaterialType.transparency, child: child),
           ),
@@ -632,7 +628,7 @@ class _Cover extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final glyph = Icon(icon, size: 30, color: Color.lerp(color, dark ? Colors.white : Colors.black, dark ? 0.2 : 0)!);
+    final glyph = Icon(icon, size: 30, color: dark ? Color.lerp(color, p.ink, 0.2)! : color);
     return Container(
       constraints: const BoxConstraints(minHeight: 92),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
@@ -679,7 +675,7 @@ Future<void> addToSpaces(BuildContext context) async {
             ])
               Press(
                 child: ListTile(
-                  leading: AppGlyph(icon: icon, color: id == 'app' ? aiColor : const Color(0xFF5F6B7A), size: 40),
+                  leading: AppGlyph(icon: icon, color: id == 'app' ? aiColor : Palette.of(ctx).muted, size: 40),
                   title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: Text(text),
                   onTap: () => Navigator.pop(ctx, id),

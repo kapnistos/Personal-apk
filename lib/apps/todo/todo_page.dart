@@ -189,6 +189,7 @@ class _TodoPageState extends State<TodoPage> {
                                     )
                                   : ContentWidth(
                                       child: ListView(
+                                        primary: true,
                                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                                         children: [
                                           LiveColumn(
@@ -650,13 +651,13 @@ class TodoTile extends StatelessWidget {
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.only(left: 20),
         color: TileColors.todo,
-        child: const Icon(Icons.check_rounded, color: Colors.white),
+        child: Icon(Icons.check_rounded, color: textOn(TileColors.todo)),
       ),
       secondaryBackground: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
         color: p.danger,
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+        child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
       ),
       confirmDismiss: (dir) async {
         if (dir == DismissDirection.startToEnd) {

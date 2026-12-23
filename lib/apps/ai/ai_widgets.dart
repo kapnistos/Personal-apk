@@ -31,7 +31,7 @@ class AiPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final fg = filled ? (color != null ? Colors.white : p.onAccent) : p.ink;
+    final fg = filled ? (color != null ? textOn(color!) : p.onAccent) : p.ink;
     final enabled = onTap != null && !busy;
     return Semantics(
       button: true,

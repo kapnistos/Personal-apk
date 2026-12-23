@@ -327,6 +327,7 @@ class _NotesPageState extends State<NotesPage> {
                           Widget label(Widget child) =>
                               SliverToBoxAdapter(child: ContentWidth(maxWidth: 960, child: child));
                           return CustomScrollView(
+                            primary: true,
                             slivers: [
                               SliverPadding(
                                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
@@ -541,7 +542,11 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
                               border: Border.all(color: note.color == i ? p.ink : Colors.transparent, width: 2),
                             ),
                             child: note.color == i
-                                ? Icon(Icons.check_rounded, size: 16, color: i == 0 ? p.ink : Colors.white)
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    size: 16,
+                                    color: i == 0 ? p.ink : textOn(noteColor(context, i)!),
+                                  )
                                 : null,
                           ),
                         ),

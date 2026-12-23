@@ -605,7 +605,7 @@ class _Sidebar extends StatelessWidget {
                         border: Border.all(color: Color(c.color), width: 2),
                         borderRadius: BorderRadius.circular(5),
                       ),
-                      child: c.visible ? const Icon(Icons.check_rounded, size: 11, color: Colors.white) : null,
+                      child: c.visible ? Icon(Icons.check_rounded, size: 11, color: textOn(Color(c.color))) : null,
                     ),
                     const SizedBox(width: 10),
                     Expanded(child: Text(c.name)),
@@ -1020,6 +1020,7 @@ class DayAgenda extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: () => _refreshFeeds(context),
       child: ListView(
+        primary: true,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(16, 8, 16, 88 + MediaQuery.paddingOf(context).bottom),
         children: [
@@ -1424,7 +1425,7 @@ class _MonthChip extends StatelessWidget {
                   fontSize: small ? 10.5 : 12.5,
                   height: 1.2,
                   fontWeight: FontWeight.w600,
-                  color: filled ? Colors.white : p.ink,
+                  color: filled ? textOn(o.color) : p.ink,
                 ),
               ),
             ),
@@ -1484,21 +1485,6 @@ class _Agenda extends StatefulWidget {
 class _AgendaState extends State<_Agenda> {
   late DateTime _from = dateOnly(widget.start);
   int _days = 120;
-  final _scroll = ScrollController();
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(() {
-      if (_scroll.position.extentAfter < 600 && _days < 3650) setState(() => _days += 120);
-    });
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
 
   // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
@@ -1533,95 +1519,101 @@ class _AgendaState extends State<_Agenda> {
         return ContentWidth(
           child: RefreshIndicator(
             onRefresh: () => _refreshFeeds(context),
-            child: ListView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              controller: _scroll,
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 88 + MediaQuery.paddingOf(context).bottom),
-              itemCount: rows.length + 2,
-              itemBuilder: (context, i) {
-                if (i == 0) {
-                  return Align(
-                    child: TextButton.icon(
-                      onPressed: () => setState(() {
-                        _from = addDays(_from, -30);
-                        _days += 30;
-                      }),
-                      icon: const Icon(Icons.expand_less_rounded),
-                      label: const Text('Show earlier'),
-                    ),
-                  );
-                }
-                if (i == rows.length + 1) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
-                    child: Center(
-                      child: Text(
-                        _days >= 3650 ? 'That is ten years ahead.' : 'Loading further ahead as you scroll…',
-                        style: TextStyle(color: p.muted, fontSize: 13.5),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (n.metrics.extentAfter < 600 && _days < 3650) setState(() => _days += 120);
+                return false;
+              },
+              child: ListView.builder(
+                primary: true,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 88 + MediaQuery.paddingOf(context).bottom),
+                itemCount: rows.length + 2,
+                itemBuilder: (context, i) {
+                  if (i == 0) {
+                    return Align(
+                      child: TextButton.icon(
+                        onPressed: () => setState(() {
+                          _from = addDays(_from, -30);
+                          _days += 30;
+                        }),
+                        icon: const Icon(Icons.expand_less_rounded),
+                        label: const Text('Show earlier'),
                       ),
-                    ),
-                  );
-                }
-                final (isMonth, d) = rows[i - 1];
-                if (isMonth) {
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
-                    child: Text(
-                      DateFormat('MMMM y').format(d),
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  );
-                }
-                final list = byDay[d] ?? const <Occurrence>[];
-                final isToday = d == today;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 56,
-                        child: Column(
-                          children: [
-                            Text(
-                              DateFormat.E().format(d),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isToday ? p.accent : p.muted,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Container(
-                              width: 36,
-                              height: 36,
-                              alignment: Alignment.center,
-                              decoration: isToday ? BoxDecoration(color: p.accent, shape: BoxShape.circle) : null,
-                              child: Text(
-                                '${d.day}',
-                                style: TextStyle(
-                                  fontFamily: display,
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w500,
-                                  letterSpacing: -0.3,
-                                  color: isToday ? p.onAccent : p.ink,
-                                ),
-                              ),
-                            ),
-                          ],
+                    );
+                  }
+                  if (i == rows.length + 1) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Center(
+                        child: Text(
+                          _days >= 3650 ? 'That is ten years ahead.' : 'Loading further ahead as you scroll…',
+                          style: TextStyle(color: p.muted, fontSize: 13.5),
                         ),
                       ),
-                      Expanded(
-                        child: list.isEmpty
-                            ? Padding(
-                                padding: const EdgeInsets.only(top: 18),
-                                child: Text('Nothing planned today', style: TextStyle(color: p.muted)),
-                              )
-                            : GroupCard(indent: 38, children: [for (final o in list) EventRow(o: o)]),
+                    );
+                  }
+                  final (isMonth, d) = rows[i - 1];
+                  if (isMonth) {
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
+                      child: Text(
+                        DateFormat('MMMM y').format(d),
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                    ],
-                  ),
-                );
-              },
+                    );
+                  }
+                  final list = byDay[d] ?? const <Occurrence>[];
+                  final isToday = d == today;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 56,
+                          child: Column(
+                            children: [
+                              Text(
+                                DateFormat.E().format(d),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isToday ? p.accent : p.muted,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Container(
+                                width: 36,
+                                height: 36,
+                                alignment: Alignment.center,
+                                decoration: isToday ? BoxDecoration(color: p.accent, shape: BoxShape.circle) : null,
+                                child: Text(
+                                  '${d.day}',
+                                  style: TextStyle(
+                                    fontFamily: display,
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: -0.3,
+                                    color: isToday ? p.onAccent : p.ink,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: list.isEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 18),
+                                  child: Text('Nothing planned today', style: TextStyle(color: p.muted)),
+                                )
+                              : GroupCard(indent: 38, children: [for (final o in list) EventRow(o: o)]),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         );

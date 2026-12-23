@@ -126,6 +126,7 @@ class HabitsPage extends StatelessWidget {
             }
             if (habits.isEmpty) {
               return ListView(
+                primary: true,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                 children: [
                   const EmptyState(
@@ -160,6 +161,7 @@ class HabitsPage extends StatelessWidget {
             final dueToday = habits.where((h) => habitDueOn(h, today)).toList();
             final doneToday = dueToday.where((h) => byHabit[h.id]?.contains(AppDatabase.dayKey(today)) ?? false).length;
             return ListView(
+              primary: true,
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
               children: [
                 ContentWidth(
@@ -285,7 +287,7 @@ class HabitCard extends StatelessWidget {
               ),
               child: SwapFade(
                 child: isDone
-                    ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                    ? Icon(Icons.check_rounded, size: 16, color: textOn(c))
                     : const SizedBox.square(dimension: 16),
               ),
             ),
@@ -325,7 +327,7 @@ class HabitCard extends StatelessWidget {
                             child: Icon(
                               key: ValueKey(todayDone),
                               todayDone ? Icons.check_rounded : habitIcons[habit.icon] ?? Icons.check_rounded,
-                              color: todayDone ? Colors.white : c,
+                              color: todayDone ? textOn(c) : c,
                             ),
                           ),
                         ),
@@ -427,9 +429,9 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
                         fixedSize: const Size.square(44),
                         shape: const CircleBorder(),
                         backgroundColor: icon == e.key ? Color(color) : Palette.of(context).raised,
-                        foregroundColor: icon == e.key ? Colors.white : Palette.of(context).ink,
+                        foregroundColor: icon == e.key ? textOn(Color(color)) : Palette.of(context).ink,
                       ),
-                      icon: Icon(e.value, color: icon == e.key ? Colors.white : null),
+                      icon: Icon(e.value, color: icon == e.key ? textOn(Color(color)) : null),
                     ),
                 ],
               ),
@@ -448,7 +450,7 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
                         child: CircleAvatar(
                           radius: 20,
                           backgroundColor: Color(c),
-                          child: color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                          child: color == c ? Icon(Icons.check_rounded, size: 16, color: textOn(Color(c))) : null,
                         ),
                       ),
                     ),
@@ -622,7 +624,7 @@ class _HabitHistoryState extends State<HabitHistory> {
                     CircleAvatar(
                       radius: 18,
                       backgroundColor: c,
-                      child: Icon(habitIcons[h.icon] ?? Icons.check_rounded, color: Colors.white, size: 20),
+                      child: Icon(habitIcons[h.icon] ?? Icons.check_rounded, color: textOn(c), size: 20),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -709,7 +711,7 @@ class _HabitHistoryState extends State<HabitHistory> {
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: isDone ? FontWeight.w700 : FontWeight.w500,
-                                  color: isDone ? Colors.white : (future || !due ? p.muted : null),
+                                  color: isDone ? textOn(c) : (future || !due ? p.muted : null),
                                 ),
                               ),
                             ),

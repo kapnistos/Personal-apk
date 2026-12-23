@@ -117,7 +117,7 @@ class SpacePage extends StatelessWidget {
             FloatingActionButton(
               tooltip: 'Add',
               backgroundColor: color,
-              foregroundColor: Colors.white,
+              foregroundColor: textOn(color),
               onPressed: () => _addMenu(context, space, words),
               child: const Icon(Icons.add_rounded),
             ),
@@ -125,6 +125,7 @@ class SpacePage extends StatelessWidget {
           body: RefreshIndicator(
             onRefresh: () => _refresh(context, space),
             child: ListView(
+              primary: true,
               physics: const AlwaysScrollableScrollPhysics(),
               // Saved sits last; built ahead of time so it can be scrolled to.
               scrollCacheExtent: showItemId == null ? null : const ScrollCacheExtent.pixels(100000),
@@ -420,6 +421,7 @@ class _Countdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     final urgent = days <= 7;
     return Container(
       // One fixed size with or without the "days" line, so the badges line up; large text shrinks to fit.
@@ -427,7 +429,7 @@ class _Countdown extends StatelessWidget {
       height: 52,
       alignment: Alignment.center,
       padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(color: urgent ? color : Palette.of(context).raised, shape: BoxShape.circle),
+      decoration: BoxDecoration(color: urgent ? color : p.raised, shape: BoxShape.circle),
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Column(
@@ -439,13 +441,13 @@ class _Countdown extends StatelessWidget {
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.3,
                 fontSize: days == 0 ? 13 : 17,
-                color: urgent ? Colors.white : Palette.of(context).ink,
+                color: urgent ? textOn(color) : p.ink,
               ),
             ),
             if (days != 0)
               Text(
                 days == 1 ? 'day' : 'days',
-                style: TextStyle(fontSize: 11.5, color: urgent ? Colors.white : Palette.of(context).muted),
+                style: TextStyle(fontSize: 11.5, color: urgent ? textOn(color) : p.muted),
               ),
           ],
         ),
@@ -703,7 +705,7 @@ class _SavedState extends State<_Saved> {
                         alignment: Alignment.centerRight,
                         padding: const EdgeInsets.only(right: 20),
                         color: p.danger,
-                        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+                        child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
                       ),
                       onDismissed: (_) {
                         db.deleteSpaceItem(i.id);

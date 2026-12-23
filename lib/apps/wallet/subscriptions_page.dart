@@ -552,7 +552,7 @@ class _SubIcon extends StatelessWidget {
       width: 38,
       height: 38,
       decoration: BoxDecoration(color: info.color, shape: BoxShape.circle),
-      child: Icon(info.icon, size: 20, color: Colors.white),
+      child: Icon(info.icon, size: 20, color: textOn(info.color)),
     );
   }
 }

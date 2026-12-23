@@ -383,7 +383,12 @@ class _SearchPageState extends State<SearchPage> {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalendarPage(initialDay: start)));
     showEventDetails(
       context,
-      Occurrence(e, start, occurrenceEnd(e, start), Color(_cals[e.calendarId]?.color ?? 0xFF888888)),
+      Occurrence(
+        e,
+        start,
+        occurrenceEnd(e, start),
+        _cals[e.calendarId] != null ? Color(_cals[e.calendarId]!.color) : Palette.of(context).muted,
+      ),
     );
   }
 
@@ -542,7 +547,11 @@ class _SearchPageState extends State<SearchPage> {
                     for (final e in r.events)
                       Press(
                         child: ListTile(
-                          leading: Icon(Icons.circle, size: 14, color: Color(_cals[e.calendarId]?.color ?? 0xFF888888)),
+                          leading: Icon(
+                            Icons.circle,
+                            size: 14,
+                            color: _cals[e.calendarId] != null ? Color(_cals[e.calendarId]!.color) : p.muted,
+                          ),
                           title: Text(e.title),
                           subtitle: Text(
                             '${DateFormat('EEE d MMM y').format(e.start)}${e.allDay ? '' : ', ${DateFormat.Hm().format(e.start)}'}'
@@ -591,7 +600,7 @@ class _SearchPageState extends State<SearchPage> {
                             'link' => Icons.link_rounded,
                             'file' => Icons.insert_drive_file_outlined,
                             _ => Icons.notes_rounded,
-                          }, color: Color(_spaces[i.spaceId]?.color ?? 0xFF888888)),
+                          }, color: _spaces[i.spaceId] != null ? Color(_spaces[i.spaceId]!.color) : p.muted),
                           title: Text(i.title.isEmpty ? (i.url.isEmpty ? 'Untitled' : i.url) : i.title),
                           subtitle: Text(
                             _spaces[i.spaceId]?.name ?? 'Space',

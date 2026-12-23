@@ -158,12 +158,12 @@ class AccountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = state.account;
-    final color = Color(a.color);
-    const fg = Colors.white;
-    final soft = Colors.white.withValues(alpha: 0.78);
+    final bg = Color.lerp(Color(a.color), Palette.of(context).ink, 0.12) ?? Color(a.color);
+    final fg = textOn(bg);
+    final soft = fg.withValues(alpha: 0.78);
     final next = state.recurring.where((s) => s.kind.sign < 0).firstOrNull;
     return Material(
-      color: Color.lerp(color, Colors.black, 0.12),
+      color: bg,
       borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -180,7 +180,7 @@ class AccountCard extends StatelessWidget {
                       a.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: fg, fontSize: 16, fontWeight: FontWeight.w600),
+                      style: TextStyle(color: fg, fontSize: 16, fontWeight: FontWeight.w600),
                     ),
                   ),
                   if (a.number.isNotEmpty)
@@ -199,7 +199,7 @@ class AccountCard extends StatelessWidget {
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: fg,
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.6)),
+                    side: BorderSide(color: fg.withValues(alpha: 0.6)),
                     visualDensity: VisualDensity.compact,
                   ),
                   onPressed: () => setAccountBalance(context, a),
@@ -208,12 +208,13 @@ class AccountCard extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(child: _Mini('In', money(state.monthIn, currency), soft)),
-                  Expanded(child: _Mini('Out', money(state.monthOut, currency), soft)),
+                  Expanded(child: _Mini('In', money(state.monthIn, currency), fg, soft)),
+                  Expanded(child: _Mini('Out', money(state.monthOut, currency), fg, soft)),
                   Expanded(
                     child: _Mini(
                       next == null ? 'Bills' : '${next.name}, ${DateFormat('d MMM').format(next.nextDate)}',
                       next == null ? 'None due' : money(next.amountCents, currency),
+                      fg,
                       soft,
                     ),
                   ),
@@ -228,9 +229,10 @@ class AccountCard extends StatelessWidget {
 }
 
 class _Mini extends StatelessWidget {
-  const _Mini(this.label, this.value, this.soft);
+  const _Mini(this.label, this.value, this.fg, this.soft);
   final String label;
   final String value;
+  final Color fg;
   final Color soft;
 
   @override
@@ -247,7 +249,7 @@ class _Mini extends StatelessWidget {
         value,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+        style: TextStyle(color: fg, fontSize: 13.5, fontWeight: FontWeight.w600),
       ),
     ],
   );
@@ -386,7 +388,7 @@ Future<void> editAccount(BuildContext context, {Account? account}) async {
                       child: CircleAvatar(
                         radius: 15,
                         backgroundColor: Color(c),
-                        child: color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                        child: color == c ? Icon(Icons.check_rounded, size: 16, color: textOn(Color(c))) : null,
                       ),
                     ),
                   ),

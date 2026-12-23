@@ -214,7 +214,7 @@ class _ImportPreviewPageState extends State<ImportPreviewPage> {
     return Scaffold(
       appBar: HubBar(title: Text('Import from ${widget.result.format}')),
       body: rows == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const ContentWidth(child: Skeleton(lines: 5))
           : CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(

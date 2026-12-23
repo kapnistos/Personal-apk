@@ -61,7 +61,7 @@ class _InternshipsPageState extends State<InternshipsPage> {
       floatingActionButton: aboveBar(
         FloatingActionButton.extended(
           backgroundColor: internshipColor,
-          foregroundColor: Colors.white,
+          foregroundColor: textOn(internshipColor),
           onPressed: () => editApplication(context),
           icon: const Icon(Icons.add_rounded),
           label: const Text('Add'),
@@ -89,6 +89,7 @@ class _InternshipsPageState extends State<InternshipsPage> {
               )
               .toList();
           return ListView(
+            primary: true,
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
             children: [
               ContentWidth(
@@ -141,8 +142,9 @@ class _InternshipsPageState extends State<InternshipsPage> {
                   child: Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Palette.of(context).surface,
+                      color: p.surface,
                       borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: p.line),
                     ),
                     child: Row(
                       children: [

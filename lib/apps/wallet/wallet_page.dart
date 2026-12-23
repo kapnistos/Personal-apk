@@ -49,6 +49,9 @@ import 'wallet_model.dart';
 
 import 'package:hub/core/snack.dart';
 
+const _wideBreakpoint = 820.0;
+const _wideMaxWidth = 1040.0;
+
 class WalletPage extends StatefulWidget {
   const WalletPage({super.key, this.initialTab = 0});
 
@@ -133,7 +136,11 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
         actions: [
           IconButton(
             tooltip: hidden ? 'Show amounts' : 'Hide amounts',
-            style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
+            style: IconButton.styleFrom(
+              backgroundColor: p.surface,
+              side: BorderSide(color: p.line),
+              fixedSize: const Size(40, 40),
+            ),
             iconSize: 20,
             icon: Icon(
               hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
@@ -147,7 +154,11 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
           const SizedBox(width: 6),
           PopupMenuButton<String>(
             tooltip: 'More',
-            style: IconButton.styleFrom(backgroundColor: p.surface, fixedSize: const Size(40, 40)),
+            style: IconButton.styleFrom(
+              backgroundColor: p.surface,
+              side: BorderSide(color: p.line),
+              fixedSize: const Size(40, 40),
+            ),
             icon: Icon(Icons.more_horiz_rounded, size: 20, color: p.ink),
             onSelected: (v) {
               if (v == 'transactions') {
@@ -292,46 +303,51 @@ class _PillTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < labels.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Semantics(
-                    selected: controller.index == i,
-                    button: true,
-                    child: _Press(
-                      onTap: () => controller.animateTo(i),
-                      child: AnimatedContainer(
-                        duration: Motion.press,
-                        curve: Motion.out,
-                        constraints: const BoxConstraints(minHeight: 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: controller.index == i ? p.ink : p.surface,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          labels[i],
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: controller.index == i ? p.background : p.muted,
+    final maxWidth = MediaQuery.sizeOf(context).width >= _wideBreakpoint ? _wideMaxWidth : 720.0;
+    return ContentWidth(
+      maxWidth: maxWidth,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < labels.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Semantics(
+                      selected: controller.index == i,
+                      button: true,
+                      child: _Press(
+                        onTap: () => controller.animateTo(i),
+                        child: AnimatedContainer(
+                          duration: Motion.press,
+                          curve: Motion.out,
+                          constraints: const BoxConstraints(minHeight: 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: controller.index == i ? p.ink : p.surface,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: controller.index == i ? p.ink : p.line),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            labels[i],
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: controller.index == i ? p.background : p.muted,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -368,9 +384,9 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
     _search.clear();
   });
 
-  Widget _searchField(Palette p) => RepaintBoundary(
+  Widget _searchField(Palette p, {double horizontalPadding = 16}) => RepaintBoundary(
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 10),
       child: TextField(
         controller: _search,
         autofocus: true,
@@ -490,12 +506,131 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
         // Totals count only what has happened so far; planned entries dated after today still list below.
         final summary = MonthSummary(bookedSoFar(all, DateTime.now()));
         final p = Palette.of(context);
+        final wide = MediaQuery.sizeOf(context).width >= _wideBreakpoint;
+        final maxWidth = wide ? _wideMaxWidth : 720.0;
+        final showOwnTransfers = summary.ownTransfers > 0 || !context.settings.leaveOutOwnTransfers;
+
         Widget block(Widget child, {double bottom = 14}) => SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, bottom),
-            child: ContentWidth(child: child),
+            child: ContentWidth(maxWidth: maxWidth, child: child),
           ),
         );
+
+        final heroCard = _Press(
+          onTap: () => editSpendTarget(context),
+          child: SpendingHero(month: _month, monthEntries: all, currency: currency, compact: true),
+        );
+
+        Widget transactionsHeader({double horizontalPadding = 16}) => Padding(
+          padding: EdgeInsets.fromLTRB(horizontalPadding, 2, horizontalPadding, 6),
+          child: Row(
+            children: [
+              const Expanded(child: SectionLabel('Transactions')),
+              IconButton(
+                tooltip: _searching ? 'Close search' : 'Search transactions',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded, size: 20),
+                onPressed: () {
+                  if (_searching) {
+                    _closeSearch();
+                  } else {
+                    setState(() => _searching = true);
+                  }
+                },
+              ),
+              TextButton(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: p.accent),
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
+                child: const Text('See all'),
+              ),
+            ],
+          ),
+        );
+
+        Widget filterStrip({double horizontalPadding = 16}) => SizedBox(
+          height: 44,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            children: [
+              Center(
+                child: _ScopeSwitch(allTime: _allTime, onChanged: (v) => setState(() => _allTime = v)),
+              ),
+              const SizedBox(width: 8),
+              for (final k in [null, EntryKind.expense, EntryKind.subscription, EntryKind.income, EntryKind.tax])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    showCheckmark: false,
+                    visualDensity: VisualDensity.compact,
+                    label: Text(k == null ? 'All' : k.label),
+                    selected: _filter == k,
+                    onSelected: (_) => setState(() => _filter = k),
+                  ),
+                ),
+            ],
+          ),
+        );
+
+        Widget ownTransfersBanner({double horizontalPadding = 16}) => Padding(
+          padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 4),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: p.line),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.swap_horiz_rounded, size: 16, color: p.muted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      context.settings.leaveOutOwnTransfers
+                          ? '${money(summary.ownTransfers, currency)} in own transfers left out'
+                          : 'Own transfers counted in totals',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, color: p.muted),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, size: 17, color: p.muted),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        Widget transactionsFeed({double horizontalPadding = 16}) => RepaintBoundary(
+          child: _TransactionsFeed(
+            monthEntries: all,
+            allTime: _allTime,
+            filter: _filter,
+            search: _search,
+            currency: currency,
+            hasAnyInMonth: all.isNotEmpty,
+            horizontalPadding: horizontalPadding,
+          ),
+        );
+
+        final paceCard = PaceCard(month: _month, monthEntries: all, currency: currency);
+        final moreInsights = _MoreInsightsCard(
+          expanded: _showMoreInsights,
+          onToggle: () => setState(() => _showMoreInsights = !_showMoreInsights),
+          summary: summary,
+          month: _month,
+          all: all,
+          currency: currency,
+          isCurrent: isCurrent,
+          onPick: _go,
+        );
+
         return GestureDetector(
           // Swipe sideways to change month.
           onHorizontalDragEnd: (d) {
@@ -504,162 +639,92 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
             _go(DateTime(_month.year, _month.month + (v < 0 ? 1 : -1)));
           },
           child: CustomScrollView(
+            primary: PrimaryScrollController.maybeOf(context) != null,
             slivers: [
-              SliverToBoxAdapter(child: ContentWidth(child: _monthRow(p, isCurrent))),
+              SliverToBoxAdapter(
+                child: ContentWidth(maxWidth: maxWidth, child: _monthRow(p, isCurrent)),
+              ),
               const SliverToBoxAdapter(child: ConnectionBanner()),
-              block(
-                _Press(
-                  onTap: () => editSpendTarget(context),
-                  child: SpendingHero(month: _month, monthEntries: all, currency: currency, compact: true),
-                ),
-                bottom: 14,
-              ),
-              block(const _Actions(), bottom: 14),
-              if (isCurrent) block(_AccountsList(currency: currency), bottom: 16),
-              SliverToBoxAdapter(
-                child: ContentWidth(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Transactions',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontFamily: display,
-                              fontSize: 19,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: -0.4,
-                              color: p.ink,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: _searching ? 'Close search' : 'Search transactions',
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded, size: 20),
-                          onPressed: () {
-                            if (_searching) {
-                              _closeSearch();
-                            } else {
-                              setState(() => _searching = true);
-                            }
-                          },
-                        ),
-                        TextButton(
-                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: p.accent),
-                          onPressed: () =>
-                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
-                          child: const Text('See all'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (_searching) SliverToBoxAdapter(child: ContentWidth(child: _searchField(p))),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 44,
-                  child: ContentWidth(
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      children: [
-                        Center(
-                          child: _ScopeSwitch(allTime: _allTime, onChanged: (v) => setState(() => _allTime = v)),
-                        ),
-                        const SizedBox(width: 8),
-                        for (final k in [
-                          null,
-                          EntryKind.expense,
-                          EntryKind.subscription,
-                          EntryKind.income,
-                          EntryKind.tax,
-                        ])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              showCheckmark: false,
-                              visualDensity: VisualDensity.compact,
-                              label: Text(k == null ? 'All' : k.label),
-                              selected: _filter == k,
-                              onSelected: (_) => setState(() => _filter = k),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (summary.ownTransfers > 0 || !context.settings.leaveOutOwnTransfers)
-                SliverToBoxAdapter(
-                  child: ContentWidth(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () =>
-                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: p.surface,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: p.line),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.swap_horiz_rounded, size: 16, color: p.muted),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  context.settings.leaveOutOwnTransfers
-                                      ? '${money(summary.ownTransfers, currency)} in own transfers left out'
-                                      : 'Own transfers counted in totals',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 12.5, color: p.muted),
-                                ),
+              if (wide) ...[
+                block(
+                  isCurrent
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 6,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [heroCard, const SizedBox(height: 14), const _Actions()],
                               ),
-                              Icon(Icons.chevron_right_rounded, size: 17, color: p.muted),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 20),
+                            Expanded(flex: 5, child: _AccountsList(currency: currency)),
+                          ],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(flex: 6, child: heroCard),
+                            const SizedBox(width: 20),
+                            const Expanded(flex: 4, child: _Actions()),
+                          ],
+                        ),
+                  bottom: 18,
+                ),
+                block(
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 6,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            transactionsHeader(horizontalPadding: 0),
+                            if (_searching) _searchField(p, horizontalPadding: 0),
+                            filterStrip(horizontalPadding: 0),
+                            if (showOwnTransfers) ownTransfersBanner(horizontalPadding: 0),
+                            transactionsFeed(horizontalPadding: 0),
+                          ],
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        flex: 4,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [paceCard, const SizedBox(height: 14), moreInsights],
+                        ),
+                      ),
+                    ],
                   ),
+                  bottom: 24,
                 ),
-              SliverToBoxAdapter(
-                child: ContentWidth(
-                  child: RepaintBoundary(
-                    child: _TransactionsFeed(
-                      monthEntries: all,
-                      allTime: _allTime,
-                      filter: _filter,
-                      search: _search,
-                      currency: currency,
-                      hasAnyInMonth: all.isNotEmpty,
-                    ),
+              ] else ...[
+                block(heroCard, bottom: 14),
+                block(const _Actions(), bottom: 14),
+                if (isCurrent) block(_AccountsList(currency: currency), bottom: 16),
+                SliverToBoxAdapter(
+                  child: ContentWidth(maxWidth: maxWidth, child: transactionsHeader()),
+                ),
+                if (_searching)
+                  SliverToBoxAdapter(
+                    child: ContentWidth(maxWidth: maxWidth, child: _searchField(p)),
                   ),
+                SliverToBoxAdapter(
+                  child: ContentWidth(maxWidth: maxWidth, child: filterStrip()),
                 ),
-              ),
-              block(PaceCard(month: _month, monthEntries: all, currency: currency), bottom: 14),
-              block(
-                _MoreInsightsCard(
-                  expanded: _showMoreInsights,
-                  onToggle: () => setState(() => _showMoreInsights = !_showMoreInsights),
-                  summary: summary,
-                  month: _month,
-                  all: all,
-                  currency: currency,
-                  isCurrent: isCurrent,
-                  onPick: _go,
+                if (showOwnTransfers)
+                  SliverToBoxAdapter(
+                    child: ContentWidth(maxWidth: maxWidth, child: ownTransfersBanner()),
+                  ),
+                SliverToBoxAdapter(
+                  child: ContentWidth(maxWidth: maxWidth, child: transactionsFeed()),
                 ),
-                bottom: 24,
-              ),
+                block(paceCard, bottom: 14),
+                block(moreInsights, bottom: 24),
+              ],
               // Room for the system gesture bar, or the bottom bar when Wallet is a tab.
               SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
             ],
@@ -689,6 +754,7 @@ class _ScopeSwitch extends StatelessWidget {
         decoration: BoxDecoration(
           color: active ? p.surface : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
+          border: active ? Border.all(color: p.line) : null,
         ),
         child: Text(
           label,
@@ -719,6 +785,7 @@ class _TransactionsFeed extends StatelessWidget {
     required this.search,
     required this.currency,
     required this.hasAnyInMonth,
+    this.horizontalPadding = 16,
   });
 
   final List<Entry> monthEntries;
@@ -727,6 +794,7 @@ class _TransactionsFeed extends StatelessWidget {
   final TextEditingController search;
   final String currency;
   final bool hasAnyInMonth;
+  final double horizontalPadding;
 
   static const _allTimePreviewCap = 80;
 
@@ -780,7 +848,7 @@ class _TransactionsFeed extends StatelessWidget {
               for (final d in days)
                 Padding(
                   key: ValueKey(d),
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -808,7 +876,10 @@ class _TransactionsFeed extends StatelessWidget {
                       RepaintBoundary(
                         child: Material(
                           color: p.surface,
-                          borderRadius: BorderRadius.circular(16),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: BorderSide(color: p.line),
+                          ),
                           clipBehavior: Clip.antiAlias,
                           child: Column(
                             children: [
@@ -833,7 +904,7 @@ class _TransactionsFeed extends StatelessWidget {
                 ),
               if (capped)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 0),
                   child: OutlinedButton(
                     onPressed: () =>
                         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
@@ -1020,18 +1091,7 @@ class _AccountsList extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Text(
-                          'Accounts',
-                          style: TextStyle(
-                            fontFamily: display,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: -0.3,
-                            color: p.ink,
-                          ),
-                        ),
-                      ),
+                      const Expanded(child: SectionLabel('Accounts')),
                       TextButton(
                         style: TextButton.styleFrom(
                           foregroundColor: p.muted,
@@ -1136,7 +1196,7 @@ class _AccountCard extends StatelessWidget {
                   decoration: BoxDecoration(color: Color(a.color), shape: BoxShape.circle),
                   child: Text(
                     initial,
-                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
+                    style: TextStyle(color: textOn(Color(a.color)), fontSize: 12.5, fontWeight: FontWeight.w700),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1407,7 +1467,7 @@ class _Breakdown extends StatelessWidget {
                     color: over100Count > 0 || overCount > 0
                         ? p.danger
                         : warn80Count > 0 || watchCount > 0
-                        ? _amber
+                        ? paceAmber(context)
                         : p.positive,
                   ),
                 ),
@@ -1511,9 +1571,6 @@ class _Breakdown extends StatelessWidget {
   }
 }
 
-/// Amber for "ahead of pace": a heads-up, not yet a problem.
-const _amber = Color(0xFFE08A1E);
-
 class _StatusPill extends StatelessWidget {
   const _StatusPill({required this.text, required this.color});
   final String text;
@@ -1555,13 +1612,14 @@ class _BudgetRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final amber = paceAmber(context);
     final info = categoryInfo(category);
     final color = switch (alert) {
       BudgetAlert.over100 => p.danger,
-      BudgetAlert.warn80 => _amber,
+      BudgetAlert.warn80 => amber,
       BudgetAlert.none => switch (status.state) {
         BudgetState.over => p.danger,
-        BudgetState.watch => _amber,
+        BudgetState.watch => amber,
         BudgetState.onTrack => p.positive,
       },
     };
@@ -1596,7 +1654,7 @@ class _BudgetRow extends StatelessWidget {
                     backgroundColor: p.raised,
                     color: alert == BudgetAlert.over100 || status.state == BudgetState.over
                         ? p.danger
-                        : (alert == BudgetAlert.warn80 ? _amber : info.color),
+                        : (alert == BudgetAlert.warn80 ? amber : info.color),
                   ),
                 ),
                 // Where spending would be today at an even pace.
@@ -1714,7 +1772,7 @@ class EntryTile extends StatelessWidget {
         width: 40,
         height: 40,
         decoration: BoxDecoration(color: info.color, shape: BoxShape.circle),
-        child: Icon(info.icon, size: 20, color: Colors.white),
+        child: Icon(info.icon, size: 20, color: textOn(info.color)),
       ),
       title: Text(entry.note.isEmpty ? entry.category : entry.note, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: ValueListenableBuilder(
@@ -1761,7 +1819,7 @@ class _SwipeToDelete extends StatelessWidget {
         color: p.danger,
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 22),
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+        child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
       ),
       onDismissed: (_) {
         final db = context.db;

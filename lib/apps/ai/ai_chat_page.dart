@@ -2519,14 +2519,7 @@ class _Bubble extends StatelessWidget {
                   : const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
               decoration: note
                   ? null
-                  : BoxDecoration(
-                      color: mine
-                          ? (Theme.of(context).brightness == Brightness.dark
-                                ? const Color(0xFF23272D)
-                                : const Color(0xFFE8EAEE))
-                          : p.raised,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
+                  : BoxDecoration(color: mine ? p.fill : p.raised, borderRadius: BorderRadius.circular(20)),
               child: answered ? SelectableText.rich(_markdown(p, style)) : SelectableText(turn.text, style: style),
             ),
           if (onRetry != null)
@@ -2817,7 +2810,6 @@ class _ActionCard extends StatelessWidget {
               AiPill(label: action.verb, filled: true, color: danger ? p.danger : null, onTap: onAdd),
             ],
           );
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       constraints: const BoxConstraints(maxWidth: 560),
       margin: const EdgeInsets.only(top: 10),
@@ -2826,13 +2818,6 @@ class _ActionCard extends StatelessWidget {
         color: danger && state == null ? Color.alphaBlend(p.danger.withValues(alpha: 0.07), p.surface) : p.surface,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: danger && state == null ? p.danger.withValues(alpha: 0.35) : p.line),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.24 : 0.05),
-            blurRadius: 18,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: LayoutBuilder(
         builder: (context, box) {
