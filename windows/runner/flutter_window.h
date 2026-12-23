@@ -2,17 +2,21 @@
 #define RUNNER_FLUTTER_WINDOW_H_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <memory>
 
+#include "desk.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
  public:
-  // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  // Creates a new FlutterWindow hosting a Flutter view running |project|. When
+  // |hidden|, it starts as only an icon beside the clock.
+  FlutterWindow(const flutter::DartProject& project, bool hidden);
   virtual ~FlutterWindow();
 
  protected:
@@ -28,6 +32,29 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Shows the window and brings it forward.
+  void ComeForward();
+
+  // Really closes Ember, whatever closing the window does.
+  void Quit();
+
+  // The icon is there while closing keeps Ember open, and while the window is
+  // hidden.
+  void UpdateTray();
+
+  void HandleCall(const flutter::MethodCall<flutter::EncodableValue>& call,
+                  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                      result);
+
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+  desk::TrayIcon tray_;
+
+  // Out of sight on purpose: started that way, or closed to the icon.
+  bool hidden_;
+  bool maximize_ = false;
+  bool close_to_tray_ = false;
+  bool quitting_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

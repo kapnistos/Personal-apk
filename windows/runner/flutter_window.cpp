@@ -1,11 +1,24 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+
 #include <optional>
+#include <utility>
+
+#include <shellapi.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+namespace {
+
+// Closes Ember when it does not answer the request to quit.
+constexpr UINT_PTR kQuitTimer = 1;
+constexpr UINT kQuitTimeout = 5000;
+
+}  // namespace
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool hidden)
+    : project_(project), hidden_(hidden) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -13,6 +26,8 @@ bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+
+  maximize_ = desk::RestorePlacement(GetHandle());
 
   RECT frame = GetClientArea();
 
@@ -27,9 +42,19 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+  channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "app.hub.personal/window",
+      &flutter::StandardMethodCodec::GetInstance());
+  channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    HandleCall(call, std::move(result));
   });
+
+  flutter_controller_->engine()->SetNextFrameCallback([&]() {
+    if (!hidden_) {
+      ComeForward();
+    }
+  });
+  UpdateTray();
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the
@@ -39,7 +64,74 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::ComeForward() {
+  HWND window = GetHandle();
+  if (!window) {
+    return;
+  }
+  hidden_ = false;
+  int how = SW_SHOW;
+  if (::IsIconic(window)) {
+    how = SW_RESTORE;
+  } else if (maximize_) {
+    how = SW_SHOWMAXIMIZED;
+  }
+  maximize_ = false;
+  ::ShowWindow(window, how);
+  ::SetForegroundWindow(window);
+  UpdateTray();
+}
+
+void FlutterWindow::Quit() {
+  HWND window = GetHandle();
+  if (!window || quitting_) {
+    return;
+  }
+  quitting_ = true;
+  ::SetTimer(window, kQuitTimer, kQuitTimeout, nullptr);
+  ::PostMessage(window, WM_CLOSE, 0, 0);
+}
+
+void FlutterWindow::UpdateTray() {
+  if (close_to_tray_ || hidden_) {
+    if (!tray_.shown()) {
+      tray_.Add(GetHandle());
+    }
+  } else {
+    tray_.Remove();
+  }
+}
+
+void FlutterWindow::HandleCall(
+    const flutter::MethodCall<flutter::EncodableValue>& call,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const std::string& name = call.method_name();
+  if (name == "show") {
+    ComeForward();
+    result->Success();
+  } else if (name == "closeToTray") {
+    const bool* on =
+        call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+    close_to_tray_ = on && *on;
+    UpdateTray();
+    result->Success();
+  } else if (name == "startup") {
+    result->Success(
+        flutter::EncodableValue(static_cast<int>(desk::GetStartup())));
+  } else if (name == "setStartup") {
+    const int32_t* to =
+        call.arguments() ? std::get_if<int32_t>(call.arguments()) : nullptr;
+    const bool done = to && *to >= 0 && *to <= 2 &&
+                      desk::SetStartup(static_cast<desk::Startup>(*to));
+    result->Success(flutter::EncodableValue(done));
+  } else {
+    result->NotImplemented();
+  }
+}
+
 void FlutterWindow::OnDestroy() {
+  tray_.Remove();
+  channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -51,6 +143,66 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Windows forgets the icons when the taskbar restarts, and at sign-in Ember
+  // may be there before it.
+  static const UINT taskbar_created = ::RegisterWindowMessage(L"TaskbarCreated");
+  if (message == taskbar_created) {
+    tray_.Remove();
+    UpdateTray();
+    return 0;
+  }
+  if (message == desk::CommandMessage()) {
+    if (wparam == desk::kQuit) {
+      Quit();
+    } else {
+      ComeForward();
+    }
+    return 0;
+  }
+
+  // Before Flutter, which takes the closing of the window as the end of Ember.
+  switch (message) {
+    case desk::TrayIcon::kMessage:
+      if (lparam == WM_LBUTTONUP || lparam == NIN_BALLOONUSERCLICK) {
+        ComeForward();
+      } else if (lparam == WM_RBUTTONUP) {
+        const int picked = desk::TrayIcon::Menu(hwnd);
+        if (picked == static_cast<int>(desk::kShow)) {
+          ComeForward();
+        } else if (picked == static_cast<int>(desk::kQuit)) {
+          Quit();
+        }
+      }
+      return 0;
+    case WM_CLOSE:
+      desk::SavePlacement(hwnd);
+      if (close_to_tray_ && !quitting_) {
+        UpdateTray();
+        // Without an icon there would be no way back to it.
+        if (tray_.shown()) {
+          hidden_ = true;
+          ::ShowWindow(hwnd, SW_HIDE);
+          tray_.ExplainOnce();
+          return 0;
+        }
+      }
+      break;
+    case WM_EXITSIZEMOVE:
+      desk::SavePlacement(hwnd);
+      break;
+    case WM_ENDSESSION:
+      if (wparam) {
+        desk::SavePlacement(hwnd);
+      }
+      break;
+    case WM_TIMER:
+      if (wparam == kQuitTimer) {
+        ::DestroyWindow(hwnd);
+        return 0;
+      }
+      break;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

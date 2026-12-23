@@ -58,7 +58,15 @@ void main() {
               );
           await db
               .into(db.subscriptions)
-              .insert(SubscriptionsCompanion.insert(name: 'Καφές συνδρομή', kind: EntryKind.expense, category: 'Food', amountCents: 900, nextDate: now));
+              .insert(
+                SubscriptionsCompanion.insert(
+                  name: 'Καφές συνδρομή',
+                  kind: EntryKind.expense,
+                  category: 'Food',
+                  amountCents: 900,
+                  nextDate: now,
+                ),
+              );
           await db.saveSpaceItem(
             SpaceItemsCompanion.insert(spaceId: space.id, kind: 'note', title: const Value('Καφές χώρος')),
           );

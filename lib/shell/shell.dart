@@ -15,6 +15,7 @@ import '../apps/wallet/wallet_page.dart';
 import '../apps/registry.dart';
 import '../core/diagnostics.dart';
 import '../core/mini_app.dart';
+import '../core/last_place.dart';
 import '../core/motion.dart';
 import '../core/settings.dart';
 import '../core/glass.dart';
@@ -270,7 +271,9 @@ class _ShellState extends State<Shell> {
     // later never changes the menu.
     if (s.raw(sideMenuKey) == null) s.setRaw(sideMenuKey, sideMenuIds(s).join(','), quiet: true);
     _order = [ShellTab.home, ...shownTabs(s)];
-    _tab = startTab(s);
+    // The phone may have closed Ember a moment ago: then it opens where it was.
+    final last = lastTab(s);
+    _tab = _order.where((t) => tabSpec(t).id == last).firstOrNull ?? startTab(s);
     _visited.add(_tab);
   }
 

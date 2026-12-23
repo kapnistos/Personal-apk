@@ -6,18 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
-import 'apps/calendar/calendar_page.dart';
 import 'core/done_typing.dart';
 import 'core/brand.dart';
 import 'apps/calendar/feed_sync.dart';
 import 'apps/calendar/phone_calendars.dart';
-import 'apps/internships/internships_page.dart';
-import 'apps/habits/habits_page.dart';
-import 'apps/lists/lists_page.dart';
-import 'apps/wallet/wallet_page.dart';
 import 'core/automations.dart';
 import 'core/backup.dart';
 import 'core/daily.dart';
+import 'core/desk_window.dart';
+import 'core/hide_in_recents.dart';
 import 'core/drive_backup.dart';
 import 'core/db/database.dart';
 import 'core/db/demo_seed.dart';
@@ -29,6 +26,7 @@ import 'core/finance/finance_sync.dart';
 import 'core/kept_files.dart';
 import 'core/recently_deleted.dart';
 import 'core/reminders.dart';
+import 'core/last_place.dart';
 import 'core/launch_actions.dart';
 import 'core/settings.dart';
 import 'core/startup.dart';
@@ -36,16 +34,15 @@ import 'core/sync/sync_service.dart';
 import 'core/edition.dart';
 import 'core/escape_to_close.dart';
 import 'core/theme.dart';
-import 'apps/clock/clock_page.dart';
 import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
 import 'shell/app_keys.dart';
+import 'shell/open_payload.dart';
 import 'shell/quick_capture.dart';
 import 'shell/share_in.dart';
 import 'shell/shell.dart';
-import 'shell/week_review_page.dart';
 import 'shell/today_widget.dart';
 
 import 'package:hub/core/snack.dart';
@@ -72,6 +69,8 @@ Future<void> main() async {
     AppLock.instance.load().catchError((Object e, s) => diag.record(e, s, where: 'lock')),
     if (!personalEdition) checkImportedApps(db).catchError((_) {}),
   ]);
+  DeskWindow.instance.follow(settings);
+  hideInRecents(AppLock.instance);
   runApp(HubApp(db: db, settings: settings));
   // How long until something is on screen, for Settings → About → Usage and errors.
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
@@ -153,6 +152,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     // Writes the usage counts and error log before the phone may close the app, and rebuilds the schedule
     // so the morning brief carries the latest weather and money figures.
     onPause: () {
+      final tab = Shell.openTab;
+      if (tab != null) unawaited(saveLastTab(settings, tabSpec(tab).id));
       Diagnostics.instance.flush();
       Reminders.instance.resync(db);
     },
@@ -197,24 +198,9 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     }, onError: (e, s) => Diagnostics.instance.record(e, s, where: 'startup')),
   );
   Reminders.instance.onOpen = (payload) {
+    unawaited(DeskWindow.instance.show());
     final nav = navigatorKey.currentState;
-    if (nav == null) return;
-    final Widget? page = switch (payload.split(':').first) {
-      'todo' => const ListsPage(initial: ListsView.todo),
-      'event' => const CalendarPage(),
-      'application' => const InternshipsPage(),
-      'wallet' => const WalletPage(),
-      'habit' => const HabitsPage(),
-      'alarm' => const ClockPage(),
-      'timer' => const ClockPage(initial: ClockView.timer),
-      'made' => MadeAppPage(uid: payload.substring(5)),
-      'review' => const WeekReviewPage(),
-      _ => null, // "today" (briefings, week ahead) opens Home.
-    };
-    // Start from Home so taps on several notifications don't pile pages up.
-    nav.popUntil((r) => r.isFirst);
-    if (payload == 'today') Shell.openHome();
-    if (page != null) nav.push(MaterialPageRoute(builder: (_) => page));
+    if (nav != null) unawaited(openPayload(nav, db, payload));
   };
   // A tapped row on the home screen widget opens its page, the way a tapped notification does.
   // A task ticked off there is done here too, now or when Ember is next opened.
