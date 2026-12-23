@@ -1,6 +1,7 @@
 import 'brand.dart' as brand;
 
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show Color;
@@ -14,22 +15,24 @@ import 'db/database.dart';
 import 'format.dart';
 import 'notification_ids.dart';
 import 'repeat.dart';
+import 'snoozes.dart';
 
 /// Schedules local notifications for to-do, calendar and internship reminders.
 ///
 /// Every reminder is derived from the database, so [resync] can rebuild the
 /// whole schedule at any time (app start, after edits).
 class Reminders {
-  Reminders._() : _plugin = FlutterLocalNotificationsPlugin();
+  Reminders._() : _plugin = FlutterLocalNotificationsPlugin(), _windows = !kIsWeb && Platform.isWindows;
   static final instance = Reminders._();
 
   /// A copy that hands its schedule to [plugin], for tests.
   @visibleForTesting
-  Reminders.test(FlutterLocalNotificationsPlugin plugin) : _plugin = plugin {
+  Reminders.test(this._plugin, {this._db, bool windows = false}) : _windows = windows {
     _ready = true;
   }
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final bool _windows;
   bool _ready = false;
   bool _exact = false;
   AppDatabase? _db;
@@ -40,9 +43,14 @@ class Reminders {
   static const _todoActions = [
     AndroidNotificationAction('done', 'Done', showsUserInterface: true),
     AndroidNotificationAction('snooze', 'Snooze 10 min', showsUserInterface: true),
+    AndroidNotificationAction('later', 'Later', showsUserInterface: true),
   ];
 
-  static NotificationDetails _details({bool todo = false}) => NotificationDetails(
+  /// Windows hands back only a button's own text, so that says which notification it was on: "done|todo:12".
+  static WindowsAction _button(String label, String action, String? payload) =>
+      WindowsAction(content: label, arguments: '$action|${payload ?? ''}');
+
+  static NotificationDetails _details({bool todo = false, String? payload}) => NotificationDetails(
     android: AndroidNotificationDetails(
       'reminders',
       'Reminders',
@@ -57,9 +65,10 @@ class Reminders {
     iOS: const DarwinNotificationDetails(),
     windows: WindowsNotificationDetails(
       actions: todo
-          ? const [
-              WindowsAction(content: 'Done', arguments: 'done'),
-              WindowsAction(content: 'Snooze 10 min', arguments: 'snooze'),
+          ? [
+              _button('Done', 'done', payload),
+              _button('Snooze 10 min', 'snooze', payload),
+              _button('Later', 'later', payload),
             ]
           : const [],
     ),
@@ -90,7 +99,7 @@ class Reminders {
   ];
 
   /// Alarms and the timer: the alarm sound, on the alarm volume, ringing until Stop or Snooze.
-  static final _alarmDetails = NotificationDetails(
+  static NotificationDetails _alarmDetails(String? payload) => NotificationDetails(
     android: AndroidNotificationDetails(
       'alarms',
       'Alarms and timers',
@@ -110,12 +119,9 @@ class Reminders {
       actions: _alarmActions,
     ),
     iOS: const DarwinNotificationDetails(interruptionLevel: InterruptionLevel.timeSensitive),
-    windows: const WindowsNotificationDetails(
+    windows: WindowsNotificationDetails(
       scenario: WindowsNotificationScenario.alarm,
-      actions: [
-        WindowsAction(content: 'Stop', arguments: 'stop'),
-        WindowsAction(content: 'Snooze $snoozeMinutes min', arguments: 'snooze'),
-      ],
+      actions: [_button('Stop', 'stop', payload), _button('Snooze $snoozeMinutes min', 'snooze', payload)],
     ),
   );
 
@@ -150,28 +156,41 @@ class Reminders {
         onDidReceiveNotificationResponse: _handle,
       );
       _ready = true;
+      await _refreshExact();
       final launch = await _plugin.getNotificationAppLaunchDetails();
       if (launch?.didNotificationLaunchApp ?? false) {
         final r = launch!.notificationResponse;
         if (r != null) await _handle(r);
       }
-      await _refreshExact();
     } catch (e) {
       debugPrint('Notifications unavailable: $e');
     }
   }
 
+  @visibleForTesting
+  Future<void> handle(NotificationResponse r) => _handle(r);
+
   Future<void> _handle(NotificationResponse r) async {
-    final payload = r.payload ?? '';
+    var payload = r.payload ?? '', action = r.actionId ?? '';
+    final bar = payload.indexOf('|');
+    if (_windows && const {'done', 'snooze', 'later', 'stop'}.contains(payload.split('|').first) && bar > 0) {
+      action = payload.substring(0, bar);
+      payload = payload.substring(bar + 1);
+    }
     final db = _db;
     final todoId = payload.startsWith('todo:') ? int.tryParse(payload.substring(5)) : null;
-    final action = r.actionId ?? '';
     if (db != null && todoId != null && action == 'done') {
       await db.setTodoDone(todoId, true);
+      await resync(db);
       return;
     }
     if (db != null && todoId != null && action == 'snooze') {
-      await db.snoozeTodo(todoId, const Duration(minutes: 10));
+      await snoozeTodo(db, todoId, DateTime.now().add(const Duration(minutes: 10)));
+      await resync(db);
+      return;
+    }
+    if (todoId != null && action == 'later') {
+      onOpen?.call('snooze:$todoId');
       return;
     }
     if (payload.startsWith('alarm') || payload == 'timer') {
@@ -185,18 +204,27 @@ class Reminders {
   Future<void> _answerAlarm(AppDatabase db, String payload, String action, int? id) async {
     try {
       if (id != null) await _plugin.cancel(id: id);
+      // Its next ring may wait under the same id, and is cancelled with it: the schedule has to be made again.
+      _lastPlan = null;
       final s = await db.readSettings();
       if (payload == 'timer') await db.writeSetting(timerKey, '');
+      final now = DateTime.now();
+      final alarmId = payload == 'timer' ? 0 : int.tryParse(payload.split(':').last) ?? 0;
+      final others = [
+        for (final z in readSnoozes(s[snoozeKey]))
+          if (z.alarm != alarmId && z.at.isAfter(now)) z,
+      ];
       if (action == 'snooze') {
-        var label = 'Alarm';
-        final alarmId = int.tryParse(payload.split(':').last);
-        for (final a in readAlarms(s[alarmsKey])) {
-          if (a.id == alarmId && a.label.isNotEmpty) label = a.label;
-        }
-        if (payload == 'timer') label = 'Timer';
-        await db.writeSetting(snoozeKey, snoozeJson(DateTime.now().add(const Duration(minutes: snoozeMinutes)), label));
-      } else if (payload == 'alarm:snooze') {
-        await db.writeSetting(snoozeKey, '');
+        final own = readAlarms(s[alarmsKey]).where((a) => a.id == alarmId).firstOrNull;
+        final label = payload == 'timer'
+            ? 'Timer'
+            : (own?.label.isNotEmpty ?? false)
+            ? own!.label
+            : 'Alarm';
+        final again = Snooze(now.add(const Duration(minutes: snoozeMinutes)), label, alarm: alarmId);
+        await db.writeSetting(snoozeKey, writeSnoozes([...others, again]));
+      } else if (payload.startsWith('alarm:snooze')) {
+        await db.writeSetting(snoozeKey, writeSnoozes(others));
       }
       await resync(db);
     } catch (e) {
@@ -299,30 +327,78 @@ class Reminders {
         if (!kIsWeb && Platform.isIOS && plan.length > 60) {
           plan = ([...plan]..sort((a, b) => a.at.compareTo(b.at))).take(60).toList();
         }
-        final key = '$_exact\n${plan.join('\n')}';
+        await _clearFinished(db);
+        // The offset is part of it: after a trip "07:00" is another moment, though the plan reads the same.
+        final key = '$_exact ${DateTime.now().timeZoneOffset}\n${plan.join('\n')}';
         if (key == _lastPlan) continue;
-        // Everything goes, not only what the plan replaces: the first run after an update also clears ids an
-        // older version used (alarms moved out of the automation range in December 2026).
-        await _plugin.cancelAll();
         _lastPlan = null;
-        for (final r in plan) {
-          await _schedule(
-            r.id,
-            r.at,
-            r.title,
-            r.body,
-            payload: r.payload,
-            todo: r.todo,
-            quiet: r.quiet,
-            alarm: r.alarm,
-          );
+        // Everything that waits goes, not only what the plan replaces: the first run after an update also clears ids
+        // an older version used (alarms moved out of the automation range in December 2026). What is on screen
+        // stays, and an alarm that rings keeps ringing.
+        await _cancelWaiting();
+        final cleared = DateTime.now();
+        _raised.removeWhere((r) => r.$2.isAfter(cleared));
+        var all = true;
+        // Alarms first, so nothing that goes wrong later can cost one.
+        for (final r in [...plan.where((r) => r.alarm), ...plan.where((r) => !r.alarm)]) {
+          if (!r.at.isAfter(cleared)) continue; // It showed just before everything was cleared.
+          try {
+            await _schedule(r);
+          } catch (e) {
+            all = false;
+            debugPrint('Could not schedule ${r.id}: $e');
+          }
         }
-        _lastPlan = key;
+        // One that failed is tried again next time.
+        if (all) _lastPlan = key;
       } catch (e) {
         _lastPlan = null;
         debugPrint('Could not schedule reminders: $e');
       }
     } while (_again);
+  }
+
+  /// Cancels what still has to come and leaves what is on screen.
+  Future<void> _cancelWaiting() async {
+    if (!_windows) return _plugin.cancelAllPendingNotifications();
+    // The Windows side of the plugin has no such call.
+    for (final p in await _plugin.pendingNotificationRequests()) {
+      await _plugin.cancel(id: p.id);
+    }
+  }
+
+  /// On Windows: what this run put on screen, or will, and when.
+  final _raised = <(int, DateTime)>{};
+
+  /// Takes notifications off the screen whose task, event, habit or alarm is done or gone.
+  Future<void> _clearFinished(AppDatabase db) async {
+    try {
+      if (_windows) return await _clearFinishedOnWindows(db);
+      final shown = {for (final n in await _plugin.getActiveNotifications()) ?n.id};
+      if (shown.isEmpty) return;
+      for (final id in await finishedNotifications(db, shown, DateTime.now())) {
+        await _plugin.cancel(id: id);
+        // The next one may wait under the same id.
+        _lastPlan = null;
+      }
+    } catch (e) {
+      debugPrint('Could not look at shown notifications: $e');
+    }
+  }
+
+  /// Windows lets a desktop app without a package take away all of its notifications or none, and does not say which
+  /// ones show. So they only go when everything that rang in this run is done: never a ringing alarm with them.
+  Future<void> _clearFinishedOnWindows(AppDatabase db) async {
+    final now = DateTime.now();
+    _raised.removeWhere((r) => now.difference(r.$2) > const Duration(days: 3));
+    final shown = {
+      for (final (id, at) in _raised)
+        if (!at.isAfter(now)) id,
+    };
+    if (shown.isEmpty || (await finishedNotifications(db, shown, now)).length < shown.length) return;
+    await _plugin.cancelAll();
+    _raised.clear();
+    _lastPlan = null;
   }
 
   /// Shows an alert now, or at the end of quiet hours when it is inside them. Does nothing where
@@ -334,9 +410,12 @@ class Reminders {
     final now = DateTime.now();
     final at = afterQuietHours(now, quiet);
     try {
-      if (at.isAfter(now)) {
-        await _schedule(id, at, title, body, payload: payload, quiet: true);
+      if (at.isAfter(now) && db != null) {
+        // Kept with the rest of the plan, so rebuilding the schedule does not lose it.
+        await holdAlert(db, (id: id, at: at, title: title, body: body, payload: payload), now: now);
+        await resync(db);
       } else {
+        if (_windows) _raised.add((id, now));
         await _plugin.show(id: id, title: title, body: body, notificationDetails: _automationDetails, payload: payload);
       }
     } catch (e) {
@@ -344,27 +423,28 @@ class Reminders {
     }
   }
 
-  Future<void> _schedule(
-    int id,
-    DateTime at,
-    String title,
-    String body, {
-    String? payload,
-    bool todo = false,
-    bool quiet = false,
-    bool alarm = false,
-  }) => _plugin.zonedSchedule(
-    id: id,
-    scheduledDate: tz.TZDateTime.from(at, tz.local),
-    notificationDetails: alarm ? _alarmDetails : (quiet ? _automationDetails : _details(todo: todo)),
-    // Alarms use the alarm clock slot: always on time, even in battery saver, with the alarm icon in the status bar.
-    androidScheduleMode: alarm && _exact
-        ? AndroidScheduleMode.alarmClock
-        : (_exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle),
-    title: title,
-    body: body,
-    payload: payload,
-  );
+  Future<void> _schedule(PlannedReminder r) async {
+    final details = r.alarm
+        ? _alarmDetails(r.payload)
+        : (r.quiet ? _automationDetails : _details(todo: r.todo, payload: r.payload));
+    if (_windows) _raised.add((r.id, r.at));
+    // It came due while the schedule was being made: the plugin takes no time that has passed.
+    if (!r.at.isAfter(DateTime.now().add(const Duration(seconds: 1)))) {
+      return _plugin.show(id: r.id, title: r.title, body: r.body, notificationDetails: details, payload: r.payload);
+    }
+    await _plugin.zonedSchedule(
+      id: r.id,
+      scheduledDate: tz.TZDateTime.from(r.at, tz.local),
+      notificationDetails: details,
+      // Alarms use the alarm clock slot: always on time, even in battery saver, with the alarm icon in the status bar.
+      androidScheduleMode: r.alarm && _exact
+          ? AndroidScheduleMode.alarmClock
+          : (_exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle),
+      title: r.title,
+      body: r.body,
+      payload: r.payload,
+    );
+  }
 }
 
 /// One notification to schedule.
@@ -401,8 +481,9 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
   final horizon = addDays(now, 30);
   final out = <PlannedReminder>[];
 
+  final settings = await db.readSettings();
   for (final t in await db.todosWithReminders()) {
-    final at = t.remindAt!;
+    final at = ringsAt(t, settings)!;
     if (at.isBefore(now) || at.isAfter(horizon)) continue;
     out.add(
       PlannedReminder(
@@ -450,7 +531,6 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
 
   // Briefings, bill reminders, low-balance warnings, weekly review, habits. Inside quiet hours they wait
   // until the morning, unless you picked that time yourself (a briefing at 06:30 still comes at 06:30).
-  final settings = await db.readSettings();
   final quiet = AutomationSettings(settings).quiet;
   // Alarms ring when you set them, quiet hours or not.
   for (final r in planAlarms(settings, now)) {
@@ -461,30 +541,123 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
     out.add(PlannedReminder(p.id, own ? p.at : afterQuietHours(p.at, quiet), p.title, p.body, p.payload, quiet: true));
   }
 
-  var n = 0;
-  for (final e in await db.eventsWithReminders()) {
-    final before = {?e.remindMinutes, ?e.remindAgain};
-    for (final (start, minutes) in [
-      for (final s in occurrences(e, now, horizon))
-        for (final m in before) (s, m),
-    ]) {
-      // An all-day event's "at the start" reminder would ring at midnight; quiet hours move it to the morning.
-      final at = afterQuietHours(start.subtract(Duration(minutes: minutes)), quiet);
-      if (at.isBefore(now)) continue;
-      final when = e.allDay ? friendlyDay(start, now: now) : '${friendlyDay(start, now: now)} ${_hm(start)}';
-      out.add(
-        PlannedReminder(
-          eventIds + n,
-          at,
-          e.title,
-          [when, if (e.location.isNotEmpty) e.location].join(' · '),
-          'event:${e.id}',
-        ),
-      );
-      n++;
-      // Android allows each app about 500 pending alarms; stay well below.
-      if (out.length > 400) return out;
+  // Alerts that came up in quiet hours.
+  for (final a in readHeldAlerts(settings[heldAlertsKey])) {
+    if (a.at.isAfter(now)) out.add(PlannedReminder(a.id, a.at, a.title, a.body, a.payload, quiet: true));
+  }
+
+  final used = <int>{};
+  final events = <PlannedReminder>[];
+  for (final (e, before, payload, until) in await _ringingEvents(db, settings, now)) {
+    for (final start in occurrences(e, now, until)) {
+      for (final minutes in before) {
+        final at = eventAlertAt(e, start, minutes, quiet);
+        if (at.isBefore(now)) continue;
+        final when = e.allDay ? friendlyDay(start, now: now) : '${friendlyDay(start, now: now)} ${_hm(start)}';
+        var id = eventNotificationId(e, start, minutes);
+        while (!used.add(id)) {
+          id = id + 1 < eventIds + 100000 ? id + 1 : eventIds;
+        }
+        events.add(
+          PlannedReminder(id, at, e.title, [when, if (e.location.isNotEmpty) e.location].join(' · '), payload),
+        );
+      }
     }
+  }
+  // Android allows each app about 500 pending alarms; stay well below, and keep the soonest.
+  events.sort((a, b) => a.at.compareTo(b.at));
+  out.addAll(events.take(math.max(0, 400 - out.length)));
+  return out;
+}
+
+/// When an event's alert comes. Quiet hours hold it until the morning only when that is still before the event.
+DateTime eventAlertAt(Event e, DateTime start, int minutes, ((int, int), (int, int))? quiet) {
+  final at = start.subtract(Duration(minutes: minutes));
+  final held = afterQuietHours(at, quiet);
+  // An all-day event starts at midnight, which nobody waits up for.
+  return e.allDay || held.isBefore(start) ? held : at;
+}
+
+/// The same alert keeps its id however often the schedule is made, so a new one never takes the place of another
+/// that still shows. A subscribed event gets a new row with every refresh, so its own uid counts there.
+int eventNotificationId(Event e, DateTime start, int minutes) =>
+    eventIds + stableHash('${e.fixed ? e.uid : e.id}|${start.millisecondsSinceEpoch}|$minutes') % 100000;
+
+/// Every event that rings: the event, how many minutes before, what a tap opens, and how far ahead to plan.
+Future<List<(Event, Set<int>, String, DateTime)>> _ringingEvents(
+  AppDatabase db,
+  Map<String, String> settings,
+  DateTime now,
+) async {
+  final out = <(Event, Set<int>, String, DateTime)>[
+    for (final e in await db.eventsWithReminders())
+      (e, {?e.remindMinutes, ?e.remindAgain}, 'event:${e.id}', addDays(now, 30)),
+  ];
+  final alerts = readFeedAlerts(settings[feedAlertsKey]);
+  if (alerts.isEmpty) return out;
+  for (final c in await db.feedCalendars()) {
+    final minutes = alerts[feedKey(c.icsUrl!)];
+    if (minutes == null || !c.visible) continue;
+    for (final e in await db.eventsOf(c.id)) {
+      // Two weeks: a full timetable must not push out everything else.
+      if (!e.allDay) out.add((e, {minutes}, 'event', addDays(now, 14)));
+    }
+  }
+  return out;
+}
+
+/// Which of the notifications on screen ([shown], their ids) are about something that is done, gone or moved.
+Future<List<int>> finishedNotifications(AppDatabase db, Set<int> shown, DateTime now) async {
+  final settings = await db.readSettings();
+  bool within(int id, int base, int size) => id >= base && id < base + size;
+  final out = <int>[];
+
+  final todos = {for (final t in await db.todosWithReminders()) t.id: t};
+  final alarms = {for (final a in readAlarms(settings[alarmsKey])) a.id: a};
+  final snoozed = {for (final z in readSnoozes(settings[snoozeKey])) z.alarm};
+  Set<int>? events;
+  Map<int, Application>? applications;
+  Set<int>? habits;
+  for (final id in shown) {
+    var gone = false;
+    if (within(id, todoIds, 100000)) {
+      final t = todos[id - todoIds];
+      gone = t == null || ringsAt(t, settings)!.isAfter(now);
+    } else if (within(id, eventIds, 100000)) {
+      events ??= {
+        for (final (e, before, _, until) in await _ringingEvents(db, settings, now))
+          for (final start in occurrences(e, addDays(now, -2), until))
+            for (final m in before) eventNotificationId(e, start, m),
+      };
+      // Two that fell on the same number sit next to each other.
+      gone = !events.contains(id) && !events.contains(id - 1);
+    } else if (within(id, applicationIds, 200000)) {
+      applications ??= {for (final a in await db.applicationsWithReminders()) a.id: a};
+      final a = applications[(id - applicationIds) % 100000];
+      gone = a == null || a.status == 'rejected' || a.status == 'offer';
+    } else if (within(id, habitIds, 10000)) {
+      if (habits == null) {
+        final done = {
+          for (final c in await db.habitChecksSince(now))
+            if (c.day == AppDatabase.dayKey(now)) c.habitId,
+        };
+        habits = {
+          for (final h in await db.watchHabits().first)
+            if (!done.contains(h.id)) habitNotificationId(h.id, now.weekday),
+        };
+      }
+      gone = !habits.contains(id);
+    } else if (within(id, alarmIds, (maxAlarmId + 1) * alarmSlots)) {
+      gone = !(alarms[(id - alarmIds) ~/ alarmSlots]?.on ?? false);
+    } else if (within(id, snoozeIds, maxAlarmId + 1)) {
+      gone = !snoozed.contains(id - snoozeIds);
+    } else if (id == timerNotificationId) {
+      gone = ClockTimer.parse(settings[timerKey]) == null;
+    } else if (id == overdueId) {
+      final today = dateOnly(now);
+      gone = !(await db.watchTodos().first).any((t) => !t.done && t.due != null && t.due!.isBefore(today));
+    }
+    if (gone) out.add(id);
   }
   return out;
 }

@@ -415,7 +415,6 @@ Future<List<PlannedNote>> planAutomations(
 
   // Habit reminders on the days they apply, unless already done.
   if (s.habits) {
-    var i = 0;
     for (final h in habits) {
       final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(h.remindAt);
       if (m == null) continue;
@@ -423,7 +422,7 @@ Future<List<PlannedNote>> planAutomations(
         final day = addDays(today, d);
         final at = DateTime(day.year, day.month, day.day, int.parse(m[1]!), int.parse(m[2]!));
         if (!at.isAfter(n) || !habitDue(h, day) || done.contains('${h.id}:${AppDatabase.dayKey(day)}')) continue;
-        out.add(PlannedNote(habitIds + i++, at, h.name, 'Keep your streak going', 'habit'));
+        out.add(PlannedNote(habitNotificationId(h.id, day.weekday), at, h.name, 'Keep your streak going', 'habit'));
       }
     }
   }

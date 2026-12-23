@@ -36,6 +36,7 @@ import 'core/edition.dart';
 import 'core/escape_to_close.dart';
 import 'core/theme.dart';
 import 'apps/clock/clock_page.dart';
+import 'apps/todo/snooze_sheet.dart';
 import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
@@ -171,6 +172,12 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   Reminders.instance.onOpen = (payload) {
     final nav = navigatorKey.currentState;
     if (nav == null) return;
+    // "Later" on a task's notification.
+    if (payload.startsWith('snooze:')) {
+      final ctx = nav.overlay?.context, id = int.tryParse(payload.substring(7));
+      if (ctx != null && id != null) unawaited(showSnoozeSheet(ctx, db, id));
+      return;
+    }
     final Widget? page = switch (payload.split(':').first) {
       'todo' => const ListsPage(initial: ListsView.todo),
       'event' => const CalendarPage(),
