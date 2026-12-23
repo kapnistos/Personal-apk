@@ -44,7 +44,11 @@ class EmberFinanceMcpServer {
     {
       'name': 'list_accounts',
       'description': 'List all bank, savings, card, and broker accounts with current balances and currencies.',
-      'inputSchema': {'type': 'object', 'properties': <String, dynamic>{}, 'additionalProperties': false},
+      'inputSchema': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'additionalProperties': false,
+      },
     },
     {
       'name': 'list_transactions',
@@ -94,14 +98,22 @@ class EmberFinanceMcpServer {
     {
       'name': 'list_recurring',
       'description': 'List configured recurring payments and recurring patterns detected from transaction history.',
-      'inputSchema': {'type': 'object', 'properties': <String, dynamic>{}, 'additionalProperties': false},
+      'inputSchema': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'additionalProperties': false,
+      },
     },
     {
       'name': 'get_portfolio',
       'description':
           'Get broker positions, manual holdings, latest portfolio snapshot, recent investment activity, '
           'and Time-Weighted Return (TWR) when snapshot history is available.',
-      'inputSchema': {'type': 'object', 'properties': <String, dynamic>{}, 'additionalProperties': false},
+      'inputSchema': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'additionalProperties': false,
+      },
     },
     {
       'name': 'get_cashflow_forecast',
@@ -117,7 +129,11 @@ class EmberFinanceMcpServer {
     {
       'name': 'get_sync_status',
       'description': 'Get non-secret status of bank/broker connections and recent finance sync runs.',
-      'inputSchema': {'type': 'object', 'properties': <String, dynamic>{}, 'additionalProperties': false},
+      'inputSchema': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'additionalProperties': false,
+      },
     },
   ];
 
@@ -293,7 +309,9 @@ class EmberFinanceMcpServer {
 
     final paddedStart = addDays(month, -3);
     final paddedEnd = addDays(nextMonth, 3);
-    final windowEntries = allEntries.where((e) => !e.date.isBefore(paddedStart) && e.date.isBefore(paddedEnd)).toList();
+    final windowEntries = allEntries
+        .where((e) => !e.date.isBefore(paddedStart) && e.date.isBefore(paddedEnd))
+        .toList();
     final transferIds = ownTransferIds(windowEntries);
     final monthEntries = windowEntries.where((e) => !e.date.isBefore(month) && e.date.isBefore(nextMonth)).toList();
 
@@ -333,9 +351,7 @@ class EmberFinanceMcpServer {
       for (final g in goals)
         if (g.purpose == 'purchase' && g.doneAt != null) g.id,
     };
-    final savingsCents = moves
-        .where((m) => !boughtGoalIds.contains(m.goalId))
-        .fold<int>(0, (s, m) => s + m.amountCents);
+    final savingsCents = moves.where((m) => !boughtGoalIds.contains(m.goalId)).fold<int>(0, (s, m) => s + m.amountCents);
     final manualHoldingsCents = holdings.fold<int>(0, (s, h) => s + (h.units * h.price * 100).round());
     final investmentsCents = manualHoldingsCents + brokerAccountsCents;
 
@@ -459,7 +475,9 @@ class EmberFinanceMcpServer {
     late final DateTime toExclusive;
     if ((fromRaw != null && fromRaw.trim().isNotEmpty) || (toRaw != null && toRaw.trim().isNotEmpty)) {
       from = fromRaw == null || fromRaw.trim().isEmpty ? DateTime(2000) : _parseDay(fromRaw, 'from');
-      toExclusive = toRaw == null || toRaw.trim().isEmpty ? DateTime(2100) : addDays(_parseDay(toRaw, 'to'), 1);
+      toExclusive = toRaw == null || toRaw.trim().isEmpty
+          ? DateTime(2100)
+          : addDays(_parseDay(toRaw, 'to'), 1);
     } else {
       from = _parseMonth(args['month'] as String?);
       toExclusive = DateTime(from.year, from.month + 1);
@@ -595,10 +613,16 @@ class EmberFinanceMcpServer {
   Future<Map<String, dynamic>> _getPortfolio() async {
     final settings = await db.readSettings();
     final currency = settings['currency'] ?? 'EUR';
-    final positions = await (db.select(db.brokerPositions)..orderBy([(p) => OrderingTerm.desc(p.valueCents)])).get();
+    final positions = await (db.select(
+      db.brokerPositions,
+    )..orderBy([(p) => OrderingTerm.desc(p.valueCents)])).get();
     final holdings = await (db.select(db.holdings)..orderBy([(h) => OrderingTerm.asc(h.name)])).get();
-    final snapshots = await (db.select(db.portfolioSnapshots)..orderBy([(s) => OrderingTerm.asc(s.day)])).get();
-    final activities = await (db.select(db.investActivity)..orderBy([(a) => OrderingTerm.desc(a.date)])).get();
+    final snapshots = await (db.select(
+      db.portfolioSnapshots,
+    )..orderBy([(s) => OrderingTerm.asc(s.day)])).get();
+    final activities = await (db.select(
+      db.investActivity,
+    )..orderBy([(a) => OrderingTerm.desc(a.date)])).get();
 
     final latest = snapshots.isEmpty ? null : snapshots.last;
     final twr = computeTimeWeightedReturn(snapshots, activities);
