@@ -15,6 +15,8 @@ class _FakePlugin implements FlutterLocalNotificationsPlugin {
   @override
   dynamic noSuchMethod(Invocation i) {
     if (i.memberName == #cancelAll) calls.add('cancelAll');
+    if (i.memberName == #cancelAllPendingNotifications) calls.add('cancelPending');
+    if (i.memberName == #getActiveNotifications) return Future.value(<ActiveNotification>[]);
     if (i.memberName == #zonedSchedule) calls.add('schedule ${i.namedArguments[#id]}');
     return Future<void>.value();
   }
@@ -76,25 +78,28 @@ void main() {
     await db.close();
   });
 
-  test('the first schedule after starting clears everything, so ids an older version used are cancelled', () async {
-    tzdata.initializeTimeZones();
-    tz.setLocalLocation(tz.getLocation('Europe/Amsterdam'));
-    final db = AppDatabase(NativeDatabase.memory());
-    await db.writeSetting(alarmsKey, writeAlarms([const Alarm(id: 1, minutes: 7 * 60, days: 0x7f)]));
-    final plugin = _FakePlugin();
-    final reminders = Reminders.test(plugin);
-    await reminders.resync(db);
-    expect(plugin.calls.first, 'cancelAll');
-    expect(plugin.calls.where((c) => c.startsWith('schedule')), isNotEmpty);
-    // Nothing scheduled under the old alarm ids.
-    for (final c in plugin.calls.skip(1)) {
-      final id = int.parse(c.split(' ').last);
-      expect(rangeOf(id), isNotNull);
-    }
-    // The same plan again leaves the schedule alone.
-    plugin.calls.clear();
-    await reminders.resync(db);
-    expect(plugin.calls, isEmpty);
-    await db.close();
-  });
+  test(
+    'the first schedule after starting clears everything that waits, so ids an older version used are cancelled',
+    () async {
+      tzdata.initializeTimeZones();
+      tz.setLocalLocation(tz.getLocation('Europe/Amsterdam'));
+      final db = AppDatabase(NativeDatabase.memory());
+      await db.writeSetting(alarmsKey, writeAlarms([const Alarm(id: 1, minutes: 7 * 60, days: 0x7f)]));
+      final plugin = _FakePlugin();
+      final reminders = Reminders.test(plugin);
+      await reminders.resync(db);
+      expect(plugin.calls.first, 'cancelPending');
+      expect(plugin.calls.where((c) => c.startsWith('schedule')), isNotEmpty);
+      // Nothing scheduled under the old alarm ids.
+      for (final c in plugin.calls.skip(1)) {
+        final id = int.parse(c.split(' ').last);
+        expect(rangeOf(id), isNotNull);
+      }
+      // The same plan again leaves the schedule alone.
+      plugin.calls.clear();
+      await reminders.resync(db);
+      expect(plugin.calls, isEmpty);
+      await db.close();
+    },
+  );
 }

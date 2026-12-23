@@ -40,7 +40,7 @@ void main() {
         armed(const Alarm(id: 1, minutes: 7 * 60, days: 0x7f), now),
         const Alarm(id: 2, minutes: 9 * 60, days: 0x7f, on: false),
       ]),
-      snoozeKey: snoozeJson(now.add(const Duration(minutes: 9)), 'Wake up'),
+      snoozeKey: writeSnoozes([Snooze(now.add(const Duration(minutes: 9)), 'Wake up', alarm: 1)]),
       timerKey: jsonEncode(
         ClockTimer(endsAt: now.add(const Duration(minutes: 5)).millisecondsSinceEpoch, total: 300000).toJson(),
       ),
@@ -48,7 +48,7 @@ void main() {
     final plan = planAlarms(s, now);
     expect(plan.where((r) => r.payload == 'alarm:1').length, alarmHorizonDays);
     expect(plan.where((r) => r.payload == 'alarm:2'), isEmpty);
-    expect(plan.where((r) => r.payload == 'alarm:snooze').single.title, 'Wake up');
+    expect(plan.where((r) => r.payload == 'alarm:snooze:1').single.title, 'Wake up');
     expect(plan.where((r) => r.payload == 'timer').single.at, now.add(const Duration(minutes: 5)));
     // Ids never collide.
     expect(plan.map((r) => r.id).toSet().length, plan.length);

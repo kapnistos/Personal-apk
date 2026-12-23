@@ -8,7 +8,7 @@ import 'dart:convert';
 
 import '../../core/notification_ids.dart';
 
-export '../../core/notification_ids.dart' show maxAlarmId, snoozeNotificationId, timerNotificationId;
+export '../../core/notification_ids.dart' show maxAlarmId, snoozeIds, timerNotificationId;
 
 /// Raw settings keys.
 const alarmsKey = 'clock.alarms';
@@ -19,8 +19,8 @@ const stopwatchKey = 'clock.stopwatch';
 /// How long Snooze waits.
 const snoozeMinutes = 9;
 
-/// Notification ids: [alarmIds] + alarm id * [alarmSlots] + n for the next rings, one id for snooze and one for
-/// the timer (all in core/notification_ids.dart).
+/// Notification ids: [alarmIds] + alarm id * [alarmSlots] + n for the next rings, one per alarm for its
+/// snooze and one for the timer (all in core/notification_ids.dart).
 
 /// How many days ahead repeating alarms are planned. The schedule is rebuilt on every start and after
 /// every change, so two weeks is plenty.
@@ -37,6 +37,7 @@ class Alarm {
     this.days = 0,
     this.on = true,
     this.onceAt,
+    this.onceDay,
     this.skipUntil,
   });
 
@@ -52,6 +53,10 @@ class Alarm {
 
   /// For a one-off alarm: the moment it rings (ms since epoch), worked out when it was switched on.
   final int? onceAt;
+
+  /// The day it rings, as 20261231. With it 07:00 stays 07:00 on the clock when you travel to another time zone;
+  /// alarms set before December 2026 only have [onceAt].
+  final int? onceDay;
 
   /// A repeating alarm skips every ring before this moment ("Skip next").
   final int? skipUntil;
@@ -80,6 +85,7 @@ class Alarm {
     int? days,
     bool? on,
     int? onceAt,
+    int? onceDay,
     int? skipUntil,
     bool clearSkip = false,
   }) => Alarm(
@@ -89,6 +95,7 @@ class Alarm {
     days: days ?? this.days,
     on: on ?? this.on,
     onceAt: onceAt ?? this.onceAt,
+    onceDay: onceDay ?? this.onceDay,
     skipUntil: clearSkip ? null : (skipUntil ?? this.skipUntil),
   );
 
@@ -99,6 +106,7 @@ class Alarm {
     if (days != 0) 'd': days,
     'on': on,
     'once': ?onceAt,
+    'day': ?onceDay,
     'skip': ?skipUntil,
   };
 
@@ -113,6 +121,7 @@ class Alarm {
       days: j['d'] is int ? (j['d'] as int) & 0x7f : 0,
       on: j['on'] != false,
       onceAt: j['once'] is int ? j['once'] as int : null,
+      onceDay: j['day'] is int ? j['day'] as int : null,
       skipUntil: j['skip'] is int ? j['skip'] as int : null,
     );
   }
@@ -120,9 +129,11 @@ class Alarm {
   /// The next time this alarm rings after [now], ignoring whether it is on. Null if it never will.
   DateTime? nextAfter(DateTime now, {bool honourSkip = true}) {
     if (!repeats) {
-      final at = onceAt;
+      final at = onceAt, day = onceDay;
       if (at == null) return null;
-      final t = DateTime.fromMillisecondsSinceEpoch(at);
+      final t = day == null
+          ? DateTime.fromMillisecondsSinceEpoch(at)
+          : DateTime(day ~/ 10000, day ~/ 100 % 100, day % 100, hour, minute);
       return t.isAfter(now) ? t : null;
     }
     final skip = honourSkip && skipUntil != null ? DateTime.fromMillisecondsSinceEpoch(skipUntil!) : null;
@@ -175,8 +186,15 @@ int freeAlarmId(List<Alarm> alarms) {
 }
 
 /// A new or edited alarm, switched on, with its one-off time worked out from [now].
-Alarm armed(Alarm a, DateTime now) =>
-    a.copyWith(on: true, onceAt: a.repeats ? null : nextClock(a.minutes, now).millisecondsSinceEpoch, clearSkip: true);
+Alarm armed(Alarm a, DateTime now) {
+  final once = a.repeats ? null : nextClock(a.minutes, now);
+  return a.copyWith(
+    on: true,
+    onceAt: once?.millisecondsSinceEpoch,
+    onceDay: once == null ? null : once.year * 10000 + once.month * 100 + once.day,
+    clearSkip: true,
+  );
+}
 
 /// A running countdown: when it ends and what it is for.
 class ClockTimer {
@@ -237,9 +255,8 @@ List<PlannedRing> planAlarms(Map<String, String> settings, DateTime now) {
       from = at;
     }
   }
-  final snooze = _snooze(settings[snoozeKey]);
-  if (snooze != null && snooze.$1.isAfter(now)) {
-    out.add(PlannedRing(snoozeNotificationId, snooze.$1, snooze.$2, 'Snoozed', 'alarm:snooze'));
+  for (final z in activeSnoozes(settings, now)) {
+    out.add(PlannedRing(snoozeIds + z.alarm, z.at, z.label, 'Snoozed', 'alarm:snooze:${z.alarm}'));
   }
   final t = ClockTimer.parse(settings[timerKey]);
   if (t != null && !t.paused) {
@@ -251,18 +268,53 @@ List<PlannedRing> planAlarms(Map<String, String> settings, DateTime now) {
   return out;
 }
 
-(DateTime, String)? _snooze(String? raw) {
-  if (raw == null || raw.isEmpty) return null;
+/// An alarm that rings again a little later.
+class Snooze {
+  const Snooze(this.at, this.label, {this.alarm = 0});
+  final DateTime at;
+  final String label;
+
+  /// Which alarm it was; 0 for the timer.
+  final int alarm;
+}
+
+List<Snooze> readSnoozes(String? raw) {
+  if (raw == null || raw.isEmpty) return [];
   try {
     final j = jsonDecode(raw);
-    if (j is! Map || j['at'] is! int) return null;
-    return (DateTime.fromMillisecondsSinceEpoch(j['at'] as int), j['l'] is String ? j['l'] as String : 'Alarm');
+    return [
+      // Before December 2026 there was one at most, not in a list.
+      for (final z in j is List ? j : [j])
+        if (z is Map && z['at'] is int)
+          Snooze(
+            DateTime.fromMillisecondsSinceEpoch(z['at'] as int),
+            z['l'] is String ? z['l'] as String : 'Alarm',
+            alarm: switch (z['id']) {
+              final int id when id > 0 && id <= maxAlarmId => id,
+              _ => 0,
+            },
+          ),
+    ];
   } catch (_) {
-    return null;
+    return [];
   }
 }
 
-String snoozeJson(DateTime at, String label) => jsonEncode({'at': at.millisecondsSinceEpoch, 'l': label});
+String writeSnoozes(List<Snooze> snoozes) => jsonEncode([
+  for (final z in snoozes) {'at': z.at.millisecondsSinceEpoch, 'l': z.label, if (z.alarm > 0) 'id': z.alarm},
+]);
+
+/// The snoozes that will still ring: not those of an alarm that was switched off or deleted since.
+List<Snooze> activeSnoozes(Map<String, String> settings, DateTime now) {
+  final on = {
+    for (final a in readAlarms(settings[alarmsKey]))
+      if (a.on) a.id,
+  };
+  return [
+    for (final z in readSnoozes(settings[snoozeKey]))
+      if (z.at.isAfter(now) && (z.alarm == 0 || on.contains(z.alarm))) z,
+  ];
+}
 
 /// "in 7 h 12 min", "in 25 min", "in under a minute".
 String ringsIn(DateTime at, DateTime now) {

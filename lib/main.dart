@@ -34,6 +34,7 @@ import 'core/sync/sync_service.dart';
 import 'core/edition.dart';
 import 'core/escape_to_close.dart';
 import 'core/theme.dart';
+import 'apps/todo/snooze_sheet.dart';
 import 'apps/made/made_background.dart';
 import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
@@ -200,7 +201,14 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   Reminders.instance.onOpen = (payload) {
     unawaited(DeskWindow.instance.show());
     final nav = navigatorKey.currentState;
-    if (nav != null) unawaited(openPayload(nav, db, payload));
+    if (nav == null) return;
+    // "Later" on a task's notification.
+    if (payload.startsWith('snooze:')) {
+      final ctx = nav.overlay?.context, id = int.tryParse(payload.substring(7));
+      if (ctx != null && id != null) unawaited(showSnoozeSheet(ctx, db, id));
+      return;
+    }
+    unawaited(openPayload(nav, db, payload));
   };
   // A tapped row on the home screen widget opens its page, the way a tapped notification does.
   // A task ticked off there is done here too, now or when Ember is next opened.

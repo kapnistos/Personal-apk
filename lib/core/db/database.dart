@@ -912,10 +912,6 @@ class AppDatabase extends _$AppDatabase {
 
   Future<Todo?> todoById(int id) => (select(todos)..where((t) => t.id.equals(id))).getSingleOrNull();
 
-  /// Moves a reminder later, for "Snooze" on a notification.
-  Future<void> snoozeTodo(int id, Duration by) =>
-      (update(todos)..where((t) => t.id.equals(id))).write(TodosCompanion(remindAt: Value(DateTime.now().add(by))));
-
   Future<void> updateTodo(Todo todo) => update(todos).replace(todo);
 
   /// Ticks a task off. A repeating task gets its next copy, moved on by one period.
@@ -927,9 +923,10 @@ class AppDatabase extends _$AppDatabase {
       TodosCompanion(done: Value(done), completedAt: Value(done ? DateTime.now() : null)),
     );
     if (t.repeat == 'none') return;
-    final base = t.due ?? t.remindAt ?? dateOnly(t.createdAt);
-    // Open copies of this task that come after it: the one a tick made.
-    final later =
+    // The copy a tick makes, or made. It has to match to the minute: "Gym" on Mondays and "Gym" on Thursdays, or
+    // pills at 8:00 and at 20:00, are tasks of their own that only share a title.
+    final (due, remindAt, anchor) = _nextCopy(t, dateOnly(done ? DateTime.now() : t.completedAt ?? DateTime.now()));
+    final made =
         (await (select(todos)..where(
                   (x) =>
                       x.id.isNotValue(id) &
@@ -939,25 +936,13 @@ class AppDatabase extends _$AppDatabase {
                       (t.spaceId == null ? x.spaceId.isNull() : x.spaceId.equals(t.spaceId!)),
                 ))
                 .get())
-            .where((x) => (x.due ?? x.remindAt) != null && (x.due ?? x.remindAt)!.isAfter(base))
-            .toList();
+            .where((x) => x.due == due && x.remindAt == remindAt)
+            .firstOrNull;
     if (!done) {
-      if (later.isEmpty) return;
-      later.sort((a, b) => (a.due ?? a.remindAt)!.compareTo((b.due ?? b.remindAt)!));
-      await deleteTodo(later.first.id);
+      if (made != null) await deleteTodo(made.id);
       return;
     }
-    if (later.isNotEmpty) return;
-    // The day of the month the series aims for: kept from the first copy, so short months don't pull it back.
-    final anchor = t.repeatDay ?? base.day;
-    var next = nextRepeat(base, t.repeat, anchorDay: anchor);
-    // Catch up if the task was finished late, so the next one is not already overdue.
-    final today = dateOnly(DateTime.now());
-    while (dateOnly(next).isBefore(today)) {
-      next = nextRepeat(next, t.repeat, anchorDay: anchor);
-    }
-    // Whole days, so a reminder keeps its clock time across a summer time change.
-    final shift = daysBetween(base, next);
+    if (made != null) return;
     await into(todos).insert(
       TodosCompanion.insert(
         title: t.title,
@@ -966,11 +951,31 @@ class AppDatabase extends _$AppDatabase {
         repeat: Value(t.repeat),
         spaceId: Value(t.spaceId),
         repeatDay: Value(t.repeat == 'monthly' || t.repeat == 'yearly' ? anchor : null),
-        due: Value(t.due == null && t.remindAt != null ? null : dateOnly(next)),
-        remindAt: Value(t.remindAt == null ? null : addDays(t.remindAt!, shift)),
+        due: Value(due),
+        remindAt: Value(remindAt),
       ),
     );
   });
+
+  /// When a repeating task comes back after it is ticked off on [today]: its date, its reminder, and the day of the
+  /// month the series aims for.
+  static (DateTime?, DateTime?, int) _nextCopy(Todo t, DateTime today) {
+    final base = t.due ?? t.remindAt ?? dateOnly(t.createdAt);
+    // Kept from the first copy, so short months don't pull it back.
+    final anchor = t.repeatDay ?? base.day;
+    var next = nextRepeat(base, t.repeat, anchorDay: anchor);
+    // Catch up if the task was finished late, so the next one is not already overdue.
+    while (dateOnly(next).isBefore(today)) {
+      next = nextRepeat(next, t.repeat, anchorDay: anchor);
+    }
+    // Whole days, so a reminder keeps its clock time across a summer time change.
+    final shift = daysBetween(base, next);
+    return (
+      t.due == null && t.remindAt != null ? null : dateOnly(next),
+      t.remindAt == null ? null : addDays(t.remindAt!, shift),
+      anchor,
+    );
+  }
 
   Future<void> deleteTodo(int id) => (delete(todos)..where((t) => t.id.equals(id))).go();
 
