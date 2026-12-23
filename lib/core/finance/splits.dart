@@ -104,6 +104,7 @@ class SplitSettlement {
     required this.date,
     required this.incoming,
     this.closed = false,
+    this.entryGid,
   });
   final String id;
   final String person;
@@ -116,11 +117,21 @@ class SplitSettlement {
   /// Already netted against shares that are now marked settled; no longer counts.
   final bool closed;
 
+  /// The sync id of the wallet entry this money arrived as, if it is in the wallet.
+  final String? entryGid;
+
   /// How this payment changes what [person] owes me.
   int get effect => incoming ? -cents : cents;
 
-  SplitSettlement close() =>
-      SplitSettlement(id: id, person: person, cents: cents, date: date, incoming: incoming, closed: true);
+  SplitSettlement close() => SplitSettlement(
+    id: id,
+    person: person,
+    cents: cents,
+    date: date,
+    incoming: incoming,
+    closed: true,
+    entryGid: entryGid,
+  );
 }
 
 /// One payment that clears debts: [from] pays [to].
@@ -296,6 +307,9 @@ class SplitBook {
 
   String nameOf(String id) => id == splitMe ? 'You' : (person(id)?.name ?? 'Someone');
 
+  /// Whether a split or a payment is linked to wallet entry [gid].
+  bool linksEntry(String gid) => records.any((r) => r.entryGid == gid) || settlements.any((s) => s.entryGid == gid);
+
   SplitRecord? forEntry(String gid) {
     for (final r in records) {
       if (r.entryGid == gid) return r;
@@ -362,7 +376,7 @@ class SplitBook {
 
   /// Records money moving between me and [person], in whichever direction clears the balance.
   /// Leaving [cents] out settles all of it; a smaller amount is a partial payment.
-  SplitBook settleUp(String person, {int? cents, DateTime? date, String? id}) {
+  SplitBook settleUp(String person, {int? cents, DateTime? date, String? id, String? entryGid}) {
     final owed = balanceWith(this, person);
     if (owed == 0) return this;
     final amount = cents ?? owed.abs();
@@ -373,6 +387,7 @@ class SplitBook {
       cents: amount,
       date: date ?? DateTime.now(),
       incoming: owed > 0,
+      entryGid: entryGid,
     );
     return copyWith(settlements: _byDate([s, ...settlements], (x) => x.date)).tidy();
   }
@@ -389,6 +404,39 @@ class SplitBook {
     );
     return copyWith(settlements: _byDate([s, ...settlements], (x) => x.date)).tidy();
   }
+
+  /// Points everything linked to wallet entry [from] at [to], for when two entries become one.
+  SplitBook moveEntryLink(String from, String to) => copyWith(
+    records: [
+      for (final r in records)
+        r.entryGid != from
+            ? r
+            : SplitRecord(
+                id: r.id,
+                entryGid: to,
+                date: r.date,
+                title: r.title,
+                totalCents: r.totalCents,
+                paidBy: r.paidBy,
+                shares: r.shares,
+                mode: r.mode,
+              ),
+    ],
+    settlements: [
+      for (final s in settlements)
+        s.entryGid != from
+            ? s
+            : SplitSettlement(
+                id: s.id,
+                person: s.person,
+                cents: s.cents,
+                date: s.date,
+                incoming: s.incoming,
+                closed: s.closed,
+                entryGid: to,
+              ),
+    ],
+  );
 
   SplitBook removeSettlement(String id) => copyWith(
     settlements: [
@@ -469,7 +517,16 @@ class SplitBook {
         },
     ],
     'x': [
-      for (final s in settlements) [s.id, s.person, s.cents, _day(s.date), s.incoming ? 1 : 0, if (s.closed) 1],
+      for (final s in settlements)
+        [
+          s.id,
+          s.person,
+          s.cents,
+          _day(s.date),
+          s.incoming ? 1 : 0,
+          if (s.closed || s.entryGid != null) s.closed ? 1 : 0,
+          ?s.entryGid,
+        ],
     ],
   });
 
@@ -513,6 +570,7 @@ class SplitBook {
               date: DateTime.tryParse('${s[3]}') ?? DateTime(2000),
               incoming: s[4] == 1,
               closed: s.length > 5 && s[5] == 1,
+              entryGid: s.length > 6 ? '${s[6]}' : null,
             ),
       ];
       return SplitBook(people: people, records: records, settlements: settlements);

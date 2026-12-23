@@ -1030,7 +1030,14 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> restoreEntry(Entry entry) => into(entries).insert(entry, mode: InsertMode.insertOrReplace);
 
-  Future<void> insertEntries(List<EntriesCompanion> rows) => batch((b) => b.insertAll(entries, rows));
+  /// Adds [rows], leaving out any whose import key is already there. Returns how many were added.
+  Future<int> insertEntries(List<EntriesCompanion> rows) => transaction(() async {
+    Future<int> count() async =>
+        (await customSelect('SELECT COUNT(*) AS n FROM entries').getSingle()).read<int>('n');
+    final before = await count();
+    await batch((b) => b.insertAll(entries, rows, mode: InsertMode.insertOrIgnore));
+    return await count() - before;
+  });
 
   Stream<List<Budget>> watchBudgets() => select(budgets).watch();
 

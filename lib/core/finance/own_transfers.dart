@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 
 import '../db/database.dart';
 import 'transfers.dart';
+import 'your_share.dart';
 
 /// Money moving between the person's own accounts (ABN AMRO to Revolut, a top-up, savings) is
 /// neither income nor spending. Every transaction stays visible as it is; this file decides which
@@ -255,6 +256,10 @@ Future<TransferHints> loadTransferHints(AppDatabase db) async {
   return TransferHints(institutions: institutions, ownNames: names);
 }
 
+/// Goes up with every [refreshOwnTransfers], so a screen can keep what it worked out until then.
+int get ownTransfersRevision => _revision;
+int _revision = 0;
+
 /// Scans every transaction in [db] again and remembers the result. Returns whether it changed.
 /// Code that runs without the app's watcher (the MCP server, the AI's tools) calls this first.
 /// From this many transactions on, the full scan runs in its own isolate.
@@ -264,6 +269,7 @@ int isolateScanFrom = 400;
 Future<bool> refreshOwnTransfers(AppDatabase db) async {
   final settings = await db.readSettings();
   excludeOwnTransfers = settings[ownTransfersKey] != 'off';
+  final shares = await refreshYourShare(db);
   _hints = await loadTransferHints(db);
   final all = await db.select(db.entries).get();
   final hints = _hints;
@@ -273,7 +279,8 @@ Future<bool> refreshOwnTransfers(AppDatabase db) async {
       : await Isolate.run(() => findOwnTransfers(all, hints: hints));
   final changed = next.length != _known.length || !next.containsAll(_known);
   _known = next;
-  return changed;
+  _revision++;
+  return changed || shares;
 }
 
 /// Keeps the full scan fresh while the app runs, and tells [onChange] when it found something new.
@@ -283,6 +290,7 @@ class OwnTransferWatcher {
   final AppDatabase db;
   final void Function() onChange;
   StreamSubscription<void>? _sub;
+  StreamSubscription<void>? _splits;
   Timer? _wait;
   int _run = 0;
 
@@ -293,6 +301,14 @@ class OwnTransferWatcher {
     _sub ??= db.tableUpdates(TableUpdateQuery.onAllTables([db.entries, db.accounts, db.finConnections])).listen((_) {
       _wait?.cancel();
       _wait = Timer(settle, _refresh);
+    });
+    // The split book lives in this table: a new split changes what counts, not what is a transfer.
+    _splits ??= db.tableUpdates(TableUpdateQuery.onTable(db.researchMeta)).listen((_) async {
+      try {
+        if (await refreshYourShare(db)) onChange();
+      } catch (_) {
+        // As below.
+      }
     });
     _refresh();
   }
@@ -310,7 +326,9 @@ class OwnTransferWatcher {
   Future<void> stop() async {
     _wait?.cancel();
     await _sub?.cancel();
+    await _splits?.cancel();
     _sub = null;
+    _splits = null;
   }
 }
 

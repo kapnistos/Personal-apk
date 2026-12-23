@@ -62,11 +62,15 @@ class SplitsStore {
         });
   }
 
+  /// The saved book, read now.
+  Future<SplitBook> read() async => SplitBook.decode(
+    (await (db.select(db.researchMeta)..where((m) => m.key.equals(splitsKey))).getSingleOrNull())?.value,
+  );
+
   /// Changes the book and saves it. Reads the saved copy first so a change that just
   /// arrived from another device is not overwritten.
   Future<SplitBook> update(SplitBook Function(SplitBook book) change) async {
-    final row = await (db.select(db.researchMeta)..where((m) => m.key.equals(splitsKey))).getSingleOrNull();
-    final next = change(SplitBook.decode(row?.value));
+    final next = change(await read());
     final raw = next.encode();
     _lastRaw = raw;
     book.value = next;

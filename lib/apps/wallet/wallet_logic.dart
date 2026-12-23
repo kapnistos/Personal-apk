@@ -1,4 +1,5 @@
 import '../../core/db/database.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import 'wallet_model.dart';
 
@@ -75,7 +76,7 @@ List<int> weekdayTotals(Iterable<Entry> entries) {
   final out = List.filled(7, 0);
   for (final e in entries) {
     if (e.kind != EntryKind.expense) continue;
-    out[e.date.weekday - 1] += e.amountCents;
+    out[e.date.weekday - 1] += countedCents(e);
   }
   return out;
 }
@@ -99,7 +100,7 @@ List<MerchantTotal> topMerchants(Iterable<Entry> entries, {int limit = 3}) {
     if (name.isEmpty) continue;
     final k = name.toLowerCase();
     names.putIfAbsent(k, () => name);
-    cents[k] = (cents[k] ?? 0) + e.amountCents;
+    cents[k] = (cents[k] ?? 0) + countedCents(e);
     count[k] = (count[k] ?? 0) + 1;
   }
   final list = [for (final k in cents.keys) MerchantTotal(names[k]!, cents[k]!, count[k]!)]
@@ -129,6 +130,18 @@ PriceChange? priceChangeOf(int current, Iterable<Entry> booked) {
     }
   }
   return null;
+}
+
+/// Where a paused recurring item picks up again: the first payment day from [today] on. The ones that
+/// went by while it was off were never paid, so they must not be booked now.
+DateTime resumeDate(DateTime next, int periodMonths, DateTime today) {
+  final from = dateOnly(today);
+  final period = periodMonths < 1 ? 1 : periodMonths;
+  var d = next;
+  for (var i = 1; i < 1200 && dateOnly(d).isBefore(from); i++) {
+    d = addMonths(next, period * i);
+  }
+  return d;
 }
 
 /// One payment on the bill calendar.

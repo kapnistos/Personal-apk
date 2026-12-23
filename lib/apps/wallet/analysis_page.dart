@@ -9,11 +9,13 @@ import '../../core/finance/categorize.dart';
 import '../../core/finance/forecast.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/finance/transfers.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'accounts_page.dart' show AccountState;
 import 'insights.dart' show WalletSection, paceAmber;
@@ -49,9 +51,8 @@ class _AnalysisPageState extends State<AnalysisPage> {
     final prevMonth = DateTime(_month.year, _month.month - 1);
     final nextMonth = DateTime(_month.year, _month.month + 1);
 
-    // Fetch 13 months back so recurring detection and forecast have full history,
-    // plus +3 days past nextMonth for cross-month transfer detection.
-    final historyStart = addMonths(_month, -13);
+    // The month on screen and the one before, with a few days on each side to pair transfers.
+    final windowStart = addDays(prevMonth, -3);
     final windowEnd = addDays(nextMonth, 3);
 
     return Scaffold(
@@ -65,15 +66,19 @@ class _AnalysisPageState extends State<AnalysisPage> {
           ),
         ],
       ),
-      body: StreamBuilder<List<Entry>>(
-        stream: db.watchEntries(historyStart, windowEnd),
+      body: WatchBuilder<List<Entry>>(
+        watch: () => db.watchEntries(windowStart, windowEnd),
+        args: (windowStart, windowEnd),
         builder: (context, entrySnap) {
           final allEntries = entrySnap.data ?? const <Entry>[];
           final leaveOut = settings.leaveOutOwnTransfers;
           final transfers = detectTransfers(allEntries);
           final skip = ownTransferIds(allEntries, enabled: leaveOut);
 
-          final thisEntries = allEntries.where((e) => !e.date.isBefore(_month) && e.date.isBefore(nextMonth)).toList();
+          final thisEntries = bookedSoFar(
+            allEntries.where((e) => !e.date.isBefore(_month) && e.date.isBefore(nextMonth)),
+            now,
+          );
           final prevEntries = allEntries.where((e) => !e.date.isBefore(prevMonth) && e.date.isBefore(_month)).toList();
 
           final cur = _AdjustedSummary.from(thisEntries, skip);
@@ -85,33 +90,24 @@ class _AnalysisPageState extends State<AnalysisPage> {
             return outIn || inIn;
           }).toList();
 
-          return StreamBuilder<List<Budget>>(
-            stream: db.watchBudgets(),
+          return WatchBuilder<List<Budget>>(
+            watch: db.watchBudgets,
             builder: (context, budgetSnap) {
               final settingsBudgets = parseCategoryBudgets(settings.raw(categoryBudgetsKey));
               final budgets = mergeCategoryBudgets(settingsBudgets, budgetSnap.data ?? const <Budget>[]);
 
-              return StreamBuilder<List<Subscription>>(
-                stream: db.watchSubscriptions(),
+              return WatchBuilder<List<Subscription>>(
+                watch: db.watchSubscriptions,
                 builder: (context, subSnap) {
                   final subs = subSnap.data ?? const <Subscription>[];
 
-                  return StreamBuilder<List<Account>>(
-                    stream: db.watchAccounts(),
+                  return WatchBuilder<List<Account>>(
+                    watch: db.watchAccounts,
                     builder: (context, accSnap) {
                       final accounts = accSnap.data ?? const <Account>[];
-                      final currentBalanceCents = _totalLiquidBalance(accounts, allEntries, subs, now);
-                      final forecast = buildCashFlowForecast(
-                        allEntries,
-                        subs,
-                        months: 3,
-                        currentBalanceCents: currentBalanceCents,
-                        now: now,
-                      );
-                      final detectedRecurring = detectRecurringPayments(allEntries);
 
-                      return StreamBuilder<List<CategoryRule>>(
-                        stream: (db.select(
+                      return WatchBuilder<List<CategoryRule>>(
+                        watch: () => (db.select(
                           db.categoryRules,
                         )..orderBy([(r) => OrderingTerm.desc(r.priority), (r) => OrderingTerm.asc(r.id)])).watch(),
                         builder: (context, ruleSnap) {
@@ -128,9 +124,9 @@ class _AnalysisPageState extends State<AnalysisPage> {
                                   transferCount: monthTransfers.length,
                                   leaveOutOwnTransfers: leaveOut,
                                   onToggleLeaveOut: settings.setLeaveOutOwnTransfers,
-                                  onOpenOwnTransfers: () => Navigator.of(
-                                    context,
-                                  ).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
+                                  onOpenOwnTransfers: () =>
+                                      Navigator.of(context)
+                                          .push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
                                   currency: currency,
                                 ),
                               ),
@@ -158,15 +154,7 @@ class _AnalysisPageState extends State<AnalysisPage> {
                                 ),
                               ),
                               const SizedBox(height: 16),
-                              ContentWidth(
-                                child: _ForecastSection(forecast: forecast, currency: currency),
-                              ),
-                              if (detectedRecurring.isNotEmpty) ...[
-                                const SizedBox(height: 16),
-                                ContentWidth(
-                                  child: _DetectedRecurringCard(items: detectedRecurring, currency: currency),
-                                ),
-                              ],
+                              _AheadSection(accounts: accounts, subs: subs, currency: currency),
                               if (monthTransfers.isNotEmpty) ...[
                                 const SizedBox(height: 16),
                                 ContentWidth(
@@ -227,19 +215,6 @@ class _AnalysisPageState extends State<AnalysisPage> {
         ),
       ],
     );
-  }
-
-  int _totalLiquidBalance(List<Account> accounts, List<Entry> allEntries, List<Subscription> subs, DateTime now) {
-    final byAccount = <String, List<Entry>>{};
-    for (final e in allEntries) {
-      (byAccount[e.account.trim().toLowerCase()] ??= []).add(e);
-    }
-    var total = 0;
-    for (final a in accounts) {
-      if (a.balanceAt == null || a.kind == 'broker') continue;
-      total += AccountState(a, byAccount[a.name.trim().toLowerCase()] ?? const [], subs, now: now).balance;
-    }
-    return total;
   }
 
   Future<void> _saveBudgetsBoth(BuildContext context, String category, int? cents, Map<String, int> current) async {
@@ -347,6 +322,70 @@ class _AnalysisPageState extends State<AnalysisPage> {
   }
 }
 
+/// The forecast and the repeating payments found. Both are about now, whichever month is on screen, so
+/// they read their own year of entries.
+class _AheadSection extends StatelessWidget {
+  const _AheadSection({required this.accounts, required this.subs, required this.currency});
+
+  final List<Account> accounts;
+  final List<Subscription> subs;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    var from = addMonths(DateTime(now.year, now.month), -13);
+    // A balance set longer ago needs everything booked since.
+    for (final a in accounts) {
+      final at = a.balanceAt;
+      if (at != null && a.kind != 'broker' && at.isBefore(from)) from = dateOnly(at);
+    }
+    final until = DateTime(now.year, now.month + 1);
+    return WatchBuilder<List<Entry>>(
+      watch: () => context.db.watchEntries(from, until),
+      args: (from, until),
+      builder: (context, snap) {
+        final entries = snap.data ?? const <Entry>[];
+        final forecast = buildCashFlowForecast(
+          entries,
+          subs,
+          months: 3,
+          currentBalanceCents: _totalLiquidBalance(entries, now),
+          now: now,
+        );
+        final found = detectRecurringPayments(bookedSoFar(entries, now));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ContentWidth(
+              child: _ForecastSection(forecast: forecast, currency: currency),
+            ),
+            if (found.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              ContentWidth(
+                child: _DetectedRecurringCard(items: found, currency: currency),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  int _totalLiquidBalance(List<Entry> entries, DateTime now) {
+    final byAccount = <String, List<Entry>>{};
+    for (final e in entries) {
+      (byAccount[e.account.trim().toLowerCase()] ??= []).add(e);
+    }
+    var total = 0;
+    for (final a in accounts) {
+      if (a.balanceAt == null || a.kind == 'broker') continue;
+      total += AccountState(a, byAccount[a.name.trim().toLowerCase()] ?? const [], subs, now: now).balance;
+    }
+    return total;
+  }
+}
+
 class _AdjustedSummary {
   _AdjustedSummary({required this.income, required this.expenses, required this.byCategory});
 
@@ -357,10 +396,10 @@ class _AdjustedSummary {
     for (final e in entries) {
       if (e.kind == EntryKind.transfer || transferIds.contains(e.id)) continue;
       if (e.kind == EntryKind.income) {
-        inc += e.amountCents;
+        inc += countedCents(e);
       } else {
-        exp += e.amountCents;
-        cats[e.category] = (cats[e.category] ?? 0) + e.amountCents;
+        exp += countedCents(e);
+        cats[e.category] = (cats[e.category] ?? 0) + countedCents(e);
       }
     }
     return _AdjustedSummary(income: inc, expenses: exp, byCategory: cats);
@@ -481,7 +520,10 @@ class _NetCashFlowCard extends StatelessWidget {
                           style: TextStyle(color: p.muted, fontSize: 12.5),
                         ),
                       ),
-                      Text('Manage', style: TextStyle(color: p.accent, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      Text(
+                        'Manage',
+                        style: TextStyle(color: p.accent, fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
                     ],
                   ),
                 ),
@@ -854,7 +896,11 @@ class _TransfersCard extends StatelessWidget {
                 '${friendlyDay(pairs[i].outgoing.date)} · ${money(pairs[i].amountCents, currency)}',
                 style: TextStyle(color: p.muted, fontSize: 13),
               ),
-              trailing: TextButton(onPressed: () => onMarkTransfer(pairs[i]), child: const Text('Mark transfer')),
+              trailing:
+                  pairs[i].outgoing.transferMark == TransferMark.own &&
+                      pairs[i].incoming.transferMark == TransferMark.own
+                  ? Text('Marked', style: TextStyle(color: p.muted, fontSize: 13))
+                  : TextButton(onPressed: () => onMarkTransfer(pairs[i]), child: const Text('Mark transfer')),
             ),
           ],
         ],
@@ -932,6 +978,7 @@ class _RuleEditorSheetState extends State<_RuleEditorSheet> {
   late EntryKind _kind = EntryKind.values.where((k) => k.name == widget.rule?.kind).firstOrNull ?? EntryKind.expense;
   late String _category = widget.rule?.category ?? categoriesByKind[_kind]!.first.name;
   late final _priority = TextEditingController(text: '${widget.rule?.priority ?? 10}');
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -942,7 +989,8 @@ class _RuleEditorSheetState extends State<_RuleEditorSheet> {
 
   Future<void> _save() async {
     final pat = _pattern.text.trim();
-    if (pat.isEmpty) return;
+    if (_saving || pat.isEmpty) return;
+    _saving = true;
     final db = context.db;
     final prio = int.tryParse(_priority.text.trim()) ?? 10;
     if (widget.rule == null) {

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../db/database.dart';
 import '../format.dart';
 import 'transfers.dart' show normalizeEntryDescription;
+import 'your_share.dart';
 
 /// Pure spending analytics behind the wallet's Insights, category and merchant pages:
 /// month-to-date pace against last month, category shares, merchants, weekdays, a daily
@@ -156,7 +157,7 @@ SpendHistory spendHistory(
     if (!test(e)) continue;
     final i = 11 - (end - _monthIndex(e.date));
     if (i < 0 || i > 11) continue;
-    monthly[i] += e.amountCents;
+    monthly[i] += countedCents(e);
     picked.add(e);
   }
   picked.sort((a, b) => b.date.compareTo(a.date));
@@ -187,11 +188,11 @@ MerchantStats _merchant(String key, List<Entry> all, DateTime month) {
   var total = 0;
   var first = all.first.date, last = all.first.date;
   for (final e in all) {
-    total += e.amountCents;
+    total += countedCents(e);
     if (e.date.isBefore(first)) first = e.date;
     if (e.date.isAfter(last)) last = e.date;
     final i = 11 - (end - _monthIndex(e.date));
-    if (i >= 0 && i <= 11) monthly[i] += e.amountCents;
+    if (i >= 0 && i <= 11) monthly[i] += countedCents(e);
     names.update(merchantName(e), (v) => v + 1, ifAbsent: () => 1);
     cats.update(e.category, (v) => v + 1, ifAbsent: () => 1);
   }
@@ -205,7 +206,7 @@ MerchantStats _merchant(String key, List<Entry> all, DateTime month) {
     firstSeen: first,
     lastSeen: last,
     monthly: List.unmodifiable(monthly),
-    monthCents: inMonth.fold(0, (a, e) => a + e.amountCents),
+    monthCents: inMonth.fold(0, (a, e) => a + countedCents(e)),
     monthCount: inMonth.length,
     category: most(cats),
   );
@@ -267,9 +268,9 @@ class SpendingInsights {
       final idx = _monthIndex(e.date);
       if (idx == mi) {
         inMonth.add(e);
-        daily[e.date.day - 1] += e.amountCents;
+        daily[e.date.day - 1] += countedCents(e);
       } else if (idx == mi - 1) {
-        prevDaily[e.date.day - 1] += e.amountCents;
+        prevDaily[e.date.day - 1] += countedCents(e);
       }
     }
     inMonth.sort((a, b) => b.date.compareTo(a.date));
@@ -292,7 +293,7 @@ class SpendingInsights {
     final byCat = <String, (int, int)>{};
     for (final e in inMonth) {
       final (c, k) = byCat[e.category] ?? (0, 0);
-      byCat[e.category] = (c + e.amountCents, k + 1);
+      byCat[e.category] = (c + countedCents(e), k + 1);
     }
     final categories = [
       for (final MapEntry(:key, :value) in byCat.entries)
@@ -302,7 +303,7 @@ class SpendingInsights {
     // Weekdays, Monday first.
     final byWeekday = List<int>.filled(7, 0);
     for (final e in inMonth) {
-      byWeekday[e.date.weekday - 1] += e.amountCents;
+      byWeekday[e.date.weekday - 1] += countedCents(e);
     }
 
     // Merchants seen this month, with their full history from the entries given.
@@ -316,7 +317,7 @@ class SpendingInsights {
     final merchants = [for (final k in monthKeys) _merchant(k, byMerchant[k]!, m)]
       ..sort((a, b) => b.monthCents.compareTo(a.monthCents));
 
-    final biggest = [...inMonth]..sort((a, b) => b.amountCents.compareTo(a.amountCents));
+    final biggest = [...inMonth]..sort((a, b) => countedCents(b).compareTo(countedCents(a)));
 
     // What is usual: the three months before this one that the data covers.
     final history = _historyMonths(spending, m, 3);
@@ -325,9 +326,9 @@ class SpendingInsights {
     for (final e in spending) {
       final back = mi - _monthIndex(e.date);
       if (back < 1 || back > history) continue;
-      catUsual.update(e.category, (v) => v + e.amountCents, ifAbsent: () => e.amountCents);
+      catUsual.update(e.category, (v) => v + countedCents(e), ifAbsent: () => countedCents(e));
       final k = merchantKey(e);
-      if (k.isNotEmpty) merchUsual.update(k, (v) => v + e.amountCents, ifAbsent: () => e.amountCents);
+      if (k.isNotEmpty) merchUsual.update(k, (v) => v + countedCents(e), ifAbsent: () => countedCents(e));
     }
     int usual(Map<String, int> sums, String k) => history == 0 ? 0 : ((sums[k] ?? 0) / history).round();
     bool well(int cents, int avg) => avg > 0 && cents >= avg * 1.5 && cents - avg >= 2000;
@@ -355,17 +356,17 @@ class SpendingInsights {
       if (k.isEmpty) continue;
       final others = [
         for (final o in byMerchant[k]!)
-          if (o.id != e.id && o.date.isBefore(e.date)) o.amountCents,
+          if (o.id != e.id && o.date.isBefore(e.date)) countedCents(o),
       ];
       if (others.length < 2) continue;
       final typical = _median(others);
-      if (typical > 0 && e.amountCents > typical * 3 && e.amountCents - typical >= 1000) {
+      if (typical > 0 && countedCents(e) > typical * 3 && countedCents(e) - typical >= 1000) {
         unusual.add(
           UnusualItem(
             kind: UnusualKind.transaction,
             label: merchantName(e),
             key: k,
-            cents: e.amountCents,
+            cents: countedCents(e),
             usualCents: typical,
             entry: e,
           ),

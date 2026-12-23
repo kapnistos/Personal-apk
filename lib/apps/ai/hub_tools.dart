@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
 import '../../core/finance/own_transfers.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import '../../core/repeat.dart' show describeRepeat, occurrenceEnd, occurrences;
 import '../airpods/aap.dart' show BudPart, Ctl;
@@ -1049,6 +1050,8 @@ class HubTools {
     if (e.subscriptionId != null) 'fromRecurring': true,
     // Money between the person's own accounts: not income or spending, left out of the totals.
     if (isOwnTransfer(e)) 'betweenOwnAccounts': true,
+    // Split with others, or paid back: only this much counts in the totals.
+    if (countedCents(e) != e.amountCents) 'yourShare': _m(countedCents(e)),
   };
 
   Future<Map<String, Object?>> moneySummary(DateTime month) async {

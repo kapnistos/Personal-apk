@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import '../db/database.dart';
 import '../format.dart';
 import 'returns.dart' show snapshotTimeWeightedReturn;
 import 'own_transfers.dart';
 import 'transfers.dart' show normalizeEntryDescription;
+import 'your_share.dart';
 
 /// Raw AppSettings key storing per-category monthly budgets as a JSON map of `{category: cents}`.
 const categoryBudgetsKey = 'wallet.categoryBudgets';
@@ -199,9 +201,23 @@ class CashFlowForecastMonth {
   int get netCashFlowCents => projectedIncomeCents - recurringBillsCents - discretionarySpendCents;
 }
 
+/// Whether [e], which came from the bank rather than from the recurring item, is a payment of [s]:
+/// the same name and, unless it is filed as a subscription, an amount within a tenth.
+bool _paysFor(Subscription s, Entry e) {
+  if (s.kind == EntryKind.income || s.kind == EntryKind.transfer) return false;
+  if (e.kind != EntryKind.subscription && (e.amountCents - s.amountCents).abs() * 10 > s.amountCents) return false;
+  final name = normalizeEntryDescription(s.name);
+  final text = normalizeEntryDescription('${e.counterparty} ${e.note}');
+  return name.length >= 3 && ' $text '.contains(' $name ');
+}
+
 /// Projects 1–[months] ahead using active [recurring] items for scheduled income/bills
-/// and up to 3 recent historical months of [entries] (excluding own-account transfers)
-/// for discretionary spend (and fallback income when no recurring income is configured).
+/// and up to 3 recent full months of [entries] (excluding own-account transfers) for the usual other
+/// spending (and fallback income when no recurring income is configured). The running month is only
+/// averaged when there is no full one yet: half a month would make every forecast too low.
+///
+/// [currentBalanceCents] is what is there now. What is still to come this month (bills, income and
+/// the usual spending for the days left) is taken off it before the first forecast month starts.
 List<CashFlowForecastMonth> buildCashFlowForecast(
   List<Entry> entries,
   List<Subscription> recurring, {
@@ -218,20 +234,24 @@ List<CashFlowForecastMonth> buildCashFlowForecast(
   for (final e in entries) {
     if (e.kind == EntryKind.transfer || transferIds.contains(e.id)) continue;
     final m = DateTime(e.date.year, e.date.month);
-    if (!m.isBefore(firstForecastMonth)) continue;
+    if (!m.isBefore(firstForecastMonth) || e.date.isAfter(ref)) continue;
     (histByMonth[m] ??= []).add(e);
   }
 
   final recentMonths = histByMonth.keys.toList()..sort((a, b) => b.compareTo(a));
-  final windowMonths = recentMonths.take(3).toList();
+  final thisMonth = DateTime(ref.year, ref.month);
+  final full = recentMonths.where((m) => m.isBefore(thisMonth)).take(3).toList();
+  final windowMonths = full.isEmpty ? recentMonths : full;
+  final activeRecurring = recurring.where((s) => s.active).toList();
   var histIncomeTotal = 0;
   var histDiscretionaryTotal = 0;
   for (final m in windowMonths) {
     for (final e in histByMonth[m]!) {
       if (e.kind == EntryKind.income) {
-        histIncomeTotal += e.amountCents;
-      } else if ((e.kind == EntryKind.expense || e.kind == EntryKind.tax) && e.subscriptionId == null) {
-        histDiscretionaryTotal += e.amountCents;
+        histIncomeTotal += countedCents(e);
+      } else if (e.subscriptionId == null && !activeRecurring.any((s) => _paysFor(s, e))) {
+        // A subscription nobody keeps as a recurring item is still money that goes out every month.
+        histDiscretionaryTotal += countedCents(e);
       }
     }
   }
@@ -239,15 +259,10 @@ List<CashFlowForecastMonth> buildCashFlowForecast(
   final avgHistIncome = (histIncomeTotal / monthDivisor).round();
   final avgDiscretionary = (histDiscretionaryTotal / monthDivisor).round();
 
-  final activeRecurring = recurring.where((s) => s.active).toList();
   final hasRecurringIncome = activeRecurring.any((s) => s.kind == EntryKind.income);
 
-  var runningBalance = currentBalanceCents;
-  final out = <CashFlowForecastMonth>[];
-
-  for (var i = 0; i < count; i++) {
-    final mStart = DateTime(firstForecastMonth.year, firstForecastMonth.month + i);
-    final mEnd = DateTime(mStart.year, mStart.month + 1);
+  /// Recurring income and bills due from [mStart] up to [mEnd].
+  (int, int) due(DateTime mStart, DateTime mEnd) {
     var recurringIncome = 0;
     var recurringBills = 0;
 
@@ -269,6 +284,26 @@ List<CashFlowForecastMonth> buildCashFlowForecast(
         d = addMonths(d, period);
       }
     }
+    return (recurringIncome, recurringBills);
+  }
+
+  final today = dateOnly(ref);
+  final (restIncome, restBills) = due(today, firstForecastMonth);
+  final daysInMonth = daysBetween(thisMonth, firstForecastMonth);
+  final restUsual = avgDiscretionary * (daysInMonth - ref.day) ~/ daysInMonth;
+  var restExtra = 0;
+  if (!hasRecurringIncome && full.isNotEmpty) {
+    final got = (histByMonth[thisMonth] ?? const <Entry>[])
+        .where((e) => e.kind == EntryKind.income)
+        .fold<int>(0, (t, e) => t + countedCents(e));
+    restExtra = math.max(0, avgHistIncome - got);
+  }
+  var runningBalance = currentBalanceCents + restIncome + restExtra - restBills - restUsual;
+  final out = <CashFlowForecastMonth>[];
+
+  for (var i = 0; i < count; i++) {
+    final mStart = DateTime(firstForecastMonth.year, firstForecastMonth.month + i);
+    final (recurringIncome, recurringBills) = due(mStart, DateTime(mStart.year, mStart.month + 1));
 
     final projectedIncome = hasRecurringIncome ? recurringIncome : avgHistIncome;
     runningBalance += projectedIncome - recurringBills - avgDiscretionary;

@@ -10,6 +10,7 @@ import '../../core/finance/balances.dart';
 import '../../core/finance/monthly_report.dart';
 import '../../core/finance/spending_insights.dart' show shortMoney;
 import '../../core/finance/own_transfers.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -794,7 +795,7 @@ class _ActivitySection extends StatelessWidget {
             if (big != null)
               _Line(
                 label: 'Biggest purchase',
-                value: money(big.amountCents, currency),
+                value: money(countedCents(big), currency),
                 detail: '${_entryName(big)}, ${DateFormat('d MMM').format(big.date)}',
               ),
             if (r.recurringCount > 0)

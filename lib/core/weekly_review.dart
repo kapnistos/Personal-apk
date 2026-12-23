@@ -5,6 +5,7 @@ import 'automations.dart' show afterQuietHours;
 import '../apps/wallet/wallet_model.dart' show EntryKindX;
 import 'db/database.dart';
 import 'finance/own_transfers.dart' show ownTransferIds;
+import 'finance/your_share.dart' show countedCents;
 import 'format.dart';
 
 /// The weekly review: one calm notification on the day and at the time you pick, for example
@@ -135,7 +136,7 @@ Future<WeekReview> loadWeekReview(AppDatabase db, {required DateTime at, DateTim
   final skip = ownTransferIds(entries);
   int spentIn(DateTime a, DateTime b) => entries
       .where((e) => !skip.contains(e.id) && e.kind.sign < 0 && !e.date.isBefore(a) && e.date.isBefore(b))
-      .fold(0, (t, e) => t + e.amountCents);
+      .fold(0, (t, e) => t + countedCents(e));
   final earlier = <int>[];
   for (var w = 1; w <= usualWeeks; w++) {
     final a = addDays(start, -7 * w), b = addDays(start, -7 * (w - 1));
