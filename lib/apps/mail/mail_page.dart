@@ -14,6 +14,8 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../claude/claude_bridge.dart';
 import 'account_setup.dart';
+import 'mail_attachments.dart';
+import 'mail_body.dart';
 import 'mail_service.dart';
 
 import 'package:hub/core/snack.dart';
@@ -171,7 +173,15 @@ class _MailPageState extends State<MailPage> {
                         ),
                       for (final item in items)
                         ContentWidth(
-                          child: _MailRow(item: item, time: _time(item.date), showAccount: accounts.length > 1),
+                          child: _MailRow(
+                            item: item,
+                            time: _time(item.date),
+                            showAccount: accounts.length > 1,
+                            // An opened email is read now, so its row stops being bold.
+                            onClosed: () {
+                              if (mounted) setState(() {});
+                            },
+                          ),
                         ),
                     ],
                   ),
@@ -186,10 +196,11 @@ class _MailPageState extends State<MailPage> {
 }
 
 class _MailRow extends StatelessWidget {
-  const _MailRow({required this.item, required this.time, required this.showAccount});
+  const _MailRow({required this.item, required this.time, required this.showAccount, required this.onClosed});
   final MailItem item;
   final String time;
   final bool showAccount;
+  final VoidCallback onClosed;
 
   @override
   Widget build(BuildContext context) {
@@ -197,7 +208,10 @@ class _MailRow extends StatelessWidget {
     final unread = item.unread;
     return Press(
       child: InkWell(
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _MessagePage(item: item))),
+        onTap: () async {
+          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _MessagePage(item: item)));
+          onClosed();
+        },
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Row(
@@ -280,6 +294,8 @@ class _MessagePage extends StatefulWidget {
 
 class _MessagePageState extends State<_MessagePage> {
   MimeMessage? _full;
+  List<MailSpan> _spans = const [];
+  List<MailAttachment> _files = const [];
   String? _error;
 
   @override
@@ -289,7 +305,12 @@ class _MessagePageState extends State<_MessagePage> {
         .open(widget.item)
         .then(
           (m) {
-            if (mounted) setState(() => _full = m);
+            if (!mounted) return;
+            setState(() {
+              _full = m;
+              _spans = messageSpans(m);
+              _files = attachmentsOf(m);
+            });
           },
           onError: (e) {
             if (mounted) setState(() => _error = '$e');
@@ -301,7 +322,7 @@ class _MessagePageState extends State<_MessagePage> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final item = widget.item;
-    final text = _full == null ? null : messageText(_full!);
+    final text = _full == null ? null : _spans.map((s) => s.text).join();
     final from = item.message.from?.firstOrNull;
     return Scaffold(
       appBar: HubBar(
@@ -362,8 +383,12 @@ class _MessagePageState extends State<_MessagePage> {
             const SizedBox(height: 20),
             if (_error != null) Text(_error!, style: TextStyle(color: p.danger)),
             if (text == null && _error == null) const Skeleton(lines: 4, leading: false, padding: EdgeInsets.zero),
+            if (_files.isNotEmpty) MailAttachments(files: _files, subject: item.subject),
             if (text != null)
-              SelectableText(text.isEmpty ? '(no text)' : text, style: const TextStyle(fontSize: 15.5, height: 1.55)),
+              MailBody(
+                spans: text.isEmpty ? const [MailSpan('(no text)')] : _spans,
+                onWriteTo: (address) => openCompose(context, [item.account], to: address),
+              ),
           ],
         ),
       ),
@@ -371,19 +396,21 @@ class _MessagePageState extends State<_MessagePage> {
   }
 }
 
-Future<void> openCompose(BuildContext context, List<MailboxAccount> accounts, {MimeMessage? replyTo}) {
+/// A new email, to [to] when given, or a reply to [replyTo].
+Future<void> openCompose(BuildContext context, List<MailboxAccount> accounts, {MimeMessage? replyTo, String? to}) {
   return Navigator.of(context).push(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => _Compose(accounts: accounts, replyTo: replyTo),
+      builder: (_) => _Compose(accounts: accounts, replyTo: replyTo, to: to),
     ),
   );
 }
 
 class _Compose extends StatefulWidget {
-  const _Compose({required this.accounts, this.replyTo});
+  const _Compose({required this.accounts, this.replyTo, this.to});
   final List<MailboxAccount> accounts;
   final MimeMessage? replyTo;
+  final String? to;
 
   @override
   State<_Compose> createState() => _ComposeState();
@@ -403,11 +430,18 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
   /// What the page opened with (a reply starts with the quote), to tell whether anything was typed.
   late final String _initial;
 
-  /// A new email and a reply are kept apart, so starting one never throws the other away.
-  late final _draft = Draft(widget.replyTo == null ? 'draft.mail' : 'draft.mailReply');
+  /// A new email and replies are kept apart, so starting one never throws the other away.
+  static const _newDraft = Draft('draft.mail');
+  static const _replyDrafts = ReplyDrafts(Draft('draft.mailReply'));
 
   /// The email a reply answers, so a kept reply is only offered back on that same email.
-  String get _replyId => widget.replyTo?.decodeHeaderValue('message-id') ?? '';
+  late final String _replyId = switch (widget.replyTo) {
+    null => '',
+    final r =>
+      r.decodeHeaderValue('message-id') ?? '${r.from?.firstOrNull?.email}|${r.decodeDate()}|${r.decodeSubject()}',
+  };
+
+  void _clearDraft() => widget.replyTo == null ? _newDraft.clear(_settings) : _replyDrafts.clear(_settings, _replyId);
 
   String _snapshot() => [_to.text.trim(), _subject.text.trim(), _body.text.trim()].join('|');
 
@@ -416,7 +450,9 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     super.initState();
     _settings = context.settingsOnce;
     final r = widget.replyTo;
-    if (r != null) {
+    if (r == null) {
+      _to.text = widget.to ?? '';
+    } else {
       final sender = r.replyTo?.firstOrNull ?? r.from?.firstOrNull;
       _to.text = sender?.email ?? '';
       final s = r.decodeSubject() ?? '';
@@ -444,28 +480,27 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     if (_sent) return;
     if (_snapshot() == _initial) {
       // Everything typed was taken out again: the draft kept earlier is no longer wanted.
-      if (_kept) _draft.clear(_settings);
+      if (_kept) _clearDraft();
       _kept = false;
       return;
     }
     _kept = true;
-    _draft.write(_settings, {
-      'reply': _replyId,
-      'from': _from.id,
-      'to': _to.text,
-      'subject': _subject.text,
-      'body': _body.text,
-    });
+    final typed = {'from': _from.id, 'to': _to.text, 'subject': _subject.text, 'body': _body.text};
+    if (widget.replyTo == null) {
+      _newDraft.write(_settings, typed);
+    } else {
+      _replyDrafts.write(_settings, _replyId, typed);
+    }
   }
 
   /// Offers back an email started earlier and never sent: any new one, or a reply to this same email.
   Future<void> _offerDraft() async {
-    final d = _draft.read(_settings);
-    if (d == null || (d['reply'] as String? ?? '') != _replyId || !mounted) return;
+    final d = widget.replyTo == null ? _newDraft.read(_settings) : _replyDrafts.read(_settings, _replyId);
+    if (d == null || !mounted) return;
     final restore = await askRestoreDraft(context, widget.replyTo == null ? 'email' : 'reply');
     if (restore == null) return;
     // Either way it is answered: a restored draft lives on the page now and is kept again if it is left.
-    _draft.clear(_settings);
+    _clearDraft();
     if (!restore || !mounted) return;
     setState(() {
       _from = widget.accounts.firstWhere((a) => a.id == d['from'], orElse: () => _from);
@@ -487,18 +522,19 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
   }
 
   Future<void> _send() async {
-    final recipients = _to.text
-        .split(RegExp(r'[,;\s]+'))
-        .where((s) => s.contains('@'))
-        .map((s) => MailAddress(null, s.trim()))
-        .toList();
-    if (recipients.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showOnly(const SnackBar(persist: false, content: Text('Add at least one recipient.')));
+    final (recipients, wrong) = parseRecipients(_to.text);
+    if (wrong != null || recipients.isEmpty) {
+      ScaffoldMessenger.of(context).showOnly(
+        SnackBar(
+          persist: false,
+          content: Text(wrong == null ? 'Add at least one recipient.' : '"$wrong" is not an email address.'),
+        ),
+      );
       return;
     }
     setState(() => _sending = true);
-    final builder = MessageBuilder.prepareMultipartAlternativeMessage(plainText: _body.text)
+    // One plain text part. The library's "alternative" builder leaves the text out unless there is HTML as well.
+    final builder = MessageBuilder(text: _body.text, characterSet: CharacterSet.utf8)
       ..from = [MailService.addressOf(_from)]
       ..to = recipients
       ..subject = _subject.text.trim();
@@ -515,8 +551,9 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     try {
       await MailService.instance.send(_from, builder.buildMimeMessage());
       _sent = true;
-      _draft.clear(_settings);
-      navigator.pop();
+      _clearDraft();
+      // Closed while it was sending: the page is gone, or on its way out, and a pop would close the one below.
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) navigator.pop();
       messenger.showOnly(const SnackBar(persist: false, content: Text('Sent')));
     } catch (e) {
       if (mounted) setState(() => _sending = false);
@@ -596,5 +633,39 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+}
+
+/// Unsent replies, one for each email answered. The oldest go once there are more than [max].
+class ReplyDrafts {
+  const ReplyDrafts(this._store, {this.max = 20});
+  final Draft _store;
+  final int max;
+
+  Map<String, dynamic> _all(AppSettings settings) {
+    final d = _store.read(settings) ?? {};
+    // Before, there was room for one, with the email it answers inside it.
+    final id = d['reply'];
+    return id is String ? {id: d} : d;
+  }
+
+  Map<String, dynamic>? read(AppSettings settings, String id) {
+    final d = _all(settings)[id];
+    return d is Map ? Map<String, dynamic>.from(d) : null;
+  }
+
+  void write(AppSettings settings, String id, Map<String, dynamic> value) {
+    final all = _all(settings)..remove(id);
+    all[id] = value;
+    while (all.length > max) {
+      all.remove(all.keys.first);
+    }
+    _store.write(settings, all);
+  }
+
+  void clear(AppSettings settings, String id) {
+    final all = _all(settings);
+    if (all.remove(id) == null) return;
+    all.isEmpty ? _store.clear(settings) : _store.write(settings, all);
   }
 }
