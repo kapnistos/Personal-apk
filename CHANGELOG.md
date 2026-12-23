@@ -4,6 +4,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Your day on one line
+- **The start screen shows today as a timeline**: what is over, Ember at the present moment, the next event on a card of
+  its own, free time, and tasks with a reminder at their time. Tick a task right there; tap an event to open it.
+- A busy day folds: "3 done" above and "2 more tonight" below open with a tap.
+- On an empty day it names your next event and offers two open tasks with a **Do today** button (with Undo).
+- Below the line: all-day events, tasks without a time, and **what is safe to spend today**, the same figure as in
+  Wallet. It opens Wallet. Without a budget it shows what you spent this month.
+- The eye at the top hides or shows all amounts. Tap Ember on the line for settings.
+
 ### Tick tasks from your home screen
 - **Each task on the Ember · Today widget has a circle: tap it and the task is done**, without opening Ember. The next
   one takes its place, and "Undo" under it takes the tick back for half an hour.
