@@ -102,10 +102,7 @@ class RoundButton extends StatelessWidget {
           fixedSize: const Size.square(44),
           minimumSize: const Size.square(44),
           padding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: filled ? BorderSide.none : BorderSide(color: p.line),
-          ),
+          shape: CircleBorder(side: filled ? BorderSide.none : BorderSide(color: p.line)),
         ),
       ),
     );
@@ -192,14 +189,14 @@ class HubBar extends StatelessWidget implements PreferredSizeWidget {
                 style: pushed
                     ? const TextStyle(
                         fontFamily: display,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
                         letterSpacing: -0.2,
                       )
                     : const TextStyle(
                         fontFamily: display,
                         fontSize: 30,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w600,
                         letterSpacing: -0.5,
                       ),
                 maxLines: 1,
@@ -312,11 +309,11 @@ class GroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final line = Divider(height: 1, thickness: 0.6, indent: indent, color: p.line);
+    final line = Divider(height: 1, indent: indent, color: p.line);
     return Material(
       color: color ?? p.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(cardRadius),
         side: BorderSide(color: p.line),
       ),
       clipBehavior: Clip.antiAlias,

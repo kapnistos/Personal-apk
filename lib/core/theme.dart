@@ -8,6 +8,9 @@ class Palette extends ThemeExtension<Palette> {
   final Color background;
   final Color surface;
   final Color raised;
+
+  /// One step darker than [raised]: icon tiles on a raised card, and what is chosen in a menu or bar.
+  final Color fill;
   final Color ink;
   final Color muted;
   final Color line;
@@ -20,6 +23,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.background,
     required this.surface,
     required this.raised,
+    required this.fill,
     required this.ink,
     required this.muted,
     required this.line,
@@ -33,9 +37,10 @@ class Palette extends ThemeExtension<Palette> {
     background: Color(0xFFFFFFFF),
     surface: Color(0xFFFFFFFF),
     raised: Color(0xFFF4F5F7),
+    fill: Color(0xFFECEEF1),
     ink: Color(0xFF111315),
     muted: Color(0xFF666B75),
-    line: Color(0xFFEAECEF),
+    line: Color(0xFFE4E7EB),
     accent: Color(0xFF1A63FF),
     onAccent: Color(0xFFFFFFFF),
     danger: Color(0xFFDC2626),
@@ -46,9 +51,10 @@ class Palette extends ThemeExtension<Palette> {
     background: Color(0xFF0E1012),
     surface: Color(0xFF14171A),
     raised: Color(0xFF181B1F),
+    fill: Color(0xFF23272D),
     ink: Color(0xFFF3F4F6),
     muted: Color(0xFF9CA3AF),
-    line: Color(0xFF262A30),
+    line: Color(0xFF2B3037),
     accent: Color(0xFF2A6BF2),
     onAccent: Color(0xFFFFFFFF),
     danger: Color(0xFFF87171),
@@ -66,6 +72,7 @@ class Palette extends ThemeExtension<Palette> {
     Color? background,
     Color? surface,
     Color? raised,
+    Color? fill,
     Color? ink,
     Color? muted,
     Color? line,
@@ -77,6 +84,7 @@ class Palette extends ThemeExtension<Palette> {
     background: background ?? this.background,
     surface: surface ?? this.surface,
     raised: raised ?? this.raised,
+    fill: fill ?? this.fill,
     ink: ink ?? this.ink,
     muted: muted ?? this.muted,
     line: line ?? this.line,
@@ -94,6 +102,7 @@ class Palette extends ThemeExtension<Palette> {
       background: l(background, other.background),
       surface: l(surface, other.surface),
       raised: l(raised, other.raised),
+      fill: l(fill, other.fill),
       ink: l(ink, other.ink),
       muted: l(muted, other.muted),
       line: l(line, other.line),
@@ -142,6 +151,9 @@ const defaultDarkBackground = 'warm';
 
 /// The one family in the app: Inter, for body text and titles alike.
 const display = 'Inter';
+
+/// The corner of every card: single cards and groups of rows alike.
+const cardRadius = 22.0;
 const textSizeKey = 'look.textSize';
 
 /// How much bigger than the phone's own setting text is drawn, for the saved [textSizeKey] value.
@@ -182,7 +194,6 @@ Palette _paletteFor(Brightness brightness, String accent, String background) {
       background: const Color(0xFF000000),
       surface: const Color(0xFF14171A),
       raised: const Color(0xFF181B1F),
-      line: const Color(0xFF262A30),
     );
   }
   return base.copyWith(accent: a, onAccent: on);
@@ -259,9 +270,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     height: 1.18,
     fontFeatures: tabular,
   );
-  const radius = 22.0;
   final hairline = BorderSide(color: p.line);
-  final dark = brightness == Brightness.dark;
 
   return base.copyWith(
     extensions: [p],
@@ -314,7 +323,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius), side: hairline),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(cardRadius), side: hairline),
     ),
     tabBarTheme: TabBarThemeData(
       dividerColor: p.line,
@@ -380,7 +389,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: dark ? const Color(0xFF23272D) : const Color(0xFFF2F3F5),
+      indicatorColor: p.fill,
       indicatorShape: const StadiumBorder(),
       overlayColor: WidgetStateProperty.all(Colors.transparent),
       elevation: 0,
@@ -429,7 +438,7 @@ ThemeData _build(Brightness brightness, String accent, String background) {
       contentTextStyle: TextStyle(fontFamily: 'Inter', color: p.background),
       actionTextColor: accentById(accent)
           .forBrightness(brightness == Brightness.dark ? Brightness.light : Brightness.dark),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: p.surface,
@@ -449,8 +458,15 @@ ThemeData _build(Brightness brightness, String accent, String background) {
     popupMenuTheme: PopupMenuThemeData(
       color: p.surface,
       surfaceTintColor: Colors.transparent,
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: hairline),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: hairline),
+    ),
+    tooltipTheme: TooltipThemeData(
+      // A mouse that only passes over leaves no trail of labels.
+      waitDuration: const Duration(milliseconds: 400),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: p.ink, borderRadius: BorderRadius.circular(8)),
+      textStyle: TextStyle(fontFamily: 'Inter', fontSize: 12.5, fontWeight: FontWeight.w500, color: p.background),
     ),
     switchTheme: SwitchThemeData(
       trackOutlineColor: WidgetStateProperty.resolveWith(

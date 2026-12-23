@@ -101,7 +101,12 @@ class EmptyState extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 title,
-                style: const TextStyle(fontFamily: display, fontSize: 21, fontWeight: FontWeight.w500),
+                style: const TextStyle(
+                  fontFamily: display,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
@@ -323,7 +328,7 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
     super.initState();
     _wait = Timer(const Duration(milliseconds: 250), () {
       setState(() => _shown = true);
-      _pulse.repeat(reverse: true);
+      if (!Motion.reduced(context)) _pulse.repeat(reverse: true);
     });
   }
 
@@ -415,7 +420,7 @@ class PillToggle<T> extends StatelessWidget {
     return IntrinsicWidth(
       child: Container(
         padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(999)),
         child: Stack(
           children: [
             if (index >= 0)
@@ -429,8 +434,8 @@ class PillToggle<T> extends StatelessWidget {
                     builder: (_, at, mark) => FractionalTranslation(translation: Offset(at * way, 0), child: mark),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: p.surface,
-                        borderRadius: BorderRadius.circular(8),
+                        color: Theme.of(context).brightness == Brightness.dark ? p.fill : p.surface,
+                        borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: p.line),
                       ),
                     ),
@@ -452,9 +457,9 @@ class PillToggle<T> extends StatelessWidget {
                           onChanged(v);
                         },
                         child: ConstrainedBox(
-                          constraints: BoxConstraints(minHeight: dense ? 34 : 40, minWidth: dense ? 52 : 64),
+                          constraints: BoxConstraints(minHeight: dense ? 38 : 40, minWidth: dense ? 52 : 64),
                           child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 16, vertical: 6),
+                            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                             child: Center(
                               child: AnimatedDefaultTextStyle(
                                 duration: Motion.swap,
@@ -579,8 +584,8 @@ class AppCircle extends StatelessWidget {
                             ),
                             child: Text(
                               badge > 99 ? '99+' : '$badge',
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: Theme.of(context).brightness == Brightness.dark ? p.background : Colors.white,
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
                                 height: 1,
