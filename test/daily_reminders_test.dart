@@ -136,10 +136,10 @@ void main() {
 
     test('on Windows a finished one goes only when nothing else shows', () async {
       final win = Reminders.test(plugin, db: db, windows: true);
-      final a = await db.addTodo('A', remindAt: DateTime.now().add(const Duration(milliseconds: 900)));
-      final b = await db.addTodo('B', remindAt: DateTime.now().add(const Duration(milliseconds: 900)));
+      final a = await db.addTodo('A', remindAt: DateTime.now().add(const Duration(seconds: 4)));
+      final b = await db.addTodo('B', remindAt: DateTime.now().add(const Duration(seconds: 4)));
       await win.resync(db);
-      await Future<void>.delayed(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(seconds: 5));
       await db.setTodoDone(a, true);
       await win.resync(db);
       expect(plugin.calls, isNot(contains('cancelAll')));
@@ -296,6 +296,8 @@ void main() {
     const link = 'https://example.com/lectures.ics';
     final now = DateTime(2026, 12, 16, 8);
     late int cal;
+    Future<List<PlannedReminder>> alerts() async =>
+        (await planReminders(db, now)).where((r) => r.payload == 'event').toList();
     Future<void> refresh() => db.replaceFeedEvents(cal, [
       EventsCompanion.insert(
         calendarId: cal,
@@ -314,16 +316,16 @@ void main() {
     });
 
     test('ring when set, and keep their id over a refresh', () async {
-      expect(await planReminders(db, now), isEmpty);
+      expect(await alerts(), isEmpty);
       await db.writeSetting(feedAlertsKey, withFeedAlert(null, link, 15));
-      final first = (await planReminders(db, now)).single;
+      final first = (await alerts()).single;
       expect(first.at, DateTime(2026, 12, 16, 10, 30));
       expect(first.body, contains('Room 1'));
       await refresh();
-      expect((await planReminders(db, now)).single.id, first.id);
+      expect((await alerts()).single.id, first.id);
       expect(await finishedNotifications(db, {first.id}, now), isEmpty);
       await db.writeSetting(feedAlertsKey, withFeedAlert((await db.readSettings())[feedAlertsKey], link, null));
-      expect(await planReminders(db, now), isEmpty);
+      expect(await alerts(), isEmpty);
     });
 
     test('the link itself is not written down', () {

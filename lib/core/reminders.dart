@@ -27,7 +27,7 @@ class Reminders {
 
   /// A copy that hands its schedule to [plugin], for tests.
   @visibleForTesting
-  Reminders.test(this._plugin, {this._db, bool windows = false}) : _windows = windows {
+  Reminders.test(this._plugin, {this._db, this._windows = false}) {
     _ready = true;
   }
 
