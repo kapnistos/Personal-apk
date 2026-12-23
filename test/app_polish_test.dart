@@ -5,8 +5,8 @@ import 'package:hub/core/settings.dart';
 import 'package:hub/core/widgets.dart';
 import 'package:hub/main.dart';
 import 'package:hub/shell/apps_page.dart';
-import 'package:hub/shell/home_page.dart' show MuseSummaryCard;
 import 'package:hub/shell/settings_page.dart';
+import 'package:hub/shell/today_view.dart' show TodayView;
 
 import 'widget_test.dart' show pumpWithDb;
 
@@ -84,14 +84,14 @@ void main() {
     phone(t);
     await pumpWithDb(t, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(t);
-      expect(find.byType(MuseSummaryCard), findsOneWidget);
+      expect(find.byType(TodayView), findsOneWidget);
       navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const HomeSettingsPage()));
       await settle(t);
       await t.tap(find.widgetWithText(SwitchListTile, 'Today'));
       await settle(t);
       await t.tap(find.byTooltip('Back'));
       await settle(t);
-      expect(find.byType(MuseSummaryCard), findsNothing);
+      expect(find.byType(TodayView), findsNothing);
       expect(t.takeException(), isNull);
     });
   });
