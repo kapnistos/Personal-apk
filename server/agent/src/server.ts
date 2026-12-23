@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { openDb, resolveDbPath } from './db.ts';
-import { runAgent, modelName, modelConfig, type ChatMessage } from './agent.ts';
+import { runAgent, modelName, modelConfig, type AgentMode, type ChatMessage } from './agent.ts';
+import { Turns } from './turns.ts';
 
 /**
  * The Ember agent as a small local service.
@@ -55,8 +56,7 @@ const readBody = (req: IncomingMessage): Promise<string | null> =>
     req.on('error', reject);
   });
 
-/** One question at a time, so two chats do not fight over tokens. */
-let busy = false;
+const turns = new Turns();
 
 const server = createServer(async (req, res) => {
   try {
@@ -86,6 +86,13 @@ const server = createServer(async (req, res) => {
       return;
     }
 
+    // The user pressed Stop, or the phone gave up waiting.
+    if (typeof body.stop === 'string') {
+      turns.stop(body.stop);
+      json(res, 200, { stopped: true });
+      return;
+    }
+
     const messages: ChatMessage[] = [];
     if (Array.isArray(body.messages)) {
       for (const m of body.messages) {
@@ -104,29 +111,31 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    if (busy) {
+    const mode: AgentMode = body.mode === 'plain' || body.mode === 'chat' ? body.mode : 'agent';
+    const answer = await turns.take(typeof body.ask === 'string' ? body.ask : '', (signal) =>
+      runAgent(db, recent, {
+        currency: typeof body.currency === 'string' ? body.currency : undefined,
+        name: typeof body.name === 'string' ? body.name : undefined,
+        system: typeof body.system === 'string' ? body.system : undefined,
+        gids: body.gids === true,
+        mode,
+        signal,
+      }),
+    );
+    if (answer == null) {
       json(res, 429, { error: 'The agent is answering another question. Try again in a moment.' });
       return;
     }
-    busy = true;
-    try {
-      const answer = await runAgent(db, recent, {
-        currency: typeof body.currency === 'string' ? body.currency : undefined,
-        name: typeof body.name === 'string' ? body.name : undefined,
-        mode: body.mode === 'chat' ? 'chat' : 'agent',
-      });
-      json(res, 200, {
-        text: answer.text,
-        actions: answer.actions,
-        ui: answer.blocks,
-        tools: answer.tools,
-        model: answer.model,
-        input_tokens: answer.inputTokens,
-        output_tokens: answer.outputTokens,
-      });
-    } finally {
-      busy = false;
-    }
+    json(res, 200, {
+      mode,
+      text: answer.text,
+      actions: answer.actions,
+      ui: answer.blocks,
+      tools: answer.tools,
+      model: answer.model,
+      input_tokens: answer.inputTokens,
+      output_tokens: answer.outputTokens,
+    });
   } catch (e) {
     json(res, 502, { error: e instanceof Error ? e.message : 'The agent failed on that one.' });
   }

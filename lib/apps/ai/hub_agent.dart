@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:intl/intl.dart';
 
 import '../calendar/event_series.dart';
@@ -67,6 +68,11 @@ const drawnFence =
     'Put it after your text as the last thing, between a line ```ui and a line ```: one JSON object, or a list of '
     'them. This is the only code block allowed.';
 
+/// What the notes about earlier cards mean ([AgentAction.outcomeFor]).
+const cardNotes =
+    'Lines in [square brackets] under your earlier answers say what became of each card: added (with its id, so you can '
+    'edit or delete it), not wanted, or still waiting. Go by them, and never write one yourself.';
+
 /// A short map of the app, so the model knows where things live and what it can change.
 const hubGuide = '''
 What is in Ember:
@@ -114,7 +120,7 @@ $hubGuide
 
 Read with the get_ and search_ tools. Always look before you answer a question about the user's data, and never say something is empty without checking with a tool first. For "the next days" or "this week" read the calendar for that whole range. For subscriptions or bills read get_recurring.
 
-To change something, call a propose_ tool for each change: add, edit, reschedule or delete events and tasks, tick tasks off, add or edit notes, log money, add or edit recurring payments, add savings deposits, plan a purchase goal, set the monthly budget, add shopping items, log Job hours, add important dates to a space, tick habits, and make or change apps. Each becomes a card, and nothing is saved until the user taps it, so say "here it is to add" rather than "done". Find the id with a read tool before editing, completing or deleting anything. Only propose what the user asked for, or clearly agreed to; when planning, suggest first and propose once they say yes, unless they asked you to add it. Deleting is never a guess: if two things could match, ask.
+To change something, call a propose_ tool for each change: add, edit, reschedule or delete events and tasks, tick tasks off, add or edit notes, log money, add or edit recurring payments, add savings deposits, plan a purchase goal, set the monthly budget, add shopping items, log Job hours, add important dates to a space, tick habits, and make or change apps. Each becomes a card, and nothing is saved until the user taps it, so say "here it is to add" rather than "done". Find the id with a read tool before editing, completing or deleting anything. Only propose what the user asked for, or clearly agreed to; when planning, suggest first and propose once they say yes, unless they asked you to add it. Deleting is never a guess: if two things could match, ask. To correct a payment or income that is already logged, find it with get_transactions and call propose_edit_entry, never a second propose_expense. $cardNotes
 
 When the user asks for an app, a tracker, a tool or a game of their own, call propose_app with a full description: what it shows, what can be added and edited, and any rules they gave. A builder writes it from that text alone, so put everything in. Do not write code yourself and do not ask more than one question first. To change one, call get_apps and then propose_edit_app. For something that only happens once, such as one task or one note, do not propose an app.
 ${_categories()}
@@ -141,6 +147,8 @@ Reply with JSON only, no other text, in this shape:
 Each action is one of:
 {"type": "expense", "amount": 12.5, "category": "Eating out", "note": "lunch", "date": "$iso"}
 {"type": "income", "amount": 100, "category": "Freelance", "note": "", "date": "$iso"}
+{"type": "edit_entry", "id": 31, "amount": 15}
+{"type": "delete_entry", "id": 31}
 {"type": "note", "title": "Landlord", "body": "Call the landlord"}
 {"type": "edit_note", "id": 4, "append": "Also ask about the boiler"}
 {"type": "task", "title": "Call the landlord", "due": "$iso", "important": false}
@@ -150,6 +158,7 @@ Each action is one of:
 {"type": "event", "title": "Dentist", "start": "${iso}T14:00", "end": "${iso}T15:00", "allDay": false, "location": "", "calendar": "Personal"}
 {"type": "edit_event", "id": 7, "start": "${iso}T16:00"}
 {"type": "delete_event", "id": 7}
+{"type": "delete_event", "id": 9, "which": "one", "occurrence": "$iso"}
 {"type": "shopping", "name": "milk", "quantity": "2"}
 {"type": "recurring", "name": "Netflix", "amount": 13.99, "kind": "payment", "category": "Streaming", "period": 1, "next": "$iso"}
 {"type": "edit_recurring", "id": 3, "amount": 15.99}
@@ -165,6 +174,8 @@ Each action is one of:
 
 ${_categories()}
 "app" makes a small app of the user's own, when they ask for an app, tracker, tool or game; a builder writes it from "what" alone. "app_record" adds to a list an app already keeps, with the same fields as its other entries.
+An event with "repeats" always needs "which" when it is changed or deleted: "one" (only that date), "following" (that date and the ones after it) or "all", with "occurrence", the date that is meant. When it is not clear which, ask instead. For an all-day event "end" is the last day, included. "edit_entry" corrects a payment or income that is already logged (amount, category, note, date or account). "edit_note" with "body" replaces the whole text, so prefer "append".
+$cardNotes
 Use the ids shown in the data. Only add actions the user asked for. Leave "actions" empty when the user only asks a question.
 Dates are YYYY-MM-DD, times are 24 hour. "due" and "date" may be left out.
 The user's data is below, when they share it. Answer from it; if something is not there, say so plainly.
@@ -193,6 +204,8 @@ class AgentAction {
   static const types = {
     'expense',
     'income',
+    'edit_entry',
+    'delete_entry',
     'note',
     'edit_note',
     'task',
@@ -229,6 +242,30 @@ class AgentAction {
     'adaptive' => ListeningMode.adaptive,
     _ => null,
   };
+
+  /// The cards about something that is already there, and the table it is in.
+  static const rowTables = {
+    'edit_task': 'todos',
+    'complete': 'todos',
+    'delete_task': 'todos',
+    'edit_event': 'events',
+    'delete_event': 'events',
+    'edit_note': 'notes',
+    'edit_recurring': 'subscriptions',
+    'habit': 'habits',
+    'edit_entry': 'entries',
+    'delete_entry': 'entries',
+  };
+
+  /// What only Ember itself writes on a card; the same words from a model mean nothing.
+  static const ownFields = {'gid', 'target', 'was', 'was_cents', 'was_period', 'seen', 'made', 'answer'};
+
+  /// A card about something that is there, that was never checked against this device's data. Its number may be
+  /// another device's, so it must not be used.
+  bool get unchecked => rowTables.containsKey(type) && !_has('gid') && !_has('target') && id != null;
+
+  /// A note's text in short, to tell whether it changed after the model read it.
+  static String noteMark(String body) => sha256.convert(utf8.encode(body)).toString().substring(0, 16);
 
   String _s(String k) => (fields[k] ?? '').toString().trim();
   bool _has(String k) => fields[k] != null && fields[k].toString().trim().isNotEmpty;
@@ -303,6 +340,7 @@ class AgentAction {
       _has('title') || _has('due') || _bool('clear_due') == true || _bool('important') != null || _has('details'),
     'edit_event' =>
       _has('title') || _has('start') || _has('end') || _bool('allDay') != null || _has('location') || _has('calendar'),
+    'edit_entry' => cents > 0 || _has('category') || _has('note') || date('date') != null || _has('account'),
     'edit_recurring' =>
       _has('name') ||
           amount != null ||
@@ -338,8 +376,8 @@ class AgentAction {
     'event' => title.isNotEmpty && date('start') != null,
     'shopping' => name.isNotEmpty,
     'recurring' => name.isNotEmpty && cents > 0,
-    'edit_note' || 'edit_task' || 'edit_event' || 'edit_recurring' => id != null && _editsSomething,
-    'delete_task' || 'delete_event' => id != null,
+    'edit_note' || 'edit_task' || 'edit_event' || 'edit_recurring' || 'edit_entry' => id != null && _editsSomething,
+    'delete_task' || 'delete_event' || 'delete_entry' => id != null,
     'bring_back' => _ids.isNotEmpty,
     'saving' => cents > 0,
     'purchase_goal' => name.isNotEmpty && cents > 0,
@@ -364,7 +402,35 @@ class AgentAction {
   }
 
   DateTime _start() => date('start')!;
-  bool get _allDay => _bool('allDay') == true || (_has('start') && !_s('start').contains(RegExp('[T ]')));
+  static final _clockPart = RegExp('[T ]');
+  bool get _allDay => _bool('allDay') == true || (_has('start') && !_s('start').contains(_clockPart));
+
+  /// Where an all-day event from [start] ends, as Ember keeps it: the midnight after its last day. A model gives the
+  /// last day itself ("24 to 26 Dec" ends on the 26th); only a midnight written as a time is already that end.
+  DateTime _allDayEnd(DateTime start) {
+    final first = dateOnly(start), end = date('end');
+    if (end == null) return addDays(first, 1);
+    final midnight = _s('end').contains(_clockPart) && end == dateOnly(end) && end.isAfter(first);
+    final to = midnight ? end : addDays(dateOnly(end), 1);
+    return to.isAfter(first) ? to : addDays(first, 1);
+  }
+
+  /// "Thu 24 Dec", or "Thu 24 Dec to Sat 26 Dec" when it lasts longer.
+  String _days(DateTime start) {
+    final last = addDays(_allDayEnd(start), -1);
+    return '${HubDates.short(start)}${last.isAfter(dateOnly(start)) ? ' to ${HubDates.short(last)}' : ''}';
+  }
+
+  /// A recurring payment's next date from [today] on: one that has passed moves on by whole periods, so "the 5th"
+  /// stays the 5th.
+  static DateTime _nextFrom(DateTime next, DateTime today, int months) {
+    final first = dateOnly(next);
+    var d = first;
+    for (var n = 1; d.isBefore(dateOnly(today)) && n < 2000; n++) {
+      d = addMonths(first, n * (months < 1 ? 1 : months));
+    }
+    return d;
+  }
 
   /// The bold line on the card, with amounts in [currency].
   String summaryIn(String currency) {
@@ -375,11 +441,12 @@ class AgentAction {
       'income' => '${m()} in, ${category(EntryKind.income)}${note.isEmpty ? '' : ', $note'}',
       'note' => title.isEmpty ? _s('body') : title,
       'edit_note' => _s('target').isNotEmpty ? _s('target') : (title.isNotEmpty ? title : 'Note $id'),
+      'edit_entry' || 'delete_entry' => _has('target') ? _s('target') : 'Wallet entry $id',
       'task' => '$title${date('due') == null ? '' : ', due ${DateFormat('d MMM').format(date('due')!)}'}',
       'edit_task' || 'delete_task' => _s('target').isNotEmpty ? _s('target') : (title.isNotEmpty ? title : 'Task $id'),
       'bring_back' => _has('target') ? _s('target') : '${_ids.length} deleted items',
       'complete' => title.isEmpty ? (_s('target').isEmpty ? 'Task $taskId' : _s('target')) : title,
-      'event' => '$title, ${_allDay ? HubDates.short(_start()) : HubDates.withTime(_start())}',
+      'event' => '$title, ${_allDay ? _days(_start()) : HubDates.withTime(_start())}',
       'edit_event' ||
       'delete_event' => _s('target').isNotEmpty ? _s('target') : (title.isNotEmpty ? title : 'Event $id'),
       'shopping' => _s('quantity').isEmpty ? name : '$name (${_s('quantity')})',
@@ -422,7 +489,13 @@ class AgentAction {
       case 'edit_note':
         if (_has('title') && title != _s('target')) parts.add('Title: $title');
         if (_has('append')) parts.add('Adds: ${_clip(_s('append'), 120)}');
-        if (_has('body')) parts.add('New text: ${_clip(_s('body'), 120)}');
+        if (_has('body')) parts.add('Replaces the whole text with: ${_clip(_s('body'), 400)}');
+      case 'edit_entry':
+        if (cents > 0) parts.add(money(cents, currency));
+        if (_has('category')) parts.add(_s('category'));
+        if (_has('note')) parts.add(_s('note'));
+        if (date('date') != null) parts.add(HubDates.short(date('date')!));
+        if (_has('account')) parts.add('from ${_s('account')}');
       case 'edit_task':
         if (_has('title') && title != _s('target')) parts.add('Rename to $title');
         if (_bool('clear_due') == true || _s('due').toLowerCase() == 'none') {
@@ -440,17 +513,25 @@ class AgentAction {
           final e = date('end');
           parts.add(
             _allDay
-                ? HubDates.short(s)
+                ? _days(s)
                 : '${HubDates.withTime(s)}${e != null && dateOnly(e) == dateOnly(s) ? '–${DateFormat.Hm().format(e)}' : ''}',
           );
         } else if (date('end') != null) {
-          parts.add('Ends ${DateFormat.Hm().format(date('end')!)}');
+          parts.add(
+            _s('end').contains(_clockPart)
+                ? 'Ends ${DateFormat.Hm().format(date('end')!)}'
+                : 'Until ${HubDates.short(date('end')!)}',
+          );
         }
         if (_has('location')) parts.add('at ${_s('location')}');
         if (_has('calendar')) parts.add('in ${_s('calendar')}');
       case 'event':
         if (_has('location')) parts.add(_s('location'));
         if (_has('calendar')) parts.add(_s('calendar'));
+        final to = date('end');
+        if (!_allDay && to != null && to.isAfter(_start())) {
+          parts.add('until ${dateOnly(to) == dateOnly(_start()) ? DateFormat.Hm().format(to) : HubDates.withTime(to)}');
+        }
         final (repeat, rule) = _repeat;
         if (repeat != 'none') parts.add(_repeats(repeat, rule));
       case 'edit_recurring':
@@ -589,6 +670,8 @@ class AgentAction {
     'expense' => 'Expense',
     'income' => 'Income',
     'note' => 'Note',
+    'edit_entry' => 'Correct wallet entry',
+    'delete_entry' => 'Delete wallet entry',
     'edit_note' => _has('append') && !_has('body') && !_has('title') ? 'Add to note' : 'Edit note',
     'task' => 'Task',
     'edit_task' =>
@@ -623,9 +706,9 @@ class AgentAction {
   /// What the confirm button says.
   String get verb => switch (type) {
     'complete' || 'habit' => 'Done',
-    'delete_task' || 'delete_event' => 'Delete',
+    'delete_task' || 'delete_event' || 'delete_entry' => 'Delete',
     'bring_back' => 'Bring back',
-    'edit_note' || 'edit_task' || 'edit_event' || 'edit_recurring' || 'budget_target' => 'Save',
+    'edit_note' || 'edit_task' || 'edit_event' || 'edit_recurring' || 'edit_entry' || 'budget_target' => 'Save',
     'work_day' => 'Log',
     'alarm' => 'Set',
     'timer' => 'Start',
@@ -659,6 +742,8 @@ class AgentAction {
     'delete_task' => 'Task deleted',
     'bring_back' => 'Brought back',
     'delete_event' => 'Event deleted',
+    'edit_entry' => 'Wallet entry saved',
+    'delete_entry' => 'Wallet entry deleted',
     'edit_note' => 'Note saved',
     'edit_task' => 'Task saved',
     'edit_event' => 'Event saved',
@@ -681,6 +766,19 @@ class AgentAction {
         'instructions: ${_s('answer')}]';
   }
 
+  /// What became of this card, for the next question, so "make that 15" is understood. [state] is what the chat keeps:
+  /// 'added', 'skipped' or null. [ids] says whether the model works with this device's ids.
+  String outcomeFor(String? state, {String currency = 'EUR', bool ids = true}) {
+    if (state == 'added' && outcome != null) return outcome!;
+    final what = '$label "${_clip(summaryIn(currency), 120)}"';
+    final made = _int('made');
+    return switch (state) {
+      'added' => '[The user tapped it: $what is ${doneLabel.toLowerCase()}${ids && made != null ? ', id $made' : ''}]',
+      'skipped' => '[The user did not want this: $what]',
+      _ => '[Not tapped yet: $what]',
+    };
+  }
+
   Map<String, dynamic> toJson() => {'type': type, ...fields};
 
   static AgentAction? fromJson(Object? j) {
@@ -693,40 +791,70 @@ class AgentAction {
 
   // Finding what an action is about
 
-  Future<Todo?> _findTask(AppDatabase db) async {
-    final i = id;
-    if (i != null) {
-      final t = await db.todoById(i);
-      if (t != null) return t;
+  static Future<int?> rowByGid(AppDatabase db, String table, String gid) async =>
+      (await db
+              .customSelect('SELECT id FROM $table WHERE gid = ?', variables: [Variable.withString(gid)])
+              .getSingleOrNull())
+          ?.read<int>('id');
+
+  /// Remembers which row this is about by what it is called on every device, not only by its number here.
+  Future<void> _pin(AppDatabase db, int rowId) async {
+    fields['id'] = rowId;
+    final row = await db
+        .customSelect('SELECT gid FROM ${rowTables[type]} WHERE id = ?', variables: [Variable.withInt(rowId)])
+        .getSingleOrNull();
+    final gid = row?.read<String?>('gid');
+    if (gid != null) fields['gid'] = gid;
+  }
+
+  /// The row this card is about. Numbers differ between devices, so the gid decides. A number alone, or one whose row
+  /// was deleted and put back, only counts while that row is still called what the card says.
+  Future<T?> _find<T>(AppDatabase db, Future<T?> Function(int id) get, String Function(T row) name) async {
+    if (_has('gid')) {
+      final here = await rowByGid(db, rowTables[type]!, _s('gid'));
+      if (here != null) return get(here);
     }
+    final i = id;
+    final row = i == null ? null : await get(i);
+    if (row == null) return null;
+    if (_has('target') ? name(row).trim() == _s('target') : !_has('gid')) return row;
+    return null;
+  }
+
+  Future<Todo?> _findTask(AppDatabase db) async {
+    final t = await _find(db, db.todoById, (t) => t.title);
+    if (t != null || _has('gid')) return t;
     if (type != 'complete' || title.isEmpty) return null;
     final want = title.toLowerCase();
     return (await db.watchTodos().first).where((t) => !t.done && t.title.toLowerCase() == want).firstOrNull;
   }
 
-  Future<Event?> _findEvent(AppDatabase db) async {
-    final i = id;
-    if (i == null) return null;
-    return (db.select(db.events)..where((e) => e.id.equals(i))).getSingleOrNull();
-  }
+  Future<Event?> _findEvent(AppDatabase db) =>
+      _find(db, (i) => (db.select(db.events)..where((e) => e.id.equals(i))).getSingleOrNull(), (e) => e.title);
 
-  Future<Note?> _findNote(AppDatabase db) async {
-    final i = id;
-    if (i == null) return null;
-    return (db.select(db.notes)..where((n) => n.id.equals(i))).getSingleOrNull();
-  }
+  static String _noteName(Note n) => n.title.isNotEmpty ? n.title : _clip(n.body, 40);
 
-  Future<Subscription?> _findRecurring(AppDatabase db) async {
-    final i = id;
-    if (i == null) return null;
-    return (db.select(db.subscriptions)..where((s) => s.id.equals(i))).getSingleOrNull();
-  }
+  Future<Note?> _findNote(AppDatabase db) =>
+      _find(db, (i) => (db.select(db.notes)..where((n) => n.id.equals(i))).getSingleOrNull(), _noteName);
+
+  Future<Subscription?> _findRecurring(AppDatabase db) =>
+      _find(db, (i) => (db.select(db.subscriptions)..where((s) => s.id.equals(i))).getSingleOrNull(), (s) => s.name);
+
+  static String _entryName(Entry e) =>
+      '${e.note.trim().isEmpty ? e.category : '${_clip(e.note, 60)}, ${e.category}'}, ${HubDates.short(e.date)}';
+
+  Future<Entry?> _findEntry(AppDatabase db) =>
+      _find(db, (i) => (db.select(db.entries)..where((e) => e.id.equals(i))).getSingleOrNull(), _entryName);
 
   Future<SavingsGoal?> _findGoal(AppDatabase db) async {
     final goals = (await db.watchGoals().first).where((g) => !g.archived).toList();
     final gid = _int('goal_id');
-    if (gid != null) return goals.where((g) => g.id == gid).firstOrNull;
     final want = _s('goal').toLowerCase();
+    if (gid != null) {
+      final g = goals.where((g) => g.id == gid).firstOrNull;
+      if (g != null && (want.isEmpty || g.name.toLowerCase() == want)) return g;
+      return goals.where((g) => g.name.toLowerCase() == want).firstOrNull;
+    }
     if (want.isEmpty) return goals.length == 1 ? goals.single : null;
     return goals.where((g) => g.name.toLowerCase() == want).firstOrNull ??
         goals.where((g) => g.name.toLowerCase().contains(want) || want.contains(g.name.toLowerCase())).firstOrNull;
@@ -734,10 +862,9 @@ class AgentAction {
 
   Future<Habit?> _findHabit(AppDatabase db) async {
     final list = await db.watchHabits().first;
-    final i = id;
-    if (i != null) {
-      final h = list.where((h) => h.id == i).firstOrNull;
-      if (h != null) return h;
+    if (id != null) {
+      final h = await _find(db, (i) async => list.where((h) => h.id == i).firstOrNull, (h) => h.name);
+      if (h != null || _has('gid')) return h;
     }
     final want = name.toLowerCase();
     if (want.isEmpty) return null;
@@ -823,7 +950,7 @@ class AgentAction {
         final t = await _findTask(db);
         if (t == null) return 'There is no task with that id. Look it up with get_tasks first.';
         if (type == 'complete' && t.done) return 'That task is already done.';
-        fields['id'] = t.id;
+        await _pin(db, t.id);
         fields['target'] = t.title;
         if (type == 'edit_task' && (_has('due') || _bool('clear_due') == true)) {
           fields['was'] = t.due == null ? 'no due date' : 'due ${HubDates.short(t.due!)}';
@@ -840,13 +967,22 @@ class AgentAction {
       case 'edit_event' || 'delete_event':
         final e = await _findEvent(db);
         if (e == null) return 'There is no event with that id. Look it up with get_calendar first.';
-        if (e.repeat != 'none' && _part != SeriesPart.all && _occurrenceOf(e) == null) {
-          return 'That event repeats, but not on that date. Give occurrence, a date from get_calendar.';
+        if (e.repeat != 'none') {
+          if (!const {'one', 'following', 'all'}.contains(_s('which'))) {
+            return '"${e.title}" repeats, and it is not clear which dates are meant. Give which (one, following or all) '
+                'and occurrence, or ask the user.';
+          }
+          // A series that moves is counted from the date that is meant; without one it would lose its earlier dates.
+          final moves = type == 'edit_event' && (_has('start') || _has('end'));
+          if ((_part != SeriesPart.all || moves) && _occurrenceOf(e) == null) {
+            return '"${e.title}" repeats, but not on that date. Give occurrence, a date from get_calendar.';
+          }
         }
         final cal = (await db.watchCalendars().first).where((c) => c.id == e.calendarId).firstOrNull;
         if (e.fixed || (cal?.fixed ?? false)) {
           return 'That event is in "${cal?.name ?? 'a calendar'}", which is read-only in Ember.';
         }
+        await _pin(db, e.id);
         fields['target'] = e.title;
         fields['was'] = [
           _when(e.copyWith(start: _occurrenceOf(e) ?? e.start)),
@@ -861,13 +997,53 @@ class AgentAction {
       case 'edit_note':
         final n = await _findNote(db);
         if (n == null) return 'There is no note with that id. Look it up with search_notes first.';
-        fields['target'] = n.title.isNotEmpty ? n.title : _clip(n.body, 40);
+        if (_has('body')) {
+          final mark = noteMark(n.body);
+          if (_has('seen') && _s('seen') != mark) {
+            return 'That note changed in the meantime. Read it again with search_notes first.';
+          }
+          fields['seen'] = mark;
+        }
+        await _pin(db, n.id);
+        fields['target'] = _noteName(n);
+      case 'edit_entry' || 'delete_entry':
+        final e = await _findEntry(db);
+        if (e == null) return 'There is no wallet entry with that id. Look it up with get_transactions first.';
+        if (type == 'delete_entry' && const {'enablebanking', 'trading212'}.contains(e.source)) {
+          return 'That one came from the bank, and would come back with the next bank sync. Correct it instead.';
+        }
+        if (_has('category')) {
+          final want = _s('category').toLowerCase();
+          final known = categoriesByKind[e.kind]!.where((c) => c.name.toLowerCase() == want).firstOrNull;
+          if (known == null) {
+            return 'There is no category called ${_s('category')}. Pick one of: '
+                '${categoriesByKind[e.kind]!.map((c) => c.name).join(', ')}.';
+          }
+          fields['category'] = known.name;
+        }
+        await _pin(db, e.id);
+        fields['target'] = _entryName(e);
+        if (type == 'delete_entry' || cents > 0) {
+          fields['was_cents'] = e.amountCents;
+        } else if (_has('category')) {
+          fields['was'] = e.category;
+        }
       case 'edit_recurring':
         final s = await _findRecurring(db);
         if (s == null) return 'There is no recurring payment with that id. Look it up with get_recurring first.';
+        await _pin(db, s.id);
+        if (date('next') case final next?) {
+          fields['next'] = HubDates.iso(
+            _nextFrom(next, now ?? DateTime.now(), _has('period') ? period : s.periodMonths),
+          );
+        }
         fields['target'] = s.name;
         fields['was_cents'] = s.amountCents;
         fields['was_period'] = s.periodMonths;
+      case 'recurring':
+        if (date('next') case final next?) {
+          fields['next'] = HubDates.iso(_nextFrom(next, now ?? DateTime.now(), period));
+        }
       case 'saving':
         final g = await _findGoal(db);
         if (g == null) return 'No savings goal matches that name. Read get_savings for the names.';
@@ -901,8 +1077,9 @@ class AgentAction {
       case 'habit':
         final h = await _findHabit(db);
         if (h == null) return 'No habit matches that name. Read get_habits for the names.';
-        fields['id'] = h.id;
+        await _pin(db, h.id);
         fields['name'] = h.name;
+        fields['target'] = h.name;
       case 'edit_app':
         final a = await _findApp(db);
         if (a == null) return 'No app matches that name. Read get_apps for the names.';
@@ -950,14 +1127,42 @@ class AgentAction {
             date: Value(date('date') ?? today),
           ),
         );
+        fields['made'] = rowId;
         return () => db.deleteEntry(rowId);
+      case 'edit_entry':
+        final old = await _findEntry(db);
+        if (old == null) throw StateError('No such entry');
+        final newAmount = cents > 0 && cents != old.amountCents;
+        await db.updateEntry(
+          old.copyWith(
+            amountCents: cents > 0 ? cents : old.amountCents,
+            // The amount in the bank's currency no longer goes with it.
+            currency: newAmount ? 'EUR' : old.currency,
+            originalCents: newAmount ? const Value(null) : Value(old.originalCents),
+            category: _has('category') ? category(old.kind) : old.category,
+            categoryLocked: _has('category') || old.categoryLocked,
+            note: _has('note') ? _s('note') : old.note,
+            account: _has('account') ? _s('account') : old.account,
+            date: date('date') ?? old.date,
+          ),
+        );
+        return () => db.updateEntry(old);
+      case 'delete_entry':
+        final old = await _findEntry(db);
+        if (old == null) throw StateError('No such entry');
+        await db.deleteEntry(old.id);
+        return () => db.restoreEntry(old);
       case 'note':
         final body = _s('body');
         final rowId = await db.saveNote(title: title, body: body.isEmpty ? title : body);
+        fields['made'] = rowId;
         return () => db.deleteNote(rowId);
       case 'edit_note':
         final old = await _findNote(db);
         if (old == null) throw StateError('No such note');
+        if (_has('body') && _has('seen') && _s('seen') != noteMark(old.body)) {
+          throw StateError('the note changed since; ask again');
+        }
         var body = _has('body') ? _s('body') : old.body;
         if (_has('append')) body = body.trimRight().isEmpty ? _s('append') : '${body.trimRight()}\n${_s('append')}';
         await db.saveNote(id: old.id, title: _has('title') ? title : old.title, body: body);
@@ -971,6 +1176,7 @@ class AgentAction {
           important: _bool('important') == true,
           details: _s('details'),
         );
+        fields['made'] = rowId;
         return () => db.deleteTodo(rowId);
       case 'edit_task':
         final old = await _findTask(db);
@@ -1005,11 +1211,8 @@ class AgentAction {
       case 'event':
         final start = _start().toLocal();
         final allDay = _allDay;
-        var end = date('end');
-        if (allDay && end != null && !end.isAfter(start)) end = addDays(dateOnly(end), 1);
-        if (end == null || !end.isAfter(start)) {
-          end = allDay ? DateTime(start.year, start.month, start.day + 1) : start.add(const Duration(hours: 1));
-        }
+        var end = allDay ? _allDayEnd(start) : date('end');
+        if (end == null || !end.isAfter(start)) end = start.add(const Duration(hours: 1));
         final cal = await calendarNamed(db, _s('calendar'));
         if (cal == null) throw StateError('No calendar');
         final (repeat, rule) = _repeat;
@@ -1027,6 +1230,7 @@ class AgentAction {
             remindMinutes: Value(_int('remind_minutes')),
           ),
         );
+        fields['made'] = rowId;
         return () => db.deleteEvent(rowId);
       case 'edit_event':
         final old = await _findEvent(db);
@@ -1039,9 +1243,11 @@ class AgentAction {
         var end = date('end');
         if (end == null) {
           // Moving an event keeps its length; switching to all day makes it one day.
-          end = allDay && !old.allDay ? addDays(start, 1) : start.add(old.end.difference(old.start));
-        } else if (allDay && !end.isAfter(start)) {
-          end = addDays(dateOnly(end), 1);
+          end = !allDay
+              ? start.add(old.end.difference(old.start))
+              : addDays(start, old.allDay ? daysBetween(old.start, old.end) : 1);
+        } else if (allDay) {
+          end = _allDayEnd(start);
         }
         if (!end.isAfter(start)) end = allDay ? addDays(start, 1) : start.add(const Duration(hours: 1));
         final cal = _has('calendar') ? await calendarNamed(db, _s('calendar')) : null;
@@ -1066,8 +1272,7 @@ class AgentAction {
         return () => db.deleteShoppingItem(rowId);
       case 'recurring':
         final kind = recurringKind;
-        var next = date('next') ?? dateOnly(today);
-        if (next.isBefore(dateOnly(today))) next = dateOnly(today);
+        final next = _nextFrom(date('next') ?? today, today, period);
         final rowId = await db.saveSubscription(
           SubscriptionsCompanion.insert(
             name: name,
@@ -1079,6 +1284,7 @@ class AgentAction {
             nextDate: next,
           ),
         );
+        fields['made'] = rowId;
         return () => db.deleteSubscription(rowId);
       case 'edit_recurring':
         final old = await _findRecurring(db);
@@ -1091,7 +1297,9 @@ class AgentAction {
                 name: _has('name') ? name : old.name,
                 amountCents: amount != null && cents > 0 ? cents : old.amountCents,
                 periodMonths: _has('period') ? period : old.periodMonths,
-                nextDate: date('next') != null ? dateOnly(date('next')!) : old.nextDate,
+                nextDate: date('next') != null
+                    ? _nextFrom(date('next')!, today, _has('period') ? period : old.periodMonths)
+                    : old.nextDate,
                 category: _has('category') ? category(kind) : old.category,
                 account: _has('account') ? _s('account') : old.account,
                 active: _bool('active') ?? old.active,

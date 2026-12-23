@@ -91,7 +91,7 @@ final _cases = <_Case>[
   }, [('Work', DateTime(2026, 11, 3, 12, 30), DateTime(2026, 11, 3, 13, 30))]),
   _Case(
     'propose_edit_event',
-    (db) async => {'id': await _event(db, 'Gym'), 'start': '2026-09-01T19:30', 'location': 'Basic-Fit'},
+    (db) async => {'id': await _event(db, 'Gym'), 'which': 'all', 'start': '2026-09-01T19:30', 'location': 'Basic-Fit'},
     (db, _) async {
       final e = (await db.select(db.events).get()).firstWhere((e) => e.title == 'Gym');
       return (e.start, e.end, e.location, e.repeat);
@@ -101,7 +101,7 @@ final _cases = <_Case>[
   ),
   _Case(
     'propose_delete_event',
-    (db) async => {'id': await _event(db, 'Gym')},
+    (db) async => {'id': await _event(db, 'Gym'), 'which': 'all'},
     (db, _) async => (await db.select(db.events).get()).map((e) => e.title).toSet(),
     {'Open day', 'Exam week'},
     verb: 'Delete',
@@ -390,7 +390,7 @@ void main() {
 
     test('cards say what changes and what it was', () async {
       final gym = await _event(db, 'Gym');
-      final moved = await call('propose_edit_event', {'id': gym, 'start': '2026-11-03T19:30'});
+      final moved = await call('propose_edit_event', {'id': gym, 'which': 'all', 'start': '2026-11-03T19:30'});
       expect(moved['card'], contains('Reschedule event: Gym'));
       final a = tools.proposals.last;
       expect(
@@ -398,7 +398,7 @@ void main() {
         allOf(contains('Tue 3 Nov, 19:30'), contains('was Tue 3 Nov, 18:00, repeats every week')),
       );
 
-      await call('propose_delete_event', {'id': gym});
+      await call('propose_delete_event', {'id': gym, 'which': 'all'});
       final del = tools.proposals.last;
       expect((del.label, del.verb, del.destructive), ('Delete event', 'Delete', true));
       expect(del.detailIn('EUR'), contains('every one goes'));
@@ -473,7 +473,7 @@ void main() {
                   'tool_calls': [
                     call('a', 'propose_shopping', {'name': 'eggs'}),
                     call('b', 'propose_shopping', {'name': 'bread'}),
-                    call('c', 'propose_delete_event', {'id': gymId}),
+                    call('c', 'propose_delete_event', {'id': gymId, 'which': 'all'}),
                   ],
                 },
               },

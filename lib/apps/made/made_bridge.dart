@@ -422,6 +422,8 @@ class MadeBridge {
           system: json
               ? 'You answer inside a small app. Reply with valid JSON only: no other words and no code fence.'
               : 'You answer inside a small app. Be short and plain. No headings.',
+          // This permission is for the AI, not for what Ember knows: the agent on the computer may not look anything up.
+          onlyWords: true,
         );
         await AiUsage(settings).record(r.model ?? ai.modelId, r.inputTokens, r.outputTokens, r.cost);
         if (!json) return r.text;
