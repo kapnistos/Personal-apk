@@ -57,7 +57,7 @@ void main() {
             await settle();
 
             // Every tab in the Muse 5-icon dock.
-            for (final tab in ['Today', 'Research', 'Wallet', 'Apps & Spaces', 'Ember']) {
+            for (final tab in ['Calendar', 'Research', 'Wallet', 'Apps & Spaces', 'Ember']) {
               step = 'tab $tab';
               await tap(nav(tab));
               await settle();
@@ -111,9 +111,6 @@ void main() {
             await settle(800);
             await tap(find.descendant(of: find.byType(SettingsPage), matching: find.text('Home')));
             await settle(800);
-            await show(find.text('Compact'), HomeSettingsPage);
-            await tap(find.text('Compact'));
-            await settle();
             await show(find.text('Greeting'), HomeSettingsPage);
             await tap(find.text('Greeting'));
             await settle();

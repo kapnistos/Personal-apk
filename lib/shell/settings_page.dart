@@ -14,6 +14,7 @@ import 'backup_reminder.dart';
 import 'recently_deleted_page.dart';
 import 'connectors_page.dart';
 import 'customize.dart';
+import 'dashboard.dart' show homeGreetingKey;
 import 'privacy_page.dart';
 import 'sync_section.dart';
 
@@ -80,7 +81,7 @@ class SettingsPage extends StatelessWidget {
           indent: 68,
           children: [
             _Go(Icons.notifications_none_rounded, 'Notifications', onTap: () => open(const NotificationsPage())),
-            if (s.aiEnabled) _Go(Icons.auto_awesome_outlined, 'AI', onTap: () => showAiSettings(context)),
+            if (s.aiEnabled) _Go(Icons.forum_outlined, 'AI', onTap: () => showAiSettings(context)),
             _Go(Icons.power_outlined, 'Connections', onTap: () => open(const ConnectorsPage())),
             _Go(
               Icons.sync_rounded,
@@ -258,21 +259,36 @@ class AppearancePage extends StatelessWidget {
   }
 }
 
-/// What Home shows above your widgets.
+/// What Home shows above the chat.
 class HomeSettingsPage extends StatelessWidget {
   const HomeSettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context) => _SettingsList(
-    title: 'Home',
-    children: (context) => const [
-      GroupSection(
-        title: 'Top of Home',
-        note: 'To change your widgets, hold anywhere on Home.',
-        child: HomeTopOptions(),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final s = context.settings;
+    Widget row(IconData icon, String title, String subtitle, String key) => SwitchListTile(
+      secondary: RowIcon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      value: s.raw(key) != 'off',
+      onChanged: (v) {
+        HapticFeedback.selectionClick();
+        s.setRaw(key, v ? 'on' : 'off');
+      },
+    );
+    return _SettingsList(
+      title: 'Home',
+      children: (context) => [
+        GroupSection(
+          title: 'Above the chat',
+          children: [
+            row(Icons.waving_hand_outlined, 'Greeting', 'A hello when you open Ember', homeGreetingKey),
+            row(Icons.today_outlined, 'Today', 'Next event, tasks and money', homeTodayKey),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 class SyncPage extends StatelessWidget {
