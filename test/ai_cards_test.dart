@@ -146,7 +146,7 @@ void main() {
     test('changing a series needs to know which dates', () async {
       final gym = await event('Gym');
       expect((await call('propose_delete_event', {'id': gym.id}))['error'], contains('repeats'));
-      final move = {'id': gym.id, 'which': 'all', 'start': '2026-11-10T20:00'};
+      final move = {'id': gym.id, 'which': 'all', 'start': '2026-11-11T20:00'};
       expect((await call('propose_edit_event', move))['proposed'], isFalse);
       expect((await call('propose_edit_event', {...move, 'occurrence': '2026-11-10'}))['proposed'], isTrue);
     });
@@ -164,7 +164,7 @@ void main() {
 
     test('a search shows what is coming before what was', () async {
       final r = await call('search_hub', {'query': 'gym'});
-      expect((r['events'] as List).first['start'], contains('3 Nov'));
+      expect((r['events'] as List).first['start'], contains('2026-11-03'));
       expect(r['pastEvents'], isNotEmpty);
     });
   });
@@ -183,7 +183,10 @@ void main() {
       final id = ((await call('get_transactions', {'from': '2026-10-01'}))['entries'] as List).single['id'] as int;
       Future<Entry?> entry() async => (await db.select(db.entries).get()).firstOrNull;
       final before = await entry();
-      expect((await call('propose_edit_entry', {'id': id, 'amount': 15, 'category': 'eating out'}))['proposed'], isTrue);
+      expect(
+        (await call('propose_edit_entry', {'id': id, 'amount': 15, 'category': 'eating out'}))['proposed'],
+        isTrue,
+      );
       final undo = await tools.proposals.single.apply(db, now: now);
       expect(((await entry())!.amountCents, (await entry())!.category), (1500, 'Eating out'));
       await undo();
@@ -227,8 +230,8 @@ void main() {
     for (var i = 0; i < 60; i++) {
       await db.saveNote(title: 'Note $i', body: 'y' * 1400);
     }
-    final s = await tools.snapshot(maxChars: 20000);
-    expect(s.length, lessThan(20500));
+    final s = await tools.snapshot(maxChars: 10000);
+    expect(s.length, lessThan(10500));
     expect(s, contains('Left out'));
   });
 

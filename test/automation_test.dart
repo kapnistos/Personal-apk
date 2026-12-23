@@ -5,6 +5,7 @@ import 'package:hub/apps/habits/habits_page.dart';
 import 'package:hub/core/automations.dart';
 import 'package:hub/core/backup.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/notification_ids.dart';
 import 'package:hub/core/reminders.dart';
 
 void main() {
