@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import '../../core/html_entities.dart';
 import '../../core/load_banner.dart' show HttpStatusError;
 import '../../core/settings.dart';
 
@@ -144,19 +145,8 @@ DateTime? parseFeedDate(String? raw) {
   return d.toLocal();
 }
 
-String _plain(String html) => html
-    .replaceAll(RegExp(r'<[^>]+>'), ' ')
-    .replaceAll('&nbsp;', ' ')
-    .replaceAll('&amp;', '&')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&#8217;', '’')
-    .replaceAll('&#8216;', '‘')
-    .replaceAll('&#8220;', '“')
-    .replaceAll('&#8221;', '”')
-    .replaceAll('&#8211;', '–')
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .trim();
+String _plain(String html) =>
+    decodeEntities(html.replaceAll(RegExp(r'<[^>]+>'), ' ')).replaceAll(RegExp(r'\s+'), ' ').trim();
 
 /// Items from an RSS 2.0 or Atom document.
 List<NewsItem> parseFeed(String body, NewsSource source) {
@@ -268,7 +258,9 @@ class NewsService {
     } catch (_) {}
   }
 
-  bool get stale => fetchedAt == null || DateTime.now().difference(fetchedAt!) > const Duration(minutes: 30);
+  /// Half an hour, or five minutes when a feed failed, so the missing one is tried again soon.
+  bool get stale =>
+      fetchedAt == null || DateTime.now().difference(fetchedAt!) > Duration(minutes: failed.isEmpty ? 30 : 5);
 
   Future<void>? _refreshing;
 
@@ -310,9 +302,15 @@ class NewsService {
         : null;
     // Offline: keep what we had, and its time, so the next visit tries again.
     if (all.isEmpty && (items.isNotEmpty || lastError != null)) return;
-    // The same story from two feeds shows once.
+    // A feed that failed this time keeps the stories it had, for up to a week.
+    final weekAgo = DateTime.now().subtract(const Duration(days: 7));
+    all.addAll(items.where((i) => failedNow.contains(i.source) && (i.published?.isAfter(weekAgo) ?? true)));
+    // The same story from two feeds shows once. Letters of every alphabet count, so Greek titles stay apart.
     final seen = <String>{};
-    all.removeWhere((i) => !seen.add(i.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')));
+    all.removeWhere((i) {
+      final key = i.title.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+      return key.isNotEmpty && !seen.add(key);
+    });
     all.sort((a, b) => (b.published ?? DateTime(2000)).compareTo(a.published ?? DateTime(2000)));
     items = all;
     fetchedAt = DateTime.now();
