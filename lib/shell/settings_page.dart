@@ -183,7 +183,7 @@ class _Go extends StatelessWidget {
   );
 }
 
-/// Light or dark, the accent, the dark background and the size of text.
+/// Themes, light or dark, the accent, both backgrounds and the size of text.
 class AppearancePage extends StatelessWidget {
   const AppearancePage({super.key});
 
@@ -193,68 +193,284 @@ class AppearancePage extends StatelessWidget {
     const inside = EdgeInsets.all(16);
     return _SettingsList(
       title: 'Appearance',
-      children: (context) => [
-        GroupSection(
-          title: 'Light and dark',
-          indent: 16,
-          children: [
-            Padding(
-              padding: inside,
-              child: PillToggle<ThemeMode>(
-                options: const [(ThemeMode.system, 'Automatic'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark')],
-                value: s.themeMode,
-                onChanged: s.setThemeMode,
+      children: (context) {
+        final accent = accentById(s.raw(accentKey)).id;
+        final light = _known(lightBackgrounds, s.raw(lightBackgroundKey), defaultLightBackground);
+        final dark = _known(darkBackgrounds, s.raw(darkBackgroundKey), defaultDarkBackground);
+        // All three at once: each is applied before the first is saved, so no half-changed look is ever drawn.
+        void choose(LookTheme t) {
+          HapticFeedback.selectionClick();
+          Future.wait([
+            s.setRaw(accentKey, t.accent),
+            s.setRaw(lightBackgroundKey, t.light),
+            s.setRaw(darkBackgroundKey, t.dark),
+          ]);
+        }
+
+        bool chosen(LookTheme t) => t.accent == accent && t.light == light && t.dark == dark;
+        final own = !lookThemes.any(chosen);
+        return [
+          GroupSection(
+            title: 'Theme',
+            trailing: chosen(lookThemes.first)
+                ? null
+                : TextButton(onPressed: () => choose(lookThemes.first), child: const Text('Back to default')),
+            note: 'Every theme has a light and a dark side. Change the accent or a background below to make your own.',
+            children: [
+              Padding(
+                padding: inside,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    const gap = 12.0;
+                    final columns = box.maxWidth < 260 ? 2 : (box.maxWidth < 520 ? 3 : 6);
+                    final width = ((box.maxWidth - gap * (columns - 1)) / columns).floorToDouble();
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: 16,
+                      children: [
+                        for (final t in lookThemes)
+                          SizedBox(
+                            width: width,
+                            child: _ThemeTile(theme: t, selected: chosen(t), onTap: () => choose(t)),
+                          ),
+                        if (own)
+                          SizedBox(
+                            width: width,
+                            child: _ThemeTile(
+                              theme: LookTheme('Your own', light: light, dark: dark, accent: accent),
+                              selected: true,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('Dark background', style: TextStyle(fontSize: 16)),
-                  const SizedBox(height: 10),
-                  PillToggle<String>(
-                    options: [for (final e in darkBackgrounds.entries) (e.key, e.value)],
-                    value: s.raw(darkBackgroundKey) ?? defaultDarkBackground,
-                    onChanged: (v) => s.setRaw(darkBackgroundKey, v),
+            ],
+          ),
+          GroupSection(
+            title: 'Light and dark',
+            children: [
+              Padding(
+                padding: inside,
+                child: PillToggle<ThemeMode>(
+                  options: const [
+                    (ThemeMode.system, 'Automatic'),
+                    (ThemeMode.light, 'Light'),
+                    (ThemeMode.dark, 'Dark'),
+                  ],
+                  value: s.themeMode,
+                  onChanged: s.setThemeMode,
+                ),
+              ),
+            ],
+          ),
+          GroupSection(
+            title: 'Colours',
+            indent: 16,
+            children: [
+              _ColorChoice(
+                title: 'Accent',
+                options: {for (final a in accentChoices) a.id: a.label},
+                color: (id) => accentById(id).forBrightness(Theme.of(context).brightness),
+                value: accent,
+                onChanged: (id) => s.setRaw(accentKey, id),
+              ),
+              _ColorChoice(
+                title: 'Light background',
+                options: lightBackgrounds,
+                color: (id) => lookPalette(Brightness.light, light: id).background,
+                outlined: true,
+                value: light,
+                onChanged: (id) => s.setRaw(lightBackgroundKey, id),
+              ),
+              _ColorChoice(
+                title: 'Dark background',
+                options: darkBackgrounds,
+                color: (id) => lookPalette(Brightness.dark, dark: id).background,
+                outlined: true,
+                value: dark,
+                onChanged: (id) => s.setRaw(darkBackgroundKey, id),
+              ),
+            ],
+          ),
+          GroupSection(
+            title: 'Text size',
+            note: 'Comes on top of the text size your device uses.',
+            children: [
+              Padding(
+                padding: inside,
+                child: PillToggle<String>(
+                  options: [for (final e in textSizes.entries) (e.key, e.value.$1)],
+                  value: textSizes.containsKey(s.raw(textSizeKey)) ? s.raw(textSizeKey)! : 'system',
+                  onChanged: (v) => s.setRaw(textSizeKey, v),
+                ),
+              ),
+            ],
+          ),
+        ];
+      },
+    );
+  }
+
+  static String _known(Map<String, String> options, String? id, String fallback) =>
+      options.containsKey(id) ? id! : fallback;
+}
+
+/// A name, what is chosen now, and a row of colours to choose from.
+class _ColorChoice extends StatelessWidget {
+  const _ColorChoice({
+    required this.title,
+    required this.options,
+    required this.color,
+    required this.value,
+    required this.onChanged,
+    this.outlined = false,
+  });
+  final String title;
+
+  /// Names by id.
+  final Map<String, String> options;
+  final Color Function(String id) color;
+  final String value;
+  final ValueChanged<String> onChanged;
+  final bool outlined;
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = options.keys.toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(title, style: const TextStyle(fontSize: 16))),
+              const SizedBox(width: 12),
+              Text(options[value]!, style: TextStyle(fontSize: 15, color: Palette.of(context).muted)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ColorDots(
+            colors: [for (final id in ids) color(id)],
+            labels: [for (final id in ids) options[id]!],
+            outlined: outlined,
+            selected: ids.indexOf(value),
+            onSelected: (i) {
+              HapticFeedback.selectionClick();
+              onChanged(ids[i]);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A theme as a small picture of the app, its light side next to its dark side, with the name below.
+class _ThemeTile extends StatelessWidget {
+  const _ThemeTile({required this.theme, required this.selected, this.onTap});
+  final LookTheme theme;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    Widget side(Brightness b) => Expanded(
+      child: _MiniScreen(lookPalette(b, accent: theme.accent, light: theme.light, dark: theme.dark)),
+    );
+    return Semantics(
+      button: onTap != null,
+      selected: selected,
+      label: theme.label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Press(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Column(
+            children: [
+              Container(
+                height: 104,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(17),
+                  border: Border.all(color: selected ? p.ink : Colors.transparent, width: 2),
+                ),
+                child: Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.line),
                   ),
-                ],
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [side(Brightness.light), side(Brightness.dark)],
+                  ),
+                ),
               ),
-            ),
-          ],
-        ),
-        GroupSection(
-          title: 'Accent colour',
-          children: [
-            Padding(
-              padding: inside,
-              child: ColorDots(
-                colors: [for (final a in accentChoices) a.forBrightness(Theme.of(context).brightness)],
-                labels: [for (final a in accentChoices) a.label],
-                selected: accentChoices.indexOf(accentById(s.raw(accentKey))),
-                onSelected: (i) {
-                  HapticFeedback.selectionClick();
-                  s.setRaw(accentKey, accentChoices[i].id);
-                },
+              const SizedBox(height: 6),
+              Text(
+                theme.label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.25,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? p.ink : p.muted,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-        GroupSection(
-          title: 'Text size',
-          note: 'Comes on top of the text size your device uses.',
-          children: [
-            Padding(
-              padding: inside,
-              child: PillToggle<String>(
-                options: [for (final e in textSizes.entries) (e.key, e.value.$1)],
-                value: textSizes.containsKey(s.raw(textSizeKey)) ? s.raw(textSizeKey)! : 'system',
-                onChanged: (v) => s.setRaw(textSizeKey, v),
-              ),
+      ),
+    );
+  }
+}
+
+/// A title, a card with two lines and a button, in the colours of [p].
+class _MiniScreen extends StatelessWidget {
+  const _MiniScreen(this.p);
+  final Palette p;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget bar(Color color, double part, double height) => FractionallySizedBox(
+      widthFactor: part,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(height / 2)),
+      ),
+    );
+    return Container(
+      color: p.background,
+      padding: const EdgeInsets.fromLTRB(7, 11, 7, 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          bar(p.ink, 0.7, 5),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: p.raised,
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: p.line),
             ),
-          ],
-        ),
-      ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [bar(p.ink, 0.9, 3), const SizedBox(height: 5), bar(p.muted, 0.6, 3)],
+            ),
+          ),
+          const Spacer(),
+          bar(p.accent, 1, 12),
+        ],
+      ),
     );
   }
 }
