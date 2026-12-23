@@ -21,6 +21,12 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         restored = savedInstanceState != null
+        // The plugins read the starting intent too: without this, a notification's Snooze or a link that opened Ember
+        // would be answered again each time Android brings Ember back.
+        val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (restored || fromRecents) {
+            setIntent(Intent(intent).setAction(Intent.ACTION_MAIN).setDataAndType(null, null))
+        }
         super.onCreate(savedInstanceState)
     }
 
