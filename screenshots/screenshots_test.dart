@@ -42,6 +42,7 @@ import 'package:hub/core/format.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/core/theme.dart';
 import 'package:hub/main.dart';
+import 'package:hub/shell/apps_page.dart';
 import 'package:hub/shell/ember_sheet.dart';
 import 'package:hub/shell/settings_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -608,6 +609,8 @@ void main() {
     'dashboard': null,
     'menu': null,
     'ember': () => const EmberSheet(),
+    'apps': () => const AppsPage(),
+    'appearance': () => const AppearancePage(),
     'clock': () => const ClockPage(),
     'timer': () => const ClockPage(initial: ClockView.timer),
     'convert': () => const ConvertPage(),
@@ -638,7 +641,7 @@ void main() {
   ]) {
     for (final dark in [false, true]) {
       for (final e in shots.entries) {
-        if (device == 'desktop' && !['home', 'calendar', 'wallet', 'weather'].contains(e.key)) continue;
+        if (device == 'desktop' && !['home', 'calendar', 'wallet', 'weather', 'apps', 'me'].contains(e.key)) continue;
         if (e.key == 'dashboard' && device == 'desktop') continue;
         if (dark &&
             ![
@@ -661,6 +664,7 @@ void main() {
               'search',
               'menu',
               'ember',
+              'apps',
               'clock',
             ].contains(e.key)) {
           continue;
@@ -675,6 +679,7 @@ void main() {
           await tester.runAsync(() async {
             await settings.load();
             await seed(db, settings);
+            if (e.key == 'apps') await settings.setRaw('apps.view', 'apps');
             await settings.setThemeMode(dark ? ThemeMode.dark : ThemeMode.light);
           });
           final Widget app = e.value == null
