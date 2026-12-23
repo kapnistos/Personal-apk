@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../../core/db/database.dart';
 import '../../core/finance/own_transfers.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import 'wallet_logic.dart';
 import 'wallet_model.dart';
@@ -121,18 +122,20 @@ class MonthDays {
   MonthDays._(this.month, this.everyday, this.daysSoFar);
 
   /// Builds the strip for [month] from its entries. Only expenses count as everyday spending; recurring
-  /// payments and taxes are fixed costs and would hide the pattern. Days after [now] stay empty.
+  /// payments and taxes are fixed costs and would hide the pattern, and money moved between the person's
+  /// own accounts is not spent. Days after [now] stay empty.
   factory MonthDays.of(Iterable<Entry> entries, DateTime month, DateTime now) {
     final start = DateTime(month.year, month.month);
     final days = daysInMonthOf(start);
     final today = dateOnly(now);
     final soFar = today.isBefore(start) ? 0 : math.min(days, daysBetween(start, today) + 1);
     final everyday = List<int>.filled(days, 0);
+    final skip = ownTransferIds(entries.toList());
     for (final e in entries) {
-      if (e.kind != EntryKind.expense) continue;
+      if (e.kind != EntryKind.expense || skip.contains(e.id)) continue;
       final i = daysBetween(start, e.date);
       if (i < 0 || i >= soFar) continue;
-      everyday[i] += e.amountCents;
+      everyday[i] += countedCents(e);
     }
     return MonthDays._(start, List.unmodifiable(everyday), soFar);
   }
@@ -194,7 +197,7 @@ int fixedCostsBooked(Iterable<Entry> monthEntries, DateTime now) {
   final skip = ownTransferIds(monthEntries.toList());
   return monthEntries
       .where((e) => e.kind.sign < 0 && e.kind != EntryKind.expense && !e.date.isAfter(now) && !skip.contains(e.id))
-      .fold(0, (t, e) => t + e.amountCents);
+      .fold(0, (t, e) => t + countedCents(e));
 }
 
 /// Everything gone out in [monthEntries] up to [now]: future-dated entries are plans, not spending yet.

@@ -14,6 +14,7 @@ import '../../core/db/database.dart';
 import '../../core/finance/forecast.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/finance/splits_store.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/settings.dart';
@@ -26,7 +27,9 @@ import 'accounts_page.dart';
 import 'analysis_page.dart';
 import 'bank_import.dart';
 import 'connections_page.dart';
+import 'duplicates_page.dart';
 import 'goals_page.dart';
+import 'import_preview.dart';
 import 'insights.dart';
 import 'insights_page.dart';
 import 'investing_page.dart';
@@ -168,6 +171,9 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConnectionsPage()));
               }
               if (v == 'year') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YearPage()));
+              if (v == 'duplicates') {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DuplicatesPage()));
+              }
               if (v == 'export') exportEntries(context);
               if (v == 'budget') editSpendTarget(context);
               if (v == 'planner') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PlannerPage()));
@@ -187,6 +193,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               const PopupMenuItem(value: 'budget', child: Text('Monthly budget')),
               const PopupMenuItem(value: 'year', child: Text('Year overview and taxes')),
               const PopupMenuItem(value: 'import', child: Text('Import bank export')),
+              const PopupMenuItem(value: 'duplicates', child: Text('Possible duplicates')),
               const PopupMenuItem(value: 'export', child: Text('Export to CSV')),
               const PopupMenuItem(value: 'banks', child: Text('Linking your banks')),
             ],
@@ -371,7 +378,11 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
         decoration: InputDecoration(
           hintText: _allTime ? 'Search all transactions' : 'Search this month',
           prefixIcon: const Icon(Icons.search_rounded),
-          suffixIcon: IconButton(tooltip: 'Close search', icon: const Icon(Icons.close_rounded), onPressed: _closeSearch),
+          suffixIcon: IconButton(
+            tooltip: 'Close search',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: _closeSearch,
+          ),
         ),
       ),
     ),
@@ -538,10 +549,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                           },
                         ),
                         TextButton(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            foregroundColor: p.accent,
-                          ),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: p.accent),
                           onPressed: () =>
                               Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
                           child: const Text('See all'),
@@ -694,16 +702,10 @@ class _ScopeSwitch extends StatelessWidget {
     );
     return Container(
       padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: p.raised,
-        borderRadius: BorderRadius.circular(999),
-      ),
+      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(999)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        children: [
-          item('This month', !allTime, false),
-          item('All time', allTime, true),
-        ],
+        children: [item('This month', !allTime, false), item('All time', allTime, true)],
       ),
     );
   }
@@ -904,10 +906,7 @@ class _MoreInsightsCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Icon(
-                  expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                  color: p.muted,
-                ),
+                Icon(expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded, color: p.muted),
               ],
             ),
           ),
@@ -1196,12 +1195,13 @@ class _Trend extends StatelessWidget {
       builder: (context, snap) {
         final months = [for (var i = 0; i < 6; i++) DateTime(first.year, first.month + i)];
         final out = {for (final m in months) m: 0};
-        final entries = snap.data ?? const <Entry>[];
+        // Planned entries dated after today are not spent yet.
+        final entries = bookedSoFar(snap.data ?? const <Entry>[], DateTime.now());
         final skip = ownTransferIds(entries, enabled: leaveOut);
         for (final e in entries) {
           if (e.kind.sign >= 0 || skip.contains(e.id)) continue;
           final k = DateTime(e.date.year, e.date.month);
-          if (out.containsKey(k)) out[k] = out[k]! + e.amountCents;
+          if (out.containsKey(k)) out[k] = out[k]! + countedCents(e);
         }
         final maxV = out.values.fold<int>(1, math.max);
         // Compare with the other months that have spending, not with itself.
@@ -1725,6 +1725,7 @@ class EntryTile extends StatelessWidget {
             if (entry.note.isNotEmpty) entry.category,
             if (entry.kind != EntryKind.expense) entry.kind.label,
             if (entry.kind != EntryKind.transfer && isOwnTransfer(entry)) 'Between your accounts',
+            if (entry.kind == EntryKind.income && countedCents(entry) == 0) 'Paid back to you',
             if (entry.account.isNotEmpty) entry.account,
           ].join(' · '),
           maxLines: 1,
@@ -1990,42 +1991,24 @@ Future<void> importBankFile(BuildContext context) async {
   } on ImportException catch (e) {
     messenger.showOnly(SnackBar(persist: false, content: Text(e.message)));
     return;
+  } catch (_) {
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Could not read that file')));
+    return;
   }
   if (!context.mounted) return;
   if (result.rows.isEmpty) {
     messenger.showOnly(const SnackBar(persist: false, content: Text('No completed transactions in that file.')));
     return;
   }
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (d) => AlertDialog(
-      title: Text('Import from ${result.format}?'),
-      content: Text(
-        '${result.rows.length} transactions from '
-        '${DateFormat('d MMM y').format(result.rows.map((r) => r.date).reduce((a, b) => a.isBefore(b) ? a : b))} to '
-        '${DateFormat('d MMM y').format(result.rows.map((r) => r.date).reduce((a, b) => a.isAfter(b) ? a : b))}. '
-        'Ones already imported are skipped. Categories are guessed; tap an entry to fix it.',
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Import')),
-      ],
+  final added = await Navigator.of(context)
+      .push<int>(MaterialPageRoute(builder: (_) => ImportPreviewPage(result: result)));
+  if (added == null) return;
+  messenger.showOnly(
+    SnackBar(
+      persist: false,
+      content: Text('$added ${added == 1 ? 'transaction' : 'transactions'} added from ${result.format}'),
     ),
   );
-  if (ok != true) return;
-  await db.insertEntries([
-    for (final r in result.rows)
-      EntriesCompanion.insert(
-        amountCents: r.amountCents.abs(),
-        kind: r.kind,
-        category: r.category,
-        note: Value(r.description),
-        account: Value(r.account),
-        date: r.date,
-        importKey: Value(r.key),
-      ),
-  ]);
-  messenger.showOnly(SnackBar(persist: false, content: Text('Imported from ${result.format}')));
 }
 
 String _decode(List<int> bytes) {

@@ -7,6 +7,7 @@ import 'forecast.dart' show detectRecurringPayments;
 import 'returns.dart' show dayOf, dividendIncome, externalFlowKinds;
 import 'spending_insights.dart' show isSpending, merchantKey, merchantName;
 import 'transfers.dart' show normalizeEntryDescription;
+import 'your_share.dart';
 
 /// A month in one page, like a bank's monthly statement summary: what came in and went out,
 /// how that compares with last month and the months before, where the money went, budgets,
@@ -142,9 +143,9 @@ class MonthlyReport {
       if (idx > mi) continue;
       firstIndex = math.min(firstIndex, idx);
       if (e.kind == EntryKind.income) {
-        ins[idx] = (ins[idx] ?? 0) + e.amountCents;
+        ins[idx] = (ins[idx] ?? 0) + countedCents(e);
       } else if (isSpending(e)) {
-        outs[idx] = (outs[idx] ?? 0) + e.amountCents;
+        outs[idx] = (outs[idx] ?? 0) + countedCents(e);
       }
       if (idx == mi) inMonth.add(e);
     }
@@ -171,21 +172,22 @@ class MonthlyReport {
     final daily = List<int>.filled(days, 0);
     for (final e in spending) {
       final (c, k) = byCat[e.category] ?? (0, 0);
-      byCat[e.category] = (c + e.amountCents, k + 1);
+      byCat[e.category] = (c + countedCents(e), k + 1);
       final key = merchantKey(e);
       if (key.isNotEmpty) {
         final (n, cents, count) = byMerchant[key] ?? (merchantName(e), 0, 0);
-        byMerchant[key] = (n, cents + e.amountCents, count + 1);
+        byMerchant[key] = (n, cents + countedCents(e), count + 1);
       }
-      daily[e.date.day - 1] += e.amountCents;
+      daily[e.date.day - 1] += countedCents(e);
     }
     final prevCat = <String, int>{};
     final usualCat = <String, int>{};
     for (final e in booked) {
       if (!isSpending(e) || excludeIds.contains(e.id)) continue;
       final ago = mi - _monthIndex(e.date);
-      if (ago == 1) prevCat.update(e.category, (v) => v + e.amountCents, ifAbsent: () => e.amountCents);
-      if (ago >= 1 && ago <= back) usualCat.update(e.category, (v) => v + e.amountCents, ifAbsent: () => e.amountCents);
+      if (ago == 1) prevCat.update(e.category, (v) => v + countedCents(e), ifAbsent: () => countedCents(e));
+      if (ago >= 1 && ago <= back)
+        usualCat.update(e.category, (v) => v + countedCents(e), ifAbsent: () => countedCents(e));
     }
     final categories = [
       for (final MapEntry(:key, :value) in byCat.entries)
@@ -203,7 +205,7 @@ class MonthlyReport {
     ]..sort((a, b) => b.cents.compareTo(a.cents));
     Entry? biggest;
     for (final e in spending) {
-      if (biggest == null || e.amountCents > biggest.amountCents) biggest = e;
+      if (biggest == null || countedCents(e) > countedCents(biggest)) biggest = e;
     }
     final noSpend = daily.take(daysCounted).where((c) => c == 0).length;
 
@@ -215,7 +217,7 @@ class MonthlyReport {
     var recurring = 0, recurringCount = 0;
     for (final e in spending) {
       if (e.subscriptionId != null || e.kind == EntryKind.subscription || repeating.contains(merchantKey(e))) {
-        recurring += e.amountCents;
+        recurring += countedCents(e);
         recurringCount++;
       }
     }

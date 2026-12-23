@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show TableUpdate, Value;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -412,9 +412,7 @@ Future<void> editAccount(BuildContext context, {Account? account}) async {
   final n = name.text.trim();
   if (result != 'save' || n.isEmpty) return;
   if (account != null && account.name != n) {
-    // Keep entries and recurring payments on the renamed card.
-    await db.customStatement('UPDATE entries SET account = ? WHERE lower(account) = lower(?)', [n, account.name]);
-    await db.customStatement('UPDATE subscriptions SET account = ? WHERE lower(account) = lower(?)', [n, account.name]);
+    await renameAccountEverywhere(db, account.name, n);
   }
   await db.saveAccount(
     AccountsCompanion(
@@ -427,6 +425,24 @@ Future<void> editAccount(BuildContext context, {Account? account}) async {
       position: Value(account?.position ?? 99),
     ),
   );
+}
+
+/// Keeps entries, recurring payments and the balance history on an account that gets a new name.
+Future<void> renameAccountEverywhere(AppDatabase db, String from, String to) async {
+  await db.transaction(() async {
+    await db.customStatement('UPDATE entries SET account = ? WHERE lower(account) = lower(?)', [to, from]);
+    await db.customStatement('UPDATE subscriptions SET account = ? WHERE lower(account) = lower(?)', [to, from]);
+    // One balance a day per name: a day the new name already has keeps its own.
+    await db.customStatement(
+      'UPDATE balance_snapshots SET account = ?1 WHERE lower(account) = lower(?2) AND NOT EXISTS '
+      '(SELECT 1 FROM balance_snapshots b WHERE b.account = ?1 AND b.day = balance_snapshots.day)',
+      [to, from],
+    );
+  });
+  // Written as plain SQL, which open screens would not notice.
+  db.notifyUpdates({
+    for (final t in [db.entries, db.subscriptions, db.balanceSnapshots]) TableUpdate.onTable(t),
+  });
 }
 
 /// Quick-pick chips under an "Account" field.

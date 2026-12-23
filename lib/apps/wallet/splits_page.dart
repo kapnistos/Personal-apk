@@ -490,7 +490,7 @@ Future<String?> _askName(BuildContext context, {String title = 'Add person', Str
       ],
     ),
   );
-  controller.dispose();
+  // Not disposed here: the dialog still rebuilds with it while it fades out, which crashed.
   final clean = name?.trim() ?? '';
   return clean.isEmpty ? null : clean;
 }
@@ -506,9 +506,9 @@ Future<void> _settleUp(BuildContext context, String personId, String name, int b
   );
   if (result == null) return;
   final (cents, addIncome) = result;
-  await store.update((b) => b.settleUp(personId, cents: cents));
+  String? gid;
   if (addIncome && balance > 0) {
-    await db.addEntry(
+    final id = await db.addEntry(
       EntriesCompanion.insert(
         amountCents: cents,
         kind: EntryKind.income,
@@ -517,7 +517,9 @@ Future<void> _settleUp(BuildContext context, String personId, String name, int b
         date: DateTime.now(),
       ),
     );
+    gid = await store.entryGid(id);
   }
+  await store.update((b) => b.settleUp(personId, cents: cents, entryGid: gid));
   messenger.showOnly(
     SnackBar(persist: false, content: Text(balance > 0 ? 'Payment from $name saved' : 'Payment to $name saved')),
   );
@@ -585,8 +587,11 @@ class _SettleSheetState extends State<_SettleSheet> {
                 controlAffinity: ListTileControlAffinity.leading,
                 value: _income,
                 onChanged: (v) => setState(() => _income = v ?? false),
-                title: const Text('Add to wallet as income'),
-                subtitle: Text('Booked as a refund today', style: TextStyle(color: p.muted, fontSize: 13)),
+                title: const Text('Add to the wallet'),
+                subtitle: Text(
+                  'Shows today as a refund. It does not count as income',
+                  style: TextStyle(color: p.muted, fontSize: 13),
+                ),
               ),
             const SizedBox(height: 12),
             Align(

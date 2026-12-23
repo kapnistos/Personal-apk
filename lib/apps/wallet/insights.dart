@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../core/db/database.dart';
 import '../../core/finance/own_transfers.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
@@ -147,7 +148,7 @@ List<int> cumulativeSpend(List<Entry> entries, DateTime month, int lastDay) {
     if (e.kind.sign >= 0 || e.date.year != month.year || e.date.month != month.month) continue;
     if (skip.contains(e.id)) continue;
     if (e.date.day > lastDay) continue;
-    perDay[e.date.day - 1] += e.amountCents;
+    perDay[e.date.day - 1] += countedCents(e);
   }
   for (var i = 1; i < perDay.length; i++) {
     perDay[i] += perDay[i - 1];
@@ -1134,7 +1135,10 @@ class PatternsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final skip = ownTransferIds(entries);
-    final expenses = entries.where((e) => e.kind == EntryKind.expense && !skip.contains(e.id)).toList();
+    final expenses = bookedSoFar(
+      entries,
+      DateTime.now(),
+    ).where((e) => e.kind == EntryKind.expense && !skip.contains(e.id)).toList();
     if (expenses.length < 5) return const SizedBox.shrink();
     final p = Palette.of(context);
     final days = weekdayTotals(expenses);

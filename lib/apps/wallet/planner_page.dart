@@ -224,6 +224,8 @@ class _UntilPayday extends StatelessWidget {
           Text(
             payday == null
                 ? 'No salary found yet, so this runs to $untilText'
+                : plan.paydayToday
+                ? 'Payday is today, ${payday.name} ${money(payday.amountCents, currency)}. This runs to $untilText'
                 : 'Payday $untilText, ${payday.name} ${money(payday.amountCents, currency)}',
             style: muted,
             maxLines: 2,
@@ -237,7 +239,7 @@ class _UntilPayday extends StatelessWidget {
           Semantics(
             label: plan.curve.isEmpty
                 ? 'Balance line'
-                : 'Balance until payday: now ${money(plan.balanceCents, currency)}, lowest '
+                : 'Balance until ${plan.paydayToday || payday == null ? untilText : 'payday'}: now ${money(plan.balanceCents, currency)}, lowest '
                       '${money(plan.curve.reduce(math.min), currency)}, at the end ${money(plan.curve.last, currency)}',
             excludeSemantics: true,
             child: SizedBox(

@@ -802,6 +802,8 @@ Future<bool> _editTrading212(BuildContext context, FinanceSecrets secrets) async
                       await secrets.setTrading212(key.text, secret.text, demo: demo);
                       if (d.mounted) Navigator.pop(d, true);
                     } catch (e) {
+                      // Cancel closes the dialog while the check still runs.
+                      if (!d.mounted) return;
                       set(() {
                         busy = false;
                         error = e is Trading212Exception ? e.message : 'Could not reach Trading 212.';
@@ -814,8 +816,7 @@ Future<bool> _editTrading212(BuildContext context, FinanceSecrets secrets) async
       ),
     ),
   );
-  key.dispose();
-  secret.dispose();
+  // Not disposed here: the dialog still rebuilds with them while it fades out, which crashed.
   return ok ?? false;
 }
 
@@ -865,7 +866,7 @@ Future<bool> _editEnableBanking(BuildContext context, FinanceSecrets secrets) as
                         final f = (await FilePicker.pickFiles(type: FileType.any)).firstOrNull;
                         if (f == null) return;
                         final bytes = await f.xFile.readAsBytes();
-                        set(() => pem.text = String.fromCharCodes(bytes));
+                        if (d.mounted) set(() => pem.text = String.fromCharCodes(bytes));
                       } catch (_) {}
                     },
                     child: const Text('Choose .pem file'),
@@ -895,17 +896,20 @@ Future<bool> _editEnableBanking(BuildContext context, FinanceSecrets secrets) as
                       final eb = EnableBanking(appId: id.text.trim(), privateKeyPem: pem.text);
                       final app = await eb.application();
                       await secrets.setEnableBanking(id.text, pem.text);
+                      if (!d.mounted) return;
                       set(
                         () => info =
                             'Connected to "${app['name']}" (${app['active'] == true ? 'active' : 'not active yet'}).',
                       );
                       if (d.mounted) Navigator.pop(d, true);
                     } on FormatException catch (e) {
+                      if (!d.mounted) return;
                       set(() {
                         busy = false;
                         error = e.message;
                       });
                     } catch (e) {
+                      if (!d.mounted) return;
                       set(() {
                         busy = false;
                         error = '$e';
@@ -918,8 +922,7 @@ Future<bool> _editEnableBanking(BuildContext context, FinanceSecrets secrets) as
       ),
     ),
   );
-  id.dispose();
-  pem.dispose();
+  // Not disposed here: the dialog still rebuilds with them while it fades out, which crashed.
   return ok ?? false;
 }
 

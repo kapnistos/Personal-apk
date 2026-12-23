@@ -15,6 +15,7 @@ import 'planner.dart';
 import 'subscription_insights.dart' show parseTrials, subscriptionGids, trialEndsById, trialsKey;
 import 'own_transfers.dart';
 import 'transfers.dart' show normalizeEntryDescription;
+import 'your_share.dart';
 
 /// Money alerts, in the spirit of a bank app's push messages: a large payment, an account running low,
 /// a bill due tomorrow, a budget at 80% or over, a recurring payment that changed its price, a free
@@ -306,9 +307,10 @@ List<MoneyAlert> evaluateMoneyAlerts({
     final month = DateTime(today.year, today.month);
     final monthKey = '${month.year}-${month.month.toString().padLeft(2, '0')}';
     final spent = <String, int>{};
+    final own = ownTransferIds(entries);
     for (final e in entries) {
-      if (_isOut(e.kind) && !e.date.isBefore(month) && !e.date.isAfter(now)) {
-        spent[e.category] = (spent[e.category] ?? 0) + e.amountCents;
+      if (_isOut(e.kind) && !own.contains(e.id) && !e.date.isBefore(month) && !e.date.isAfter(now)) {
+        spent[e.category] = (spent[e.category] ?? 0) + countedCents(e);
       }
     }
     final cats = budgets.keys.toList()..sort();

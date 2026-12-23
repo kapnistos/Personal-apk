@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../core/db/database.dart';
 import '../core/finance/forecast.dart' show categoryBudgetsKey, mergeCategoryBudgets, parseCategoryBudgets;
+import '../core/finance/your_share.dart' show countedCents;
 import '../core/format.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
@@ -90,7 +91,7 @@ class WalletInspectorPanel extends StatelessWidget {
                       final spentByCat = <String, int>{};
                       for (final e in entries) {
                         if (e.kind == EntryKind.expense) {
-                          spentByCat[e.category] = (spentByCat[e.category] ?? 0) + e.amountCents;
+                          spentByCat[e.category] = (spentByCat[e.category] ?? 0) + countedCents(e);
                         }
                       }
                       return WatchBuilder<List<Budget>>(
