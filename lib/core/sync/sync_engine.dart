@@ -42,6 +42,14 @@ class SyncEngine {
     return true;
   }
 
+  /// The time to give a device with an answer: it asks for what changed after it the next time. Never earlier than the
+  /// one before, and what is written here from now on comes after it (see [syncSrvNow]), whatever the clock does.
+  Future<int> serve() => db.transaction(() async {
+    final now = (await db.customSelect('SELECT $syncSrvNow AS n').getSingle()).read<int>('n');
+    await db.customStatement('INSERT OR REPLACE INTO settings ("key", value) VALUES (?, ?)', [syncServedKey, '$now']);
+    return now;
+  });
+
   Future<List<String>> _columns(String table) async {
     final rows = await db.customSelect('PRAGMA table_info($table)').get();
     return rows.map((r) => r.read<String>('name')).toList();
@@ -108,6 +116,10 @@ class SyncEngine {
       await db.customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
       try {
         final rows = (payload['rows'] as Map?)?.cast<String, dynamic>() ?? const {};
+        final deleted = {
+          for (final raw in (payload['tombstones'] as List?) ?? const [])
+            if (raw case {'gid': final String gid, 'at': final num at}) gid: at.toInt(),
+        };
         for (final t in syncedTables) {
           final list = (rows[t] as List?) ?? const [];
           if (list.isEmpty) continue;
@@ -127,7 +139,8 @@ class SyncEngine {
             final local = await db
                 .customSelect('SELECT modified FROM $t WHERE gid = ?', variables: [Variable.withString(gid)])
                 .getSingleOrNull();
-            if (local != null && local.read<int>('modified') >= modified) continue;
+            final localAt = local?.read<int>('modified') ?? -1;
+            if (localAt > modified || localAt == modified && !client) continue;
             for (final MapEntry(key: col, value: parent) in fks.entries) {
               // A device on an older version may not send this link at all; keep ours then.
               if (!m.containsKey('${col}_gid')) continue;
@@ -147,13 +160,26 @@ class SyncEngine {
             }
             // Before the row is written: that takes it off the list of deleted things.
             if (local == null) returning.addAll(await _wentAlong(t, gid));
+            // Both edited the same version, on clocks that run behind it: the computer's edit is the one that stays.
+            if (localAt == modified && await _same(t, gid, m, cols)) continue;
+            // Another row here may still hold what makes this one unique.
+            final kept = local == null ? null : await _makeRoom(t, m, gid, modified, list, deleted);
+            if (kept != null) {
+              m
+                ..clear()
+                ..addAll(kept);
+            }
             final keys = m.keys.where(cols.contains).toList();
             final values = [for (final k in keys) _variable(m[k])];
             if (local != null) {
+              // What was kept from this device is a change the computer has not heard of.
+              final resend = kept != null && client;
+              if (resend) await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
               await db.customUpdate(
                 'UPDATE $t SET ${keys.map((k) => '$k = ?').join(', ')} WHERE gid = ?',
                 variables: [...values, Variable.withString(gid)],
               );
+              if (resend) await db.customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
             } else {
               await db.customInsert(
                 'INSERT OR IGNORE INTO $t (${keys.join(', ')}) VALUES (${keys.map((_) => '?').join(', ')})',
@@ -183,8 +209,8 @@ class SyncEngine {
           }
           await db.customStatement(
             'INSERT OR REPLACE INTO sync_tombstones (gid, tbl, at, srv) VALUES (?, ?, ?, '
-            "CASE WHEN (SELECT role FROM sync_state WHERE id = 1) = 'client' THEN 0 ELSE ? END)",
-            [gid, t, at, now()],
+            "CASE WHEN (SELECT role FROM sync_state WHERE id = 1) = 'client' THEN 0 ELSE $syncSrvNow END)",
+            [gid, t, at],
           );
         }
         touched.addAll(await _bringAlong(returning, client: client));
@@ -311,7 +337,86 @@ class SyncEngine {
       variables: [for (final v in next.values) _variable(v), Variable.withString(ours)],
     );
     if (resend) await db.customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
+    if (stays != ours) {
+      final at = modified > oursAt ? modified : oursAt;
+      await db.customStatement(
+        'INSERT OR REPLACE INTO sync_tombstones (gid, tbl, at, srv) VALUES (?, ?, ?, '
+        "CASE WHEN (SELECT role FROM sync_state WHERE id = 1) = 'client' THEN 0 ELSE $syncSrvNow END)",
+        [ours, t, at],
+      );
+    }
     return true;
+  }
+
+  /// Whether the row [gid] here says the same as [m].
+  Future<bool> _same(String t, String gid, Map<String, Object?> m, Set<String> cols) async {
+    final here =
+        (await db.customSelect('SELECT * FROM $t WHERE gid = ?', variables: [Variable.withString(gid)]).getSingle())
+            .data;
+    return m.entries.every((e) => !cols.contains(e.key) || here[e.key] == e.value);
+  }
+
+  /// Before the row [gid] here takes over the values of [m]: another row can already hold what has to be unique
+  /// ([syncUniqueKeys]), as when a payment was deleted elsewhere and its bank reference went to the same payment typed
+  /// in by hand. Writing [m] would then fail, and every sync after it.
+  ///
+  /// The other row goes when the sender deleted it. When the sender gave it another key, that version is on its way in
+  /// [list]. Otherwise both are the same thing, and become one: returns the other row's values when it is the newer.
+  Future<Map<String, Object?>?> _makeRoom(
+    String t,
+    Map<String, Object?> m,
+    String gid,
+    int modified,
+    List list,
+    Map<String, int> deleted,
+  ) async {
+    final unique = syncUniqueKeys[t];
+    if (unique == null || unique.any((k) => m[k] == null)) return null;
+    final other = await db
+        .customSelect(
+          'SELECT * FROM $t WHERE ${unique.map((k) => '$k = ?').join(' AND ')} AND gid <> ?',
+          variables: [for (final k in unique) _variable(m[k]), Variable.withString(gid)],
+        )
+        .getSingleOrNull();
+    if (other == null) return null;
+    final otherGid = other.read<String>('gid');
+    final otherAt = other.read<int>('modified');
+    Future<void> remove() =>
+        db.customUpdate('DELETE FROM $t WHERE gid = ?', variables: [Variable.withString(otherGid)]);
+
+    // Its deletion is written down with the others, after the rows.
+    if ((deleted[otherGid] ?? -1) >= otherAt) {
+      await remove();
+      return null;
+    }
+    final coming = list.any(
+      (r) => r is Map && r['gid'] == otherGid && ((r['modified'] as num?)?.toInt() ?? 0) > otherAt,
+    );
+    if (coming) {
+      if (t == 'entries') {
+        await db.customUpdate(
+          'UPDATE entries SET import_key = NULL WHERE gid = ?',
+          variables: [Variable.withString(otherGid)],
+        );
+      } else {
+        await remove();
+      }
+      return null;
+    }
+    await remove();
+    // It lives on in this row, so it is not something to bring back.
+    await db.customStatement('DELETE FROM deleted_items WHERE tbl = ? AND gid = ?', [t, otherGid]);
+    if (!await _isClient()) {
+      await db.customStatement(
+        'INSERT OR REPLACE INTO sync_tombstones (gid, tbl, at, srv) VALUES (?, ?, ?, $syncSrvNow)',
+        [otherGid, t, otherAt],
+      );
+    }
+    if (otherAt <= modified) return null;
+    return Map.of(other.data)
+      ..remove('id')
+      ..remove('srv')
+      ..['gid'] = gid;
   }
 
   Future<bool> _isClient() async =>

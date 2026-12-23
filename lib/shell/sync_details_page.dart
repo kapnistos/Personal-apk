@@ -74,6 +74,23 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
                           builder: (context, v, _) => Text(v, style: TextStyle(color: p.muted)),
                         ),
                       ),
+                    if (mode == 'client')
+                      ValueListenableBuilder<Duration?>(
+                        valueListenable: SyncService.instance.clockOff,
+                        builder: (context, off, _) => off == null
+                            ? const SizedBox.shrink()
+                            : ListTile(
+                                leading: const RowIcon(Icons.schedule_rounded),
+                                title: Text(
+                                  'The computer\'s clock is ${_about(off)} ${off.isNegative ? 'behind' : 'ahead'}',
+                                ),
+                                subtitle: Text(
+                                  'The newest change is kept, so both clocks need to be right. Set the time to automatic '
+                                  'on both devices.',
+                                  style: TextStyle(color: p.muted),
+                                ),
+                              ),
+                      ),
                   ],
                 ),
               ),
@@ -136,6 +153,13 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
         },
       ),
     );
+  }
+
+  static String _about(Duration d) {
+    final m = d.inMinutes.abs();
+    if (m < 90) return '$m minutes';
+    final h = (m / 60).round();
+    return h < 48 ? '$h hours' : '${(h / 24).round()} days';
   }
 
   static String _when(DateTime d) {

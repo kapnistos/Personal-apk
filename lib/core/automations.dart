@@ -127,6 +127,8 @@ Future<List<PlannedNote>> planAutomations(
   final s = AutomationSettings(raw);
   final brief = BriefSettings(raw);
   final out = <PlannedNote>[];
+  // Anyone can read a notification on a locked phone, so hidden amounts stay out of all of them.
+  final hidden = raw[hideAmountsKey] == 'on';
 
   final subs = (await db.watchSubscriptions().first).where((x) => x.active).toList();
   final todos = await db.watchTodos().first;
@@ -149,7 +151,6 @@ Future<List<PlannedNote>> planAutomations(
     final city = cities.where((c) => c.id == cityId).firstOrNull ?? cities.firstOrNull;
     final f = city == null ? null : (forecast ?? WeatherService.instance.lastKnown)(city.latitude, city.longitude);
     final unit = TempUnit.values.asNameMap()[raw['tempUnit']] ?? TempUnit.celsius;
-    final hidden = raw[hideAmountsKey] == 'on';
     // Left to spend changes with every payment, so only the next brief, within a day, says it.
     int? safe;
     if (brief.money && !hidden && times.isNotEmpty && times.first.difference(n) <= const Duration(hours: 24)) {
@@ -205,7 +206,7 @@ Future<List<PlannedNote>> planAutomations(
           r,
           // Card payments come in without Ember seeing them, so only a review within a day names the spending.
           money: at.difference(n) <= const Duration(hours: 24),
-          hideAmounts: raw[hideAmountsKey] == 'on',
+          hideAmounts: hidden,
           currency: raw['currency'] ?? 'EUR',
         ),
         'review',
@@ -245,8 +246,8 @@ Future<List<PlannedNote>> planAutomations(
               '${timed.isEmpty ? '' : ', first ${_hm(timed.first.start)} ${timed.first.event.title}'}',
         if (dayTasks > 0) '$dayTasks ${dayTasks == 1 ? 'task' : 'tasks'}',
         if (overdue > 0) '$overdue overdue',
-        for (final x in bills) '${x.name} ${_euro(x.amountCents)} due',
-        for (final x in income) '${x.name} +${_euro(x.amountCents)}',
+        for (final x in bills) hidden ? '${x.name} due' : '${x.name} ${_euro(x.amountCents)} due',
+        for (final x in income) hidden ? '${x.name} comes in' : '${x.name} +${_euro(x.amountCents)}',
         for (final a in deadlines) 'apply to ${a.company} by ${friendlyDay(a.deadline!, now: day).toLowerCase()}',
         if (habitCount > 0) '$habitCount ${habitCount == 1 ? 'habit' : 'habits'}',
       ];
@@ -276,7 +277,7 @@ Future<List<PlannedNote>> planAutomations(
         // Only today's own numbers are known now; later days are refreshed when Hub next runs.
         if (i == 0) ...[
           if (doneToday > 0) '$doneToday ${doneToday == 1 ? 'task' : 'tasks'} done',
-          spentToday > 0 ? 'spent ${_euro(spentToday)}' : 'nothing spent',
+          if (!hidden) spentToday > 0 ? 'spent ${_euro(spentToday)}' : 'nothing spent',
           if (habitsDue.isNotEmpty) '$habitsDone of ${habitsDue.length} habits',
         ],
         nextEvents.isEmpty
@@ -284,7 +285,7 @@ Future<List<PlannedNote>> planAutomations(
             : 'tomorrow ${nextEvents.length} ${nextEvents.length == 1 ? 'event' : 'events'}'
                   '${nextTimed.isEmpty ? '' : ', first ${_hm(nextTimed.first.start)} ${nextTimed.first.event.title}'}',
         if (nextTasks > 0) '$nextTasks ${nextTasks == 1 ? 'task' : 'tasks'} due tomorrow',
-        for (final x in nextBills) '${x.name} ${_euro(x.amountCents)} tomorrow',
+        for (final x in nextBills) hidden ? '${x.name} tomorrow' : '${x.name} ${_euro(x.amountCents)} tomorrow',
       ];
       final body = parts.join(' · ');
       out.add(
@@ -310,7 +311,7 @@ Future<List<PlannedNote>> planAutomations(
         PlannedNote(
           billIds + i++,
           at,
-          'Tomorrow: ${x.name} ${_euro(x.amountCents)}',
+          hidden ? 'Tomorrow: ${x.name}' : 'Tomorrow: ${x.name} ${_euro(x.amountCents)}',
           x.account.isEmpty ? 'Recurring payment' : 'From ${x.account}',
           'wallet',
         ),
@@ -350,7 +351,8 @@ Future<List<PlannedNote>> planAutomations(
               lowBalanceIds + i++,
               at,
               '${a.name} may run low',
-              'After $name on ${friendlyDay(d, now: dateOnly(at)).toLowerCase()} it would be at ${balance < 0 ? '-' : ''}${_euro(balance)}',
+              'After $name on ${friendlyDay(d, now: dateOnly(at)).toLowerCase()}'
+                  '${hidden ? '' : ' it would be at ${balance < 0 ? '-' : ''}${_euro(balance)}'}',
               'wallet',
             ),
           );
@@ -388,22 +390,24 @@ Future<List<PlannedNote>> planAutomations(
         [
           '$eventsAhead ${eventsAhead == 1 ? 'event' : 'events'}',
           '$tasksAhead ${tasksAhead == 1 ? 'task' : 'tasks'} due',
-          if (billsAhead > 0) '${_euro(billsAhead)} in bills',
-          if (spent > 0) 'spent ${_euro(spent)} so far this week',
+          if (billsAhead > 0 && !hidden) '${_euro(billsAhead)} in bills',
+          if (spent > 0 && !hidden) 'spent ${_euro(spent)} so far this week',
         ].join(' · '),
         'today',
       ),
     );
   }
 
-  // 20:00 nudge while tasks are overdue.
+  // 20:00 nudge while tasks are overdue, also on the days Ember is not opened.
   if (s.overdue) {
-    final late = todos.where((t) => !t.done && t.due != null && t.due!.isBefore(today)).toList();
-    final at = DateTime(today.year, today.month, today.day, 20);
-    if (late.isNotEmpty && at.isAfter(n)) {
+    for (var i = 0; i < 7; i++) {
+      final day = addDays(today, i);
+      final late = todos.where((t) => !t.done && t.due != null && t.due!.isBefore(day)).toList();
+      final at = DateTime(day.year, day.month, day.day, 20);
+      if (late.isEmpty || !at.isAfter(n)) continue;
       out.add(
         PlannedNote(
-          overdueId,
+          overdueId + i,
           at,
           '${late.length} overdue ${late.length == 1 ? 'task' : 'tasks'}',
           late.take(3).map((t) => t.title).join(', '),
@@ -415,7 +419,6 @@ Future<List<PlannedNote>> planAutomations(
 
   // Habit reminders on the days they apply, unless already done.
   if (s.habits) {
-    var i = 0;
     for (final h in habits) {
       final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(h.remindAt);
       if (m == null) continue;
@@ -423,7 +426,7 @@ Future<List<PlannedNote>> planAutomations(
         final day = addDays(today, d);
         final at = DateTime(day.year, day.month, day.day, int.parse(m[1]!), int.parse(m[2]!));
         if (!at.isAfter(n) || !habitDue(h, day) || done.contains('${h.id}:${AppDatabase.dayKey(day)}')) continue;
-        out.add(PlannedNote(habitIds + i++, at, h.name, 'Keep your streak going', 'habit'));
+        out.add(PlannedNote(habitNotificationId(h.id, day.weekday), at, h.name, 'Keep your streak going', 'habit'));
       }
     }
   }

@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -825,6 +828,32 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
   }
 }
 
+/// [attachments] with the CSV file just read. The same file again adds nothing. A newer one of the same name is added
+/// beside the first: neither the old raw data nor the new is lost.
+Future<List<Map<String, dynamic>>> attachCsv(
+  List<Map<String, dynamic>> attachments, {
+  required String testKey,
+  required String fileName,
+  required Uint8List bytes,
+  Directory? baseDir,
+}) async {
+  for (final a in attachments) {
+    if (a['size'] != bytes.length) continue;
+    final file = await resolveResearchFile(a['relPath'] as String?, baseDir: baseDir);
+    if (file != null && listEquals(await file.readAsBytes(), bytes)) return attachments;
+  }
+  final dot = fileName.lastIndexOf('.');
+  final (stem, ext) = dot > 0 ? (fileName.substring(0, dot), fileName.substring(dot)) : (fileName, '');
+  var name = fileName;
+  for (var n = 2; attachments.any((a) => a['name'] == name); n++) {
+    name = '$stem ($n)$ext';
+  }
+  return [
+    ...attachments,
+    await saveTestAttachmentBytes(testKey: testKey, fileName: name, bytes: bytes, baseDir: baseDir),
+  ];
+}
+
 /// Create/edit screen for one test record (`section: 'tests'`).
 class TestEditorPage extends StatefulWidget {
   const TestEditorPage({
@@ -846,7 +875,7 @@ class TestEditorPage extends StatefulWidget {
   State<TestEditorPage> createState() => _TestEditorPageState();
 }
 
-class _TestEditorPageState extends State<TestEditorPage> {
+class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObserver {
   late String _testKey;
   late TextEditingController _code;
   late TextEditingController _title;
@@ -927,14 +956,14 @@ class _TestEditorPageState extends State<TestEditorPage> {
     _teffType = rawTeffType.isNotEmpty ? rawTeffType : defaultTeffTypes.first;
 
     _params = _readRowList(src?['parameters'] ?? src?['params']);
-    if (_params.isEmpty) _applyTypeTemplate(_specimenType);
-
     _results = _readRowList(src?['results']);
     if (widget.duplicateFrom != null) {
       for (final r in _results) {
         r['v'] = '';
       }
     }
+    // After both lists are read: the template fills in either.
+    if (_params.isEmpty) _applyTypeTemplate(_specimenType);
     if (_results.isEmpty) _results = parseTemplateLines(_defaultResultsTemplate);
 
     _mopts = _readRowList(src?['machineOptions'] ?? src?['mopts']);
@@ -1000,7 +1029,41 @@ class _TestEditorPageState extends State<TestEditorPage> {
       };
     }
 
+    _opened = _now();
+    WidgetsBinding.instance.addObserver(this);
     _loadProjectMeta();
+  }
+
+  late final _keeper = ResearchKeeper('tests', widget.row?.id);
+
+  /// The form as it was opened or last saved, to tell whether anything was changed.
+  late String _opened;
+  String _now() => jsonEncode(_collect());
+
+  /// Keeps what was typed when the page is left with Back or the app goes to the background. A test that was only
+  /// looked at is not saved: that would count as an edit and win from a real one on another device.
+  void _keep() {
+    final now = _now();
+    if (_saved || now == _opened) return;
+    _opened = now;
+    final data = _collect();
+    if ('${data['title']}'.isEmpty) {
+      data['title'] = (widget.row?.title ?? '').isEmpty ? 'Untitled test' : widget.row!.title;
+    }
+    unawaited(_keeper.save(_db, data));
+  }
+
+  late AppDatabase _db;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _db = context.db;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) _keep();
   }
 
   Future<void> _loadProjectMeta() async {
@@ -1008,6 +1071,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
     final profile = await db.readResearchMeta(metaProfile);
     final batches = [for (final r in await db.watchResearch('anneal').first) r.title];
     if (!mounted) return;
+    final untouched = _now() == _opened;
     setState(() {
       _annealBatches = batches;
       if (profile is Map) {
@@ -1020,6 +1084,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
         }
       }
     });
+    if (untouched) _opened = _now();
   }
 
   void _applyTypeTemplate(String typeId) {
@@ -1060,6 +1125,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _code.dispose();
     _title.dispose();
     _specimen.dispose();
@@ -1121,7 +1187,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
       return;
     }
     _saved = true;
-    await context.db.saveResearch('tests', data, id: widget.row?.id);
+    await _keeper.save(_db, data);
     if (mounted) Navigator.pop(context);
   }
 
@@ -1136,7 +1202,13 @@ class _TestEditorPageState extends State<TestEditorPage> {
       final text = utf8.decode(bytes, allowMalformed: true);
       final parsed = parseResearchCsv(text);
       final docs = await getApplicationDocumentsDirectory();
-      final att = await saveTestAttachmentBytes(testKey: _testKey, fileName: f.name, bytes: bytes, baseDir: docs);
+      final attachments = await attachCsv(
+        _attachments,
+        testKey: _testKey,
+        fileName: f.name,
+        bytes: bytes,
+        baseDir: docs,
+      );
       if (!mounted) return;
       setState(() {
         _pendingCsv = parsed;
@@ -1144,9 +1216,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
         _pendingX = parsed.guessXColumn();
         _pendingY = parsed.guessYColumn();
         _rawCsv = text.length <= 200000 ? text : null;
-        if (!_attachments.any((a) => a['name'] == f.name)) {
-          _attachments = [..._attachments, att];
-        }
+        _attachments = attachments;
       });
     } catch (e) {
       messenger.showOnly(SnackBar(persist: false, content: Text('Could not read CSV: $e')));
@@ -1283,11 +1353,7 @@ class _TestEditorPageState extends State<TestEditorPage> {
     final p = Palette.of(context);
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop || _saved) return;
-        final data = _collect();
-        if (widget.row != null && '${data['title'] ?? ''}'.trim().isNotEmpty) {
-          context.db.saveResearch('tests', data, id: widget.row!.id);
-        }
+        if (didPop) _keep();
       },
       child: Scaffold(
         appBar: HubBar(
@@ -1319,6 +1385,8 @@ class _TestEditorPageState extends State<TestEditorPage> {
                 tooltip: 'Duplicate test',
                 icon: const Icon(Icons.copy_rounded),
                 onPressed: () {
+                  // This page goes away without a Back.
+                  _keep();
                   Navigator.of(context).pushReplacement(
                     MaterialPageRoute(
                       builder: (_) => TestEditorPage(
@@ -1367,8 +1435,15 @@ class _TestEditorPageState extends State<TestEditorPage> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           initialValue: _status,
+                          isExpanded: true,
                           decoration: const InputDecoration(labelText: 'Status'),
-                          items: [for (final s in testStatuses) DropdownMenuItem(value: s, child: Text(s))],
+                          items: [
+                            for (final s in testStatuses)
+                              DropdownMenuItem(
+                                value: s,
+                                child: Text(s, overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
                           onChanged: (v) {
                             if (v != null) setState(() => _status = v);
                           },
@@ -1597,7 +1672,13 @@ class _TestEditorPageState extends State<TestEditorPage> {
                     initialValue: _teffTypes.contains(_teffType) ? _teffType : _teffTypes.first,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Method'),
-                    items: [for (final t in _teffTypes) DropdownMenuItem(value: t, child: Text(t))],
+                    items: [
+                      for (final t in _teffTypes)
+                        DropdownMenuItem(
+                          value: t,
+                          child: Text(t, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
                     onChanged: (v) {
                       if (v != null) setState(() => _teffType = v);
                     },

@@ -903,15 +903,16 @@ void main() {
         now: now,
       );
       expect(forecast, hasLength(3));
-      // Average discretionary spend across Oct (300), Nov (400), Dec (200) = 300.00 (30000 cents).
-      // Net each month: 2500 - 1000 - 300 = +1200.00 (120000 cents).
+      // Usual other spending is the average of the full months, Oct (300) and Nov (400): 350.
+      // December ends with 5000 + 2500 salary - 23 of 31 days of 350 (259.67) = 7240.33.
+      // Net each month: 2500 - 1000 - 350 = +1150.
       expect(forecast[0].month, DateTime(2027, 1));
       expect(forecast[0].projectedIncomeCents, 250000);
       expect(forecast[0].recurringBillsCents, 100000);
-      expect(forecast[0].discretionarySpendCents, 30000);
-      expect(forecast[0].netCashFlowCents, 120000);
-      expect(forecast[0].projectedEndingBalanceCents, 620000);
-      expect(forecast[2].projectedEndingBalanceCents, 860000);
+      expect(forecast[0].discretionarySpendCents, 35000);
+      expect(forecast[0].netCashFlowCents, 115000);
+      expect(forecast[0].projectedEndingBalanceCents, 724033 + 115000);
+      expect(forecast[2].projectedEndingBalanceCents, 724033 + 3 * 115000);
     });
 
     test('computeTimeWeightedReturn accounts for deposits and withdrawals across sub-periods', () {

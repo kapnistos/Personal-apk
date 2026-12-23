@@ -8,9 +8,11 @@ import '../../core/drafts.dart';
 import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/press.dart';
+import '../../core/reminders.dart';
 import '../../core/repeat.dart' show occurrenceEnd;
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
+import '../../core/snoozes.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../todo/todo_page.dart' show parseQuickTask;
@@ -685,6 +687,9 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
     // "1 to 3pm" means both in the afternoon.
     final half = RegExp(r'[ap]m$', caseSensitive: false).firstMatch(until)?[0];
     if (half != null && RegExp(r'^\d{1,2}$').hasMatch(from)) from = '$from$half';
+    // In a range it is a time, also when written with a dot.
+    from = from.replaceAll('.', ':');
+    until = until.replaceAll('.', ':');
     if (RegExp(r'^\d{1,2}$').hasMatch(from)) from = '$from:00';
     if (RegExp(r'^\d{1,2}$').hasMatch(until)) until = '$until:00';
     final before = text.substring(0, range.start).replaceFirst(RegExp(r'\bfrom\s*$', caseSensitive: false), '');
@@ -1036,6 +1041,10 @@ Future<void> editCalendar(BuildContext context, Calendar? cal) {
   final db = context.db;
   final name = TextEditingController(text: cal?.name ?? '');
   var color = cal?.color ?? calendarColors.first;
+  final settings = context.settingsOnce;
+  final link = cal?.icsUrl;
+  final alertWas = link == null ? null : readFeedAlerts(settings.raw(feedAlertsKey))[feedKey(link)];
+  var alert = alertWas;
   return showDialog(
     context: context,
     builder: (dialog) => StatefulBuilder(
@@ -1069,6 +1078,20 @@ Future<void> editCalendar(BuildContext context, Calendar? cal) {
                   ),
               ],
             ),
+            // Its events cannot be edited one by one, so they get one alert together.
+            if (link != null) ...[
+              const SizedBox(height: 18),
+              DropdownButtonFormField<int?>(
+                initialValue: alert,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Alert on this device'),
+                items: [
+                  for (final MapEntry(:key, :value) in reminderChoices(allDay: false).entries)
+                    DropdownMenuItem(value: key, child: Text(value)),
+                ],
+                onChanged: (v) => setState(() => alert = v),
+              ),
+            ],
           ],
         ),
         actions: [
@@ -1131,6 +1154,11 @@ Future<void> editCalendar(BuildContext context, Calendar? cal) {
                   visible: Value(cal?.visible ?? true),
                 ),
               );
+              if (link != null && alert != alertWas) {
+                await settings.setRaw(feedAlertsKey, withFeedAlert(settings.raw(feedAlertsKey), link, alert));
+                if (alert != null) await Reminders.instance.ensurePermission();
+                await Reminders.instance.resync(db);
+              }
               if (dialog.mounted) Navigator.pop(dialog);
             },
             child: const Text('Save'),
@@ -1228,9 +1256,12 @@ Future<void> subscribeCalendar(BuildContext context) {
                       final cal = (await db.watchCalendars().first).firstWhere((c) => c.id == id);
                       try {
                         await FeedSync.instance.sync(db, cal);
-                        if (dialog.mounted) Navigator.pop(dialog);
+                        // Cancelled while it loaded: then it is not wanted.
+                        if (!dialog.mounted) return await db.deleteCalendar(id);
+                        Navigator.pop(dialog);
                       } catch (e) {
                         await db.deleteCalendar(id);
+                        if (!dialog.mounted) return;
                         setState(() {
                           busy = false;
                           error = '$e';

@@ -3,6 +3,8 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <algorithm>
+
 #include "resource.h"
 
 namespace {
@@ -16,7 +18,7 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
-constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+constexpr const wchar_t* kWindowClassName = Win32Window::kClassName;
 
 /// Registry key for app theme preference.
 ///
@@ -35,6 +37,15 @@ using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 // scale factor
 int Scale(int source, double scale_factor) {
   return static_cast<int>(source * scale_factor);
+}
+
+// Moves |rect| inside |area|, and makes it smaller where it does not fit.
+RECT FitInside(RECT rect, const RECT& area) {
+  const LONG width = std::min(rect.right - rect.left, area.right - area.left);
+  const LONG height = std::min(rect.bottom - rect.top, area.bottom - area.top);
+  const LONG left = std::clamp(rect.left, area.left, area.right - width);
+  const LONG top = std::clamp(rect.top, area.top, area.bottom - height);
+  return RECT{left, top, left + width, top + height};
 }
 
 // Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
@@ -134,11 +145,23 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
+  RECT frame;
+  frame.left = Scale(origin.x, scale_factor);
+  frame.top = Scale(origin.y, scale_factor);
+  frame.right = frame.left + Scale(size.width, scale_factor);
+  frame.bottom = frame.top + Scale(size.height, scale_factor);
+  // On a laptop with large text the usual size is taller than the screen, and
+  // the bottom of the window would be under the taskbar.
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  if (GetMonitorInfo(monitor, &info)) {
+    frame = FitInside(frame, info.rcWork);
+  }
+
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
-      nullptr, nullptr, GetModuleHandle(nullptr), this);
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW, frame.left, frame.top,
+      frame.right - frame.left, frame.bottom - frame.top, nullptr, nullptr,
+      GetModuleHandle(nullptr), this);
 
   if (!window) {
     return false;

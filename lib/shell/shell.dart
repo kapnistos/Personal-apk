@@ -15,6 +15,7 @@ import '../apps/wallet/wallet_page.dart';
 import '../apps/registry.dart';
 import '../core/diagnostics.dart';
 import '../core/mini_app.dart';
+import '../core/last_place.dart';
 import '../core/motion.dart';
 import '../core/settings.dart';
 import '../core/glass.dart';
@@ -23,7 +24,6 @@ import 'apps_page.dart';
 import 'customize.dart';
 import 'menu_layout.dart';
 import 'nav_menu.dart';
-import 'search_page.dart';
 
 /// The bottom tabs, by a fixed id that does not change when the owner reorders them (Settings → Menu and bar).
 /// Home's shortcuts open them through [HomePage.onOpenTab]; a tab that is not on the bar opens as a page.
@@ -70,7 +70,7 @@ final tabSpecs = <TabSpec>[
     'calendar',
     Icons.calendar_today_outlined,
     Icons.calendar_today_rounded,
-    'Today',
+    'Calendar',
     () => const CalendarPage(),
   ),
   TabSpec(
@@ -199,6 +199,17 @@ class Shell extends StatefulWidget {
   /// Opens the mobile navigation drawer when present.
   static void openMenu(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.openMenu();
 
+  static _ShellState? _open;
+
+  /// Opens a tab by its place on the bar, from the keyboard (see app_keys.dart).
+  static void selectByKey(int position) => _open?.select(position, byKey: true);
+
+  /// Opens the Ember tab.
+  static void openHome() => _open?._show(ShellTab.home);
+
+  /// The open tab, by its [ShellTab] id.
+  static int? get openTab => _open?._tab;
+
   @override
   State<Shell> createState() => _ShellState();
 }
@@ -211,7 +222,7 @@ class _ShellScope extends InheritedWidget {
   bool updateShouldNotify(_ShellScope old) => false;
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   /// The open tab, by [ShellTab] id.
@@ -221,6 +232,13 @@ class _ShellState extends State<Shell> {
   Timer? _barHold;
   Offset? _barDown;
   bool _barHeld = false;
+
+  /// Fades a tab in when it is picked, so the change of page is seen and not a jump.
+  late final _fade = AnimationController(vsync: this, duration: Motion.press, value: 1);
+  late final _fadeIn = Tween(begin: 0.15, end: 1.0).animate(CurvedAnimation(parent: _fade, curve: Motion.out));
+
+  /// A list position per tab, so picking the open tab again can take that page back to its top.
+  final _scrolls = <int, ScrollController>{};
 
   /// The open tab was picked from the keyboard, so the bar shows it without moving.
   bool _byKey = false;
@@ -243,6 +261,12 @@ class _ShellState extends State<Shell> {
   });
 
   @override
+  void initState() {
+    super.initState();
+    Shell._open = this;
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Listened to directly, not through Hub, so the shell only redraws when the tabs change.
@@ -254,14 +278,21 @@ class _ShellState extends State<Shell> {
     // later never changes the menu.
     if (s.raw(sideMenuKey) == null) s.setRaw(sideMenuKey, sideMenuIds(s).join(','), quiet: true);
     _order = [ShellTab.home, ...shownTabs(s)];
-    _tab = startTab(s);
+    // The phone may have closed Ember a moment ago: then it opens where it was.
+    final last = lastTab(s);
+    _tab = _order.where((t) => tabSpec(t).id == last).firstOrNull ?? startTab(s);
     _visited.add(_tab);
   }
 
   @override
   void dispose() {
+    if (Shell._open == this) Shell._open = null;
     _barHold?.cancel();
     _settings?.removeListener(_settingsChanged);
+    _fade.dispose();
+    for (final c in _scrolls.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -277,12 +308,27 @@ class _ShellState extends State<Shell> {
   /// Opens a tab by position on the bar (taps, Ctrl+1 to Ctrl+N).
   void select(int position, {bool byKey = false}) {
     if (position < 0 || position >= _order.length) return;
-    _show(_order[position], byKey: byKey);
+    final tab = _order[position];
+    if (tab == _tab) return _toTop(tab);
+    _show(tab, byKey: byKey);
+  }
+
+  /// The open tab was picked again: its page scrolls back to the top, as in other phone apps.
+  void _toTop(int tab) {
+    for (final p in [...?_scrolls[tab]?.positions]) {
+      if (!p.hasContentDimensions || p.pixels <= p.minScrollExtent) continue;
+      Motion.reduced(context)
+          ? p.jumpTo(p.minScrollExtent)
+          : p.animateTo(p.minScrollExtent, duration: Motion.page, curve: Motion.out);
+    }
   }
 
   void _show(int tab, {bool byKey = false}) {
     _byKey = byKey;
-    if (tab != _tab) Diagnostics.instance.opened('tab:${tabSpec(tab).id}');
+    if (tab != _tab) {
+      Diagnostics.instance.opened('tab:${tabSpec(tab).id}');
+      byKey || Motion.reduced(context) ? _fade.value = 1 : _fade.forward(from: 0);
+    }
     setState(() {
       _tab = tab;
       _visited.add(tab);
@@ -305,17 +351,10 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    final body = CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
-            Navigator.of(context).push(InstantRoute(builder: (_) => const SearchPage())),
-        // Ctrl+1, Ctrl+2 and on jump to the tabs in their order on the bar.
-        for (var i = 0; i < _order.length; i++)
-          SingleActivator(LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + i), control: true): () =>
-              select(i, byKey: true),
-      },
-      child: Focus(
-        autofocus: true,
+    final body = Focus(
+      autofocus: true,
+      child: FadeTransition(
+        opacity: _fadeIn,
         child: IndexedStack(
           index: _order.indexOf(_tab),
           children: [
@@ -323,9 +362,12 @@ class _ShellState extends State<Shell> {
               _visited.contains(t)
                   ? RepaintBoundary(
                       key: ValueKey('tab-$t'),
-                      child: TickerMode(
-                        enabled: t == _tab,
-                        child: HubWhenShown(shown: t == _tab, child: _page(t)),
+                      child: PrimaryScrollController(
+                        controller: _scrolls.putIfAbsent(t, ScrollController.new),
+                        child: TickerMode(
+                          enabled: t == _tab,
+                          child: HubWhenShown(shown: t == _tab, child: _page(t)),
+                        ),
                       ),
                     )
                   : KeyedSubtree(key: ValueKey('empty-$t'), child: const SizedBox()),
@@ -339,7 +381,11 @@ class _ShellState extends State<Shell> {
     return PopScope(
       canPop: _tab == ShellTab.home,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && _tab != ShellTab.home) _show(ShellTab.home);
+        if (popped) return;
+        // The open side menu goes first. The route asks this before it closes the menu by itself.
+        final scaffold = _scaffoldKey.currentState;
+        if (scaffold != null && scaffold.isDrawerOpen) return scaffold.closeDrawer();
+        if (_tab != ShellTab.home) _show(ShellTab.home);
       },
       child: wide ? _rail(context, body) : _bar(context, body),
     );
@@ -418,6 +464,7 @@ class _ShellState extends State<Shell> {
                 _barHeld = false;
                 return;
               }
+              HapticFeedback.selectionClick();
               select(i);
             },
             backgroundColor: Colors.transparent,

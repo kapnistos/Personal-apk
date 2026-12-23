@@ -44,6 +44,10 @@ class SyncService {
   StreamSubscription? _changes;
   Timer? _debounce;
   bool _running = false;
+  Future<void>? _round;
+
+  /// Done once the sync that runs now has finished or failed; at once when none runs.
+  Future<void> settled() => _running ? _round! : Future.value();
 
   static String newToken() {
     final r = Random.secure();
@@ -99,6 +103,8 @@ class SyncService {
     _debounce?.cancel();
     await _changes?.cancel();
     _changes = null;
+    // Coming back to the app syncs too: without this it kept doing so after sync was switched off.
+    _client = null;
     await _server?.close(force: true);
     _server = null;
   }
@@ -161,7 +167,7 @@ class SyncService {
         // A device syncing for the first time: keep a copy of the server's data before it merges in.
         if (((body['since'] as num?)?.toInt() ?? 0) == 0) await safetyBackup(engine.db, 'first-sync');
         final received = await _apply(engine, (body['changes'] as Map).cast<String, dynamic>());
-        final now = SyncEngine.now();
+        final now = await engine.serve();
         final changes = await engine.collect((body['since'] as num?)?.toInt() ?? 0);
         res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': await advertisedHosts(), 'joins': true}));
         status.value = 'Last device synced at ${_hm(DateTime.now())}';
@@ -365,12 +371,32 @@ class SyncService {
     return u.replace(port: u.hasPort ? u.port : syncPort, path: path);
   }
 
+  /// How far the computer's clock was ahead of this device's at the last sync; null when they agree or that is not
+  /// known. The newest change wins, so a clock that is far off makes the wrong one win.
+  final clockOff = ValueNotifier<Duration?>(null);
+
+  /// Compares the time the computer put on its answer ([date], every one has it) with when the question left and the
+  /// answer came. Null up to two minutes.
+  @visibleForTesting
+  static Duration? clockDifference(String? date, int sent, int back) {
+    if (date == null) return null;
+    try {
+      final there = HttpDate.parse(date).millisecondsSinceEpoch;
+      final off = there > back ? there - back : (there < sent ? there - sent : 0);
+      return off.abs() < 2 * 60 * 1000 ? null : Duration(milliseconds: off);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// One round trip: send local changes, receive everyone else's.
   Future<void> syncNow() async {
     final c = _client;
     if (c == null || _running) return;
     final (engine, saved, token) = c;
     _running = true;
+    final round = Completer<void>();
+    _round = round.future;
     try {
       final url = await _address(saved, token);
       final state = await engine.state();
@@ -386,6 +412,7 @@ class SyncService {
       if (res.statusCode == 401) throw 'The server refused the sync key.';
       if (res.statusCode != 200) throw 'Server answered ${res.statusCode}.';
       final body = jsonDecode(res.body) as Map<String, dynamic>;
+      clockOff.value = clockDifference(res.headers['date'], pushStart, SyncEngine.now());
       // The first time this device meets the server, keep a copy of how it was. Only once there is something to merge
       // in: a server that can't be reached would otherwise leave a new copy at every try.
       if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
@@ -429,6 +456,7 @@ class SyncService {
       await log.failed(engine.db, e);
     } finally {
       _running = false;
+      round.complete();
     }
   }
 

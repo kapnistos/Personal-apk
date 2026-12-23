@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 
+import '../../core/db/database.dart';
 import '../../core/live_column.dart';
 import '../../core/motion.dart';
 import '../../core/press.dart';
@@ -11,6 +13,7 @@ import '../../core/reminders.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
 import 'alarms.dart';
@@ -100,10 +103,17 @@ class _AlarmsView extends StatelessWidget {
     return ClockBuilder(
       builder: (context, now) {
         if (alarms.isEmpty) {
-          return EmptyState(
-            icon: Icons.alarm_rounded,
-            title: 'No alarms',
-            message: 'Set one for the morning with New alarm, or ask Ember: "wake me at 7".',
+          return Column(
+            children: [
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _Snoozed(now)),
+              const Expanded(
+                child: EmptyState(
+                  icon: Icons.alarm_rounded,
+                  title: 'No alarms',
+                  message: 'Set one for the morning with New alarm, or ask Ember: "wake me at 7".',
+                ),
+              ),
+            ],
           );
         }
         DateTime? next;
@@ -115,6 +125,7 @@ class _AlarmsView extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 140),
           children: [
+            _Snoozed(now),
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
               child: Text(
@@ -132,6 +143,43 @@ class _AlarmsView extends StatelessWidget {
                   ),
               ],
             ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The alarms that ring again in a few minutes, each with a way to stop that.
+class _Snoozed extends StatelessWidget {
+  const _Snoozed(this.now);
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final db = context.db;
+    // Snooze is tapped on the notification, which writes to the database behind the settings' back.
+    return WatchBuilder<List<Setting>>(
+      watch: () => (db.select(db.settings)..where((s) => s.key.isIn(const [snoozeKey, alarmsKey]))).watch(),
+      builder: (context, snap) {
+        final raw = {for (final s in snap.data ?? const <Setting>[]) s.key: s.value};
+        return Column(
+          children: [
+            for (final z in activeSnoozes(raw, now))
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.snooze_rounded),
+                  title: Text('${z.label} rings again at ${DateFormat.Hm().format(z.at)}'),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      final left = readSnoozes(raw[snoozeKey]).where((x) => x.alarm != z.alarm).toList();
+                      await db.writeSetting(snoozeKey, writeSnoozes(left));
+                      await Reminders.instance.resync(db);
+                    },
+                    child: const Text('Cancel'),
+                  ),
+                ),
+              ),
           ],
         );
       },
@@ -241,7 +289,6 @@ class _AlarmTile extends StatelessWidget {
 /// Adds or edits an alarm in a sheet.
 Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
   final s = context.settings;
-  final now = DateTime.now();
   var minutes = alarm?.minutes ?? 7 * 60;
   var days = alarm?.days ?? 0;
   final label = TextEditingController(text: alarm?.label ?? '');
@@ -336,7 +383,7 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
   if (saved != true) return;
   final all = readAlarms(s.raw(alarmsKey));
   final base = alarm ?? Alarm(id: freeAlarmId(all), minutes: minutes);
-  final next = armed(base.copyWith(minutes: minutes, days: days, label: text), now);
+  final next = armed(base.copyWith(minutes: minutes, days: days, label: text), DateTime.now());
   await saveAlarms(s, [
     for (final x in all)
       if (x.id != next.id) x,

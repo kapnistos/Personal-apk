@@ -231,6 +231,7 @@ void main() {
         await tap(tester, find.widgetWithText(ListTile, 'Odd period'));
         await scrollTo(tester, find.text('Delete'));
         await tap(tester, find.text('Delete'));
+        await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Delete')));
         final left = await tester.runAsync(() => db.select(db.subscriptions).get());
         expect(left!.where((s) => s.name == 'Odd period'), isEmpty);
         await close(tester, db);

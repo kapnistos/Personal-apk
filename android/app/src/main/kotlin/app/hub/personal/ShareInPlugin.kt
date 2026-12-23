@@ -27,9 +27,10 @@ class ShareInPlugin(engine: FlutterEngine) {
         if (intent?.action != ShareReceiverActivity.ACTION_SHARE_IN) return false
         val text = intent.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_TEXT)?.trim().orEmpty()
         val files = intent.getStringArrayExtra(ShareReceiverActivity.EXTRA_SHARED_FILES)?.toList().orEmpty()
-        if (text.isEmpty() && files.isEmpty()) return false
+        val skipped = intent.getIntExtra(ShareReceiverActivity.EXTRA_SKIPPED, 0)
+        if (text.isEmpty() && files.isEmpty() && skipped == 0) return false
         val subject = intent.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_SUBJECT)?.trim().orEmpty()
-        pending = mapOf("text" to text, "subject" to subject, "files" to files)
+        pending = mapOf("text" to text, "subject" to subject, "files" to files, "skipped" to skipped)
         channel.invokeMethod("onShare", null)
         return true
     }

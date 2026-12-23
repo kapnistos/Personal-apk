@@ -2,21 +2,24 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:csv/csv.dart';
-import 'package:drift/drift.dart' show OrderingTerm, Value;
+import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
-import '../../core/finance/categorize.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/finance/transfers.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
+import 'category_change.dart';
+import 'duplicates_page.dart';
 import 'wallet_logic.dart';
 import 'own_transfers_page.dart';
 import 'wallet_model.dart';
@@ -69,6 +72,34 @@ class _TransactionsPageState extends State<TransactionsPage> {
   TxSourceFilter _source = TxSourceFilter.all;
   bool _hideDuplicates = false;
 
+  /// What the whole list was last worked out from, and the result. Typing in the search box rebuilds the
+  /// page on every letter; going through years of transactions again each time made it stutter.
+  (List<Entry>, int, bool)? _workedOutFrom;
+  late DedupResult _dedup;
+  late Set<int> _duplicateIds;
+  late Set<int> _ownIds;
+  late Set<int> _skipIds;
+  late List<String> _entryAccounts;
+  late List<String> _categoryNames;
+
+  void _workOut(List<Entry> all, bool leaveOut) {
+    final was = _workedOutFrom;
+    if (was != null && identical(was.$1, all) && was.$2 == ownTransfersRevision && was.$3 == leaveOut) return;
+    _workedOutFrom = (all, ownTransfersRevision, leaveOut);
+    _dedup = dedupEntries(all);
+    _duplicateIds = _dedup.duplicateIds;
+    _ownIds = findOwnTransfers(all, hints: currentTransferHints);
+    _skipIds = ownTransferIds(all, enabled: leaveOut);
+    _entryAccounts = {
+      for (final e in all)
+        if (e.account.trim().isNotEmpty) e.account.trim(),
+    }.toList();
+    _categoryNames = {
+      for (final e in all)
+        if (e.category.trim().isNotEmpty) e.category.trim(),
+    }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
   @override
   void dispose() {
     _search.dispose();
@@ -112,31 +143,26 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final currency = settings.currency;
     final leaveOut = settings.leaveOutOwnTransfers;
 
-    return StreamBuilder<List<Entry>>(
-      stream: (db.select(
-        db.entries,
-      )..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)])).watch(),
+    return WatchBuilder<List<Entry>>(
+      watch: db.watchAllEntries,
       builder: (context, entrySnap) {
         final all = entrySnap.data ?? const <Entry>[];
-        final dedup = dedupEntries(all);
-        final ownIds = findOwnTransfers(all, hints: currentTransferHints);
-        final skipIds = ownTransferIds(all, enabled: leaveOut);
+        _workOut(all, leaveOut);
+        final dedup = _dedup;
+        final ownIds = _ownIds;
+        final skipIds = _skipIds;
 
-        return StreamBuilder<List<Account>>(
-          stream: db.watchAccounts(),
+        return WatchBuilder<List<Account>>(
+          watch: db.watchAccounts,
           builder: (context, accSnap) {
             final accounts = accSnap.data ?? const <Account>[];
             final accountNames = <String>{
               for (final a in accounts)
                 if (a.name.trim().isNotEmpty) a.name.trim(),
-              for (final e in all)
-                if (e.account.trim().isNotEmpty) e.account.trim(),
+              ..._entryAccounts,
             }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
-            final categoryNames = <String>{
-              for (final e in all)
-                if (e.category.trim().isNotEmpty) e.category.trim(),
-            }.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+            final categoryNames = _categoryNames;
 
             final baseList = _hideDuplicates ? dedup.unique : all;
             final filtered = <Entry>[];
@@ -173,9 +199,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
             for (final e in filtered) {
               if (skipIds.contains(e.id)) continue;
               if (e.kind == EntryKind.income) {
-                totalIn += e.amountCents;
+                totalIn += countedCents(e);
               } else {
-                totalOut += e.amountCents;
+                totalOut += countedCents(e);
               }
             }
 
@@ -188,6 +214,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     icon: const Icon(Icons.swap_horiz_rounded),
                     onPressed: () =>
                         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage())),
+                  ),
+                  IconButton(
+                    tooltip: 'Possible duplicates',
+                    icon: const Icon(Icons.difference_outlined),
+                    onPressed: () =>
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DuplicatesPage())),
                   ),
                   IconButton(
                     tooltip: 'Export filtered CSV',
@@ -366,7 +398,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                         entry: e,
                                         currency: currency,
                                         isMatchedTransfer: ownIds.contains(e.id),
-                                        isDuplicate: dedup.duplicateIds.contains(e.id),
+                                        isDuplicate: _duplicateIds.contains(e.id),
                                         onTap: () => _openQuickSheet(context, e),
                                       ),
                                   ],
@@ -478,6 +510,10 @@ class _TransactionRow extends StatelessWidget {
       if (entry.account.trim().isNotEmpty) entry.account.trim(),
       if (entry.source != 'manual') entry.source,
       if (isMatchedTransfer && entry.kind != EntryKind.transfer) 'Between your accounts',
+      if (!isMatchedTransfer && countedCents(entry) != entry.amountCents)
+        entry.kind == EntryKind.income && countedCents(entry) == 0
+            ? 'Paid back to you'
+            : 'your share ${money(countedCents(entry), currency)}',
       if (isDuplicate) 'Possible dup',
     ];
 
@@ -545,15 +581,14 @@ class _QuickCategorySheetState extends State<_QuickCategorySheet> {
     final targetKind = kind ?? _kind;
     final messenger = ScaffoldMessenger.of(context);
 
-    await db.updateEntry(
-      widget.entry.copyWith(category: category, kind: targetKind, categoryLocked: true, transferMark: Value(_mark)),
+    final change = await changeCategory(
+      db,
+      widget.entry,
+      category: category,
+      kind: targetKind,
+      learnAs: _learnRule ? _merchantHint : '',
     );
-
-    var learnedCount = 0;
-    if (_learnRule && _merchantHint.isNotEmpty) {
-      final res = await learnCategoryRule(db, merchant: _merchantHint, category: category, kind: targetKind.name);
-      learnedCount = res.updatedCount;
-    }
+    final learnedCount = change.others;
 
     if (!mounted) return;
     Navigator.pop(context);
@@ -565,6 +600,7 @@ class _QuickCategorySheetState extends State<_QuickCategorySheet> {
               ? 'Categorized as $category (+$learnedCount matching entries updated)'
               : 'Categorized as $category',
         ),
+        action: SnackBarAction(label: 'Undo', onPressed: () => change.undo(db)),
       ),
     );
   }
@@ -605,7 +641,8 @@ class _QuickCategorySheetState extends State<_QuickCategorySheet> {
                 ),
                 TextButton(
                   onPressed: () {
-                    final e = widget.entry;
+                    // With the transfer switch as it is now, or the editor would save the old one back.
+                    final e = widget.entry.copyWith(transferMark: Value(_mark));
                     final nav = Navigator.of(context);
                     nav.pop();
                     editEntry(nav.context, entry: e);

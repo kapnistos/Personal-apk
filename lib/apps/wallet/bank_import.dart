@@ -10,14 +10,18 @@ class ImportedTx {
     required this.description,
     required this.account,
     required this.key,
+    this.currency = 'EUR',
   });
 
   final DateTime date;
 
-  /// Signed: negative is money out.
+  /// Signed: negative is money out. In [currency].
   final int amountCents;
   final String description;
   final String account;
+
+  /// What the bank booked it in. Anything but EUR is converted before it is saved.
+  final String currency;
 
   /// Stable id so importing the same file twice adds nothing.
   final String key;
@@ -27,9 +31,32 @@ class ImportedTx {
 }
 
 class ImportResult {
-  ImportResult(this.format, this.rows);
+  ImportResult(this.format, List<ImportedTx> rows, {this.currencyKnown = true}) : rows = _numberTwins(rows);
   final String format;
+
+  /// Whether the file says which currency its amounts are in.
+  final bool currencyKnown;
   final List<ImportedTx> rows;
+}
+
+/// Two coffees on one day can be two identical rows. The first keeps its key, so files imported before
+/// still match; the next ones get a number, so both are kept.
+List<ImportedTx> _numberTwins(List<ImportedTx> rows) {
+  final seen = <String, int>{};
+  return [
+    for (final r in rows)
+      if ((seen[r.key] = (seen[r.key] ?? 0) + 1) == 1)
+        r
+      else
+        ImportedTx(
+          date: r.date,
+          amountCents: r.amountCents,
+          description: r.description,
+          account: r.account,
+          key: '${r.key}#${seen[r.key]}',
+          currency: r.currency,
+        ),
+  ];
 }
 
 class ImportException implements Exception {
@@ -60,7 +87,11 @@ ImportResult parseBankExport(String text, {String fileName = ''}) {
   if (delimiter == '\t' && rows.first.length >= 8 && RegExp(r'^\d{8}$').hasMatch(rows.first[2])) {
     return ImportResult('ABN AMRO', _abnTxt(rows));
   }
-  return ImportResult(_looksGreek(header) ? 'Eurobank' : 'Bank CSV', _generic(rows, fileName));
+  return ImportResult(
+    _looksGreek(header) ? 'Eurobank' : 'Bank CSV',
+    _generic(rows, fileName),
+    currencyKnown: _currencyColumn(header) >= 0,
+  );
 }
 
 String _guessDelimiter(String line) {
@@ -94,6 +125,7 @@ List<ImportedTx> _revolut(List<List<String>> rows) {
       account: 'Revolut${product.isNotEmpty && product != 'Current' ? ' $product' : ''}'
           '${iCur >= 0 && r[iCur] != 'EUR' ? ' ${r[iCur]}' : ''}',
       key: 'revolut:${r[iDate]}:${r[iAmount]}:${r[iDesc]}',
+      currency: iCur >= 0 ? _currencyCode(r[iCur]) : 'EUR',
     ));
   }
   return out;
@@ -116,6 +148,7 @@ List<ImportedTx> _abnTxt(List<List<String>> rows) {
       description: desc,
       account: 'ABN AMRO',
       key: 'abn:${r[0]}:${r[2]}:${r[3]}:${r[6]}',
+      currency: _currencyCode(r[1]),
     ));
   }
   return out;
@@ -132,17 +165,45 @@ String cleanAbnDescription(String raw) {
   return raw.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
+/// A three-letter currency code, or EUR when the cell holds something else.
+String _currencyCode(String raw) {
+  final c = raw.trim().toUpperCase();
+  return RegExp(r'^[A-Z]{3}$').hasMatch(c) ? c : 'EUR';
+}
+
+int _currencyColumn(List<String> header) => header.indexWhere(
+  (h) => const {'currency', 'currency code', 'valuta', 'munt', 'muntsoort', 'νόμισμα'}.contains(h.trim()),
+);
+
+/// Whether header [h] names the column that says "money in" or "money out" in words, as in ING's "Af Bij".
+bool _isDirectionHeader(String h) {
+  if (h.contains('direction')) return true;
+  final words = h.replaceAll(RegExp(r'[^a-zͰ-Ͽ]+'), ' ').trim();
+  return const {
+    'af bij', 'bij af', 'debit credit', 'credit debit', 'd c', 'c d', 'dr cr', 'cr dr', //
+    'χ π', 'π χ', 'χρέωση πίστωση', 'χρεωση πιστωση',
+  }.contains(words);
+}
+
+const _outWords = {'af', 'debit', 'debet', 'dbit', 'd', 'dr', 'out', 'χ', 'χρέωση', 'χρεωση', '-'};
+const _inWords = {'bij', 'credit', 'crdt', 'c', 'cr', 'in', 'π', 'πίστωση', 'πιστωση', '+'};
+
 /// Any CSV with a header row: finds date, amount (or debit/credit) and
 /// description columns by name, in English, Dutch or Greek.
 List<ImportedTx> _generic(List<List<String>> rows, String fileName) {
   final h = rows.first.map((x) => x.toLowerCase()).toList();
   int find(List<String> names) => h.indexWhere((c) => names.any((n) => c.contains(n)));
   final iDate = find(['ημερομηνία συναλλαγής', 'ημ/νία', 'ημερομηνία', 'transaction date', 'datum', 'date']);
-  final iAmount = find(['ποσό', 'bedrag', 'amount', 'value']);
-  final iDebit = find(['χρέωση', 'debit', 'af ']);
-  final iCredit = find(['πίστωση', 'credit', 'bij ']);
+  final iDir = h.indexWhere(_isDirectionHeader);
+  // "Value date" is a date and "Debit/credit" a word, not an amount.
+  int findMoney(List<String> names) => h.indexWhere(
+    (c) => !_isDirectionHeader(c) && !RegExp('date|datum|ημερομηνία').hasMatch(c) && names.any((n) => c.contains(n)),
+  );
+  final iAmount = findMoney(['ποσό', 'bedrag', 'amount', 'value']);
+  final iDebit = findMoney(['χρέωση', 'debit', 'af ']);
+  final iCredit = findMoney(['πίστωση', 'credit', 'bij ']);
+  final iCur = _currencyColumn(h);
   final iDesc = find(['περιγραφή', 'αιτιολογία', 'omschrijving', 'description', 'details', 'naam', 'name', 'payee']);
-  final iDir = find(['af/bij', 'direction', 'χ/π']);
   if (iDate < 0 || (iAmount < 0 && iDebit < 0 && iCredit < 0)) {
     throw ImportException('Could not find date and amount columns in this file.');
   }
@@ -155,8 +216,9 @@ List<ImportedTx> _generic(List<List<String>> rows, String fileName) {
     if (iAmount >= 0 && iAmount < r.length) {
       amount = parseAmount(r[iAmount]);
       if (amount != null && iDir >= 0 && iDir < r.length) {
-        final dir = r[iDir].toLowerCase();
-        if (dir == 'af' || dir == 'debit' || dir == 'χ') amount = -amount.abs();
+        final dir = r[iDir].trim().toLowerCase();
+        if (_outWords.contains(dir)) amount = -amount.abs();
+        if (_inWords.contains(dir)) amount = amount.abs();
       }
     } else {
       final debit = iDebit >= 0 && iDebit < r.length ? parseAmount(r[iDebit]) : null;
@@ -172,6 +234,7 @@ List<ImportedTx> _generic(List<List<String>> rows, String fileName) {
       description: desc,
       account: account,
       key: 'csv:$account:${r.join('|').hashCode}',
+      currency: iCur >= 0 && iCur < r.length ? _currencyCode(r[iCur]) : 'EUR',
     ));
   }
   return out;

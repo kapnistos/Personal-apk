@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+
 import '../../shell/shell.dart' show aboveBar;
+
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/format.dart';
 import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/snack.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../claude/claude_bridge.dart';
@@ -316,6 +319,29 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
 
   Future<void> _save() => NewsService.instance.saveSources(context.settings, _list);
 
+  /// Changes the list in a way that can lose feeds the person added, so it says what happened and can be undone,
+  /// also after the page is closed.
+  Future<void> _change(List<NewsSource> next, String said) async {
+    final before = _list;
+    final settings = context.settingsOnce;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _list = next);
+    await NewsService.instance.saveSources(settings, next);
+    messenger.showOnly(
+      SnackBar(
+        persist: false,
+        content: Text(said),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            if (mounted) setState(() => _list = before);
+            NewsService.instance.saveSources(settings, before);
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _add() async {
     final name = TextEditingController();
     final url = TextEditingController();
@@ -377,17 +403,12 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
         title: const Text('News sources'),
         actions: [
           TextButton(
-            onPressed: () async {
-              setState(() => _list = defaultNewsSources);
-              await _save();
-            },
+            onPressed: () => _change(defaultNewsSources, 'Back to the standard feeds'),
             child: const Text('Reset'),
           ),
         ],
       ),
-      floatingActionButton: aboveBar(
-        FloatingActionButton(onPressed: _add, child: const Icon(Icons.add_rounded)),
-      ),
+      floatingActionButton: aboveBar(FloatingActionButton(onPressed: _add, child: const Icon(Icons.add_rounded))),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         children: [
@@ -414,10 +435,8 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
                                 : IconButton(
                                     tooltip: 'Remove',
                                     icon: const Icon(Icons.close_rounded),
-                                    onPressed: () async {
-                                      setState(() => _list = _list.where((x) => !identical(x, s)).toList());
-                                      await _save();
-                                    },
+                                    onPressed: () =>
+                                        _change(_list.where((x) => !identical(x, s)).toList(), '${s.name} removed'),
                                   ),
                           ),
                       ],

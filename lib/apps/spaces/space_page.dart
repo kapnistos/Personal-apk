@@ -857,7 +857,24 @@ class _SpaceItemSheet extends StatefulWidget {
 }
 
 class _SpaceItemSheetState extends State<_SpaceItemSheet> with WidgetsBindingObserver {
+  /// Holds one unsaved note and one unsaved link for every space, so starting one never throws another away.
   static const _draft = Draft('draft.spaceItem');
+  String get _slot => '${widget.space.id}.$kind';
+
+  Map<String, dynamic> _drafts() {
+    final d = _draft.read(_settings) ?? {};
+    // Before, there was room for one, with its space and kind inside it.
+    return d['kind'] is String ? {'${d['space']}.${d['kind']}': d} : d;
+  }
+
+  void _setDraft(Map<String, dynamic>? value) {
+    final all = _drafts()..remove(_slot);
+    if (value != null) all[_slot] = value;
+    all.isEmpty ? _draft.clear(_settings) : _draft.write(_settings, all);
+  }
+
+  /// Set while a draft written by this sheet is stored, so emptying the sheet again takes it away.
+  bool _kept = false;
 
   late final _title = TextEditingController(text: widget.item?.title ?? '');
   late final _body = TextEditingController(text: widget.item?.body ?? '');
@@ -923,24 +940,22 @@ class _SpaceItemSheetState extends State<_SpaceItemSheet> with WidgetsBindingObs
       _stored = _words();
       _write();
     } else if (_hasText) {
-      _draft.write(_settings, {
-        'space': widget.space.id,
-        'kind': kind,
-        'title': _title.text,
-        'body': _body.text,
-        'url': _url.text,
-      });
+      _kept = true;
+      _setDraft({'title': _title.text, 'body': _body.text, 'url': _url.text});
+    } else if (_kept) {
+      _kept = false;
+      _setDraft(null);
     }
   }
 
   /// Offers back a note or link started earlier in this space and never saved.
   Future<void> _offerDraft() async {
-    final d = _draft.read(_settings);
-    if (d == null || d['space'] != widget.space.id || d['kind'] != kind || !mounted) return;
+    final d = _drafts()[_slot];
+    if (d is! Map || !mounted) return;
     final restore = await askRestoreDraft(context, kind == 'link' ? 'link' : 'note');
     if (restore == null) return;
     // Either way it is answered: a restored draft lives in the sheet now and is kept again if it is left.
-    _draft.clear(_settings);
+    _setDraft(null);
     if (!restore || !mounted) return;
     _title.text = d['title'] as String? ?? '';
     _body.text = d['body'] as String? ?? '';
@@ -967,7 +982,7 @@ class _SpaceItemSheetState extends State<_SpaceItemSheet> with WidgetsBindingObs
     if (_valid) {
       _done = true;
       _write();
-      if (widget.item == null) _draft.clear(_settings);
+      if (widget.item == null) _setDraft(null);
     }
     Navigator.pop(context);
   }

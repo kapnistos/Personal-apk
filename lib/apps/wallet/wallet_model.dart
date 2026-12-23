@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/finance/own_transfers.dart';
+import '../../core/finance/your_share.dart';
 
 class CategoryInfo {
   const CategoryInfo(this.name, this.icon, this.color);
@@ -80,7 +81,8 @@ extension EntryKindX on EntryKind {
 
 class MonthSummary {
   /// Transfers between the person's own accounts are left out (see own_transfers.dart) unless
-  /// they switched that off; [ownTransfers] holds what was left out.
+  /// they switched that off; [ownTransfers] holds what was left out. A bill split with others
+  /// counts for your share only (see your_share.dart).
   MonthSummary(List<Entry> entries) {
     final skip = ownTransferIds(entries);
     for (final e in entries) {
@@ -90,11 +92,11 @@ class MonthSummary {
       }
       final s = e.kind.sign;
       if (s > 0) {
-        income += e.amountCents;
+        income += countedCents(e);
       } else if (s < 0) {
-        out += e.amountCents;
-        byKind[e.kind] = (byKind[e.kind] ?? 0) + e.amountCents;
-        byCategory[e.category] = (byCategory[e.category] ?? 0) + e.amountCents;
+        out += countedCents(e);
+        byKind[e.kind] = (byKind[e.kind] ?? 0) + countedCents(e);
+        byCategory[e.category] = (byCategory[e.category] ?? 0) + countedCents(e);
       }
     }
   }

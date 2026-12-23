@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 import '../db/database.dart';
+import '../format.dart';
 import 'bank_consent.dart';
 import 'bank_provider.dart';
+import 'booked_match.dart';
 import 'categorize.dart';
 import 'enable_banking.dart';
 import 'fx.dart';
@@ -190,6 +193,7 @@ class FinanceSync {
     }
 
     var added = 0;
+    final eur = await _eur(summary.totalCents, summary.currency, now);
     await db.transaction(() async {
       final conn = await _connection('trading212', 'Trading 212');
       await (db.update(db.finConnections)..where((c) => c.id.equals(conn))).write(
@@ -197,14 +201,18 @@ class FinanceSync {
       );
 
       // The broker shows up as an account so net worth and the account list include it.
-      final eur = summary.currency == 'EUR'
-          ? summary.totalCents
-          : await fx.toEur(summary.totalCents, summary.currency, now) ?? summary.totalCents;
-      final existing = await (db.select(db.accounts)..where((a) => a.name.equals(t212Account))).getSingleOrNull();
+      // Found by what it is, not by its name: the person can call the card something else.
+      final cards = await db.select(db.accounts).get();
+      final existing =
+          cards.where((a) => a.provider == 'trading212' && a.connectionId == conn).firstOrNull ??
+          cards.where((a) => a.provider == 'trading212').firstOrNull ??
+          cards.where((a) => a.provider.isEmpty && a.name == t212Account).firstOrNull;
+      final name = existing?.name ?? t212Account;
       final acc = AccountsCompanion(
-        name: const Value(t212Account),
-        balanceCents: Value(eur),
-        balanceAt: Value(now),
+        name: Value(name),
+        // Without an exchange rate the last balance stays.
+        balanceCents: Value.absentIfNull(eur),
+        balanceAt: eur == null ? const Value.absent() : Value(now),
         provider: const Value('trading212'),
         currency: Value(summary.currency),
         kind: const Value('broker'),
@@ -212,8 +220,7 @@ class FinanceSync {
         syncedAt: Value(now),
       );
       if (existing == null) {
-        final count = (await db.select(db.accounts).get()).length;
-        await db.into(db.accounts).insert(acc.copyWith(color: const Value(0xFF2B6CB0), position: Value(count)));
+        await db.into(db.accounts).insert(acc.copyWith(color: const Value(0xFF2B6CB0), position: Value(cards.length)));
       } else {
         await (db.update(db.accounts)..where((a) => a.id.equals(existing.id))).write(acc);
       }
@@ -223,7 +230,7 @@ class FinanceSync {
           .into(db.balanceSnapshots)
           .insert(
             BalanceSnapshotsCompanion.insert(
-              account: t212Account,
+              account: name,
               day: today,
               cents: summary.totalCents,
               currency: Value(summary.currency),
@@ -341,12 +348,17 @@ class FinanceSync {
           if (acc.syncedAt != null || e.consentGone || e.rateLimited) rethrow;
           txs = await provider.transactions(ext, from: now.subtract(const Duration(days: 89)));
         }
-        added += await _storeTransactions(acc, txs, categorizer);
+        final stored = await _storeTransactions(acc, txs, categorizer);
+        added += stored.added;
+        // Payments still waiting for an exchange rate have to come by again, so the next sync asks from the same day.
+        final syncedAt = stored.held > 0 ? const Value<DateTime?>.absent() : Value<DateTime?>(now);
+        final eur = bal == null ? null : await _eur(bal.cents, bal.currency, now);
         await db.transaction(() async {
           if (bal != null) {
-            final eur = bal.currency == 'EUR' ? bal.cents : await fx.toEur(bal.cents, bal.currency, now) ?? bal.cents;
             await (db.update(db.accounts)..where((a) => a.id.equals(acc.id))).write(
-              AccountsCompanion(balanceCents: Value(eur), balanceAt: Value(now), syncedAt: Value(now)),
+              eur == null
+                  ? AccountsCompanion(syncedAt: syncedAt)
+                  : AccountsCompanion(balanceCents: Value(eur), balanceAt: Value(now), syncedAt: syncedAt),
             );
             await db
                 .into(db.balanceSnapshots)
@@ -365,7 +377,7 @@ class FinanceSync {
           } else {
             await (db.update(
               db.accounts,
-            )..where((a) => a.id.equals(acc.id))).write(AccountsCompanion(syncedAt: Value(now)));
+            )..where((a) => a.id.equals(acc.id))).write(AccountsCompanion(syncedAt: syncedAt));
           }
         });
       }
@@ -384,36 +396,74 @@ class FinanceSync {
     return added;
   }
 
-  /// Saves new booked transactions as wallet entries, skipping ones already there: synced earlier
-  /// (same import key), or imported from a CSV file or typed in by hand (same account, day and amount).
-  Future<int> _storeTransactions(Account acc, List<BankTransaction> txs, Categorizer categorizer) async {
+  /// Saves new booked transactions as wallet entries, skipping ones already there: synced earlier (same import key,
+  /// or the same payment under the account's number from before a reconnect), deleted by the person, booked by a
+  /// recurring payment, or imported from a CSV file or typed in by hand (same account, day, amount and direction).
+  ///
+  /// [held] is how many had to wait for an exchange rate.
+  Future<({int added, int held})> _storeTransactions(
+    Account acc,
+    List<BankTransaction> txs,
+    Categorizer categorizer,
+  ) async {
     var added = 0;
-    // The last four digits of the person's other accounts: money to or from one of those IBANs is
-    // a transfer between their own accounts.
-    final ownLast4 = {
-      for (final a in await db.select(db.accounts).get())
-        if (a.id != acc.id && RegExp(r'^\d{4}$').hasMatch(a.number.trim())) a.number.trim(),
-    };
+    var held = 0;
+    final todo = txs.where((t) => t.booked && t.cents != 0).toList();
+    // Before the transaction: it can need the internet.
+    final inEur = [for (final t in todo) await _eur(t.cents, t.currency, t.date)];
     await db.transaction(() async {
-      for (final t in txs) {
-        if (!t.booked || t.cents == 0) continue;
+      final accounts = await db.select(db.accounts).get();
+      // The last four digits of the person's other accounts: money to or from one of those IBANs is
+      // a transfer between their own accounts.
+      final ownLast4 = {
+        for (final a in accounts)
+          if (a.id != acc.id && RegExp(r'^\d{4}$').hasMatch(a.number.trim())) a.number.trim(),
+      };
+      final known = await _known(acc, accounts);
+      final claimed = <int>{};
+      for (final (i, t) in todo.indexed) {
         final key = 'eb:${acc.externalId}:${t.id}';
-        final exists = await (db.select(db.entries)..where((e) => e.importKey.equals(key))).getSingleOrNull();
-        if (exists != null) continue;
-        final eur = t.currency == 'EUR' ? t.cents : await fx.toEur(t.cents, t.currency, t.date) ?? t.cents;
-        final dayStart = DateTime(t.date.year, t.date.month, t.date.day);
-        final twin =
-            await (db.select(db.entries)
-                  ..where(
-                    (e) =>
-                        e.account.equals(acc.name) &
-                        e.amountCents.equals(eur.abs()) &
-                        e.date.isBiggerOrEqualValue(dayStart) &
-                        e.date.isSmallerThanValue(dayStart.add(const Duration(days: 1))) &
-                        e.source.isIn(['manual', 'csv']),
-                  )
-                  ..limit(1))
-                .getSingleOrNull();
+        final eur = inEur[i];
+        if (known.has(key, t, eur)) continue;
+        if (eur == null) {
+          held++;
+          continue;
+        }
+        final booked = await _bookedFor(acc, t, eur, claimed);
+        if (booked != null) {
+          claimed.add(booked.id);
+          final who = t.counterparty.trim().isEmpty ? t.description : t.counterparty;
+          if (booked.counterparty.isEmpty) {
+            // It keeps its own key: another device that books the same payment has to find it.
+            await (db.update(db.entries)..where((e) => e.id.equals(booked.id))).write(
+              EntriesCompanion(amountCents: Value(eur.abs()), date: Value(t.date), counterparty: Value(who)),
+            );
+          }
+          continue;
+        }
+        if (known.deletedBooked(t, eur)) continue;
+        final (kind, category) = categorizer.classify(
+          description: t.description,
+          counterparty: t.counterparty,
+          signedCents: t.cents,
+          iban: t.counterpartyIban,
+        );
+        final own = isOwnIban(t.counterpartyIban, ownLast4);
+        final dayStart = dateOnly(t.date);
+        final twins =
+            await (db.select(db.entries)..where(
+                  (e) =>
+                      e.account.equals(acc.name) &
+                      e.amountCents.equals(eur.abs()) &
+                      e.date.isBiggerOrEqualValue(dayStart) &
+                      e.date.isSmallerThanValue(addDays(dayStart, 1)) &
+                      e.source.isIn(['manual', 'csv']) &
+                      (e.importKey.isNull() | e.importKey.like('sub:%').not()),
+                ))
+                .get();
+        final twin = twins
+            .where((e) => sameWay(e.kind, t.cents, ownTransfer: own || kind == EntryKind.transfer))
+            .firstOrNull;
         if (twin != null) {
           // Same payment already there: let the bank's version mark it, keep the person's category.
           await (db.update(db.entries)..where((e) => e.id.equals(twin.id))).write(
@@ -426,12 +476,6 @@ class FinanceSync {
           );
           continue;
         }
-        final (kind, category) = categorizer.classify(
-          description: t.description,
-          counterparty: t.counterparty,
-          signedCents: t.cents,
-          iban: t.counterpartyIban,
-        );
         await db
             .into(db.entries)
             .insert(
@@ -447,13 +491,145 @@ class FinanceSync {
                 originalCents: Value(t.currency == 'EUR' ? null : t.cents.abs()),
                 counterparty: Value(t.counterparty),
                 source: const Value('enablebanking'),
-                transferMark: Value(isOwnIban(t.counterpartyIban, ownLast4) ? TransferMark.iban : null),
+                transferMark: Value(own ? TransferMark.iban : null),
               ),
             );
         added++;
       }
     });
-    return added;
+    return (added: added, held: held);
+  }
+
+  /// The entry Ember booked itself (importKey `sub:…`) for the bank's payment [t]: one still waiting for the bank, or
+  /// the one that took over its day and amount before.
+  Future<Entry?> _bookedFor(Account acc, BankTransaction t, int eur, Set<int> claimed) async {
+    final day = dateOnly(t.date);
+    final near =
+        await (db.select(db.entries)..where(
+              (e) =>
+                  e.importKey.like('sub:%') &
+                  e.account.equals(acc.name) &
+                  e.date.isBiggerOrEqualValue(addDays(day, -bookedDaysApart)) &
+                  e.date.isSmallerThanValue(addDays(day, bookedDaysApart + 1)),
+            ))
+            .get();
+    near.removeWhere((e) => claimed.contains(e.id) || !_bookedLike(e, t, eur));
+    int off(Entry e) =>
+        (e.counterparty.isEmpty ? 0 : -1000000) +
+        daysBetween(day, e.date).abs() * 1000 +
+        (e.amountCents - eur.abs()).abs();
+    near.sort((a, b) => off(a).compareTo(off(b)));
+    return near.firstOrNull;
+  }
+
+  static bool _bookedLike(Entry e, BankTransaction t, int eur) {
+    // The bank's side is filled in: only that very payment.
+    if (e.counterparty.isNotEmpty) {
+      final who = t.counterparty.trim().isEmpty ? t.description : t.counterparty;
+      return e.counterparty == who &&
+          e.amountCents == eur.abs() &&
+          daysBetween(dateOnly(e.date), dateOnly(t.date)) == 0 &&
+          sameWay(e.kind, t.cents);
+    }
+    return isBookedPayment(
+      name: e.note,
+      kind: e.kind,
+      cents: e.amountCents,
+      day: e.date,
+      bankText: '${t.counterparty} ${t.description}',
+      bankCents: eur,
+      bankDay: t.date,
+    );
+  }
+
+  Future<_Known> _known(Account acc, List<Account> accounts) async {
+    final here = await (db.select(db.entries)..where((e) => e.importKey.like('eb:%'))).get();
+    final gone = <Entry>[];
+    for (final d in await (db.select(db.deletedItems)..where((d) => d.tbl.equals('entries'))).get()) {
+      try {
+        final row = (jsonDecode(d.data) as Map).cast<String, dynamic>();
+        if (row['import_key'] == null) continue;
+        gone.add(db.entries.map({...row, 'category_locked': row['category_locked'] ?? 0}));
+      } catch (_) {
+        // Unreadable: it can't be compared, so it hides nothing.
+      }
+    }
+    return _Known(
+      acc,
+      {
+        for (final a in accounts)
+          if (a.id != acc.id && a.externalId != null) a.externalId!,
+      },
+      here,
+      gone,
+    );
+  }
+
+  /// [cents] in euro, null while no exchange rate can be had. A currency the ECB has no rate for counts one to one, as
+  /// it always did; the entry shows the currency.
+  Future<int?> _eur(int cents, String currency, DateTime day) async {
+    if (currency == 'EUR') return cents;
+    final eur = await fx.toEur(cents, currency, day);
+    if (eur != null) return eur;
+    if (!_askedRates) {
+      _askedRates = true;
+      try {
+        await fx.refresh();
+      } catch (_) {
+        // No internet for it; the next sync tries again.
+      }
+    }
+    return await fx.toEur(cents, currency, day) ?? (await fx.newestDay() == null ? null : cents);
+  }
+
+  bool _askedRates = false;
+}
+
+/// The bank payments an account already has, or had until the person deleted them.
+class _Known {
+  _Known(this.account, this.otherIds, List<Entry> here, this.gone) {
+    for (final e in here.followedBy(gone)) {
+      final m = RegExp(r'^eb:([^:]*):(.*)$', dotAll: true).firstMatch(e.importKey!);
+      if (m == null) continue;
+      keys.add(e.importKey!);
+      (byRef[m[2]!] ??= []).add((uid: m[1]!, entry: e));
+    }
+  }
+
+  final Account account;
+
+  /// The bank's numbers for the person's other accounts.
+  final Set<String> otherIds;
+  final List<Entry> gone;
+  final keys = <String>{};
+  final byRef = <String, List<({String uid, Entry entry})>>{};
+
+  /// A bank gives an account another number after every reconnect, so the same payment comes with another key. Then
+  /// its own reference and what it was tell.
+  bool has(String key, BankTransaction t, int? eur) {
+    if (keys.contains(key)) return true;
+    return (byRef[t.id] ?? const []).any((k) {
+      if (k.uid == account.externalId || otherIds.contains(k.uid)) return false;
+      final e = k.entry;
+      final day = daysBetween(dateOnly(e.date), dateOnly(t.date)) == 0;
+      final amount = e.originalCents == t.cents.abs() || e.amountCents == eur?.abs();
+      if (e.account == account.name) return day || amount;
+      return day && amount && e.kind != EntryKind.transfer && sameWay(e.kind, t.cents);
+    });
+  }
+
+  /// Whether [t] is a recurring payment that the bank confirmed and the person then deleted.
+  bool deletedBooked(BankTransaction t, int eur) {
+    final i = gone.indexWhere(
+      (e) =>
+          e.importKey!.startsWith('sub:') &&
+          e.counterparty.isNotEmpty &&
+          e.account == account.name &&
+          FinanceSync._bookedLike(e, t, eur),
+    );
+    if (i < 0) return false;
+    gone.removeAt(i);
+    return true;
   }
 }
 

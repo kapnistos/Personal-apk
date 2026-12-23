@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:enough_mail/enough_mail.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/db/database.dart';
@@ -10,6 +11,7 @@ import 'microsoft_auth.dart';
 
 export 'mail_errors.dart';
 export 'mail_providers.dart';
+export 'mail_text.dart';
 
 /// One message in the unified inbox.
 class MailItem {
@@ -74,6 +76,10 @@ class MailService {
 
   final _storage = const FlutterSecureStorage();
   final _clients = <int, MailClient>{};
+
+  /// Stands in for the mail servers in tests, so nothing is ever sent or read for real.
+  @visibleForTesting
+  MailClient Function(MailboxAccount a)? debugClient;
 
   Future<void> savePassword(int accountId, String password) =>
       _storage.write(key: 'mail-pass-$accountId', value: password);
@@ -218,6 +224,7 @@ class MailService {
       describeMailError(raw, provider: a.provider, host: a.imapHost, port: a.imapPort).text;
 
   Future<MailClient> _client(MailboxAccount a) async {
+    if (debugClient case final fake?) return fake(a);
     final existing = _clients[a.id];
     if (existing != null && existing.isConnected) return existing;
     final password = await _password(a.id);
@@ -267,54 +274,42 @@ class MailService {
 
   Future<MimeMessage> open(MailItem item) async {
     final client = await _client(item.account);
-    return client.fetchMessageContents(item.message, markAsSeen: true);
+    final full = await client.fetchMessageContents(item.message, markAsSeen: true);
+    // The server marks it read; the row in the list holds its own copy of the message.
+    item.message.isSeen = true;
+    return full;
   }
 
   Future<void> send(MailboxAccount a, MimeMessage message) async {
     final client = await _client(a);
     try {
-      await client.sendMessage(message);
+      // Never with the library's own copy to Sent: it runs beside the sending, so a full or missing Sent folder
+      // says "not sent" about an email that went out, and an email that failed can still land in Sent.
+      await client.sendMessage(message, appendToSent: false);
     } on MailException catch (e) {
       throw describeMailError(e, provider: a.provider, host: a.smtpHost, port: a.smtpPort, outgoing: true).text;
     }
+    if (!filesSentItself(a.smtpHost)) unawaited(_copyToSent(client, message));
   }
 
+  /// The email is out by now, so a copy that fails is no reason to say otherwise.
+  static Future<void> _copyToSent(MailClient client, MimeMessage message) async {
+    try {
+      // The folders are only known once the inbox was opened.
+      if (client.mailboxes == null) await client.listMailboxes();
+      await client.appendMessageToFlag(message, MailboxFlag.sent, flags: [MessageFlags.seen]);
+    } catch (e) {
+      debugPrint('Copy to Sent: $e');
+    }
+  }
+
+  /// Gmail and Outlook put every email sent through them in Sent, so a second copy would show twice.
+  static bool filesSentItself(String smtpHost) => const [
+    'gmail.com',
+    'googlemail.com',
+    'outlook.com',
+    'office365.com',
+  ].any((d) => smtpHost.toLowerCase() == d || smtpHost.toLowerCase().endsWith('.$d'));
+
   static MailAddress addressOf(MailboxAccount a) => MailAddress(a.name, a.email);
-}
-
-/// Readable text for a message: the plain part, or the HTML part flattened.
-String messageText(MimeMessage m) {
-  final plain = m.decodeTextPlainPart();
-  if (plain != null && plain.trim().isNotEmpty) return plain.replaceAll('\r\n', '\n').trim();
-  final html = m.decodeTextHtmlPart();
-  if (html == null) return '';
-  return htmlToText(html);
-}
-
-String htmlToText(String html) {
-  var s = html
-      .replaceAll(RegExp(r'<(style|script|head)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
-      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-      .replaceAll(RegExp(r'</(p|div|tr|h[1-6]|li|table)>', caseSensitive: false), '\n')
-      .replaceAll(RegExp(r'<li[^>]*>', caseSensitive: false), '• ')
-      .replaceAll(RegExp(r'<[^>]+>'), '');
-  const entities = {
-    '&nbsp;': ' ',
-    '&amp;': '&',
-    '&lt;': '<',
-    '&gt;': '>',
-    '&quot;': '"',
-    '&#39;': "'",
-    '&apos;': "'",
-    '&euro;': '€',
-    '&zwnj;': '',
-  };
-  entities.forEach((k, v) => s = s.replaceAll(k, v));
-  s = s.replaceAllMapped(RegExp(r'&#(\d+);'), (m) => String.fromCharCode(int.parse(m.group(1)!)));
-  return s
-      .split('\n')
-      .map((l) => l.replaceAll(RegExp(r'[ \t]+'), ' ').trim())
-      .join('\n')
-      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-      .trim();
 }

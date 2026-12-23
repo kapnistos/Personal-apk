@@ -296,30 +296,53 @@ Future<void> moveMoney(BuildContext context, SavingsGoal goal, {required bool de
   final note = TextEditingController();
   final db = context.db;
   final currency = context.settings.currency;
+  final held = (await (db.select(
+    db.savingsMoves,
+  )..where((m) => m.goalId.equals(goal.id))).get()).fold<int>(0, (t, m) => t + m.amountCents);
+  if (!context.mounted) return;
+  String? error;
   final ok = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(deposit ? 'Add to ${goal.name}' : 'Take from ${goal.name}'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: amount,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: 'Amount', prefixText: '${currencySymbol(currency)} '),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: note,
-            decoration: const InputDecoration(labelText: 'Note (optional)'),
+    builder: (context) => StatefulBuilder(
+      builder: (context, set) => AlertDialog(
+        title: Text(deposit ? 'Add to ${goal.name}' : 'Take from ${goal.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: amount,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Amount',
+                prefixText: '${currencySymbol(currency)} ',
+                helperText: deposit ? null : '${money(held, currency)} saved',
+                errorText: error,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: note,
+              decoration: const InputDecoration(labelText: 'Note (optional)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final typed = parseMoney(amount.text) ?? 0;
+              // A goal cannot hold less than nothing.
+              if (!deposit && typed > held) {
+                set(() => error = 'Only ${money(held, currency)} is saved');
+                return;
+              }
+              Navigator.pop(context, true);
+            },
+            child: Text(deposit ? 'Add' : 'Take out'),
           ),
         ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(deposit ? 'Add' : 'Take out')),
-      ],
     ),
   );
   final cents = parseMoney(amount.text);
@@ -413,6 +436,7 @@ class _GoalEditorState extends State<_GoalEditor> {
   late DateTime? _deadline = widget.goal?.deadline;
   late int _color = widget.goal?.color ?? goalColors.first;
   late bool _archived = widget.goal?.archived ?? false;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -423,7 +447,8 @@ class _GoalEditorState extends State<_GoalEditor> {
 
   Future<void> _save() async {
     final cents = parseMoney(_target.text);
-    if (_name.text.trim().isEmpty || cents == null || cents <= 0) return;
+    if (_saving || _name.text.trim().isEmpty || cents == null || cents <= 0) return;
+    _saving = true;
     await context.db.saveGoal(
       SavingsGoalsCompanion(
         id: widget.goal == null ? const Value.absent() : Value(widget.goal!.id),

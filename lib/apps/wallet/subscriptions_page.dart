@@ -16,6 +16,7 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
 import 'accounts_page.dart';
+import 'savings_page.dart' show confirmDelete;
 import 'wallet_logic.dart';
 import 'wallet_model.dart';
 
@@ -1022,7 +1023,13 @@ class _SubscriptionEditorState extends State<_SubscriptionEditor> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Active'),
                 value: _active,
-                onChanged: (v) => setState(() => _active = v),
+                onChanged: (v) => setState(() {
+                  _active = v;
+                  final s = widget.sub!;
+                  // Back on after a pause: carry on from now, and show the new date here first.
+                  if (v && !s.active) _next = resumeDate(_next, _period, DateTime.now());
+                  if (!v && !s.active) _next = s.nextDate;
+                }),
               ),
             const SizedBox(height: 14),
             Row(
@@ -1033,6 +1040,7 @@ class _SubscriptionEditorState extends State<_SubscriptionEditor> {
                     onPressed: () async {
                       final db = context.db;
                       final settings = context.settings;
+                      if (!await confirmDelete(context, 'Delete ${widget.sub!.name}? Booked payments stay.')) return;
                       await db.deleteSubscription(widget.sub!.id);
                       await _storeTrial(db, settings, widget.sub!.id, null);
                       if (context.mounted) Navigator.pop(context);

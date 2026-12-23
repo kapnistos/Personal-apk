@@ -7,6 +7,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import '../../core/db/database.dart';
 import '../../core/finance/spending_insights.dart';
 import '../../core/finance/own_transfers.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -750,7 +751,7 @@ class _CalendarSection extends StatelessWidget {
       isScrollControlled: true,
       builder: (context) {
         final p = Palette.of(context);
-        final total = entries.fold<int>(0, (a, e) => a + e.amountCents);
+        final total = entries.fold<int>(0, (a, e) => a + countedCents(e));
         return SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),

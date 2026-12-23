@@ -36,8 +36,14 @@ void main() {
         for (final d in tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations)
           (d as NavigationDestination).label,
       ];
-      expect(labels, ['Ember', 'Today', 'Research', 'Wallet', 'Apps & Spaces']);
-      expect(find.byTooltip('Hide amounts'), findsNothing, reason: 'the chat leaves that to Wallet and Privacy');
+      expect(labels, ['Ember', 'Calendar', 'Research', 'Wallet', 'Apps & Spaces']);
+      expect(find.byTooltip('Hide amounts'), findsOneWidget, reason: 'the start screen shows money');
+      await tester.tap(find.byTooltip('Hide amounts'));
+      await settle(tester);
+      expect(find.textContaining('••••'), findsWidgets);
+      await tester.tap(find.byTooltip('Show amounts'));
+      await settle(tester);
+      expect(find.byTooltip('Hide amounts'), findsOneWidget);
       await tester.tap(nav('Wallet'));
       await settle(tester, 800);
       expect(selected(tester), 3);
@@ -51,7 +57,7 @@ void main() {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
-      for (final tab in ['Today', 'Research', 'Wallet', 'Apps & Spaces']) {
+      for (final tab in ['Calendar', 'Research', 'Wallet', 'Apps & Spaces']) {
         await tester.tap(nav(tab));
         await settle(tester);
         expect(selected(tester), isNot(0));
@@ -93,19 +99,17 @@ void main() {
     });
   });
 
-  testWidgets("the Monthly spending sheet opens the Wallet tab", (tester) async {
+  testWidgets("the money line on the start screen opens the Wallet tab", (tester) async {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
       final cell = find.descendant(
         of: find.byType(AiChatPage),
-        matching: find.textContaining(RegExp('Spent|To spend')),
+        matching: find.textContaining(RegExp('spent this month|to spend today')),
       );
       await tester.ensureVisible(cell.first);
       await tester.pump();
       await tester.tap(cell.first);
-      await settle(tester, 600);
-      await tester.tap(find.text('Open in Wallet'));
       await settle(tester);
       expect(selected(tester), 3);
       // A tab, not a page pushed over Home.
@@ -117,7 +121,7 @@ void main() {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
-      for (final tab in ['Ember', 'Today', 'Research', 'Wallet', 'Apps & Spaces']) {
+      for (final tab in ['Ember', 'Calendar', 'Research', 'Wallet', 'Apps & Spaces']) {
         await tester.tap(nav(tab));
         await settle(tester);
         expect(find.byTooltip('Menu'), findsWidgets, reason: 'Menu missing on $tab');

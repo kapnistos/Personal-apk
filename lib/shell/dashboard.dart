@@ -899,7 +899,7 @@ class _AddButton extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   highlight ? 'Drop to move it to the end' : 'Add a widget',
-                  style: TextStyle(color: p.accent, fontWeight: FontWeight.w600),
+                  style: TextStyle(color: p.accentText, fontWeight: FontWeight.w600),
                 ),
               ],
             ),
@@ -2686,7 +2686,7 @@ class _MonthView extends StatelessWidget {
                                               style: TextStyle(
                                                 fontSize: 13,
                                                 fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
-                                                color: isToday ? Colors.white : (past ? p.muted : null),
+                                                color: isToday ? p.onAccent : (past ? p.muted : null),
                                                 fontFeatures: const [FontFeature.tabularFigures()],
                                               ),
                                             ),

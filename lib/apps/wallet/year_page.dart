@@ -50,7 +50,9 @@ class _YearPageState extends State<YearPage> {
       body: StreamBuilder<List<Entry>>(
         stream: context.db.watchEntries(DateTime(_year), DateTime(_year + 1)),
         builder: (context, snap) {
-          final entries = (snap.data ?? const <Entry>[]).where((e) => e.date.year == _year).toList();
+          final inYear = (snap.data ?? const <Entry>[]).where((e) => e.date.year == _year).toList();
+          // Planned entries dated after today have not come in or gone out yet.
+          final entries = bookedSoFar(inYear, DateTime.now());
           final year = MonthSummary(entries);
           final taxes = year.byKind[EntryKind.tax] ?? 0;
           final rate = year.income == 0 ? null : (year.net / year.income * 100);

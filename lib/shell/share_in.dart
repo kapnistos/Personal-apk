@@ -21,7 +21,7 @@ import '../core/theme.dart';
 /// Text, a link or files shared into Ember from another app ("Share" → Ember).
 @immutable
 class SharedText {
-  const SharedText(this.text, {this.subject = '', this.files = const []});
+  const SharedText(this.text, {this.subject = '', this.files = const [], this.skipped = 0});
   final String text;
 
   /// The page or message title some apps send along (a browser sends the page title).
@@ -30,6 +30,16 @@ class SharedText {
   /// Temporary copies of the shared files, each under its own name.
   final List<String> files;
   bool get isFile => files.isNotEmpty;
+
+  /// How many shared files could not be taken: too big, unreadable, or past the most Ember takes at once.
+  final int skipped;
+  bool get isEmpty => text.isEmpty && files.isEmpty;
+
+  /// Says so, in the sheet or on its own when nothing is left to keep.
+  String get skippedLine => skipped == 0
+      ? ''
+      : '${skipped == 1 ? '1 file was' : '$skipped files were'} left out: too big (over 200 MB), '
+            'too many at once (over 50) or not readable.';
 
   static String nameOf(String path) => path.split(RegExp(r'[/\\]')).last;
 
@@ -108,7 +118,7 @@ Future<int> saveSharedInSpace(AppDatabase db, SharedText s, int spaceId) async {
 }
 
 /// Asks which space; null when the sheet is closed.
-Future<Space?> _pickSpace(BuildContext context, List<Space> spaces) => showSheet<Space>(
+Future<Space?> pickSpace(BuildContext context, List<Space> spaces) => showSheet<Space>(
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
@@ -157,22 +167,35 @@ class ShareIn {
       final m = await channel.invokeMapMethod<String, dynamic>('takeShared');
       final text = '${m?['text'] ?? ''}'.trim();
       final files = [for (final f in m?['files'] as List? ?? const []) '$f'];
-      if (text.isEmpty && files.isEmpty) return;
-      show(SharedText(text, subject: '${m?['subject'] ?? ''}', files: files));
+      final skipped = (m?['skipped'] as num?)?.toInt() ?? 0;
+      if (text.isEmpty && files.isEmpty && skipped == 0) return;
+      show(SharedText(text, subject: '${m?['subject'] ?? ''}', files: files, skipped: skipped));
     } catch (_) {
       // An older build without the share channel: nothing to offer.
     }
   }
 }
 
+/// None of the shared files could be taken. A dialog, as it may have to wait under the app lock.
+Future<void> _showNothingShared(BuildContext context, SharedText shared) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Nothing was saved'),
+    content: Text(shared.skippedLine),
+    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+  ),
+);
+
 /// "Save to Ember": what was shared, and what to make of it.
 Future<void> showSharedSheet(BuildContext context, SharedText shared) {
   HapticFeedback.selectionClick();
   final db = context.db;
   final messenger = ScaffoldMessenger.maybeOf(context);
+  if (shared.isEmpty) return _showNothingShared(context, shared);
   final nav = Navigator.of(context);
   void done(String what, VoidCallback open) => messenger?.showOnly(
     SnackBar(
+      persist: false,
       content: Text('Saved as a $what'),
       action: SnackBarAction(label: 'Open', onPressed: open),
     ),
@@ -235,6 +258,11 @@ Future<void> showSharedSheet(BuildContext context, SharedText shared) {
                   ],
                 ),
               ),
+              if (shared.skipped > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(shared.skippedLine, style: TextStyle(color: p.muted, fontSize: 13.5)),
+                ),
               // A file goes to a space; notes and tasks hold only text.
               if (!shared.isFile)
                 row(Icons.sticky_note_2_outlined, 'Note', 'Keep it in Notes', () async {
@@ -256,7 +284,7 @@ Future<void> showSharedSheet(BuildContext context, SharedText shared) {
                   messenger?.showOnly(const SnackBar(content: Text('Make a space first, under Apps & Spaces')));
                   return;
                 }
-                final space = spaces.length == 1 ? spaces.single : await _pickSpace(nav.context, spaces);
+                final space = spaces.length == 1 ? spaces.single : await pickSpace(nav.context, spaces);
                 if (space == null) return;
                 final int id;
                 try {
@@ -267,6 +295,7 @@ Future<void> showSharedSheet(BuildContext context, SharedText shared) {
                 }
                 messenger?.showOnly(
                   SnackBar(
+                    persist: false,
                     content: Text('Saved in ${space.name}'),
                     action: SnackBarAction(
                       label: 'Open',

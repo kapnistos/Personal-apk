@@ -180,7 +180,7 @@ class EnableBanking implements BankProvider {
 
   @override
   Future<List<BankTransaction>> transactions(String accountId, {required DateTime from}) async {
-    final out = <BankTransaction>[];
+    final raw = <Map<String, dynamic>>[];
     String? cont;
     var pages = 0;
     do {
@@ -190,13 +190,29 @@ class EnableBanking implements BankProvider {
         query: {'date_from': dayKey(from), 'continuation_key': cont},
       )) as Map<String, dynamic>;
       for (final t in (j['transactions'] as List? ?? const [])) {
-        out.add(parseTransaction((t as Map).cast<String, dynamic>()));
+        raw.add((t as Map).cast<String, dynamic>());
       }
       cont = j['continuation_key'] as String?;
       pages++;
     } while (cont != null && cont.isNotEmpty && pages < 200);
-    return out;
+    return parseAll(raw);
   }
+
+  /// All of [raw]. Two equal payments on one day that the bank gave no reference are two payments: the second gets an
+  /// id of its own, and the first keeps the one it always had.
+  static List<BankTransaction> parseAll(Iterable<Map<String, dynamic>> raw) {
+    final seen = <String, int>{};
+    return [
+      for (final t in raw)
+        if (parseTransaction(t) case final tx)
+          switch (tx.booked && !_hasReference(t) ? seen[tx.id] = (seen[tx.id] ?? 0) + 1 : 1) {
+            1 => tx,
+            final n => tx.withId('${tx.id}-$n'),
+          },
+    ];
+  }
+
+  static bool _hasReference(Map t) => '${t['entry_reference'] ?? t['transaction_id'] ?? ''}'.isNotEmpty;
 
   /// One Enable Banking transaction as Hub sees it.
   static BankTransaction parseTransaction(Map<String, dynamic> t) {

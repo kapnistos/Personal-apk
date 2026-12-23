@@ -63,23 +63,23 @@ String _normalizedRef(Entry e) {
 DedupResult dedupEntries(List<Entry> entries) {
   final unique = <Entry>[];
   final duplicates = <Entry>[];
+  // Only entries on the same account for the same amount can match, so each looks at those alone.
+  final places = <(String, int), List<int>>{};
+  final refs = <String>[];
 
   for (final e in entries) {
-    final acc = e.account.trim().toLowerCase();
     final ref = _normalizedRef(e);
     final eDay = dateOnly(e.date);
+    final same = places[(e.account.trim().toLowerCase(), e.amountCents)] ??= [];
 
     var matchIdx = -1;
-    for (var i = 0; i < unique.length; i++) {
+    for (final i in same) {
       final k = unique[i];
-      if (k.account.trim().toLowerCase() != acc) continue;
-      if (k.amountCents != e.amountCents) continue;
       if (!_isSameDirection(k, e)) continue;
       if (daysBetween(dateOnly(k.date), eDay).abs() > 1) continue;
 
       final sameImportKey = e.importKey != null && k.importKey != null && e.importKey == k.importKey;
-      final kRef = _normalizedRef(k);
-      final sameDesc = ref.isNotEmpty && ref == kRef;
+      final sameDesc = ref.isNotEmpty && ref == refs[i];
       if (sameImportKey || sameDesc) {
         matchIdx = i;
         break;
@@ -87,10 +87,13 @@ DedupResult dedupEntries(List<Entry> entries) {
     }
 
     if (matchIdx < 0) {
+      same.add(unique.length);
       unique.add(e);
+      refs.add(ref);
     } else if (_entryPriority(e) > _entryPriority(unique[matchIdx])) {
       duplicates.add(unique[matchIdx]);
       unique[matchIdx] = e;
+      refs[matchIdx] = ref;
     } else {
       duplicates.add(e);
     }

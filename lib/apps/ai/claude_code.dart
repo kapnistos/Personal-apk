@@ -9,6 +9,7 @@ import 'package:http/io_client.dart';
 import '../../core/settings.dart';
 import '../../core/sync/sync_service.dart' show SyncService;
 import 'ai_service.dart';
+import 'mastra_agent.dart' show MastraAgent;
 
 // Your own Claude plan through Claude Code's headless mode (`claude -p`).
 //
@@ -27,7 +28,7 @@ typedef ProcessRun = Future<ProcessResult> Function(
 });
 
 /// Why Claude Code could not answer.
-enum ClaudeCodeFailure { notInstalled, notSignedIn, limit, timeout, busy, tooLong, other }
+enum ClaudeCodeFailure { notInstalled, notSignedIn, limit, timeout, busy, tooLong, stopped, other }
 
 class ClaudeCodeException extends AiException {
   const ClaudeCodeException(super.message, this.kind);
@@ -116,10 +117,30 @@ class ClaudeCodeRunner {
       Map.of(parent)
         ..removeWhere((k, _) => const {'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'}.contains(k.toUpperCase()));
 
-  Future<AiReply> ask(List<AiMessage> messages, {String? system, String model = 'haiku', Duration? timeout}) async {
+  /// The latest of [messages] that fit beside [system]: a long chat loses its oldest turns rather than its answer.
+  /// Not for building an app, where the first message is the request itself.
+  static List<AiMessage> fitting(List<AiMessage> messages, String system) {
+    // Some room for the words around each turn.
+    var room = maxPromptChars - system.length - 200;
+    var from = messages.length;
+    while (from > 0 && (from == messages.length || messages[from - 1].content.length + 20 <= room)) {
+      from--;
+      room -= messages[from].content.length + 20;
+    }
+    return messages.sublist(from);
+  }
+
+  /// Asks Claude Code. When [stopped] ends first, the program is ended too and this throws.
+  Future<AiReply> ask(
+    List<AiMessage> messages, {
+    String? system,
+    String model = 'haiku',
+    Duration? timeout,
+    Future<void>? stopped,
+  }) async {
     final limit = timeout ?? this.timeout;
-    final prompt = promptFrom(messages);
     final sys = (system == null || system.trim().isEmpty) ? defaultSystem : system;
+    final prompt = promptFrom(messages);
     if (prompt.length + sys.length > maxPromptChars) {
       throw const ClaudeCodeException('That question is too long for Claude Code.', ClaudeCodeFailure.tooLong);
     }
@@ -132,7 +153,7 @@ class ClaudeCodeRunner {
       await sysFile.writeAsString(sys);
       final ProcessResult r;
       try {
-        r = await run(
+        final answer = run(
           exe,
           buildArgs(model: model, systemFile: sysFile.path),
           stdin: prompt,
@@ -140,6 +161,15 @@ class ClaudeCodeRunner {
           environment: environment(Platform.environment),
           timeout: limit,
         );
+        r = stopped == null
+            ? await answer
+            : await Future.any([
+                answer,
+                stopped.then((_) async {
+                  await _end(dir.path);
+                  throw const ClaudeCodeException('Stopped.', ClaudeCodeFailure.stopped);
+                }),
+              ]);
       } on TimeoutException {
         throw ClaudeCodeException(
           'Claude Code took too long to answer (${limit.inSeconds} s). Try again.',
@@ -263,6 +293,24 @@ class ClaudeCodeRunner {
     return null;
   }
 
+  /// The programs running now, by the folder made for each.
+  static final _running = <String, Process>{};
+
+  static Future<void> _end(String folder) async {
+    final p = _running.remove(folder);
+    if (p != null) await _kill(p);
+  }
+
+  /// Ends [p]. On Windows it may be the wrapper npm installs, so what that started goes with it.
+  static Future<void> _kill(Process p) async {
+    if (Platform.isWindows) {
+      try {
+        await Process.run('taskkill', ['/PID', '${p.pid}', '/T', '/F']);
+      } catch (_) {}
+    }
+    p.kill();
+  }
+
   /// Starts the program, writes [stdin], and kills it after [timeout].
   static Future<ProcessResult> runProcess(
     String executable,
@@ -281,6 +329,7 @@ class ClaudeCodeRunner {
       // npm installs a .cmd wrapper, which needs cmd.exe.
       runInShell: Platform.isWindows && RegExp(r'\.(cmd|bat)$', caseSensitive: false).hasMatch(executable),
     );
+    _running[workingDirectory] = p;
     const decoder = Utf8Decoder(allowMalformed: true);
     final out = p.stdout.transform(decoder).join();
     final err = p.stderr.transform(decoder).join();
@@ -295,8 +344,10 @@ class ClaudeCodeRunner {
       final code = await p.exitCode.timeout(timeout);
       return ProcessResult(p.pid, code, await out, await err);
     } on TimeoutException {
-      p.kill();
+      await _kill(p);
       rethrow;
+    } finally {
+      _running.remove(workingDirectory);
     }
   }
 }
@@ -323,11 +374,12 @@ class ClaudePlan {
     String model = 'haiku',
     http.Client? client,
     Duration? timeout,
+    Future<void>? stopped,
   }) async {
     final remote = settings.syncMode == 'client' && settings.syncUrl.isNotEmpty && settings.syncToken.isNotEmpty;
     if (ClaudeCodeRunner.supported && await local.locate() != null) {
       try {
-        return await local.ask(messages, system: system, model: model, timeout: timeout);
+        return await local.ask(messages, system: system, model: model, timeout: timeout, stopped: stopped);
       } on ClaudeCodeException catch (e) {
         if (!e.notReady) rethrow;
         if (!remote) {
@@ -347,6 +399,7 @@ class ClaudePlan {
           client: c,
           wait: timeout,
           timeout: timeout == null ? const Duration(seconds: 100) : timeout + const Duration(seconds: 10),
+          stopped: stopped,
         );
       } finally {
         if (client == null) c.close();
@@ -365,14 +418,25 @@ class ClaudePlan {
     required http.Client client,
     Duration timeout = const Duration(seconds: 100),
     Duration? wait,
+    Future<void>? stopped,
   }) async {
     const unreachable = ClaudePlanUnavailable(
       'Could not reach the laptop. Is it on, with Ember in Server mode and Tailscale connected?',
       note: 'Laptop not reachable, opened the Claude app',
     );
+    final id = MastraAgent.newAskId();
+    var over = false;
+    // Without this the laptop goes on with a question nobody waits for, and turns the next one away.
+    void giveUp() {
+      if (over) return;
+      over = true;
+      unawaited(MastraAgent.sendStop(url, token, '/ai', id, newRemoteClient()));
+    }
+
+    const given = ClaudeCodeException('Stopped.', ClaudeCodeFailure.stopped);
     http.Response res;
     try {
-      res = await client
+      final answer = client
           .post(
             SyncService.endpoint(url, '/ai'),
             headers: {'authorization': 'Bearer $token', 'content-type': 'application/json'},
@@ -381,18 +445,33 @@ class ClaudePlan {
               'model': ClaudeCodeRunner.cleanAlias(model),
               // How long Claude Code may take there; building an app needs longer than a question.
               if (wait != null) 'wait': wait.inSeconds,
+              'ask': id,
               'messages': [
                 for (final m in messages) {'role': m.role, 'content': m.content},
               ],
             }),
           )
           .timeout(timeout);
+      res = stopped == null
+          ? await answer
+          : await Future.any([
+              answer,
+              stopped.then((_) {
+                giveUp();
+                throw given;
+              }),
+            ]);
+      over = true;
+    } on ClaudeCodeException {
+      rethrow;
     } on TimeoutException {
+      giveUp();
       throw const ClaudeCodeException('The laptop took too long to answer. Try again.', ClaudeCodeFailure.timeout);
     } on FormatException {
       throw unreachable;
     } catch (_) {
       // SocketException, ClientException and the connect timeout.
+      over = true;
       throw unreachable;
     }
     if (res.statusCode == 401) {
@@ -432,12 +511,23 @@ class ClaudePlan {
     );
   }
 
-  static bool _serving = false;
+  /// What is being answered for other devices. A question and an app being built each have their own place, so a build of
+  /// some minutes does not turn every question away.
+  static final _serving = <bool, _Serving>{};
+
+  /// How long a new question waits for the one before it to be cleared away after a Stop.
+  static Duration freeWait = const Duration(seconds: 4);
 
   /// The server side of POST /ai: answers with Claude Code on this computer.
-  /// One request at a time; returns the HTTP status and JSON body.
+  /// One question at a time; returns the HTTP status and JSON body.
   static Future<(int, Map<String, Object?>)> serve(Object? body) async {
     if (body is! Map) return (HttpStatus.badRequest, <String, Object?>{'error': 'Send a JSON object.'});
+    if (body['stop'] case final String id) {
+      for (final s in _serving.values) {
+        if (s.id == id && !s.stop.isCompleted) s.stop.complete();
+      }
+      return (HttpStatus.ok, <String, Object?>{'stopped': true});
+    }
     final system = body['system'] is String ? body['system'] as String : null;
     final messages = <AiMessage>[
       if (body['messages'] is List)
@@ -457,7 +547,13 @@ class ClaudePlan {
         },
       );
     }
-    if (_serving) {
+    final wait = body['wait'];
+    // Only a build asks for more time than a question gets.
+    final build = wait is int && wait > local.timeout.inSeconds;
+    if (_serving[build] case final before?) {
+      await before.done.future.timeout(freeWait, onTimeout: () {});
+    }
+    if (_serving[build] != null) {
       return (
         HttpStatus.tooManyRequests,
         <String, Object?>{
@@ -466,14 +562,14 @@ class ClaudePlan {
         },
       );
     }
-    _serving = true;
+    final mine = _serving[build] = _Serving(body['ask'] is String ? body['ask'] as String : '');
     try {
-      final wait = body['wait'];
       final r = await local.ask(
         messages,
         system: system,
         model: ClaudeCodeRunner.cleanAlias(body['model'] as String?),
         timeout: wait is int ? Duration(seconds: wait.clamp(30, 600)) : null,
+        stopped: mine.stop.future,
       );
       return (
         HttpStatus.ok,
@@ -484,7 +580,18 @@ class ClaudePlan {
     } on AiException catch (e) {
       return (HttpStatus.badGateway, <String, Object?>{'error': e.message, 'kind': ClaudeCodeFailure.other.name});
     } finally {
-      _serving = false;
+      _serving.remove(build);
+      mine.done.complete();
     }
   }
+}
+
+/// One question being answered for another device.
+class _Serving {
+  _Serving(this.id);
+
+  /// The name the asking device gave it.
+  final String id;
+  final stop = Completer<void>();
+  final done = Completer<void>();
 }

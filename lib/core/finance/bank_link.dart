@@ -237,19 +237,24 @@ class BankLinker {
       for (final (i, ref) in s.accounts.indexed) {
         final last4 = _last4(ref.iban);
         Account? hit;
+        // One IBAN can hold several currencies. A card kept by hand may just never have had its currency set.
+        bool fits(Account a) =>
+            !used.contains(a.id) &&
+            (a.currency == ref.currency ||
+                a.provider.isEmpty && !s.accounts.any((r) => r.id != ref.id && r.currency == a.currency));
         // 1. Same account linked before (a reconnect), or same last four digits.
         hit = all
-            .where((a) => !used.contains(a.id) && a.connectionId == connId && last4.isNotEmpty && a.number == last4)
+            .where((a) => fits(a) && a.connectionId == connId && last4.isNotEmpty && a.number == last4)
             .firstOrNull;
         hit ??= all
-            .where((a) => !used.contains(a.id) && last4.isNotEmpty && a.number == last4 && a.provider != 'trading212')
+            .where((a) => fits(a) && last4.isNotEmpty && a.number == last4 && a.provider != 'trading212')
             .firstOrNull;
         // 2. The first current account goes on the card named after the bank, if that card is kept by hand.
         if (hit == null && ref.kind == 'current') {
           hit = all
               .where(
                 (a) =>
-                    !used.contains(a.id) &&
+                    fits(a) &&
                     (a.provider.isEmpty || a.connectionId == connId) &&
                     a.name.toLowerCase().contains(bankWord),
               )

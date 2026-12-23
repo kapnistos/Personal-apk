@@ -4,11 +4,7 @@ import 'theme.dart';
 
 /// Tactile warm-cream Ember flame mascot emblem inspired by the Muse design canvas.
 class EmberMascot extends StatelessWidget {
-  const EmberMascot({
-    super.key,
-    this.size = 42,
-    this.showLabel = false,
-  });
+  const EmberMascot({super.key, this.size = 42, this.showLabel = false});
 
   final double size;
   final bool showLabel;
@@ -34,23 +30,11 @@ class EmberMascot extends StatelessWidget {
             decoration: BoxDecoration(
               color: p.surface,
               borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: dark ? const Color(0xFF2A2F36) : const Color(0xFFECEEF0)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: dark ? 0.28 : 0.06),
-                  blurRadius: 12,
-                  offset: const Offset(0, 3),
-                ),
-              ],
+              border: Border.all(color: p.line),
             ),
             child: Text(
               'Ember',
-              style: TextStyle(
-                fontSize: 12,
-                height: 16 / 12,
-                fontWeight: FontWeight.w600,
-                color: p.ink,
-              ),
+              style: TextStyle(fontSize: 12, height: 16 / 12, fontWeight: FontWeight.w600, color: p.ink),
             ),
           ),
         ),
@@ -67,14 +51,6 @@ class _MascotPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-
-    // Soft ambient shadow beneath the mascot.
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.5, h * 0.88), width: w * 0.62, height: h * 0.14),
-      Paint()
-        ..color = Colors.black.withValues(alpha: dark ? 0.35 : 0.12)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
 
     // Rounded flame drop silhouette.
     final body = Path()

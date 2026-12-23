@@ -15,7 +15,7 @@ library;
 /// A to-do's own reminder: base + to-do id.
 const todoIds = 100000;
 
-/// Calendar event reminders: base + a running number (the planner stops at about 400).
+/// Calendar event reminders: base + (hash of the event, its start and the alert % 100000).
 const eventIds = 200000;
 
 /// An internship application's reminder: base + application id.
@@ -39,14 +39,15 @@ const weekAheadId = 530000;
 /// The 20:00 nudge about overdue tasks.
 const overdueId = 540000;
 
-/// Habit reminders: base + a running number (habits × 7 days).
+/// Habit reminders: base + habit × 7 + the day of the week.
 const habitIds = 550000;
+int habitNotificationId(int habit, int weekday) => habitIds + (habit % 1428) * 7 + weekday - 1;
 
 /// The end of day summary for the next seven days: base + day.
 const eveningIds = 560000;
 
-/// A snoozed alarm.
-const snoozeNotificationId = 590001;
+/// Snoozed alarms: base + alarm id; 0 is the timer, or one snoozed before December 2026.
+const snoozeIds = 592000;
 
 /// The kitchen timer.
 const timerNotificationId = 590002;
@@ -78,12 +79,12 @@ const notificationRanges = <(String, int, int)>[
   ('bills', billIds, billIds + 10000),
   ('low balance', lowBalanceIds, lowBalanceIds + 10000),
   ('week ahead', weekAheadId, weekAheadId + 1),
-  ('overdue', overdueId, overdueId + 1),
+  ('overdue', overdueId, overdueId + 7),
   ('habits', habitIds, habitIds + 10000),
   ('end of day', eveningIds, eveningIds + 7),
-  ('snooze', snoozeNotificationId, snoozeNotificationId + 1),
   ('timer', timerNotificationId, timerNotificationId + 1),
   ('made apps', madeIds, madeIds + 1000),
+  ('snoozes', snoozeIds, snoozeIds + maxAlarmId + 1),
   ('morning brief', briefIds, briefIds + 7),
   ('weekly review', weeklyReviewId, weeklyReviewId + 1),
   ('money alerts', moneyAlertIds, moneyAlertIds + 90000),

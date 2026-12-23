@@ -5,6 +5,7 @@ import 'open_db_cli.dart' if (dart.library.ui) 'open_db_flutter.dart';
 import '../format.dart';
 import '../sync/sync_schema.dart';
 import '../edition.dart';
+import '../finance/booked_match.dart';
 import 'my_recurring.dart';
 import 'research_tables.dart';
 
@@ -605,8 +606,34 @@ class AppDatabase extends _$AppDatabase {
       for (final sql in speedIndexes) {
         await customStatement(sql);
       }
+      await _renewSyncTriggers();
     },
   );
+
+  /// Gives a database from an older build today's sync triggers (sync_schema.dart). They are no part of the schema
+  /// and no row changes, so an older build still opens the file and nothing counts as edited.
+  Future<void> _renewSyncTriggers() async {
+    try {
+      final have = {
+        for (final r in await customSelect("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").get())
+          r.read<String>('name'): r.read<String>('sql'),
+      };
+      final renew = {
+        for (final t in syncedTables)
+          for (final MapEntry(key: name, value: sql) in syncTriggers(t).entries)
+            if (have.containsKey(name) && have[name] != sql) name: sql,
+      };
+      if (renew.isEmpty) return;
+      await transaction(() async {
+        for (final MapEntry(key: name, value: sql) in renew.entries) {
+          await customStatement('DROP TRIGGER $name');
+          await customStatement(sql);
+        }
+      });
+    } catch (_) {
+      // The old ones still work; the next start tries again.
+    }
+  }
 
   /// Makes every delete leave a copy in [deletedItems] (see deleted_tables.dart).
   Future<void> _keepDeleted() async {
@@ -885,10 +912,6 @@ class AppDatabase extends _$AppDatabase {
 
   Future<Todo?> todoById(int id) => (select(todos)..where((t) => t.id.equals(id))).getSingleOrNull();
 
-  /// Moves a reminder later, for "Snooze" on a notification.
-  Future<void> snoozeTodo(int id, Duration by) =>
-      (update(todos)..where((t) => t.id.equals(id))).write(TodosCompanion(remindAt: Value(DateTime.now().add(by))));
-
   Future<void> updateTodo(Todo todo) => update(todos).replace(todo);
 
   /// Ticks a task off. A repeating task gets its next copy, moved on by one period.
@@ -900,9 +923,10 @@ class AppDatabase extends _$AppDatabase {
       TodosCompanion(done: Value(done), completedAt: Value(done ? DateTime.now() : null)),
     );
     if (t.repeat == 'none') return;
-    final base = t.due ?? t.remindAt ?? dateOnly(t.createdAt);
-    // Open copies of this task that come after it: the one a tick made.
-    final later =
+    // The copy a tick makes, or made. It has to match to the minute: "Gym" on Mondays and "Gym" on Thursdays, or
+    // pills at 8:00 and at 20:00, are tasks of their own that only share a title.
+    final (due, remindAt, anchor) = _nextCopy(t, dateOnly(done ? DateTime.now() : t.completedAt ?? DateTime.now()));
+    final made =
         (await (select(todos)..where(
                   (x) =>
                       x.id.isNotValue(id) &
@@ -912,25 +936,13 @@ class AppDatabase extends _$AppDatabase {
                       (t.spaceId == null ? x.spaceId.isNull() : x.spaceId.equals(t.spaceId!)),
                 ))
                 .get())
-            .where((x) => (x.due ?? x.remindAt) != null && (x.due ?? x.remindAt)!.isAfter(base))
-            .toList();
+            .where((x) => x.due == due && x.remindAt == remindAt)
+            .firstOrNull;
     if (!done) {
-      if (later.isEmpty) return;
-      later.sort((a, b) => (a.due ?? a.remindAt)!.compareTo((b.due ?? b.remindAt)!));
-      await deleteTodo(later.first.id);
+      if (made != null) await deleteTodo(made.id);
       return;
     }
-    if (later.isNotEmpty) return;
-    // The day of the month the series aims for: kept from the first copy, so short months don't pull it back.
-    final anchor = t.repeatDay ?? base.day;
-    var next = nextRepeat(base, t.repeat, anchorDay: anchor);
-    // Catch up if the task was finished late, so the next one is not already overdue.
-    final today = dateOnly(DateTime.now());
-    while (dateOnly(next).isBefore(today)) {
-      next = nextRepeat(next, t.repeat, anchorDay: anchor);
-    }
-    // Whole days, so a reminder keeps its clock time across a summer time change.
-    final shift = daysBetween(base, next);
+    if (made != null) return;
     await into(todos).insert(
       TodosCompanion.insert(
         title: t.title,
@@ -939,11 +951,31 @@ class AppDatabase extends _$AppDatabase {
         repeat: Value(t.repeat),
         spaceId: Value(t.spaceId),
         repeatDay: Value(t.repeat == 'monthly' || t.repeat == 'yearly' ? anchor : null),
-        due: Value(t.due == null && t.remindAt != null ? null : dateOnly(next)),
-        remindAt: Value(t.remindAt == null ? null : addDays(t.remindAt!, shift)),
+        due: Value(due),
+        remindAt: Value(remindAt),
       ),
     );
   });
+
+  /// When a repeating task comes back after it is ticked off on [today]: its date, its reminder, and the day of the
+  /// month the series aims for.
+  static (DateTime?, DateTime?, int) _nextCopy(Todo t, DateTime today) {
+    final base = t.due ?? t.remindAt ?? dateOnly(t.createdAt);
+    // Kept from the first copy, so short months don't pull it back.
+    final anchor = t.repeatDay ?? base.day;
+    var next = nextRepeat(base, t.repeat, anchorDay: anchor);
+    // Catch up if the task was finished late, so the next one is not already overdue.
+    while (dateOnly(next).isBefore(today)) {
+      next = nextRepeat(next, t.repeat, anchorDay: anchor);
+    }
+    // Whole days, so a reminder keeps its clock time across a summer time change.
+    final shift = daysBetween(base, next);
+    return (
+      t.due == null && t.remindAt != null ? null : dateOnly(next),
+      t.remindAt == null ? null : addDays(t.remindAt!, shift),
+      anchor,
+    );
+  }
 
   Future<void> deleteTodo(int id) => (delete(todos)..where((t) => t.id.equals(id))).go();
 
@@ -998,7 +1030,14 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> restoreEntry(Entry entry) => into(entries).insert(entry, mode: InsertMode.insertOrReplace);
 
-  Future<void> insertEntries(List<EntriesCompanion> rows) => batch((b) => b.insertAll(entries, rows));
+  /// Adds [rows], leaving out any whose import key is already there. Returns how many were added.
+  Future<int> insertEntries(List<EntriesCompanion> rows) => transaction(() async {
+    Future<int> count() async =>
+        (await customSelect('SELECT COUNT(*) AS n FROM entries').getSingle()).read<int>('n');
+    final before = await count();
+    await batch((b) => b.insertAll(entries, rows, mode: InsertMode.insertOrIgnore));
+    return await count() - before;
+  });
 
   Stream<List<Budget>> watchBudgets() => select(budgets).watch();
 
@@ -1035,8 +1074,13 @@ class AppDatabase extends _$AppDatabase {
         ).getSingleOrNull();
         final key = gidRow?.read<String?>('gid') ?? '${s.id}';
         var next = s.nextDate;
+        final anchor = await _anchorDay('sub:$key:', next, s.periodMonths);
         // Cap catch-up so a years-old start date can't flood the wallet.
         for (var i = 0; i < 36 && !next.isAfter(today); i++) {
+          if (await _bankHasIt(s, next)) {
+            next = _nextBooking(next, s.periodMonths, anchor);
+            continue;
+          }
           await into(entries).insert(
             EntriesCompanion.insert(
               amountCents: s.amountCents,
@@ -1052,7 +1096,7 @@ class AppDatabase extends _$AppDatabase {
             mode: InsertMode.insertOrIgnore,
           );
           booked++;
-          next = addMonths(next, s.periodMonths);
+          next = _nextBooking(next, s.periodMonths, anchor);
         }
         await (update(
           subscriptions,
@@ -1060,6 +1104,71 @@ class AppDatabase extends _$AppDatabase {
       }
     });
     return booked;
+  }
+
+  static DateTime _nextBooking(DateTime d, int months, int anchor) {
+    final n = addMonths(d, months);
+    final last = DateTime(n.year, n.month + 1, 0).day;
+    return DateTime(n.year, n.month, anchor > last ? last : anchor, n.hour, n.minute);
+  }
+
+  /// The day of the month a recurring payment really belongs on. A payment on the 31st sits on the 28th in February;
+  /// the ones booked before (their import keys start with [prefix]) tell that it goes back to the 31st.
+  Future<int> _anchorDay(String prefix, DateTime next, int months) async {
+    bool isLast(DateTime d) => d.day == DateTime(d.year, d.month + 1, 0).day;
+    if (!isLast(next)) return next.day;
+    final rows = await customSelect(
+      'SELECT import_key AS k FROM entries WHERE substr(import_key, 1, ?1) = ?2 ORDER BY import_key DESC LIMIT 24',
+      variables: [Variable.withInt(prefix.length), Variable.withString(prefix)],
+    ).get();
+    var anchor = next.day;
+    var at = next;
+    for (final r in rows) {
+      final day = DateTime.tryParse(r.read<String>('k').substring(prefix.length));
+      if (day == null || !day.isBefore(dateOnly(at))) continue;
+      final due = addMonths(day, months);
+      if (due.year != at.year || due.month != at.month || !isLast(day) && due.day != at.day) break;
+      if (day.day > anchor) anchor = day.day;
+      if (!isLast(day)) break;
+      at = day;
+    }
+    return anchor;
+  }
+
+  /// Whether the bank already brought the payment of [s] planned for [day]; then it is marked as belonging to [s]
+  /// instead of being booked a second time.
+  Future<bool> _bankHasIt(Subscription s, DateTime day) async {
+    if (s.account.isEmpty) return false;
+    final from = dateOnly(day);
+    final near =
+        await (select(entries)..where(
+              (e) =>
+                  e.source.equals('enablebanking') &
+                  e.account.equals(s.account) &
+                  (e.subscriptionId.isNull() | e.subscriptionId.equals(s.id)) &
+                  e.date.isBiggerOrEqualValue(addDays(from, -bookedDaysApart)) &
+                  e.date.isSmallerThanValue(addDays(from, bookedDaysApart + 1)),
+            ))
+            .get();
+    for (final e in near) {
+      if ((e.kind == EntryKind.income) != (s.kind == EntryKind.income)) continue;
+      if (!isBookedPayment(
+        name: s.name,
+        kind: s.kind,
+        cents: s.amountCents,
+        day: day,
+        bankText: '${e.counterparty} ${e.note}',
+        bankCents: e.kind == EntryKind.income ? e.amountCents : -e.amountCents,
+        bankDay: e.date,
+      )) {
+        continue;
+      }
+      if (e.subscriptionId == null) {
+        await (update(entries)..where((x) => x.id.equals(e.id))).write(EntriesCompanion(subscriptionId: Value(s.id)));
+      }
+      return true;
+    }
+    return false;
   }
 
   // Calendar
@@ -1090,8 +1199,9 @@ class AppDatabase extends _$AppDatabase {
             .catchError((_) => null);
         if (taken == null) {
           try {
-            await customStatement("DELETE FROM sync_tombstones WHERE gid = 'seed-personal'");
+            // In this order: it then counts as newer than its deletion, whatever clock that was written with.
             await customStatement("UPDATE calendars SET gid = 'seed-personal' WHERE id = ?", [id]);
+            await customStatement("DELETE FROM sync_tombstones WHERE gid = 'seed-personal'");
           } catch (_) {
             // A database without sync columns keeps the plain row.
           }

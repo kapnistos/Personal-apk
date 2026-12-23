@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -108,169 +110,173 @@ class _TodoPageState extends State<TodoPage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: WatchBuilder<List<Space>>(
-        watch: () => db.watchSpaces(),
-        builder: (context, spaceSnap) {
-          final spaces = {for (final s in spaceSnap.data ?? const <Space>[]) s.id: s};
-          // Opened once, not on every rebuild: before, each tap that redrew the page asked the database again.
-          return WatchBuilder<List<Todo>>(
-            watch: () => widget.spaceId == null ? db.watchTodos() : db.watchSpaceTodos(widget.spaceId!),
-            args: widget.spaceId,
-            builder: (context, snap) => WatchBuilder<List<ResearchItem>>(
-              // Research's next steps show here too (not on a space's own list).
-              watch: () => widget.spaceId == null ? db.watchResearch('next') : const Stream<List<ResearchItem>>.empty(),
+      // Built again when the minute (and so the day) turns, so "Today" never stays on yesterday.
+      body: ClockBuilder(
+        builder: (context, _) => WatchBuilder<List<Space>>(
+          watch: () => db.watchSpaces(),
+          builder: (context, spaceSnap) {
+            final spaces = {for (final s in spaceSnap.data ?? const <Space>[]) s.id: s};
+            // Opened once, not on every rebuild: before, each tap that redrew the page asked the database again.
+            return WatchBuilder<List<Todo>>(
+              watch: () => widget.spaceId == null ? db.watchTodos() : db.watchSpaceTodos(widget.spaceId!),
               args: widget.spaceId,
-              builder: (context, researchSnap) {
-                if (!snap.hasData) return const SizedBox.shrink();
-                final all = snap.data!;
-                final research = researchStepsFor(researchSnap.data ?? const [], _filter);
-                final counts = {
-                  for (final f in TodoFilter.values)
-                    f: applyTodoFilter(all, f).length + researchStepsFor(researchSnap.data ?? const [], f).length,
-                };
-                final groups = groupTodos(
-                  applyTodoFilter(all, _filter),
-                  byDate: _filter != TodoFilter.done,
-                  sort: sort,
-                );
-                return Column(
-                  children: [
-                    PillTabs<TodoFilter>(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                      options: [
-                        for (final f in TodoFilter.values)
-                          (
-                            f,
-                            '${switch (f) {
-                              TodoFilter.open => 'Open',
-                              TodoFilter.today => 'Today',
-                              TodoFilter.important => 'Important',
-                              TodoFilter.done => 'Done',
-                            }}${counts[f]! > 0 && f != TodoFilter.done ? '  ${counts[f]}' : ''}',
-                          ),
-                      ],
-                      value: _filter,
-                      onChanged: (f) => setState(() => _filter = f),
-                    ),
-                    Expanded(
-                      // Isolate the task list layer so typing/cursor blinks in _QuickAdd never repaint it.
-                      child: RepaintBoundary(
-                        // A quick cross-fade when switching filters, so the list does not jump.
-                        child: SwapFade(
-                          scale: 1,
-                          child: KeyedSubtree(
-                            key: ValueKey((_filter, groups.isEmpty && research.isEmpty)),
-                            child: groups.isEmpty && research.isEmpty
-                                ? EmptyState(
-                                    icon: switch (_filter) {
-                                      TodoFilter.done => Icons.history_rounded,
-                                      TodoFilter.important => Icons.star_outline_rounded,
-                                      TodoFilter.today => Icons.wb_sunny_outlined,
-                                      TodoFilter.open => Icons.check_circle_outline_rounded,
-                                    },
-                                    title: switch (_filter) {
-                                      TodoFilter.done => 'Nothing completed yet',
-                                      TodoFilter.important => 'Nothing starred',
-                                      TodoFilter.today => 'Nothing left for today',
-                                      TodoFilter.open => 'All clear',
-                                    },
-                                    message: switch (_filter) {
-                                      TodoFilter.done => 'Finished tasks show up here',
-                                      TodoFilter.important =>
-                                        'Tap the star on a task, or end it with "!" when you add it.',
-                                      TodoFilter.today => 'Enjoy the rest of the day',
-                                      TodoFilter.open => 'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
-                                    },
-                                  )
-                                : ContentWidth(
-                                    child: ListView(
-                                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                                      children: [
-                                        LiveColumn(
-                                          children: [
-                                            for (final (label, items) in groups)
-                                              Column(
-                                                key: ValueKey(label),
-                                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                                children: [
-                                                  Padding(
-                                                    padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                                    child: Row(
-                                                      children: [
-                                                        SectionLabel(label),
-                                                        const SizedBox(width: 6),
-                                                        Text(
-                                                          '${items.length}',
-                                                          style: TextStyle(
-                                                            fontSize: 13,
-                                                            color: Palette.of(context).muted,
+              builder: (context, snap) => WatchBuilder<List<ResearchItem>>(
+                // Research's next steps show here too (not on a space's own list).
+                watch: () =>
+                    widget.spaceId == null ? db.watchResearch('next') : const Stream<List<ResearchItem>>.empty(),
+                args: widget.spaceId,
+                builder: (context, researchSnap) {
+                  if (!snap.hasData) return const SizedBox.shrink();
+                  final all = snap.data!;
+                  final research = researchStepsFor(researchSnap.data ?? const [], _filter);
+                  final counts = {
+                    for (final f in TodoFilter.values)
+                      f: applyTodoFilter(all, f).length + researchStepsFor(researchSnap.data ?? const [], f).length,
+                  };
+                  final groups = groupTodos(
+                    applyTodoFilter(all, _filter),
+                    byDate: _filter != TodoFilter.done,
+                    sort: sort,
+                  );
+                  return Column(
+                    children: [
+                      PillTabs<TodoFilter>(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                        options: [
+                          for (final f in TodoFilter.values)
+                            (
+                              f,
+                              '${switch (f) {
+                                TodoFilter.open => 'Open',
+                                TodoFilter.today => 'Today',
+                                TodoFilter.important => 'Important',
+                                TodoFilter.done => 'Done',
+                              }}${counts[f]! > 0 && f != TodoFilter.done ? '  ${counts[f]}' : ''}',
+                            ),
+                        ],
+                        value: _filter,
+                        onChanged: (f) => setState(() => _filter = f),
+                      ),
+                      Expanded(
+                        // Isolate the task list layer so typing/cursor blinks in _QuickAdd never repaint it.
+                        child: RepaintBoundary(
+                          // A quick cross-fade when switching filters, so the list does not jump.
+                          child: SwapFade(
+                            scale: 1,
+                            child: KeyedSubtree(
+                              key: ValueKey((_filter, groups.isEmpty && research.isEmpty)),
+                              child: groups.isEmpty && research.isEmpty
+                                  ? EmptyState(
+                                      icon: switch (_filter) {
+                                        TodoFilter.done => Icons.history_rounded,
+                                        TodoFilter.important => Icons.star_outline_rounded,
+                                        TodoFilter.today => Icons.wb_sunny_outlined,
+                                        TodoFilter.open => Icons.check_circle_outline_rounded,
+                                      },
+                                      title: switch (_filter) {
+                                        TodoFilter.done => 'Nothing completed yet',
+                                        TodoFilter.important => 'Nothing starred',
+                                        TodoFilter.today => 'Nothing left for today',
+                                        TodoFilter.open => 'All clear',
+                                      },
+                                      message: switch (_filter) {
+                                        TodoFilter.done => 'Finished tasks show up here',
+                                        TodoFilter.important =>
+                                          'Tap the star on a task, or end it with "!" when you add it.',
+                                        TodoFilter.today => 'Enjoy the rest of the day',
+                                        TodoFilter.open => 'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
+                                      },
+                                    )
+                                  : ContentWidth(
+                                      child: ListView(
+                                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                                        children: [
+                                          LiveColumn(
+                                            children: [
+                                              for (final (label, items) in groups)
+                                                Column(
+                                                  key: ValueKey(label),
+                                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                                  children: [
+                                                    Padding(
+                                                      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                                                      child: Row(
+                                                        children: [
+                                                          SectionLabel(label),
+                                                          const SizedBox(width: 6),
+                                                          Text(
+                                                            '${items.length}',
+                                                            style: TextStyle(
+                                                              fontSize: 13,
+                                                              color: Palette.of(context).muted,
+                                                            ),
                                                           ),
-                                                        ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    GroupCard(
+                                                      indent: 56,
+                                                      live: true,
+                                                      children: [
+                                                        for (final t in items)
+                                                          TodoTile(
+                                                            key: ValueKey(t.id),
+                                                            todo: t,
+                                                            space: spaces[t.spaceId],
+                                                            dayInHeader: label == 'Today' || label == 'Tomorrow',
+                                                          ),
                                                       ],
                                                     ),
-                                                  ),
-                                                  GroupCard(
-                                                    indent: 56,
-                                                    live: true,
-                                                    children: [
-                                                      for (final t in items)
-                                                        TodoTile(
-                                                          key: ValueKey(t.id),
-                                                          todo: t,
-                                                          space: spaces[t.spaceId],
-                                                          dayInHeader: label == 'Today' || label == 'Tomorrow',
-                                                        ),
-                                                    ],
-                                                  ),
-                                                ],
-                                              ),
-                                            if (research.isNotEmpty)
-                                              Column(
-                                                key: const ValueKey('research'),
-                                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                                children: [
-                                                  Padding(
-                                                    padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                                    child: Row(
-                                                      children: [
-                                                        const SectionLabel('Research'),
-                                                        const SizedBox(width: 6),
-                                                        Text(
-                                                          '${research.length}',
-                                                          style: TextStyle(
-                                                            fontSize: 13,
-                                                            color: Palette.of(context).muted,
+                                                  ],
+                                                ),
+                                              if (research.isNotEmpty)
+                                                Column(
+                                                  key: const ValueKey('research'),
+                                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                                  children: [
+                                                    Padding(
+                                                      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                                                      child: Row(
+                                                        children: [
+                                                          const SectionLabel('Research'),
+                                                          const SizedBox(width: 6),
+                                                          Text(
+                                                            '${research.length}',
+                                                            style: TextStyle(
+                                                              fontSize: 13,
+                                                              color: Palette.of(context).muted,
+                                                            ),
                                                           ),
-                                                        ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    GroupCard(
+                                                      indent: 56,
+                                                      live: true,
+                                                      children: [
+                                                        for (final r in research)
+                                                          ResearchStepTile(key: ValueKey(r.id), row: r),
                                                       ],
                                                     ),
-                                                  ),
-                                                  GroupCard(
-                                                    indent: 56,
-                                                    live: true,
-                                                    children: [
-                                                      for (final r in research)
-                                                        ResearchStepTile(key: ValueKey(r.id), row: r),
-                                                    ],
-                                                  ),
-                                                ],
-                                              ),
-                                          ],
-                                        ),
-                                      ],
+                                                  ],
+                                                ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    _QuickAdd(spaceId: widget.spaceId),
-                  ],
-                );
-              },
-            ),
-          );
-        },
+                      _QuickAdd(spaceId: widget.spaceId),
+                    ],
+                  );
+                },
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -681,6 +687,70 @@ class QuickTask {
 
 const _weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
+const _months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const _monthNames = [
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', //
+  'december',
+];
+
+int? _month(String? w) {
+  if (w == 'sept') return 9;
+  final i = w == null ? -1 : math.max(_months.indexOf(w), _monthNames.indexOf(w));
+  return i < 0 ? null : i + 1;
+}
+
+/// The date at the end of [words] ("1 nov", "nov 1", "the 1st of november 2027") and how many words it takes. The
+/// first word is always title. Without a year it is the next time that date comes.
+(DateTime, int)? _dateAtEnd(List<String> words, DateTime today) {
+  final w = [for (final x in words.skip(1)) x.toLowerCase()];
+  var used = 0;
+  String? last([int back = 0]) => w.length > used + back ? w[w.length - 1 - used - back] : null;
+  final year = RegExp(r'^20\d\d$').hasMatch(last() ?? '') ? int.parse(last()!) : null;
+  if (year != null) used++;
+  int? day(String? x) => int.tryParse(RegExp(r'^(\d{1,2})(?:st|nd|rd|th)?$').firstMatch(x ?? '')?[1] ?? '');
+  final int? d, m;
+  if (_month(last()) case final month?) {
+    m = month;
+    final of = last(1) == 'of' ? 1 : 0;
+    d = day(last(1 + of));
+    used += 2 + of;
+  } else {
+    m = _month(last(1));
+    d = day(last());
+    used += 2;
+  }
+  if (d == null || m == null || d < 1) return null;
+  bool real(int y) => d! <= DateTime(y, m! + 1, 0).day;
+  var y = year ?? today.year;
+  if (year == null) {
+    // 29 February waits for a leap year.
+    for (var i = 0; i < 9 && (!real(y) || DateTime(y, m, d).isBefore(today)); i++) {
+      y++;
+    }
+  }
+  if (!real(y)) return null;
+  if (last() == 'the') used++;
+  if (last() == 'on') used++;
+  return (DateTime(y, m, d), used);
+}
+
+/// "12.50" is a time after "at" or next to a day. Anywhere else it is an amount, unless a day follows and the task is
+/// not about paying.
+bool _dotIsTime(List<String> words, {required bool dayNamed}) {
+  if (words.length > 2 && words[words.length - 2].toLowerCase() == 'at') return true;
+  final prev = words[words.length - 2].toLowerCase();
+  final besideDay =
+      prev == 'today' ||
+      prev == 'tomorrow' ||
+      _weekday(prev) != null ||
+      RegExp(r'^\d{1,2}(st|nd|rd|th)$').hasMatch(prev) ||
+      _dateAtEnd(words.sublist(0, words.length - 1), DateTime(2000)) != null;
+  if (besideDay) return true;
+  // "Pay Alex 12.50 friday"
+  const paying = {'pay', 'owe', 'send', 'transfer', 'lend', 'refund', 'return', 'buy'};
+  return dayNamed && !paying.contains(words.first.toLowerCase());
+}
+
 int? _weekday(String w) {
   if (w.length < 3) return null;
   final i = _weekdays.indexWhere((d) => d == w || d.substring(0, 3) == w);
@@ -717,6 +787,7 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
   (int, int)? time;
   var repeat = 'none';
   var important = false;
+  var everyWeekday = false;
   // Eat recognised words from the end, keeping at least one word of title.
   while (words.length > 1) {
     final w = words.last.toLowerCase();
@@ -725,12 +796,17 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
     final ordinal = RegExp(r'^(\d{1,2})(st|nd|rd|th)$').firstMatch(w);
     if (w == '!' && !important) {
       important = true;
-    } else if (time == null && _time(w) != null) {
+    } else if (time == null && _time(w) != null && (!w.contains('.') || _dotIsTime(words, dayNamed: day != null))) {
       time = _time(w);
       if (prev == 'at') words.removeLast();
     } else if (time == null && prev == 'at' && RegExp(r'^\d{1,2}$').hasMatch(w) && int.parse(w) < 24) {
       time = (int.parse(w), 0);
       words.removeLast();
+    } else if (day == null && _dateAtEnd(words, today) != null) {
+      final (date, used) = _dateAtEnd(words, today)!;
+      day = date;
+      words.length -= used;
+      continue;
     } else if (repeat == 'none' &&
         prev2 == 'every' &&
         (prev == 'other' || prev == '2') &&
@@ -794,6 +870,7 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
         var delta = wd - today.weekday;
         if (delta < 0) delta += 7;
         day = addDays(today, delta);
+        everyWeekday = true;
       }
       words.removeLast();
     } else if (day == null && w == 'today') {
@@ -816,6 +893,15 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
     remind = DateTime(d.year, d.month, d.day, time.$1, time.$2);
     // "18:00" alone, when it's already later than that, means tomorrow.
     if (day == null && on == null && remind.isBefore(clock)) remind = addDays(remind, 1);
+    // "every monday 7:30", typed on Monday at ten, starts next Monday.
+    if (everyWeekday && remind.isBefore(clock)) {
+      remind = addDays(remind, 7);
+      day = dateOnly(remind);
+    }
+    // "every weekday 9:00", typed on Friday afternoon, does not start on Saturday.
+    if (repeat == 'weekdays' && day == null && remind.weekday > DateTime.friday) {
+      remind = addDays(remind, 8 - remind.weekday);
+    }
     day ??= dateOnly(remind);
   }
   // A repeating task needs a date to repeat from.
@@ -1057,6 +1143,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
       remindAt: Value(_remind),
       important: _important,
       repeat: _repeat,
+      // A monthly task given another date aims for that day from now on.
+      repeatDay: Value(_due == widget.todo.due && _repeat == widget.todo.repeat ? widget.todo.repeatDay : null),
       spaceId: Value(_spaceId),
     );
   }

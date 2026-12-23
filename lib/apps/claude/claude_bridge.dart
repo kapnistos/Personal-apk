@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -65,6 +66,11 @@ String? claudeAnswerOnClipboard(String? clip, String prompt) {
 mixin ClaudeAnswerWatcher<T extends StatefulWidget> on State<T>, WidgetsBindingObserver {
   String? _sentPrompt;
 
+  /// How often the offer for this answer went by unused. It goes away by itself after some seconds, so it comes back the
+  /// next time Ember opens, but not forever.
+  int _missed = 0;
+  static const _offers = 3;
+
   /// What to tell the user about the answer, e.g. "Use Claude's prices?".
   String get answerQuestion => "Use Claude's answer from your clipboard?";
 
@@ -73,6 +79,7 @@ mixin ClaudeAnswerWatcher<T extends StatefulWidget> on State<T>, WidgetsBindingO
 
   Future<void> askClaude(String prompt) async {
     _sentPrompt = prompt.trim();
+    _missed = 0;
     WidgetsBinding.instance.removeObserver(this);
     WidgetsBinding.instance.addObserver(this);
     await ClaudeBridge.ask(context, prompt);
@@ -92,16 +99,23 @@ mixin ClaudeAnswerWatcher<T extends StatefulWidget> on State<T>, WidgetsBindingO
     if (answer == null || !mounted) return;
     _sentPrompt = null;
     WidgetsBinding.instance.removeObserver(this);
-    ScaffoldMessenger.of(context)
-      ..removeCurrentSnackBar()
-      ..showOnly(
-        SnackBar(
-          persist: false,
-          duration: const Duration(seconds: 12),
-          content: Text(answerQuestion),
-          action: SnackBarAction(label: 'Use', onPressed: () => onClaudeAnswer(answer)),
-        ),
-      );
+    final offer = (ScaffoldMessenger.of(context)..removeCurrentSnackBar()).showOnly(
+      SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 12),
+        content: Text(answerQuestion),
+        action: SnackBarAction(label: 'Use', onPressed: () => onClaudeAnswer(answer)),
+      ),
+    );
+    unawaited(
+      offer.closed.then((why) {
+        // Swiped away or used: that was the choice. A newer question has its own offer.
+        final unused = why != SnackBarClosedReason.action && why != SnackBarClosedReason.swipe;
+        if (!mounted || !unused || _sentPrompt != null || ++_missed >= _offers) return;
+        _sentPrompt = prompt;
+        WidgetsBinding.instance.addObserver(this);
+      }),
+    );
   }
 
   @override

@@ -348,8 +348,15 @@ class _HoldingTile extends StatelessWidget {
   }
 }
 
+/// Units for reading, to four decimals. Tiny amounts (0.00001 of a coin) show in full.
 String formatUnits(double u) =>
-    u == u.roundToDouble() ? u.toStringAsFixed(0) : u.toStringAsFixed(4).replaceFirst(RegExp(r'0+$'), '');
+    u != 0 && u.abs() < 0.0001 ? exactNumber(u) : u.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
+
+/// A number for an edit field, without rounding away what was saved: 0.12345678 stays 0.12345678.
+String exactNumber(double v) {
+  final s = v.toStringAsFixed(10);
+  return s.replaceFirst(RegExp(r'\.?0+$'), '');
+}
 
 Future<void> editHolding(BuildContext context, {Holding? holding}) {
   return showSheet(
@@ -375,18 +382,18 @@ class _HoldingEditor extends StatefulWidget {
 class _HoldingEditorState extends State<_HoldingEditor> {
   late final _name = TextEditingController(text: widget.holding?.name ?? '');
   late final _symbol = TextEditingController(text: widget.holding?.symbol ?? '');
-  late final _units = TextEditingController(text: widget.holding == null ? '' : _units0(widget.holding!.units));
+  late final _units = TextEditingController(text: _unitsWas);
   late final _invested = TextEditingController(
     text: widget.holding == null ? '' : (widget.holding!.investedCents / 100).toStringAsFixed(2),
   );
-  late final _price = TextEditingController(
-    text: widget.holding == null ? '' : widget.holding!.price.toStringAsFixed(2),
-  );
+  late final _price = TextEditingController(text: _priceWas);
   late final _account = TextEditingController(text: widget.holding?.account ?? '');
   late String _kind = widget.holding?.kind ?? 'etf';
   String? _status;
 
-  static String _units0(double u) => formatUnits(u);
+  /// What the units and price fields open with. Left as they are, the saved numbers stay untouched.
+  late final _unitsWas = widget.holding == null ? '' : exactNumber(widget.holding!.units);
+  late final _priceWas = widget.holding == null ? '' : exactNumber(widget.holding!.price);
 
   @override
   void dispose() {
@@ -406,7 +413,7 @@ class _HoldingEditorState extends State<_HoldingEditor> {
       final p = await PriceService.price(sym, context.settings.currency);
       if (!mounted) return;
       setState(() {
-        if (p != null) _price.text = p.toStringAsFixed(2);
+        if (p != null) _price.text = exactNumber(p);
         _status = p == null ? 'No price found for $sym' : null;
       });
     } catch (_) {
@@ -415,9 +422,11 @@ class _HoldingEditorState extends State<_HoldingEditor> {
   }
 
   Future<void> _save() async {
-    final units = _num(_units.text);
+    final was = widget.holding;
+    final units = was != null && _units.text == _unitsWas ? was.units : _num(_units.text);
     final invested = parseMoney(_invested.text);
-    final price = _num(_price.text) ?? (units != null && units > 0 && invested != null ? invested / 100 / units : null);
+    final typed = was != null && _price.text == _priceWas ? was.price : _num(_price.text);
+    final price = typed ?? (units != null && units > 0 && invested != null ? invested / 100 / units : null);
     if (_name.text.trim().isEmpty || units == null || invested == null || price == null) {
       setState(() => _status = 'Fill in name, units and amount put in');
       return;
@@ -470,9 +479,10 @@ class _HoldingEditorState extends State<_HoldingEditor> {
       ),
     );
     final u = _num(units.text), c = parseMoney(cost.text);
-    if (ok != true || u == null || c == null) return;
+    // Not disposed here: the dialog still rebuilds with them while it fades out, which crashed.
+    if (!mounted || ok != true || u == null || c == null) return;
     setState(() {
-      _units.text = _units0((_num(_units.text) ?? 0) + u);
+      _units.text = exactNumber((_num(_units.text) ?? 0) + u);
       _invested.text = (((parseMoney(_invested.text) ?? 0) + c) / 100).toStringAsFixed(2);
     });
   }

@@ -91,6 +91,8 @@ if (Ask 'Let your phone sync with Ember on this laptop (port 8787, Tailscale onl
     $link = $shell.CreateShortcut((Join-Path $startup 'Ember.lnk'))
     $link.TargetPath = $hubExe
     $link.WorkingDirectory = Split-Path $hubExe
+    # Out of sight, as an icon beside the clock (Settings -> Sync in Ember changes this).
+    $link.Arguments = '--hidden'
     $link.Save()
     Write-Host '  Ember now starts when you sign in to Windows.'
   }

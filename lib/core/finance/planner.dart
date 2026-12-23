@@ -3,6 +3,7 @@ import '../format.dart';
 import 'forecast.dart';
 import 'own_transfers.dart';
 import 'transfers.dart' show normalizeEntryDescription;
+import 'your_share.dart';
 
 /// Planning ahead: when the next salary lands, what is due before then, and how much is left to spend.
 ///
@@ -241,7 +242,7 @@ int usualDailySpend(List<Entry> entries, DateTime now, {int days = 90}) {
     if (e.date.isBefore(from) || !e.date.isBefore(today)) continue;
     if (e.kind != EntryKind.expense && e.kind != EntryKind.tax) continue;
     if (e.subscriptionId != null || transferIds.contains(e.id)) continue;
-    total += e.amountCents;
+    total += countedCents(e);
     if (first == null || e.date.isBefore(first)) first = e.date;
   }
   if (first == null) return 0;
@@ -271,6 +272,9 @@ class PaydayPlan {
 
   /// The day the plan runs to: payday, or the first of next month.
   final DateTime until;
+
+  /// The salary is expected today. The plan then runs on to the first of next month.
+  bool get paydayToday => payday != null && payday!.next == today;
 
   /// What the everyday accounts hold now.
   final int balanceCents;

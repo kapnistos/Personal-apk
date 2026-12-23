@@ -22,7 +22,15 @@ const agentAreas = [
 
 /// Which area an action type belongs to.
 String agentAreaOf(String type) => switch (type) {
-  'expense' || 'income' || 'recurring' || 'edit_recurring' || 'saving' || 'purchase_goal' || 'budget_target' => 'money',
+  'expense' ||
+  'income' ||
+  'edit_entry' ||
+  'delete_entry' ||
+  'recurring' ||
+  'edit_recurring' ||
+  'saving' ||
+  'purchase_goal' ||
+  'budget_target' => 'money',
   'event' || 'edit_event' || 'delete_event' => 'calendar',
   'note' || 'edit_note' || 'shopping' => 'notes',
   // Each thing is checked by what it is (agentAreaOfTable).

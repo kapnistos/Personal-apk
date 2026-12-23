@@ -16,12 +16,11 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../shell/attention_dot.dart';
 import '../../shell/dashboard.dart' show homeGreetingKey;
-import '../../shell/home_page.dart' show MuseSummaryCard, showMuseSpendingSheet;
 import '../../shell/ember_sheet.dart';
 import '../../shell/search_page.dart';
 import '../../shell/shell.dart' show Shell, ShellTab;
+import '../../shell/today_view.dart';
 import '../../shell/wallet_inspector.dart';
-import '../calendar/calendar_page.dart';
 import '../calendar/event_editor.dart' show openEventEditor;
 import '../connect/connections.dart';
 import '../connect/mcp_client.dart' show McpException;
@@ -30,18 +29,18 @@ import '../lists/lists_page.dart';
 import '../made/made_builder.dart' show MadeBuilds, MadeJob, MadeStage;
 import '../made/made_page.dart' show madeStarted, newMadeApp, openMadeApp;
 import '../notes/notes_page.dart' show openNote;
-import '../research/research_page.dart';
 import '../wallet/wallet_page.dart';
 import 'ai_block_view.dart';
 import 'ai_blocks.dart';
 import 'agent_activity.dart';
+import 'agent_cards.dart';
 import 'ai_service.dart';
 import 'ai_settings_sheet.dart';
 import 'ai_usage.dart';
 import 'ai_widgets.dart';
 import 'chat_history_page.dart';
 import 'chat_memory.dart';
-import 'claude_code.dart' show ClaudePlanUnavailable;
+import 'claude_code.dart' show ClaudeCodeRunner, ClaudePlanUnavailable;
 import 'hub_agent.dart';
 import 'mastra_agent.dart';
 import 'hub_tools.dart';
@@ -587,6 +586,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _turns
       ..clear()
       ..addAll((c?.turns ?? const <SavedTurn>[]).map(_Turn.restore));
+    // Ember was closed, or this chat left, while the answer was on its way: say so, with Try again.
+    if (_turns.lastOrNull?.role == 'user') _turns.add(_Turn('assistant', _unanswered, error: true));
   }
 
   /// Saves the open conversation. [agent] guards against a late answer for the other mode.
@@ -596,8 +597,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     c.turns = [for (final t in _turns) t.saved];
     c.updated = DateTime.now();
     await _memory.save(c);
+    // Left meanwhile: another chat is the open one now.
+    if (!identical(c, _conv)) return;
+    _convSaved = true;
     await _memory.setCurrent(c.agent, c.id);
-    if (identical(c, _conv)) _convSaved = true;
   }
 
   /// The conversation the next message goes into, made on the first message.
@@ -661,6 +664,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 
   static const _stopped = 'Stopped.';
+  static const _unanswered = 'No answer came for this one.';
 
   /// Drops the answer still on its way. With [note], the chat says so.
   void _stop({bool note = true}) {
@@ -843,14 +847,25 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     }
   });
 
-  _Turn _assistant(
+  /// The turn for an answer, with its cards checked against the data here. [proposed] were checked when the model made
+  /// them, unless [elsewhere]: then they come from the agent on the computer.
+  Future<_Turn> _assistant(
     AiReply r, {
     required bool agent,
     List<AgentAction> proposed = const [],
     List<AgentBlock> blocks = const [],
-  }) {
+    bool elsewhere = false,
+  }) async {
+    final db = context.db;
+    final blocked = blockedAgentAreas(context.settingsOnce);
     final split = splitAnswer(r.text);
     var text = split.text;
+    var problems = const <String>[];
+    if (elsewhere) {
+      final (kept, why) = await settleCards(db, proposed, blocked: blocked, elsewhere: true);
+      proposed = kept;
+      problems = why;
+    }
     var actions = proposed;
     var drawn = [...blocks, ...split.blocks];
     var lost = split.lost;
@@ -861,17 +876,26 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (parsed.actions.isNotEmpty || parsed.blocks.isNotEmpty || text.startsWith('{')) {
         json = text.contains('"reply"');
         text = parsed.reply;
-        actions = [...proposed, ...parsed.actions];
+        final (kept, why) = await settleCards(db, parsed.actions, blocked: blocked, elsewhere: elsewhere);
+        actions = [...proposed, ...kept];
+        problems = [...problems, ...why];
         drawn = [...drawn, ...parsed.blocks];
         lost = lost || parsed.lost;
       }
     }
     drawn = drawn.take(maxAgentBlocks).toList();
+    if (problems.isNotEmpty) text = [text, ...problems].join('\n\n').trim();
     if (text.isEmpty && actions.isNotEmpty) text = 'Here is what I can add:';
     // The model later reads a line about what was drawn instead of all of it, in the shape it answered in.
-    final short = drawn.isNotEmpty || lost;
-    final seen = short ? '$text\n${drawnNote(drawn)}'.trim() : r.text;
-    if (lost) text = '$text\n\n_Part of this answer could not be drawn. Ask me to write it out._'.trim();
+    final short = drawn.isNotEmpty || lost || problems.isNotEmpty;
+    final seen = short
+        ? [text, if (drawn.isNotEmpty || lost) drawnNote(drawn)].join('\n').trim()
+        : (r.text.trim().isEmpty ? text : r.text);
+    if (r.cutOff) {
+      text = '$text\n\n_This answer got too long and stopped here. Ask me to go on, or for one part of it._'.trim();
+    } else if (lost) {
+      text = '$text\n\n_Part of this answer could not be drawn. Ask me to write it out._'.trim();
+    }
     return _Turn(
       'assistant',
       text,
@@ -905,7 +929,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   @override
   Future<void> onClaudeAnswer(String text) async {
     if (_answerForAgent != _agent) _openMode(_answerForAgent);
-    setState(() => _turns.add(_assistant(AiReply(text), agent: _answerForAgent)));
+    final turn = await _assistant(AiReply(text), agent: _answerForAgent);
+    if (!mounted) return;
+    setState(() => _turns.add(turn));
     await _save(_answerForAgent);
     _toBottom();
   }
@@ -927,6 +953,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _ensureConv();
     setState(() => _turns.add(_Turn('user', text)));
     _toBottom();
+    // Kept from here on: leaving the chat, or Android closing Ember, must not lose the question.
+    unawaited(_save(agent));
     if (!await ai.apiReady()) {
       if (!mounted || gen != _gen) return;
       if (ai.useApi) {
@@ -948,18 +976,20 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     });
     _running = ai;
     // Only the latest turns are sent: every call is billed for all of them, and older ones rarely matter.
-    final history = _recent([
-      for (final t in _turns)
-        if (!t.error && t.role != 'note')
-          AiMessage(
-            t.role,
-            [
-              t.raw ?? t.text,
-              for (final (i, a) in t.actions.indexed)
-                if (t.done[i] == 'added') ?a.outcome,
-            ].join('\n'),
-          ),
-    ]);
+    final history = _recent(
+      [
+        for (final t in _turns)
+          if (!t.error && t.role != 'note')
+            AiMessage(
+              t.role,
+              [
+                (t.raw ?? '').trim().isEmpty ? t.text : t.raw!,
+                for (final (i, a) in t.actions.indexed.take(20))
+                  a.outcomeFor(t.done[i], currency: context.settings.currency, ids: !ai.useMastra),
+              ].join('\n').trim(),
+            ),
+      ].where((m) => m.content.isNotEmpty).toList(),
+    );
     final db = context.db;
     final currency = context.settings.currency;
     final usage = AiUsage(context.settings);
@@ -969,12 +999,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       var proposed = const <AgentAction>[];
       var blocks = const <AgentBlock>[];
       if (ai.useMastra) {
-        final a = await MastraAgent.ask(context.settings, history, agent: agent);
+        final a = await MastraAgent.ask(context.settings, history, agent: agent, stopped: ai.stopped);
         reply = a.reply;
-        proposed = [
-          for (final x in a.actions)
-            if (!blocked.contains(agentAreaOf(x.type))) x,
-        ];
+        proposed = a.actions;
         blocks = a.blocks;
       } else if (ai.canUseTools && (agent || _memory.shareContext)) {
         final apps = Connections(context.settingsOnce);
@@ -1007,15 +1034,23 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         // A plain chat still knows the date, the name and that it is read on a phone.
         final system = await _fullSystem(agent);
         if (!mounted || gen != _gen) return;
-        reply = await ai.ask(history, system: system ?? _chatBase(DateTime.now()));
+        final words = system ?? _chatBase(DateTime.now());
+        // Cards come in the answer itself here, so it needs more room.
+        reply = await ai.ask(
+          ai.usePlan ? ClaudeCodeRunner.fitting(history, words) : history,
+          system: words,
+          maxTokens: agent ? 4096 : 2048,
+        );
       }
       if (!mounted || gen != _gen) return;
       await usage.record(reply.model ?? ai.modelId, reply.inputTokens, reply.outputTokens, reply.cost);
       if (!mounted || gen != _gen) return;
+      final turn = await _assistant(reply, agent: agent, proposed: proposed, blocks: blocks, elsewhere: ai.useMastra);
+      if (!mounted || gen != _gen) return;
       setState(() {
         // An answer came through, so earlier "could not reach the agent" errors are out of date: drop them.
         _turns.removeWhere((t) => t.error);
-        _turns.add(_assistant(reply!, agent: agent, proposed: proposed, blocks: blocks));
+        _turns.add(turn);
       });
     } on ClaudePlanUnavailable catch (e) {
       // Claude Code could not be reached: ask in the Claude app instead.
@@ -1089,6 +1124,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _whyFailed = null;
     try {
       final settings = context.settingsOnce;
+      // From before cards were checked on this device: its number may be another thing here.
+      if (a.unchecked) throw StateError('this card is from an older Ember; ask again');
       final undo = await a.apply(context.db, settings: settings);
       if (a.undoable) t.undo[i] = undo;
       t.done[i] = 'added';
@@ -1113,6 +1150,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     'complete' || 'edit_task' || 'delete_task' => 'Could not find that task',
     'edit_event' || 'delete_event' => 'Could not find that event',
     'edit_note' => 'Could not find that note',
+    'edit_entry' || 'delete_entry' => 'Could not find that wallet entry',
     'bring_back' => 'Could not bring that back',
     'edit_app' || 'app_record' => 'Could not find that app',
     _ => 'Could not do that',
@@ -1141,7 +1179,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           SnackBar(
             persist: false,
             content: Text(
-              why == null || !_failed(a).startsWith('Could not do') ? _failed(a) : 'Could not do that ($why)',
+              why == null || (why.startsWith('No such') && !_failed(a).startsWith('Could not do'))
+                  ? _failed(a)
+                  : 'Could not do that ($why)',
             ),
           ),
         );
@@ -1221,7 +1261,38 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (mounted) ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
   }
 
+  /// Whether the start screen shows the day.
+  bool _showsDay(AppSettings s) => s.raw('home.show.today') != 'off';
+
+  /// Before a chat starts Ember sits on the day's line, at the present, and not at the top as well.
+  bool _emberOnLine(AppSettings s) => widget.museHome && _turns.isEmpty && _showsDay(s);
+
+  /// Hides or shows every amount in the app.
+  Widget _eye(BuildContext context, Palette p) {
+    final hidden = context.settings.hideAmounts;
+    return SizedBox(
+      width: 42,
+      height: 42,
+      child: Tooltip(
+        message: hidden ? 'Show amounts' : 'Hide amounts',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            context.settings.setHideAmounts(!hidden);
+          },
+          child: Icon(
+            hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+            size: 20,
+            color: hidden ? p.accent : p.ink,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _museHeader(BuildContext context, bool wide, bool showDesktopPanel) {
+    final onLine = _emberOnLine(context.settings);
     final p = Palette.of(context);
     // The header's fade has hidden the page behind these already.
     Widget pill({required Widget child}) => SizedBox(height: 44, child: Glass(blur: false, child: child));
@@ -1234,20 +1305,22 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           children: [
             const SizedBox(width: 44),
             Expanded(
-              child: Center(
-                child: Tooltip(
-                  message: 'Ember',
-                  child: Semantics(
-                    button: true,
-                    label: 'Settings',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => showEmberSheet(context),
-                      child: const Pressable(child: EmberMascot(size: 38)),
+              child: onLine
+                  ? const SizedBox()
+                  : Center(
+                      child: Tooltip(
+                        message: 'Ember',
+                        child: Semantics(
+                          button: true,
+                          label: 'Settings',
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => showEmberSheet(context),
+                            child: const Pressable(child: EmberMascot(size: 38)),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
             ),
             AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
             if (showDesktopPanel && !_showInspector) ...[
@@ -1291,48 +1364,51 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
             ),
           ),
           Expanded(
-            child: Center(
-              child: Semantics(
-                button: true,
-                label: 'Settings',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => showEmberSheet(context),
-                  child: Pressable(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            const CircleAvatar(
-                              radius: 22,
-                              backgroundColor: Colors.transparent,
-                              child: EmberMascot(size: 44),
-                            ),
-                            Positioned(right: -2, top: -2, child: const AttentionDot()),
-                          ],
-                        ),
-                        Transform.translate(
-                          offset: const Offset(0, -6),
-                          child: Glass(
-                            blur: false,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
-                              child: Text(
-                                'Ember',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.ink),
+            child: onLine
+                ? const SizedBox()
+                : Center(
+                    child: Semantics(
+                      button: true,
+                      label: 'Settings',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => showEmberSheet(context),
+                        child: Pressable(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  const CircleAvatar(
+                                    radius: 22,
+                                    backgroundColor: Colors.transparent,
+                                    child: EmberMascot(size: 44),
+                                  ),
+                                  Positioned(right: -2, top: -2, child: const AttentionDot()),
+                                ],
                               ),
-                            ),
+                              Transform.translate(
+                                offset: const Offset(0, -6),
+                                child: Glass(
+                                  blur: false,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
+                                    child: Text(
+                                      'Ember',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.ink),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ),
           ),
+          if (onLine) ...[pill(child: _eye(context, p)), const SizedBox(width: 8)],
           pill(
             child: SizedBox(
               width: 42,
@@ -1371,7 +1447,18 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (greet) ...[
+        if (showToday)
+          ClockBuilder(
+            builder: (context, now) => TodayView(
+              now: now,
+              name: name,
+              greet: greet,
+              mascot: _emberOnLine(settings),
+              onTasks: () => openTab(ShellTab.todo, () => const ListsPage()),
+              onWallet: () => openTab(ShellTab.wallet, () => const WalletPage()),
+            ),
+          )
+        else if (greet) ...[
           ClockBuilder(
             builder: (context, now) => Align(
               alignment: Alignment.centerLeft,
@@ -1382,8 +1469,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                   decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
                   child: Text(
                     name.isEmpty
-                        ? "${greeting(now)} — here's your day and finances."
-                        : "${greeting(now)}, $name — here's your day and finances.",
+                        ? "${greeting(now)} — what's on your mind?"
+                        : "${greeting(now)}, $name — what's on your mind?",
                     style: TextStyle(fontSize: 15.5, height: 1.38, color: p.ink),
                   ),
                 ),
@@ -1392,25 +1479,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           ),
           const SizedBox(height: 12),
         ],
-        if (showToday) ...[
-          ClockBuilder(
-            builder: (context, now) => MuseSummaryCard(
-              now: now,
-              onCalendar: () => openTab(ShellTab.calendar, () => const CalendarPage()),
-              onTasks: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListsPage())),
-              onResearch: () => openTab(ShellTab.research, () => const ResearchPage()),
-              onSpending: (spent, target, currency) => showMuseSpendingSheet(
-                context,
-                spentCents: spent,
-                targetCents: target,
-                currency: currency,
-                onOpenWallet: () => openTab(ShellTab.wallet, () => const WalletPage()),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        if (_turns.isEmpty) ...[
+        if (_turns.isEmpty && !showToday) ...[
           Align(
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
@@ -1576,7 +1645,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                         child: ListView.builder(
                           controller: _scroll,
                           padding: widget.museHome
-                              ? EdgeInsets.fromLTRB(20, topInset + (wide ? 72 : 92), 20, bottomInset + 80)
+                              ? EdgeInsets.fromLTRB(
+                                  20,
+                                  topInset + (_emberOnLine(settings) ? 84 : (wide ? 72 : 92)),
+                                  20,
+                                  bottomInset + 80,
+                                )
                               : const EdgeInsets.fromLTRB(16, 8, 16, 16),
                           itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
                           itemBuilder: (context, idx) {
@@ -1654,7 +1728,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 child: IgnorePointer(
                   child: Builder(
                     builder: (context) {
-                      final solid = topInset + (wide ? 60.0 : 76.0);
+                      final solid = topInset + (wide || _emberOnLine(settings) ? 60.0 : 76.0);
                       final height = solid + 28;
                       return Container(
                         height: height,
@@ -2643,6 +2717,8 @@ class _ActionCard extends StatelessWidget {
     'income' => Icons.south_west_rounded,
     'note' => Icons.sticky_note_2_outlined,
     'edit_note' => Icons.edit_note_rounded,
+    'edit_entry' => Icons.edit_outlined,
+    'delete_entry' => Icons.delete_outline_rounded,
     'task' => Icons.check_circle_outline_rounded,
     'edit_task' => Icons.edit_calendar_rounded,
     'complete' => Icons.task_alt_rounded,

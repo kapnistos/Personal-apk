@@ -8,6 +8,7 @@ import '../format.dart';
 import 'forecast.dart';
 import 'fx.dart' show dayKey;
 import 'own_transfers.dart';
+import 'your_share.dart';
 
 /// Read-only JSON-RPC 2.0 Model Context Protocol (MCP) server exposing Ember's
 /// local finance database (`entries`, `accounts`, `subscriptions`, `budgets`,
@@ -323,9 +324,9 @@ class EmberFinanceMcpServer {
         continue;
       }
       if (e.kind == EntryKind.income) {
-        incomeCents += e.amountCents;
+        incomeCents += countedCents(e);
       } else {
-        expenseCents += e.amountCents;
+        expenseCents += countedCents(e);
       }
     }
 
@@ -496,9 +497,9 @@ class EmberFinanceMcpServer {
     for (final e in window) {
       if (e.date.isBefore(from) || !e.date.isBefore(toExclusive)) continue;
       if (e.kind == EntryKind.income || e.kind == EntryKind.transfer || transferIds.contains(e.id)) continue;
-      totals[e.category] = (totals[e.category] ?? 0) + e.amountCents;
+      totals[e.category] = (totals[e.category] ?? 0) + countedCents(e);
       counts[e.category] = (counts[e.category] ?? 0) + 1;
-      totalOut += e.amountCents;
+      totalOut += countedCents(e);
     }
 
     final sorted = totals.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
@@ -539,8 +540,8 @@ class EmberFinanceMcpServer {
     for (final e in window) {
       if (e.date.isBefore(month) || !e.date.isBefore(nextMonth)) continue;
       if (e.kind == EntryKind.income || e.kind == EntryKind.transfer || transferIds.contains(e.id)) continue;
-      spentByCat[e.category] = (spentByCat[e.category] ?? 0) + e.amountCents;
-      totalSpent += e.amountCents;
+      spentByCat[e.category] = (spentByCat[e.category] ?? 0) + countedCents(e);
+      totalSpent += countedCents(e);
     }
 
     final cats = budgets.keys.toList()..sort();

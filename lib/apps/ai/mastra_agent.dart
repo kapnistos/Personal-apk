@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../core/settings.dart';
 import '../../core/sync/sync_service.dart' show SyncService;
+import 'agent_cards.dart' show blocksWithoutRowRefs, withoutRowRefs;
 import 'ai_blocks.dart';
 import 'ai_service.dart';
 import 'hub_agent.dart' show AgentAction;
@@ -57,11 +59,42 @@ class MastraAgent {
       'The Ember agent runs on the computer that keeps your Ember data. Set up Settings → Sync, keep Ember in Server '
       'mode there, and run server/agent on that computer.';
 
+  /// A name for one question, so a Stop can say which one it means.
+  static String newAskId() => [for (var i = 0; i < 4; i++) _rand.nextInt(1 << 30).toRadixString(36)].join();
+  static final _rand = Random.secure();
+
+  static const tooOld = 'The Ember agent on your computer is an older version. Update server/agent there first.';
+
+  /// Tells the computer behind [path] to give up on the question [id], so it is free for the next one. An older one
+  /// just refuses this.
+  static Future<void> sendStop(String url, String token, String path, String id, http.Client client) async {
+    try {
+      await client
+          .post(
+            SyncService.endpoint(url, path),
+            headers: {'authorization': 'Bearer $token', 'content-type': 'application/json'},
+            body: jsonEncode({'stop': id}),
+          )
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // It also gives up by itself after a while.
+    } finally {
+      client.close();
+    }
+  }
+
   /// Asks the agent, with [agent] true to let it propose changes.
+  ///
+  /// [plain] asks the model alone, with [system] as its instructions and none of the owner's data. [strict] refuses an
+  /// answer from an agent too old to know that. When [stopped] ends first, the question is given up on, there too.
   static Future<MastraAnswer> ask(
     AppSettings settings,
     List<AiMessage> messages, {
     required bool agent,
+    bool plain = false,
+    bool strict = false,
+    String? system,
+    Future<void>? stopped,
     http.Client? client,
     Duration timeout = const Duration(seconds: 100),
   }) async {
@@ -69,6 +102,16 @@ class MastraAgent {
     if (r == null) throw const MastraException(setupHelp, MastraFailure.notSetup);
     final (url, token) = r;
     final c = client ?? newClient();
+    final id = newAskId();
+    var over = false;
+    void giveUp() {
+      if (over) return;
+      over = true;
+      if (client == null) c.close();
+      unawaited(sendStop(url, token, '/agent', id, newClient()));
+    }
+
+    unawaited(stopped?.then((_) => giveUp()));
     try {
       http.Response res;
       try {
@@ -77,7 +120,11 @@ class MastraAgent {
               SyncService.endpoint(url, '/agent'),
               headers: {'authorization': 'Bearer $token', 'content-type': 'application/json'},
               body: jsonEncode({
-                'mode': agent ? 'agent' : 'chat',
+                'mode': plain ? 'plain' : (agent ? 'agent' : 'chat'),
+                'ask': id,
+                // Cards about something that is there are looked up here by what it is called on every device.
+                'gids': true,
+                if (plain) 'system': ?system,
                 'messages': [
                   for (final m in messages) {'role': m.role, 'content': m.content},
                 ],
@@ -87,6 +134,7 @@ class MastraAgent {
             )
             .timeout(timeout);
       } on TimeoutException {
+        giveUp();
         throw const MastraException('The agent took too long to answer. Try again.', MastraFailure.other);
       } catch (_) {
         throw const MastraException(
@@ -116,17 +164,19 @@ class MastraAgent {
       if (error != null) {
         throw MastraException(error, res.statusCode == 429 ? MastraFailure.busy : MastraFailure.other);
       }
+      if (plain && strict && j['mode'] != 'plain') throw const MastraException(tooOld, MastraFailure.notSetup);
       final actions = <AgentAction>[
-        if (j['actions'] is List)
-          for (final a in j['actions'] as List) ?AgentAction.fromJson(a),
+        if (agent && !plain)
+          if (j['actions'] is List)
+            for (final a in j['actions'] as List) ?AgentAction.fromJson(a),
       ];
       final blocks = <AgentBlock>[
-        if (j['ui'] is List)
-          for (final b in j['ui'] as List) ?AgentBlock.fromJson(b),
+        if (blocksWithoutRowRefs(j['ui']) case final List ui)
+          for (final b in ui) ?AgentBlock.fromJson(b),
       ];
       return MastraAnswer(
         AiReply(
-          (j['text'] as String? ?? '').trim(),
+          withoutRowRefs((j['text'] as String? ?? '').trim()),
           inputTokens: (j['input_tokens'] as num?)?.toInt() ?? 0,
           outputTokens: (j['output_tokens'] as num?)?.toInt() ?? 0,
           model: j['model'] as String?,
@@ -140,6 +190,7 @@ class MastraAgent {
         blocks: blocks,
       );
     } finally {
+      over = true;
       if (client == null) c.close();
     }
   }

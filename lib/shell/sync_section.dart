@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/desk_window.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
+import 'desk_window_rows.dart';
 import 'sync_details_page.dart';
 
 /// Keeps devices the same through the owner's own computer: off, this is that computer, or connect to it.
@@ -119,7 +121,7 @@ class _SyncSectionState extends State<SyncSection> {
               ),
             if (mode == 'server') ...[
               Text(
-                'Keep Ember open on this laptop. On your phone, choose "Connect" and enter:',
+                'Keep Ember running on this laptop. On your phone, choose "Connect" and enter:',
                 style: TextStyle(color: p.muted, height: 1.45),
               ),
               const SizedBox(height: 10),
@@ -173,6 +175,7 @@ class _SyncSectionState extends State<SyncSection> {
                   child: const Text('Sync details'),
                 ),
               ),
+            if (DeskWindow.instance.here) const DeskWindowRows(),
           ],
         ),
       ),
