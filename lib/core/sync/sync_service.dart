@@ -199,6 +199,8 @@ class SyncService {
       // Your Claude plan through Claude Code on this laptop, for phones.
       if (req.method == 'POST' && req.uri.path == '/ai') {
         final raw = await _readCapped(req, ClaudeCodeRunner.maxPromptChars * 4 + 4096);
+        final live = raw == null ? null : _tryJson(raw);
+        if (ClaudePlan.wantsLive(live)) return await ClaudePlan.serveLive(live, res);
         final (code, body) = raw == null
             ? (
                 HttpStatus.requestEntityTooLarge,

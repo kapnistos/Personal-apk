@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/settings.dart';
+import 'ai_stream.dart';
 import 'claude_code.dart';
 import 'mastra_agent.dart';
 
@@ -587,6 +588,8 @@ class AiSetup {
   ///
   /// The Ember agent on the computer answers this from the words alone, without looking at the owner's data. With
   /// [onlyWords] an older agent, which cannot promise that, is refused.
+  ///
+  /// With [onText] the answer is streamed where the provider can: it hears the words so far as they are written.
   Future<AiReply> ask(
     List<AiMessage> messages, {
     String? system,
@@ -597,6 +600,7 @@ class AiSetup {
     AiModelChoice? as,
     Duration? timeout,
     bool onlyWords = false,
+    AiTextSoFar? onText,
   }) async {
     final m = as?.model ?? model;
     // The agent on the computer has its own instructions, so a request that names a model goes past it.
@@ -622,6 +626,7 @@ class AiSetup {
         client: httpClient,
         timeout: timeout,
         stopped: stopped,
+        onText: onText,
       );
       return r.copyWith(model: 'claude-code/${as?.planAlias ?? planAlias}');
     }
@@ -638,6 +643,7 @@ class AiSetup {
       tools: tools,
       runTool: runTool,
       effort: as?.effort,
+      onText: onText,
     );
     // Auto says which model it picked; otherwise keep the id as chosen, so totals group neatly.
     final used = id == AiSettings.defaultOpenRouterModel && r.model != null ? r.model! : id;
@@ -836,6 +842,8 @@ class AiClient {
   /// Sends [messages] and returns the answer. With [tools] and [runTool], the model may call tools: each
   /// call is run, its result sent back, and the loop goes on until the model answers in words.
   /// Throws [AiToolsUnsupported] when the model or provider refuses tools.
+  ///
+  /// With [onText] each answer is streamed. Throws [AiInterrupted] when it breaks off after its first words.
   Future<AiReply> chat({
     required AiProvider provider,
     required String apiKey,
@@ -848,6 +856,7 @@ class AiClient {
     List<AiTool> tools = const [],
     AiToolRunner? runTool,
     String? effort,
+    AiTextSoFar? onText,
   }) async {
     if (apiKey.isEmpty && !provider.keyOptional) {
       throw AiException('Add your ${provider.label} key first.');
@@ -879,8 +888,9 @@ class AiClient {
     final used = <String>[];
     for (var round = 0; ; round++) {
       final last = round >= maxToolRounds;
-      final body = anthropic
+      Map<String, Object?> body({required bool stream}) => anthropic
           ? {
+              if (stream) 'stream': true,
               'model': model,
               'max_tokens': maxTokens,
               if (withTools && system != null && system.isNotEmpty)
@@ -901,6 +911,9 @@ class AiClient {
               if (withTools && last) 'tool_choice': {'type': 'none'},
             }
           : {
+              if (stream) 'stream': true,
+              // OpenRouter always sends the token counts at the end; the others only when asked.
+              if (stream && !openrouter) 'stream_options': {'include_usage': true},
               'model': model,
               'messages': msgs,
               // OpenRouter holds credit for the longest possible answer, so ask for no more than needed.
@@ -912,19 +925,17 @@ class AiClient {
               if (withTools && !(meta && last)) 'tools': [for (final t in tools) t.openAi],
               if (withTools && !meta && last) 'tool_choice': 'none',
             };
-      final res = await _send(provider, () => client.post(url, headers: headers, body: jsonEncode(body)));
-      final text = utf8.decode(res.bodyBytes, allowMalformed: true);
-      if (res.statusCode != 200) {
-        if (withTools && _refusesTools(res.statusCode, text)) {
-          throw AiToolsUnsupported('$model cannot use tools.', status: res.statusCode);
-        }
-        throw errorFor(provider, res.statusCode, text, model);
-      }
       final Map<String, dynamic> j;
-      try {
-        j = jsonDecode(text) as Map<String, dynamic>;
-      } catch (_) {
-        throw AiException('${provider.label} sent an answer Ember could not read.');
+      switch (await _answer(provider, url, headers, model, body, onText)) {
+        case (final int status, final String text):
+          if (withTools && _refusesTools(status, text)) {
+            throw AiToolsUnsupported('$model cannot use tools.', status: status);
+          }
+          throw errorFor(provider, status, text, model);
+        case final Map<String, dynamic> whole:
+          j = whole;
+        case _:
+          throw AiException('${provider.label} sent an answer Ember could not read.');
       }
       if (!anthropic) {
         // OpenRouter can answer 200 and still carry an error from the model's company.
@@ -956,6 +967,8 @@ class AiClient {
           cutOff: reply.cutOff,
         );
       }
+      // What it said on its way to the tools is not the answer.
+      onText?.call('');
       final results = <(AiToolCall, String)>[];
       for (final c in calls) {
         used.add(c.name);
@@ -990,6 +1003,82 @@ class AiClient {
       }
     }
   }
+
+  /// Models that would not stream, as "provider/model", so the next question asks for the whole answer at once.
+  static final _wholeOnly = <String>{};
+
+  /// One answer: its JSON, or (status, body) when the provider refused. Null when it could not be read.
+  Future<Object?> _answer(
+    AiProvider provider,
+    Uri url,
+    Map<String, String> headers,
+    String model,
+    Map<String, Object?> Function({required bool stream}) body,
+    AiTextSoFar? onText,
+  ) async {
+    Object? read(http.Response res) {
+      final text = utf8.decode(res.bodyBytes, allowMalformed: true);
+      if (res.statusCode != 200) return (res.statusCode, text);
+      try {
+        return jsonDecode(text) as Map<String, dynamic>;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final name = '$url $model';
+    final anthropic = provider == AiProvider.anthropic;
+    for (var attempt = 0; onText != null && !_wholeOnly.contains(name); attempt++) {
+      http.StreamedResponse? live;
+      final res = await _send(provider, () async {
+        final sent = await client.send(
+          http.Request('POST', url)
+            ..headers.addAll(headers)
+            ..body = jsonEncode(body(stream: true)),
+        );
+        final events = sent.statusCode == 200 && !(sent.headers['content-type'] ?? '').contains('json');
+        if (!events) return http.Response.fromStream(sent);
+        live = sent;
+        return http.Response('', 200);
+      });
+      final stream = live;
+      if (stream == null) {
+        final whole = read(res);
+        // "Your organization must be verified to stream this model", or a server that does not know the word.
+        if (whole case (400 || 403 || 422, final String why) when why.toLowerCase().contains('stream')) {
+          _wholeOnly.add(name);
+          break;
+        }
+        return whole;
+      }
+      final got = AnswerAssembler(anthropic: anthropic);
+      try {
+        if (await readAnswer(stream.stream, got, quiet: timeout, onText: onText)) return got.json;
+      } on TimeoutException {
+        if (got.text.trim().isEmpty) throw AiException('${provider.label} took too long to answer. Try again.');
+        throw AiInterrupted('${provider.label} went quiet, so this answer stops here.', _soFar(got, anthropic));
+      }
+      final again = attempt < retryDelays.length;
+      if (got.error case (final status, final why)?) {
+        if (!got.started) {
+          if (!_retryable(status) || !again) return (status, why);
+          await Future<void>.delayed(retryDelays[attempt]);
+          continue;
+        }
+        if (got.text.trim().isEmpty) return (status, why);
+        final said = errorFor(provider, status, why, model).message;
+        throw AiInterrupted('$said This answer stops here.', _soFar(got, anthropic));
+      }
+      if (got.text.trim().isNotEmpty) throw AiInterrupted(AiInterrupted.dropped, _soFar(got, anthropic));
+      // Nothing to keep, so it is as if the request never went through.
+      if (attempt > 0 || !again) throw const AiException(noConnection);
+      await Future<void>.delayed(retryDelays[attempt]);
+    }
+    return read(await _send(provider, () => client.post(url, headers: headers, body: jsonEncode(body(stream: false)))));
+  }
+
+  static AiReply _soFar(AnswerAssembler got, bool anthropic) =>
+      anthropic ? parseAnthropic(got.json) : parseOpenAi(got.json);
 
   /// An error that means "this model cannot call tools", not a broken request.
   /// A question that got too long, or one badly written tool, also talks about tools; those say so in other words.

@@ -36,6 +36,7 @@ import 'agent_activity.dart';
 import 'agent_cards.dart';
 import 'ai_service.dart';
 import 'ai_settings_sheet.dart';
+import 'ai_stream.dart';
 import 'ai_usage.dart';
 import 'ai_widgets.dart';
 import 'chat_history_page.dart';
@@ -194,8 +195,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// The open conversation; null until the first message of a new chat.
   Conversation? _conv;
 
-  /// What the model is looking at right now, for the line under the conversation.
-  String? _activity;
+  /// What the model is looking at right now, for the line under the conversation. Like [_live], it redraws that line
+  /// alone and not the chat.
+  final _activity = ValueNotifier<String?>(null);
+
+  /// The answer being written, as it comes from the model. Empty while there are no words yet.
+  final _live = ValueNotifier<String>('');
 
   /// Bumped by Stop, New chat and mode switches, so a late answer is dropped.
   int _gen = 0;
@@ -248,6 +253,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    _live.addListener(_followLive);
     // Coming back to Ember is a good moment to see whether a waiting message can go now.
     _resumeCheck = AppLifecycleListener(
       onResume: () {
@@ -666,15 +672,36 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   static const _stopped = 'Stopped.';
   static const _unanswered = 'No answer came for this one.';
 
-  /// Drops the answer still on its way. With [note], the chat says so.
+  /// What came of an answer that stopped half way: its words and finished drawings. Null when there is nothing to keep.
+  _Turn? _partial({AiReply? cost, List<AgentAction> actions = const []}) {
+    final raw = _live.value;
+    final words = wordsSoFar(raw), blocks = splitAnswer(raw, partial: true).blocks;
+    if (words.isEmpty && blocks.isEmpty) return null;
+    return _Turn(
+      'assistant',
+      words,
+      raw: [words, if (blocks.isNotEmpty) drawnNote(blocks)].join('\n').trim(),
+      inputTokens: cost?.inputTokens ?? 0,
+      outputTokens: cost?.outputTokens ?? 0,
+      cost: cost?.cost,
+      model: cost?.model,
+      actions: actions,
+      blocks: blocks,
+    );
+  }
+
+  /// Ends the answer still on its way, keeping the words that are here. With [note], the chat says so.
   void _stop({bool note = true}) {
     if (!_busy) return;
     _gen++;
     _running?.close();
     _running = null;
+    final kept = note ? _partial() : null;
     setState(() {
       _busy = false;
-      _activity = null;
+      _activity.value = null;
+      _live.value = '';
+      if (kept != null) _turns.add(kept);
       if (note) _turns.add(_Turn('note', _stopped));
     });
     if (note) _save();
@@ -749,6 +776,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _scroll.dispose();
     _awayFromEnd.dispose();
     _voiceLine.dispose();
+    _live.dispose();
+    _activity.dispose();
     super.dispose();
   }
 
@@ -824,6 +853,16 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final pos = _scroll.position;
     final away = pos.maxScrollExtent - pos.pixels > _readingUp;
     if (away != _awayFromEnd.value) _awayFromEnd.value = away;
+  }
+
+  bool get _atEnd => _scroll.hasClients && _scroll.position.maxScrollExtent - _scroll.position.pixels < 48;
+
+  /// Keeps the end of a growing answer in view, but only for someone who is reading there.
+  void _followLive() {
+    if (_live.value.isEmpty || !_atEnd) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients && _busy) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   /// Scrolls to the newest message. With [follow], only when already near the end, so an answer that arrives
@@ -920,8 +959,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   String? _answerTo(int i) {
     for (var j = i + 1; j < _turns.length; j++) {
       if (_turns[j].role != 'user') continue;
-      final next = j + 1 < _turns.length ? _turns[j + 1] : null;
-      if (next == null || !(next.error || (next.role == 'note' && next.text == _stopped))) return _turns[j].text;
+      // The words that came before it broke off stand in between.
+      final after = _turns.skip(j + 1).takeWhile((t) => t.role != 'user');
+      if (!after.any((t) => t.error || (t.role == 'note' && t.text == _stopped))) return _turns[j].text;
     }
     return null;
   }
@@ -972,9 +1012,15 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (!mounted || gen != _gen) return;
     setState(() {
       _busy = true;
-      _activity = null;
+      _activity.value = null;
+      _live.value = '';
     });
     _running = ai;
+    void onText(String text) {
+      if (mounted && gen == _gen) _live.value = text;
+    }
+
+    var cards = const <AgentAction>[];
     // Only the latest turns are sent: every call is billed for all of them, and older ones rarely matter.
     final history = _recent(
       [
@@ -994,6 +1040,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final currency = context.settings.currency;
     final usage = AiUsage(context.settings);
     final blocked = blockedAgentAreas(context.settingsOnce);
+    var streamed = false, follow = true;
     try {
       AiReply? reply;
       var proposed = const <AgentAction>[];
@@ -1012,21 +1059,24 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
             history,
             system: system,
             systemTail: systemTail,
+            onText: onText,
             tools: tools.tools,
             runTool: (name, args) {
               final label = tools.doing(name, args);
-              if (mounted && gen == _gen && label.isNotEmpty) setState(() => _activity = 'Looking at $label…');
+              if (mounted && gen == _gen && label.isNotEmpty) _activity.value = 'Looking at $label…';
+              cards = tools.proposals;
               return tools.run(name, args);
             },
           );
           proposed = tools.proposals;
         } on AiToolsUnsupported {
           await ai.markNoTools();
+          cards = const [];
         } on AiException catch (e) {
           // A request the provider rejected mid-way through the tool rounds: answer from the snapshot this time
           // rather than showing an error, without giving up on tools for later questions.
           if (e is ClaudePlanUnavailable || !(e.status == 400 || e.status == 422)) rethrow;
-          proposed = const [];
+          proposed = cards = const [];
         }
       }
       if (!mounted || gen != _gen) return;
@@ -1040,33 +1090,47 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           ai.usePlan ? ClaudeCodeRunner.fitting(history, words) : history,
           system: words,
           maxTokens: agent ? 4096 : 2048,
+          onText: onText,
         );
       }
       if (!mounted || gen != _gen) return;
       await usage.record(reply.model ?? ai.modelId, reply.inputTokens, reply.outputTokens, reply.cost);
       if (!mounted || gen != _gen) return;
+      final wasAtEnd = _atEnd;
       final turn = await _assistant(reply, agent: agent, proposed: proposed, blocks: blocks, elsewhere: ai.useMastra);
       if (!mounted || gen != _gen) return;
       setState(() {
         // An answer came through, so earlier "could not reach the agent" errors are out of date: drop them.
         _turns.removeWhere((t) => t.error);
         _turns.add(turn);
+        streamed = _live.value.isNotEmpty;
       });
+      // Read along up to here: stay where the owner is, unless that is the end.
+      if (streamed) follow = wasAtEnd;
     } on ClaudePlanUnavailable catch (e) {
       // Claude Code could not be reached: ask in the Claude app instead.
       if (mounted && gen == _gen) await _handOff(text, agent, why: e.note);
     } on AiException catch (e) {
       if (mounted && gen == _gen) {
-        final offline = e.message == AiClient.noConnection;
+        final soFar = e is AiInterrupted ? e.soFar : null;
+        // The cards made before it broke off are whole, and still wait for a tap.
+        final kept = _partial(cost: soFar, actions: [...cards]);
+        final offline = e.message == AiClient.noConnection && kept == null;
         final turn = _Turn('assistant', offline ? _waitingText : e.message, error: true);
-        setState(() => _turns.add(turn));
+        setState(() => _turns.addAll([?kept, turn]));
+        if (soFar != null) {
+          unawaited(usage.record(soFar.model ?? ai.modelId, soFar.inputTokens, soFar.outputTokens, soFar.cost));
+        }
         if (offline) _waitForConnection(turn, startAt: carry ?? 0);
       }
     } catch (_) {
       // Anything unexpected (a reply in a shape nobody planned for, a storage hiccup) still gets an answer on
       // screen, instead of a question left hanging with no reply.
       if (mounted && gen == _gen) {
-        setState(() => _turns.add(_Turn('assistant', 'Something went wrong there. Try again.', error: true)));
+        final kept = _partial(actions: [...cards]);
+        setState(
+          () => _turns.addAll([?kept, _Turn('assistant', 'Something went wrong there. Try again.', error: true)]),
+        );
       }
     } finally {
       ai.close();
@@ -1074,10 +1138,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         _running = null;
         setState(() {
           _busy = false;
-          _activity = null;
+          _activity.value = null;
+          _live.value = '';
         });
         await _save(agent);
-        _toBottom(follow: true);
+        if (follow) _toBottom(follow: true);
       }
     }
   }
@@ -1659,7 +1724,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                             }
                             final i = widget.museHome ? idx - 1 : idx;
                             if (i == _turns.length) {
-                              return RepaintBoundary(child: _Thinking(label: _activity ?? 'Thinking…'));
+                              return RepaintBoundary(
+                                child: _Arriving(text: _live, activity: _activity),
+                              );
                             }
                             final t = _turns[i];
                             final newDay = i == 0 || dateOnly(_turns[i - 1].at) != dateOnly(t.at);
@@ -1835,6 +1902,61 @@ class _DayDivider extends StatelessWidget {
     child: Center(
       child: Text(friendlyDay(day), style: TextStyle(color: Palette.of(context).muted, fontSize: 12.5)),
     ),
+  );
+}
+
+/// The answer while it is written, or what the model is doing until its first words. Only this redraws as they come.
+class _Arriving extends StatefulWidget {
+  const _Arriving({required this.text, required this.activity});
+  final ValueListenable<String> text;
+  final ValueListenable<String?> activity;
+
+  @override
+  State<_Arriving> createState() => _ArrivingState();
+}
+
+class _ArrivingState extends State<_Arriving> {
+  /// The finished paragraphs, already styled: only the last one is read again as it grows.
+  String _done = '';
+  TextSpan? _doneSpan;
+  Object? _look;
+
+  TextSpan _styled(String words, TextStyle style, Color code) {
+    final look = (style.color, style.fontSize, code);
+    var cut = words.lastIndexOf('\n\n');
+    // A code block may hold empty lines: read it whole.
+    if (cut < 0 || words.contains('```')) cut = 0;
+    final done = words.substring(0, cut);
+    if (_look != look || done != _done) {
+      _doneSpan = done.isEmpty ? null : aiMarkdown(done, base: style, codeBackground: code);
+      _done = done;
+      _look = look;
+    }
+    final rest = aiMarkdown(words.substring(cut), base: style, codeBackground: code);
+    return _doneSpan == null ? rest : TextSpan(style: style, children: [_doneSpan!, rest]);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([widget.text, widget.activity]),
+    builder: (context, _) {
+      final p = Palette.of(context);
+      final words = wordsSoFar(widget.text.value);
+      if (words.isEmpty) return _Thinking(label: widget.activity.value ?? 'Thinking…');
+      return Padding(
+        // As the finished answer has it, so nothing moves when that takes its place.
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 560),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
+            child: Text.rich(_styled(words, TextStyle(color: p.ink, fontSize: 16, height: 1.45), p.surface)),
+          ),
+        ),
+      );
+    },
   );
 }
 
