@@ -10,6 +10,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../apps/clock/alarms.dart';
+import '../apps/clock/first_event.dart';
 import 'automations.dart';
 import 'db/database.dart';
 import 'format.dart';
@@ -533,7 +534,7 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
   // until the morning, unless you picked that time yourself (a briefing at 06:30 still comes at 06:30).
   final quiet = AutomationSettings(settings).quiet;
   // Alarms ring when you set them, quiet hours or not.
-  for (final r in planAlarms(settings, now)) {
+  for (final r in [...planAlarms(settings, now), ...await planWake(db, settings, now)]) {
     out.add(PlannedReminder(r.id, r.at, r.title, r.body, r.payload, alarm: true));
   }
   for (final p in await planAutomations(db, now: now)) {

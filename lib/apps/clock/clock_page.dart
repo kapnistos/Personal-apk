@@ -17,6 +17,7 @@ import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
 import 'alarms.dart';
+import 'wake_card.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -84,10 +85,11 @@ class _ClockPageState extends State<ClockPage> {
 /// Saves [alarms] and rebuilds the ring schedule, asking for notification permission the first time.
 Future<void> saveAlarms(AppSettings s, List<Alarm> alarms) async {
   await s.setRaw(alarmsKey, writeAlarms(alarms));
-  await _reschedule(s);
+  await rescheduleRings(s);
 }
 
-Future<void> _reschedule(AppSettings s) async {
+/// Makes the ring schedule again, asking for notification permission the first time.
+Future<void> rescheduleRings(AppSettings s) async {
   final r = Reminders.instance;
   await r.ensurePermission();
   await r.resync(s.database);
@@ -106,7 +108,15 @@ class _AlarmsView extends StatelessWidget {
         if (alarms.isEmpty) {
           return Column(
             children: [
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _Snoozed(now)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Column(
+                  children: [
+                    _Snoozed(now),
+                    WakeCard(now: now),
+                  ],
+                ),
+              ),
               const Expanded(
                 child: EmptyState(
                   icon: Icons.alarm_rounded,
@@ -131,10 +141,11 @@ class _AlarmsView extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 140),
               children: [
                 _Snoozed(now),
+                WakeCard(now: now),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+                  padding: const EdgeInsets.fromLTRB(4, 14, 4, 14),
                   child: Text(
-                    next == null ? 'No alarm is on' : 'Next alarm ${ringsIn(next, now)}',
+                    next == null ? 'None of your own alarms is on' : 'Next of your own alarms ${ringsIn(next, now)}',
                     style: TextStyle(color: p.muted, fontSize: 14.5),
                   ),
                 ),
@@ -367,7 +378,7 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
                     runSpacing: 8,
                     children: [
                       for (var d = 1; d <= 7; d++)
-                        _DayDot(
+                        DayDot(
                           letter: weekdayLetters[d - 1],
                           tooltip: weekdayShort[d - 1],
                           on: days & (1 << (d - 1)) != 0,
@@ -426,8 +437,9 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
   }
 }
 
-class _DayDot extends StatelessWidget {
-  const _DayDot({required this.letter, required this.tooltip, required this.on, required this.onTap});
+/// One weekday to switch on or off.
+class DayDot extends StatelessWidget {
+  const DayDot({super.key, required this.letter, required this.tooltip, required this.on, required this.onTap});
   final String letter;
   final String tooltip;
   final bool on;
@@ -476,13 +488,13 @@ Future<void> startClockTimer(AppSettings s, Duration length, {String label = ''}
   final ms = length.inMilliseconds;
   final t = ClockTimer(endsAt: DateTime.now().millisecondsSinceEpoch + ms, total: ms, label: label);
   await s.setRaw(timerKey, jsonEncode(t.toJson()));
-  await _reschedule(s);
+  await rescheduleRings(s);
 }
 
 /// Stops the timer (the assistant's Undo).
 Future<void> stopClockTimer(AppSettings s) async {
   await s.setRaw(timerKey, '');
-  await _reschedule(s);
+  await rescheduleRings(s);
 }
 
 /// Sets an alarm at [minutes] after midnight; used by the assistant. Returns the alarm.
@@ -542,7 +554,7 @@ class _TimerViewState extends State<_TimerView> {
   Future<void> _save(ClockTimer? t) async {
     final s = context.settingsOnce;
     await s.setRaw(timerKey, t == null ? '' : jsonEncode(t.toJson()));
-    await _reschedule(s);
+    await rescheduleRings(s);
   }
 
   @override

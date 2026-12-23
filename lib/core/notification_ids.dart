@@ -55,6 +55,10 @@ const timerNotificationId = 590002;
 /// An app Ember made finished building: base + (hash of the app % 1000).
 const madeIds = 591000;
 
+/// "Wake me before my first event": base + the day's number % [wakeSlots]. More than the two weeks it plans ahead.
+const wakeIds = 597000;
+const wakeSlots = 20;
+
 /// The morning brief for the next seven days: base + day.
 const briefIds = 600000;
 
@@ -68,6 +72,9 @@ const moneyAlertIds = 700000;
 const alarmIds = 800000;
 const alarmSlots = 20;
 const maxAlarmId = 4000;
+
+/// What a snooze of the first-event alarm is kept under. No alarm of your own gets this number.
+const wakeAlarmId = maxAlarmId;
 
 /// Every range as (name, first id, end): the end is not part of the range.
 const notificationRanges = <(String, int, int)>[
@@ -85,6 +92,7 @@ const notificationRanges = <(String, int, int)>[
   ('timer', timerNotificationId, timerNotificationId + 1),
   ('made apps', madeIds, madeIds + 1000),
   ('snoozes', snoozeIds, snoozeIds + maxAlarmId + 1),
+  ('first event', wakeIds, wakeIds + wakeSlots),
   ('morning brief', briefIds, briefIds + 7),
   ('weekly review', weeklyReviewId, weeklyReviewId + 1),
   ('money alerts', moneyAlertIds, moneyAlertIds + 90000),
