@@ -322,8 +322,21 @@ const shopCategories = [
 
 const otherCategory = 'Other';
 
+/// Names a word in them would put in the wrong place: "can" in candy, "butter" in peanut butter.
+const _exceptions = {
+  'ice cream': 'Snacks & frozen',
+  'icecream': 'Snacks & frozen',
+  'candy': 'Snacks & frozen',
+  'candies': 'Snacks & frozen',
+  'peanut butter': 'Pantry',
+  'pindakaas': 'Pantry',
+};
+
 String categorize(String item) {
   final s = item.toLowerCase();
+  for (final MapEntry(:key, :value) in _exceptions.entries) {
+    if (s.contains(key)) return value;
+  }
   for (final c in shopCategories) {
     for (final w in c.words) {
       // Short words must match a whole word ("ei" in "eieren" yes, in "reiger" no).

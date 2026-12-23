@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -23,6 +25,18 @@ class FeedProblem {
   final String name;
   final Object error;
   final DateTime? syncedAt;
+}
+
+/// The calendar in an answer. It is UTF-8, as the format asks, also when the server does not say so; only what is not
+/// UTF-8 is read the way the server says.
+String feedText(http.Response res) {
+  try {
+    return utf8.decode(res.bodyBytes);
+  } on FormatException {
+    final type = res.headers['content-type']?.toLowerCase() ?? '';
+    // One broken letter must not cost the whole calendar.
+    return type.contains('utf-8') ? utf8.decode(res.bodyBytes, allowMalformed: true) : res.body;
+  }
 }
 
 /// Keeps subscribed calendars (Proton, Google, Outlook share links) up to date.
@@ -82,18 +96,15 @@ class FeedSync {
         cause: HttpStatusError(res.statusCode),
       );
     }
-    if (!res.body.contains('BEGIN:VCALENDAR')) {
+    final body = feedText(res);
+    if (!body.contains('BEGIN:VCALENDAR')) {
       throw FeedSyncError(
         '${cal.name}: the link did not return a calendar.',
         cause: const FormatException('Not a calendar'),
       );
     }
     final now = DateTime.now();
-    final events = parseIcs(
-      res.body,
-      from: now.subtract(const Duration(days: 92)),
-      to: now.add(const Duration(days: 400)),
-    );
+    final events = parseIcs(body, from: now.subtract(const Duration(days: 92)), to: now.add(const Duration(days: 400)));
     await db.replaceFeedEvents(cal.id, [
       for (final e in events)
         EventsCompanion.insert(

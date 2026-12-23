@@ -34,11 +34,14 @@ List<IcsEvent> parseIcs(String text, {required DateTime from, required DateTime 
   final raw = <Map<String, _Prop>>[];
   Map<String, _Prop>? current;
   List<_Prop>? exdates;
+  // How deep inside parts of an event we are: an alarm (VALARM) has a title, a description and a uid of its own.
+  var inside = 0;
 
   for (final line in lines) {
     if (line == 'BEGIN:VEVENT') {
       current = {};
       exdates = [];
+      inside = 0;
       continue;
     }
     if (line == 'END:VEVENT') {
@@ -52,6 +55,12 @@ List<IcsEvent> parseIcs(String text, {required DateTime from, required DateTime 
       continue;
     }
     if (current == null) continue;
+    if (line.startsWith('BEGIN:')) inside++;
+    if (line.startsWith('END:') && inside > 0) {
+      inside--;
+      continue;
+    }
+    if (inside > 0) continue;
     final p = _Prop.parse(line);
     if (p == null) continue;
     if (p.name == 'EXDATE') {
@@ -175,7 +184,7 @@ class _Prop {
   if (s.endsWith('Z')) return (DateTime.utc(y, mo, d, h, mi, sec).toLocal(), false);
   if (tzid != null) {
     try {
-      final loc = tz.getLocation(tzid);
+      final loc = tz.getLocation(windowsZones[tzid] ?? tzid);
       final t = tz.TZDateTime(loc, y, mo, d, h, mi, sec);
       return (DateTime.fromMillisecondsSinceEpoch(t.millisecondsSinceEpoch), false);
     } catch (_) {
@@ -184,6 +193,38 @@ class _Prop {
   }
   return (DateTime(y, mo, d, h, mi, sec), false);
 }
+
+/// Outlook writes the zone names of Windows, not the ones everybody else uses.
+const windowsZones = {
+  'W. Europe Standard Time': 'Europe/Amsterdam',
+  'Romance Standard Time': 'Europe/Paris',
+  'Central Europe Standard Time': 'Europe/Budapest',
+  'Central European Standard Time': 'Europe/Warsaw',
+  'GMT Standard Time': 'Europe/London',
+  'Greenwich Standard Time': 'Atlantic/Reykjavik',
+  'GTB Standard Time': 'Europe/Athens',
+  'FLE Standard Time': 'Europe/Helsinki',
+  'E. Europe Standard Time': 'Europe/Chisinau',
+  'Turkey Standard Time': 'Europe/Istanbul',
+  'Russian Standard Time': 'Europe/Moscow',
+  'Israel Standard Time': 'Asia/Jerusalem',
+  'Egypt Standard Time': 'Africa/Cairo',
+  'South Africa Standard Time': 'Africa/Johannesburg',
+  'Arabian Standard Time': 'Asia/Dubai',
+  'Arab Standard Time': 'Asia/Riyadh',
+  'India Standard Time': 'Asia/Kolkata',
+  'China Standard Time': 'Asia/Shanghai',
+  'Singapore Standard Time': 'Asia/Singapore',
+  'Tokyo Standard Time': 'Asia/Tokyo',
+  'Korea Standard Time': 'Asia/Seoul',
+  'AUS Eastern Standard Time': 'Australia/Sydney',
+  'New Zealand Standard Time': 'Pacific/Auckland',
+  'E. South America Standard Time': 'America/Sao_Paulo',
+  'Eastern Standard Time': 'America/New_York',
+  'Central Standard Time': 'America/Chicago',
+  'Mountain Standard Time': 'America/Denver',
+  'Pacific Standard Time': 'America/Los_Angeles',
+};
 
 Duration _duration(String v) {
   final m = RegExp(r'P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?').firstMatch(v);
