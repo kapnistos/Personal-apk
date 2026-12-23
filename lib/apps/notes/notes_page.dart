@@ -1128,8 +1128,9 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         style: Theme.of(context).textTheme.headlineSmall,
         decoration: plain.copyWith(hintText: 'Title'),
       ),
-      if (meta.isNotEmpty)
-        Padding(
+      Visibility(
+        visible: meta.isNotEmpty,
+        child: Padding(
           padding: const EdgeInsets.only(top: 6, bottom: 4),
           child: Text(
             meta,
@@ -1138,6 +1139,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             style: TextStyle(color: p.muted, fontSize: 13),
           ),
         ),
+      ),
       const SizedBox(height: 12),
     ];
     return Scaffold(
