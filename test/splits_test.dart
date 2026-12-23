@@ -349,7 +349,7 @@ void main() {
         expect(find.text('Settle up'), findsOneWidget);
         await tester.tap(find.text('Settle up'));
         await settle(tester);
-        expect(find.text('Add to wallet as income'), findsOneWidget);
+        expect(find.text('Add to the wallet'), findsOneWidget);
         await tester.tap(find.text('Save payment'));
         await settle(tester);
         await settle(tester);
