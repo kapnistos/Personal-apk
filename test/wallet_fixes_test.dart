@@ -8,7 +8,6 @@ import 'package:hub/apps/wallet/category_change.dart';
 import 'package:hub/apps/wallet/insights.dart';
 import 'package:hub/apps/wallet/investing_page.dart';
 import 'package:hub/apps/wallet/own_transfers_page.dart';
-import 'package:hub/apps/wallet/pace.dart';
 import 'package:hub/apps/wallet/planner_page.dart';
 import 'package:hub/apps/wallet/savings_page.dart';
 import 'package:hub/apps/wallet/splits_page.dart';
@@ -343,12 +342,10 @@ void main() {
 
   testWidgets('17: cancelling "Add person" does not crash while the dialog fades out', (t) async {
     await _show(t, const SplitsPage(), (_, _) async {
-      await t.tap(find.textContaining('Add').first);
+      openSplitSheet(t.element(find.byType(SplitsPage)));
+      await _settle(t);
+      await t.tap(find.text('Add person'));
       await t.pump(const Duration(milliseconds: 300));
-      if (find.text('Add person').evaluate().isNotEmpty && find.text('Cancel').evaluate().isEmpty) {
-        await t.tap(find.text('Add person').last);
-        await t.pump(const Duration(milliseconds: 300));
-      }
       await t.enterText(find.byType(TextField).last, 'Alex');
       await t.tap(find.text('Cancel'));
       for (var i = 0; i < 10; i++) {
@@ -388,7 +385,7 @@ void main() {
           expect(moves.fold<int>(0, (s, m) => s + m.amountCents), 1000);
         },
         seed: (db) async {
-          await db.saveGoal(SavingsGoalsCompanion.insert(name: 'Bike', targetCents: 50000));
+          await db.saveGoal(SavingsGoalsCompanion.insert(name: 'Bike', targetCents: 50000, color: 0xFF000000));
           await db.addMove(1, 3000);
         },
       );

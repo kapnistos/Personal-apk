@@ -441,7 +441,7 @@ Future<void> renameAccountEverywhere(AppDatabase db, String from, String to) asy
   });
   // Written as plain SQL, which open screens would not notice.
   db.notifyUpdates({
-    for (final t in [db.entries, db.subscriptions, db.balanceSnapshots]) TableUpdate.onTable(t),
+    for (final t in ['entries', 'subscriptions', 'balance_snapshots']) TableUpdate(t),
   });
 }
 

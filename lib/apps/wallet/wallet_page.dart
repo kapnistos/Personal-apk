@@ -1972,7 +1972,6 @@ class _EntryEditorState extends State<_EntryEditor> {
 }
 
 Future<void> importBankFile(BuildContext context) async {
-  final db = context.db;
   final messenger = ScaffoldMessenger.of(context);
   final List<PlatformFile> picked;
   try {

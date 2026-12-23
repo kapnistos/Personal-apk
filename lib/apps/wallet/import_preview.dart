@@ -11,7 +11,6 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'bank_import.dart';
-import 'wallet_model.dart';
 
 /// Where one row of a bank file stands against what the wallet already holds.
 enum ImportState {

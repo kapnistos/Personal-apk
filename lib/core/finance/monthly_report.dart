@@ -186,8 +186,9 @@ class MonthlyReport {
       if (!isSpending(e) || excludeIds.contains(e.id)) continue;
       final ago = mi - _monthIndex(e.date);
       if (ago == 1) prevCat.update(e.category, (v) => v + countedCents(e), ifAbsent: () => countedCents(e));
-      if (ago >= 1 && ago <= back)
+      if (ago >= 1 && ago <= back) {
         usualCat.update(e.category, (v) => v + countedCents(e), ifAbsent: () => countedCents(e));
+      }
     }
     final categories = [
       for (final MapEntry(:key, :value) in byCat.entries)

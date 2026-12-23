@@ -4,8 +4,8 @@ import '../../core/db/database.dart';
 import '../../core/finance/categorize.dart';
 
 /// What [changeCategory] did, so one tap can put it back.
-class CategoryChange {
-  const CategoryChange._(this._before, this._ruleId, this._ruleBefore);
+class CategoryEdit {
+  const CategoryEdit._(this._before, this._ruleId, this._ruleBefore);
 
   /// The entries as they were, the picked one first.
   final List<Entry> _before;
@@ -35,7 +35,7 @@ class CategoryChange {
 
 /// Files [entry] under [category] by hand. With [learnAs] set, a rule is saved for that name and every
 /// entry it matches (except ones filed by hand) follows.
-Future<CategoryChange> changeCategory(
+Future<CategoryEdit> changeCategory(
   AppDatabase db,
   Entry entry, {
   required String category,
@@ -52,7 +52,7 @@ Future<CategoryChange> changeCategory(
     ruleId = (await learnCategoryRule(db, merchant: learnAs, category: category, kind: kind.name)).ruleId;
   }
   final now = await db.select(db.entries).get();
-  return CategoryChange._(
+  return CategoryEdit._(
     [
       entries[entry.id] ?? entry,
       for (final e in now)
