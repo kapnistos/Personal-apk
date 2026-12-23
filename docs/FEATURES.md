@@ -3,6 +3,15 @@
 A tour of Ember, mini-app by mini-app. Screenshots are rendered from demo data by
 `flutter test screenshots --update-goldens`, so they always match the code.
 
+## Start screen: your day on one line
+
+- A greeting, one sentence about what is next, and today as a timeline with Ember at the present moment. Tap an event to
+  open it, or a task's circle to tick it off. A task whose reminder has passed moves below the line and stays open.
+- With more than one thing over, those fold into "3 done"; on a full evening the rest folds into "2 more tonight".
+- With nothing planned: the next event of the coming week, and up to two open tasks to do today.
+- Below it: all-day events, tasks without a time and what is safe to spend today, worked out as in Wallet.
+- Tap Ember on the line for settings, the eye to hide amounts, and type below to chat.
+
 ## Home: a dashboard you arrange
 
 <img src="../screenshots/out/phone-light-dashboard.png" width="240" align="right" alt="The whole home screen">

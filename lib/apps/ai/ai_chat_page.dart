@@ -16,12 +16,11 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../shell/attention_dot.dart';
 import '../../shell/dashboard.dart' show homeGreetingKey;
-import '../../shell/home_page.dart' show MuseSummaryCard, showMuseSpendingSheet;
 import '../../shell/ember_sheet.dart';
 import '../../shell/search_page.dart';
 import '../../shell/shell.dart' show Shell, ShellTab;
+import '../../shell/today_view.dart';
 import '../../shell/wallet_inspector.dart';
-import '../calendar/calendar_page.dart';
 import '../calendar/event_editor.dart' show openEventEditor;
 import '../connect/connections.dart';
 import '../connect/mcp_client.dart' show McpException;
@@ -30,7 +29,6 @@ import '../lists/lists_page.dart';
 import '../made/made_builder.dart' show MadeBuilds, MadeJob, MadeStage;
 import '../made/made_page.dart' show madeStarted, newMadeApp, openMadeApp;
 import '../notes/notes_page.dart' show openNote;
-import '../research/research_page.dart';
 import '../wallet/wallet_page.dart';
 import 'ai_block_view.dart';
 import 'ai_blocks.dart';
@@ -1263,7 +1261,38 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (mounted) ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
   }
 
+  /// Whether the start screen shows the day.
+  bool _showsDay(AppSettings s) => s.raw('home.show.today') != 'off';
+
+  /// Before a chat starts Ember sits on the day's line, at the present, and not at the top as well.
+  bool _emberOnLine(AppSettings s) => widget.museHome && _turns.isEmpty && _showsDay(s);
+
+  /// Hides or shows every amount in the app.
+  Widget _eye(BuildContext context, Palette p) {
+    final hidden = context.settings.hideAmounts;
+    return SizedBox(
+      width: 42,
+      height: 42,
+      child: Tooltip(
+        message: hidden ? 'Show amounts' : 'Hide amounts',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            context.settings.setHideAmounts(!hidden);
+          },
+          child: Icon(
+            hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+            size: 20,
+            color: hidden ? p.accent : p.ink,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _museHeader(BuildContext context, bool wide, bool showDesktopPanel) {
+    final onLine = _emberOnLine(context.settings);
     final p = Palette.of(context);
     // The header's fade has hidden the page behind these already.
     Widget pill({required Widget child}) => SizedBox(height: 44, child: Glass(blur: false, child: child));
@@ -1276,20 +1305,22 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           children: [
             const SizedBox(width: 44),
             Expanded(
-              child: Center(
-                child: Tooltip(
-                  message: 'Ember',
-                  child: Semantics(
-                    button: true,
-                    label: 'Settings',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => showEmberSheet(context),
-                      child: const Pressable(child: EmberMascot(size: 38)),
+              child: onLine
+                  ? const SizedBox()
+                  : Center(
+                      child: Tooltip(
+                        message: 'Ember',
+                        child: Semantics(
+                          button: true,
+                          label: 'Settings',
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => showEmberSheet(context),
+                            child: const Pressable(child: EmberMascot(size: 38)),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
             ),
             AiRoundButton(icon: Icons.edit_square, tooltip: 'New chat', onTap: _newChat),
             if (showDesktopPanel && !_showInspector) ...[
@@ -1333,48 +1364,51 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
             ),
           ),
           Expanded(
-            child: Center(
-              child: Semantics(
-                button: true,
-                label: 'Settings',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => showEmberSheet(context),
-                  child: Pressable(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            const CircleAvatar(
-                              radius: 22,
-                              backgroundColor: Colors.transparent,
-                              child: EmberMascot(size: 44),
-                            ),
-                            Positioned(right: -2, top: -2, child: const AttentionDot()),
-                          ],
-                        ),
-                        Transform.translate(
-                          offset: const Offset(0, -6),
-                          child: Glass(
-                            blur: false,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
-                              child: Text(
-                                'Ember',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.ink),
+            child: onLine
+                ? const SizedBox()
+                : Center(
+                    child: Semantics(
+                      button: true,
+                      label: 'Settings',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => showEmberSheet(context),
+                        child: Pressable(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  const CircleAvatar(
+                                    radius: 22,
+                                    backgroundColor: Colors.transparent,
+                                    child: EmberMascot(size: 44),
+                                  ),
+                                  Positioned(right: -2, top: -2, child: const AttentionDot()),
+                                ],
                               ),
-                            ),
+                              Transform.translate(
+                                offset: const Offset(0, -6),
+                                child: Glass(
+                                  blur: false,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
+                                    child: Text(
+                                      'Ember',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.ink),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ),
           ),
+          if (onLine) ...[pill(child: _eye(context, p)), const SizedBox(width: 8)],
           pill(
             child: SizedBox(
               width: 42,
@@ -1413,7 +1447,18 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (greet) ...[
+        if (showToday)
+          ClockBuilder(
+            builder: (context, now) => TodayView(
+              now: now,
+              name: name,
+              greet: greet,
+              mascot: _emberOnLine(settings),
+              onTasks: () => openTab(ShellTab.todo, () => const ListsPage()),
+              onWallet: () => openTab(ShellTab.wallet, () => const WalletPage()),
+            ),
+          )
+        else if (greet) ...[
           ClockBuilder(
             builder: (context, now) => Align(
               alignment: Alignment.centerLeft,
@@ -1424,8 +1469,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                   decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
                   child: Text(
                     name.isEmpty
-                        ? "${greeting(now)} — here's your day and finances."
-                        : "${greeting(now)}, $name — here's your day and finances.",
+                        ? "${greeting(now)} — what's on your mind?"
+                        : "${greeting(now)}, $name — what's on your mind?",
                     style: TextStyle(fontSize: 15.5, height: 1.38, color: p.ink),
                   ),
                 ),
@@ -1434,25 +1479,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           ),
           const SizedBox(height: 12),
         ],
-        if (showToday) ...[
-          ClockBuilder(
-            builder: (context, now) => MuseSummaryCard(
-              now: now,
-              onCalendar: () => openTab(ShellTab.calendar, () => const CalendarPage()),
-              onTasks: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ListsPage())),
-              onResearch: () => openTab(ShellTab.research, () => const ResearchPage()),
-              onSpending: (spent, target, currency) => showMuseSpendingSheet(
-                context,
-                spentCents: spent,
-                targetCents: target,
-                currency: currency,
-                onOpenWallet: () => openTab(ShellTab.wallet, () => const WalletPage()),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        if (_turns.isEmpty) ...[
+        if (_turns.isEmpty && !showToday) ...[
           Align(
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
@@ -1618,7 +1645,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                         child: ListView.builder(
                           controller: _scroll,
                           padding: widget.museHome
-                              ? EdgeInsets.fromLTRB(20, topInset + (wide ? 72 : 92), 20, bottomInset + 80)
+                              ? EdgeInsets.fromLTRB(
+                                  20,
+                                  topInset + (_emberOnLine(settings) ? 84 : (wide ? 72 : 92)),
+                                  20,
+                                  bottomInset + 80,
+                                )
                               : const EdgeInsets.fromLTRB(16, 8, 16, 16),
                           itemCount: (widget.museHome ? 1 : 0) + _turns.length + (_busy ? 1 : 0),
                           itemBuilder: (context, idx) {
@@ -1696,7 +1728,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 child: IgnorePointer(
                   child: Builder(
                     builder: (context) {
-                      final solid = topInset + (wide ? 60.0 : 76.0);
+                      final solid = topInset + (wide || _emberOnLine(settings) ? 60.0 : 76.0);
                       final height = solid + 28;
                       return Container(
                         height: height,

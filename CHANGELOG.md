@@ -4,6 +4,16 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Themes, reliability, and polish across every app
+- **Themes per device** (Settings → Appearance): pick a ready-made theme with live previews (White & Blue, Warm Paper, and more), tune your own accent and background on top, or jump back to default without changing how another device looks.
+- **Sync, bank, lock, and backup**: moved bank references no longer break sync; edits survive device clock differences (with a clock-drift warning in Sync details); reconnecting a bank rewrites old references without duplicating recent payments; recurring payments match bank rows by name within ~4 days; failed PIN reads stay locked with a Retry button; encrypted backups never fall back to unencrypted; "Replace everything" always makes a safety copy first.
+- **Windows & Android polish**: Ember remembers its window size/position, stays in the Windows system tray (with Quit and optional start-with-Windows), opens the exact item from a notification, hides content in Android Recents when app lock is on, reopens on your last tab, fixes Greek/accented search, and fixes Ctrl+K / Ctrl+1–5 shortcuts.
+- **Reminders, tasks, calendar, clock, shopping**: repeating tasks with the same title no longer cancel each other; quiet-hours alerts are kept across rebuilds; snoozing a repeating task no longer shifts its schedule; more snooze options; alerts for subscribed calendars; smarter quick-add dates; better ICS/UTF-8 feed parsing.
+- **Wallet**: count only your own share of split bills; CSV import preview with duplicate handling and more bank headers/currencies; possible-duplicates screen with one-tap merge and undo; own transfers excluded from spending pace and alerts; accurate forecasts and undo for deletes and bulk recategorisation.
+- **Mail & News**: emails send their full text (including Greek) and report Sent truthfully; attachments can be opened or saved to a space; links show their real destination before opening; Greek news headlines are no longer dropped as duplicates.
+- **Notes, Research, and Spaces**: opening a note or research entry no longer overwrites newer synced edits; drafts no longer overwrite each other across spaces; "New test" opens cleanly; PDF paper links use cross-device IDs; work-log taps have Undo.
+- **AI chat & agent**: action cards match items by cross-device ID so phone and laptop never edit the wrong row; wallet entries can be corrected or deleted by chat with a confirmation tap; Stop cancels Claude Code; long-note edits keep the full text; leaving mid-reply keeps your question; hidden amounts stay hidden in automation alerts.
+
 ### A more polished look
 - **Apps is now a grid of icons**, in groups, like the app drawer on a phone. It was a long list.
 - **Tap the tab you are already on to go back to the top** of its page. Changing tabs fades in softly, with a small tick
@@ -16,6 +26,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - Fixed: **the switches under Settings → Home** did nothing, apart from Greeting. There are now two, Greeting and Today,
   and both work. The rest belonged to an earlier Home.
 - Loading placeholders stay still when your device asks for less motion.
+
+### Your day on one line
+- **The start screen shows today as a timeline**: what is over, Ember at the present moment, the next event on a card of
+  its own, free time, and tasks with a reminder at their time. Tick a task right there; tap an event to open it.
+- A busy day folds: "3 done" above and "2 more tonight" below open with a tap.
+- On an empty day it names your next event and offers two open tasks with a **Do today** button (with Undo).
+- Below the line: all-day events, tasks without a time, and **what is safe to spend today**, the same figure as in
+  Wallet. It opens Wallet. Without a budget it shows what you spent this month.
+- The eye at the top hides or shows all amounts. Tap Ember on the line for settings.
 
 ### Tick tasks from your home screen
 - **Each task on the Ember · Today widget has a circle: tap it and the task is done**, without opening Ember. The next
