@@ -515,7 +515,9 @@ class FinanceSync {
             .get();
     near.removeWhere((e) => claimed.contains(e.id) || !_bookedLike(e, t, eur));
     int off(Entry e) =>
-        (e.counterparty.isEmpty ? 0 : -1000000) + daysBetween(day, e.date).abs() * 1000 + (e.amountCents - eur.abs()).abs();
+        (e.counterparty.isEmpty ? 0 : -1000000) +
+        daysBetween(day, e.date).abs() * 1000 +
+        (e.amountCents - eur.abs()).abs();
     near.sort((a, b) => off(a).compareTo(off(b)));
     return near.firstOrNull;
   }
@@ -552,10 +554,15 @@ class FinanceSync {
         // Unreadable: it can't be compared, so it hides nothing.
       }
     }
-    return _Known(acc, {
-      for (final a in accounts)
-        if (a.id != acc.id && a.externalId != null) a.externalId!,
-    }, here, gone);
+    return _Known(
+      acc,
+      {
+        for (final a in accounts)
+          if (a.id != acc.id && a.externalId != null) a.externalId!,
+      },
+      here,
+      gone,
+    );
   }
 
   /// [cents] in euro, null while no exchange rate can be had. A currency the ECB has no rate for counts one to one, as

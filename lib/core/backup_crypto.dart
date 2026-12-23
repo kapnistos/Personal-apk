@@ -82,7 +82,10 @@ Future<String> decryptBackupJson(String raw, String password) async {
     final kdf = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: iterations, bits: 256);
     final key = await kdf.deriveKeyFromPassword(password: password, nonce: salt);
     final cipher = AesGcm.with256bits();
-    final clear = await cipher.decrypt(SecretBox(ciphertext, nonce: nonce, mac: Mac(macBytes)), secretKey: key);
+    final clear = await cipher.decrypt(
+      SecretBox(ciphertext, nonce: nonce, mac: Mac(macBytes)),
+      secretKey: key,
+    );
     return utf8.decode(clear);
   } on SecretBoxAuthenticationError {
     throw const BackupWrongPasswordException();

@@ -22,8 +22,8 @@ class LockUnreadable implements Exception {
 }
 
 class SecureLockStore implements LockStore {
-  SecureLockStore({FlutterSecureStorage storage = const FlutterSecureStorage(), Future<File> Function()? marker})
-    : _storage = storage,
+  SecureLockStore({FlutterSecureStorage? storage, Future<File> Function()? marker})
+    : _storage = storage ?? const FlutterSecureStorage(),
       _marker = marker ?? _defaultMarker;
 
   final FlutterSecureStorage _storage;

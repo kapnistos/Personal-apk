@@ -337,15 +337,22 @@ class SyncEngine {
       variables: [for (final v in next.values) _variable(v), Variable.withString(ours)],
     );
     if (resend) await db.customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
+    if (stays != ours) {
+      final at = modified > oursAt ? modified : oursAt;
+      await db.customStatement(
+        'INSERT OR REPLACE INTO sync_tombstones (gid, tbl, at, srv) VALUES (?, ?, ?, '
+        "CASE WHEN (SELECT role FROM sync_state WHERE id = 1) = 'client' THEN 0 ELSE $syncSrvNow END)",
+        [ours, t, at],
+      );
+    }
     return true;
   }
 
   /// Whether the row [gid] here says the same as [m].
   Future<bool> _same(String t, String gid, Map<String, Object?> m, Set<String> cols) async {
-    final here = (await db
-            .customSelect('SELECT * FROM $t WHERE gid = ?', variables: [Variable.withString(gid)])
-            .getSingle())
-        .data;
+    final here =
+        (await db.customSelect('SELECT * FROM $t WHERE gid = ?', variables: [Variable.withString(gid)]).getSingle())
+            .data;
     return m.entries.every((e) => !cols.contains(e.key) || here[e.key] == e.value);
   }
 

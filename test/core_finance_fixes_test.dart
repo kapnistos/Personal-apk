@@ -21,7 +21,7 @@ import 'core_sync_old.dart';
 import 'sync_test.dart' show roundTrip, tick;
 
 class _Bank implements BankProvider {
-  _Bank(this.txs, {this.session, this.balance = const BankBalance(cents: 100000, currency: 'EUR', type: 'CLBD')});
+  _Bank(this.txs, {this.balance = const BankBalance(cents: 100000, currency: 'EUR', type: 'CLBD')});
   List<BankTransaction> txs;
   BankSession? session;
   BankBalance balance;
@@ -99,8 +99,9 @@ void main() {
     return FinanceSync(d, secrets: secrets, fx: rates(d), now: () => now).syncBank(bank, conn);
   }
 
-  Future<List<Entry>> entries([AppDatabase? d]) =>
-      ((d ?? db).select((d ?? db).entries)..orderBy([(e) => OrderingTerm.asc(e.date), (e) => OrderingTerm.asc(e.id)])).get();
+  Future<List<Entry>> entries([AppDatabase? d]) => ((d ?? db).select(
+    (d ?? db).entries,
+  )..orderBy([(e) => OrderingTerm.asc(e.date), (e) => OrderingTerm.asc(e.id)])).get();
   Future<void> addSub(String name, int cents, DateTime next, {String account = 'ABN AMRO', int months = 1}) async {
     await db.delete(db.subscriptions).go();
     await db.saveSubscription(
@@ -378,20 +379,30 @@ void main() {
     }
 
     test('the 31st comes back after February', () async {
-      expect(
-        await days(DateTime(2026, 1, 31), [for (var m = 2; m <= 6; m++) DateTime(2026, m, 2)]),
-        [DateTime(2026, 1, 31), DateTime(2026, 2, 28), DateTime(2026, 3, 31), DateTime(2026, 4, 30), DateTime(2026, 5, 31)],
-      );
+      expect(await days(DateTime(2026, 1, 31), [for (var m = 2; m <= 6; m++) DateTime(2026, m, 2)]), [
+        DateTime(2026, 1, 31),
+        DateTime(2026, 2, 28),
+        DateTime(2026, 3, 31),
+        DateTime(2026, 4, 30),
+        DateTime(2026, 5, 31),
+      ]);
     });
     test('the 30th stays the 30th', () async {
-      expect(
-        await days(DateTime(2026, 1, 30), [for (var m = 2; m <= 6; m++) DateTime(2026, m, 2)]),
-        [DateTime(2026, 1, 30), DateTime(2026, 2, 28), DateTime(2026, 3, 30), DateTime(2026, 4, 30), DateTime(2026, 5, 30)],
-      );
+      expect(await days(DateTime(2026, 1, 30), [for (var m = 2; m <= 6; m++) DateTime(2026, m, 2)]), [
+        DateTime(2026, 1, 30),
+        DateTime(2026, 2, 28),
+        DateTime(2026, 3, 30),
+        DateTime(2026, 4, 30),
+        DateTime(2026, 5, 30),
+      ]);
     });
     test('the 28th stays the 28th, also every two months', () async {
       expect(
-        await days(DateTime(2025, 12, 28), [DateTime(2026, 1, 2), DateTime(2026, 3, 2), DateTime(2026, 5, 2)], months: 2),
+        await days(DateTime(2025, 12, 28), [
+          DateTime(2026, 1, 2),
+          DateTime(2026, 3, 2),
+          DateTime(2026, 5, 2),
+        ], months: 2),
         [DateTime(2025, 12, 28), DateTime(2026, 2, 28), DateTime(2026, 4, 28)],
       );
     });

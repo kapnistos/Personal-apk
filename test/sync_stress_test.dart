@@ -235,7 +235,8 @@ void _play(String name, {Set<String> old = const {}, bool skewed = false, bool m
     Future<void> play(int seed) async {
       final r = Random(seed);
       final devices = [
-        for (final n in ['laptop', 'phone', 'pc']) _Device(n, Random('$seed $n'.hashCode), old: old.contains(n), skewed: skewed),
+        for (final n in ['laptop', 'phone', 'pc'])
+          _Device(n, Random('$seed $n'.hashCode), old: old.contains(n), skewed: skewed),
       ];
       final [laptop, phone, pc] = devices;
       for (final d in devices) {

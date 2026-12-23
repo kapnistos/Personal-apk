@@ -35,7 +35,9 @@ bool namesMatch(String name, String bankText) {
   final text = normalizeEntryDescription(bankText);
   final words = text.split(' ');
   final joined = text.replaceAll(' ', '');
-  return (telling.isEmpty ? all : telling).every(
+  final looked = telling.isEmpty ? all : telling;
+  if (looked.join().length >= 6 && joined.contains(looked.join())) return true;
+  return looked.every(
     (w) => words.contains(w) || w.length >= 4 && (words.any((x) => x.startsWith(w)) || joined.contains(w)),
   );
 }

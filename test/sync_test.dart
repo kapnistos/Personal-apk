@@ -11,10 +11,11 @@ import 'package:hub/core/sync/sync_schema.dart';
 Future<void> roundTrip(SyncEngine client, SyncEngine server) async {
   final state = await client.state();
   // Of the device itself: in some tests their clocks differ.
-  final pushStart = (await client.db
-          .customSelect("SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) AS n")
-          .getSingle())
-      .read<int>('n');
+  final pushStart =
+      (await client.db
+              .customSelect("SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) AS n")
+              .getSingle())
+          .read<int>('n');
   final changes = await client.collect(state['lastPush']!);
   await server.apply(changes);
   final now = await server.serve();

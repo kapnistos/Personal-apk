@@ -81,7 +81,9 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
                             ? const SizedBox.shrink()
                             : ListTile(
                                 leading: const RowIcon(Icons.schedule_rounded),
-                                title: Text('The computer\'s clock is ${_about(off)} ${off.isNegative ? 'behind' : 'ahead'}'),
+                                title: Text(
+                                  'The computer\'s clock is ${_about(off)} ${off.isNegative ? 'behind' : 'ahead'}',
+                                ),
                                 subtitle: Text(
                                   'The newest change is kept, so both clocks need to be right. Set the time to automatic '
                                   'on both devices.',

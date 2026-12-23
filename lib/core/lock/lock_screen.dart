@@ -77,10 +77,8 @@ class _LockScreenState extends State<LockScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.lock,
-    builder: (context, _) => _content(context),
-  );
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: widget.lock, builder: (context, _) => _content(context));
 
   Widget _content(BuildContext context) {
     final lock = widget.lock;
