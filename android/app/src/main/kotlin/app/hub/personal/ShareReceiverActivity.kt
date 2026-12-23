@@ -18,6 +18,7 @@ class ShareReceiverActivity : Activity() {
         const val EXTRA_SHARED_TEXT = "app.hub.personal.shared_text"
         const val EXTRA_SHARED_SUBJECT = "app.hub.personal.shared_subject"
         const val EXTRA_SHARED_FILES = "app.hub.personal.shared_files"
+        const val EXTRA_SKIPPED = "app.hub.personal.shared_skipped"
         private const val MAX_BYTES = 200L * 1024 * 1024
         private const val MAX_FILES = 50
     }
@@ -33,7 +34,7 @@ class ShareReceiverActivity : Activity() {
         }
         val streams = streamsOf(src)
         if (streams.isEmpty()) {
-            handOver(text, subject, emptyList())
+            handOver(text, subject, emptyList(), 0)
             return
         }
         // Copied now, beside the screen's own thread: the permission to read it ends when this activity does.
@@ -45,17 +46,19 @@ class ShareReceiverActivity : Activity() {
                     null
                 }
             }
-            runOnUiThread { handOver(text, subject, files) }
+            // Ember says how many it could not take, rather than dropping them without a word.
+            runOnUiThread { handOver(text, subject, files, streams.size - files.size) }
         }
     }
 
-    private fun handOver(text: String, subject: String, files: List<File>) {
-        if (text.isNotEmpty() || files.isNotEmpty()) {
+    private fun handOver(text: String, subject: String, files: List<File>, skipped: Int) {
+        if (text.isNotEmpty() || files.isNotEmpty() || skipped > 0) {
             val open = Intent(this, MainActivity::class.java).apply {
                 action = ACTION_SHARE_IN
                 putExtra(EXTRA_SHARED_TEXT, text.take(20000))
                 putExtra(EXTRA_SHARED_SUBJECT, subject.take(500))
                 putExtra(EXTRA_SHARED_FILES, files.map { it.path }.toTypedArray())
+                putExtra(EXTRA_SKIPPED, skipped)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             startActivity(open)

@@ -1,11 +1,26 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../brand.dart';
 import '../theme.dart';
 import 'app_lock.dart';
+
+/// Back while Ember is locked leaves Ember, instead of closing the page hidden under the lock. Added to the binding
+/// before the app's own observer, which would take the press first.
+class LockBack with WidgetsBindingObserver {
+  LockBack([AppLock? lock]) : _lock = lock ?? AppLock.instance;
+  final AppLock _lock;
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (!_lock.locked) return false;
+    await SystemNavigator.pop();
+    return true;
+  }
+}
 
 /// Covers the app with the lock screen while [AppLock] is locked, and tells the lock when the app goes to the
 /// background and comes back.
@@ -25,11 +40,39 @@ class _LockGateState extends State<LockGate> {
   @override
   void initState() {
     super.initState();
-    _life = AppLifecycleListener(onHide: _lock.paused, onShow: _lock.resumed);
+    _life = AppLifecycleListener(onHide: _lock.paused, onShow: _lock.resumed, onStateChange: _stateChanged);
+    _lock.addListener(_lockChanged);
+  }
+
+  /// iPhone takes its picture for the list of recent apps as Ember leaves the front, so a plain page covers it by
+  /// then. Android leaves the picture out itself (see hide_in_recents.dart).
+  bool _covered = false;
+
+  void _stateChanged(AppLifecycleState state) {
+    final cover = defaultTargetPlatform == TargetPlatform.iOS && _lock.enabled && state != AppLifecycleState.resumed;
+    if (cover != _covered) setState(() => _covered = cover);
+  }
+
+  /// Whether the app under the lock has something for Back to close, as it last said.
+  bool _appTakesBack = false;
+  late bool _wasLocked = _lock.locked;
+
+  /// Android asks who takes Back before it is pressed. Locked, that is the phone, which leaves Ember; unlocked, it is
+  /// again whatever the open page said.
+  void _lockChanged() {
+    if (_lock.locked == _wasLocked) return;
+    _wasLocked = _lock.locked;
+    SystemNavigator.setFrameworkHandlesBack(!_wasLocked && _appTakesBack);
+  }
+
+  bool _onNavigation(NavigationNotification n) {
+    _appTakesBack = n.canHandlePop;
+    return _lock.locked;
   }
 
   @override
   void dispose() {
+    _lock.removeListener(_lockChanged);
     _life.dispose();
     super.dispose();
   }
@@ -42,17 +85,25 @@ class _LockGateState extends State<LockGate> {
         // Kept in the tree so pages keep their place, but hidden and out of reach of taps and screen readers.
         Offstage(
           offstage: _lock.locked,
-          child: TickerMode(enabled: !_lock.locked, child: child!),
+          child: TickerMode(
+            enabled: !_lock.locked,
+            child: NotificationListener<NavigationNotification>(onNotification: _onNavigation, child: child!),
+          ),
         ),
         // Its own navigator, for the tooltips and the "Forgot PIN?" dialog: the app's sits under the cover.
         if (_lock.locked)
           Positioned.fill(
-            child: HeroControllerScope.none(
-              child: Navigator(
-                onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (_, _, _) => LockScreen(lock: _lock)),
+            // What this navigator says about Back stays here: said to the phone, it would still hold once unlocked.
+            child: NotificationListener<NavigationNotification>(
+              onNotification: (_) => true,
+              child: HeroControllerScope.none(
+                child: Navigator(
+                  onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (_, _, _) => LockScreen(lock: _lock)),
+                ),
               ),
             ),
           ),
+        if (_covered) Positioned.fill(child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor)),
       ],
     ),
     child: widget.child,
