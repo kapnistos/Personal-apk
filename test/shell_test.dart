@@ -36,7 +36,7 @@ void main() {
         for (final d in tester.widget<NavigationBar>(find.byType(NavigationBar)).destinations)
           (d as NavigationDestination).label,
       ];
-      expect(labels, ['Ember', 'Today', 'Research', 'Wallet', 'Apps & Spaces']);
+      expect(labels, ['Ember', 'Calendar', 'Research', 'Wallet', 'Apps & Spaces']);
       expect(find.byTooltip('Hide amounts'), findsNothing, reason: 'the chat leaves that to Wallet and Privacy');
       await tester.tap(nav('Wallet'));
       await settle(tester, 800);
@@ -51,7 +51,7 @@ void main() {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
-      for (final tab in ['Today', 'Research', 'Wallet', 'Apps & Spaces']) {
+      for (final tab in ['Calendar', 'Research', 'Wallet', 'Apps & Spaces']) {
         await tester.tap(nav(tab));
         await settle(tester);
         expect(selected(tester), isNot(0));
@@ -117,7 +117,7 @@ void main() {
     phone(tester);
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (_) async {
       await settle(tester);
-      for (final tab in ['Ember', 'Today', 'Research', 'Wallet', 'Apps & Spaces']) {
+      for (final tab in ['Ember', 'Calendar', 'Research', 'Wallet', 'Apps & Spaces']) {
         await tester.tap(nav(tab));
         await settle(tester);
         expect(find.byTooltip('Menu'), findsWidgets, reason: 'Menu missing on $tab');

@@ -1047,9 +1047,9 @@ String _wholeMoney(int cents, String currency) =>
 
 /// Where each app sits on Home. Your own spaces join Life, apps Ember made have their own group; anything new lands under More.
 const _appGroups = [
-  ('Plan', ['calendar', 'todo', 'habits', 'weather']),
-  ('Life', ['wallet', 'shopping', 'space:', 'news']),
-  ('Work and chat', ['job', 'uni', 'lab', 'internships', 'spaces', 'mail', 'claude']),
+  ('Plan', ['calendar', 'todo', 'habits', 'weather', 'clock']),
+  ('Life', ['wallet', 'shopping', 'space:', 'news', 'convert']),
+  ('Work and chat', ['job', 'uni', 'lab', 'research', 'internships', 'spaces', 'mail', 'claude']),
   ('Made for you', ['made:']),
 ];
 

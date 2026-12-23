@@ -128,7 +128,7 @@ class _EmberSheetState extends State<EmberSheet> {
                         style: TextStyle(
                           fontFamily: display,
                           fontSize: 26,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                           letterSpacing: -0.4,
                           color: p.ink,
                         ),
@@ -142,7 +142,7 @@ class _EmberSheetState extends State<EmberSheet> {
                           width: 300,
                           child: PillToggle<ThemeMode>(
                             options: const [
-                              (ThemeMode.system, 'System'),
+                              (ThemeMode.system, 'Automatic'),
                               (ThemeMode.light, 'Light'),
                               (ThemeMode.dark, 'Dark'),
                             ],
@@ -169,7 +169,18 @@ class _EmberSheetState extends State<EmberSheet> {
                     child: SwapFade(
                       scale: 1,
                       alignment: Alignment.topCenter,
-                      child: KeyedSubtree(key: ValueKey(_tab), child: _body(context, s, p)),
+                      child: Column(
+                        key: ValueKey(_tab),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The tabs are icons only, so the open one says what it is.
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+                            child: Text(_tabs[_tab].$2, style: Theme.of(context).textTheme.titleLarge),
+                          ),
+                          _body(context, s, p),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -220,8 +231,6 @@ class _EmberSheetState extends State<EmberSheet> {
   );
 
   Widget _tabRow(Palette p) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final selectedFill = dark ? const Color(0xFF2C3138) : const Color(0xFFE6E8EC);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.all(4),
@@ -252,7 +261,7 @@ class _EmberSheetState extends State<EmberSheet> {
                       curve: Motion.out,
                       height: 42,
                       decoration: BoxDecoration(
-                        color: i == _tab ? selectedFill : Colors.transparent,
+                        color: i == _tab ? p.fill : Colors.transparent,
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Icon(icon, size: 21, color: i == _tab ? p.ink : p.muted),
@@ -271,7 +280,7 @@ class _EmberSheetState extends State<EmberSheet> {
     1 => const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [AgentPermissions(), PrivacySection()]),
     2 => const SyncSection(),
     3 => GroupSection(
-      title: 'Every day',
+      title: '',
       children: [
         _link(
           Icons.notifications_none_rounded,
@@ -288,11 +297,11 @@ class _EmberSheetState extends State<EmberSheet> {
       ],
     ),
     _ => GroupSection(
-      title: 'Settings',
+      title: '',
       children: [
         if (s.aiEnabled)
           _link(
-            Icons.auto_awesome_outlined,
+            Icons.forum_outlined,
             'AI settings',
             'Which AI Ember uses, usage and cost',
             () => showAiSettings(context),
@@ -352,12 +361,7 @@ class _EmberSheetState extends State<EmberSheet> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: p.accent.withValues(alpha: 0.14)),
-                      child: Icon(Icons.auto_awesome_rounded, size: 19, color: p.accent),
-                    ),
+                    const RowIcon(Icons.chat_bubble_outline_rounded),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
