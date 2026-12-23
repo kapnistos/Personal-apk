@@ -92,8 +92,21 @@ const syncNotSent = {
   'events': 'calendar_id IN (SELECT id FROM calendars WHERE phone IS NOT NULL)',
 };
 
+/// The time the computer gave with its last answer to a device. This device's own memory.
+const syncServedKey = 'device.sync.served';
+
 const _nowMs = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 const _newGid = 'lower(hex(randomblob(16)))';
+
+/// Up to where this device's changes were sent, or handed out to others: a client's last push, or the time the computer
+/// gave with its last answer ([syncServedKey]). A change made now has to come after it, also when the clock was set
+/// back since, or nobody would ever hear of it.
+const _mark =
+    '(SELECT max(last_push, coalesce((SELECT CAST(value AS INTEGER) FROM settings '
+    "WHERE \"key\" = '$syncServedKey'), 0)) FROM sync_state WHERE id = 1)";
+
+/// The `srv` of a change made now.
+const syncSrvNow = 'max($_nowMs, $_mark + 1)';
 
 /// 1 while incoming changes are being applied.
 const _applying = '(SELECT applying FROM sync_state WHERE id = 1)';
@@ -101,7 +114,36 @@ const _applying = '(SELECT applying FROM sync_state WHERE id = 1)';
 /// On a client, rows written by sync are not "changed here" and need not go back.
 const _srvValue =
     "CASE WHEN $_applying = 1 AND (SELECT role FROM sync_state WHERE id = 1) = 'client' "
-    'THEN 0 ELSE $_nowMs END';
+    'THEN 0 ELSE $syncSrvNow END';
+
+/// The triggers of [t], by name. An edit or a deletion always counts as later than the version it was made on, also
+/// when that came from a device whose clock runs ahead.
+Map<String, String> syncTriggers(String t) {
+  final natural = syncNaturalKeys[t];
+  final gidExpr = natural != null ? 'NEW.$natural' : 'coalesce(NEW.gid, $_newGid)';
+  final gid = natural != null ? 'NEW.$natural' : 'NEW.gid';
+  final localOnly = syncLocalOnly[t];
+  final deleteWhen =
+      'WHEN $_applying = 0 AND OLD.gid IS NOT NULL${localOnly == null ? '' : ' AND NOT (${localOnly.replaceAll('uid', 'OLD.uid')})'}';
+  return {
+    '${t}_sync_ins':
+        'CREATE TRIGGER ${t}_sync_ins AFTER INSERT ON $t BEGIN '
+        'UPDATE $t SET gid = $gidExpr, '
+        'modified = CASE WHEN $_applying = 1 THEN NEW.modified '
+        'ELSE max($_nowMs, coalesce((SELECT at + 1 FROM sync_tombstones WHERE gid = $gid), 0)) END, '
+        'srv = $_srvValue WHERE rowid = NEW.rowid; END',
+    '${t}_sync_upd':
+        'CREATE TRIGGER ${t}_sync_upd AFTER UPDATE ON $t BEGIN '
+        'UPDATE $t SET gid = $gidExpr, '
+        'modified = CASE WHEN $_applying = 1 THEN NEW.modified '
+        'ELSE max($_nowMs, OLD.modified + 1, coalesce((SELECT at + 1 FROM sync_tombstones WHERE gid = $gid), 0)) END, '
+        'srv = $_srvValue WHERE rowid = NEW.rowid; END',
+    '${t}_sync_del':
+        'CREATE TRIGGER ${t}_sync_del AFTER DELETE ON $t $deleteWhen BEGIN '
+        'INSERT OR REPLACE INTO sync_tombstones (gid, tbl, at, srv) '
+        "VALUES (OLD.gid, '$t', max($_nowMs, OLD.modified), $syncSrvNow); END",
+  };
+}
 
 /// Statements that add sync to [only] (default: every synced table).
 List<String> syncInstallStatements({List<String>? only}) {
@@ -118,26 +160,13 @@ List<String> syncInstallStatements({List<String>? only}) {
   ];
   for (final t in only ?? syncedTables) {
     final natural = syncNaturalKeys[t];
-    final gidExpr = natural != null ? 'NEW.$natural' : 'coalesce(NEW.gid, $_newGid)';
-    final localOnly = syncLocalOnly[t];
-    final deleteWhen =
-        'WHEN $_applying = 0 AND OLD.gid IS NOT NULL${localOnly == null ? '' : ' AND NOT (${localOnly.replaceAll('uid', 'OLD.uid')})'}';
     s.addAll([
       'ALTER TABLE $t ADD COLUMN gid TEXT',
       'ALTER TABLE $t ADD COLUMN modified INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE $t ADD COLUMN srv INTEGER NOT NULL DEFAULT 0',
       'UPDATE $t SET gid = ${natural ?? _newGid}, modified = $_nowMs, srv = $_nowMs',
       'CREATE UNIQUE INDEX IF NOT EXISTS ${t}_gid ON $t (gid)',
-      'CREATE TRIGGER IF NOT EXISTS ${t}_sync_ins AFTER INSERT ON $t BEGIN '
-          'UPDATE $t SET gid = $gidExpr, '
-          'modified = CASE WHEN $_applying = 1 THEN NEW.modified ELSE $_nowMs END, '
-          'srv = $_srvValue WHERE rowid = NEW.rowid; END',
-      'CREATE TRIGGER IF NOT EXISTS ${t}_sync_upd AFTER UPDATE ON $t BEGIN '
-          'UPDATE $t SET gid = $gidExpr, '
-          'modified = CASE WHEN $_applying = 1 THEN NEW.modified ELSE $_nowMs END, '
-          'srv = $_srvValue WHERE rowid = NEW.rowid; END',
-      'CREATE TRIGGER IF NOT EXISTS ${t}_sync_del AFTER DELETE ON $t $deleteWhen BEGIN '
-          "INSERT OR REPLACE INTO sync_tombstones (gid, tbl, at, srv) VALUES (OLD.gid, '$t', $_nowMs, $_nowMs); END",
+      for (final sql in syncTriggers(t).values) sql.replaceFirst('CREATE TRIGGER', 'CREATE TRIGGER IF NOT EXISTS'),
     ]);
   }
   return s;

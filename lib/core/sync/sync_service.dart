@@ -99,6 +99,8 @@ class SyncService {
     _debounce?.cancel();
     await _changes?.cancel();
     _changes = null;
+    // Coming back to the app syncs too: without this it kept doing so after sync was switched off.
+    _client = null;
     await _server?.close(force: true);
     _server = null;
   }
@@ -161,7 +163,7 @@ class SyncService {
         // A device syncing for the first time: keep a copy of the server's data before it merges in.
         if (((body['since'] as num?)?.toInt() ?? 0) == 0) await safetyBackup(engine.db, 'first-sync');
         final received = await _apply(engine, (body['changes'] as Map).cast<String, dynamic>());
-        final now = SyncEngine.now();
+        final now = await engine.serve();
         final changes = await engine.collect((body['since'] as num?)?.toInt() ?? 0);
         res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': await advertisedHosts(), 'joins': true}));
         status.value = 'Last device synced at ${_hm(DateTime.now())}';

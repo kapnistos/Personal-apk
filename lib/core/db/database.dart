@@ -605,8 +605,34 @@ class AppDatabase extends _$AppDatabase {
       for (final sql in speedIndexes) {
         await customStatement(sql);
       }
+      await _renewSyncTriggers();
     },
   );
+
+  /// Gives a database from an older build today's sync triggers (sync_schema.dart). They are no part of the schema
+  /// and no row changes, so an older build still opens the file and nothing counts as edited.
+  Future<void> _renewSyncTriggers() async {
+    try {
+      final have = {
+        for (final r in await customSelect("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").get())
+          r.read<String>('name'): r.read<String>('sql'),
+      };
+      final renew = {
+        for (final t in syncedTables)
+          for (final MapEntry(key: name, value: sql) in syncTriggers(t).entries)
+            if (have.containsKey(name) && have[name] != sql) name: sql,
+      };
+      if (renew.isEmpty) return;
+      await transaction(() async {
+        for (final MapEntry(key: name, value: sql) in renew.entries) {
+          await customStatement('DROP TRIGGER $name');
+          await customStatement(sql);
+        }
+      });
+    } catch (_) {
+      // The old ones still work; the next start tries again.
+    }
+  }
 
   /// Makes every delete leave a copy in [deletedItems] (see deleted_tables.dart).
   Future<void> _keepDeleted() async {
@@ -1090,8 +1116,9 @@ class AppDatabase extends _$AppDatabase {
             .catchError((_) => null);
         if (taken == null) {
           try {
-            await customStatement("DELETE FROM sync_tombstones WHERE gid = 'seed-personal'");
+            // In this order: it then counts as newer than its deletion, whatever clock that was written with.
             await customStatement("UPDATE calendars SET gid = 'seed-personal' WHERE id = ?", [id]);
+            await customStatement("DELETE FROM sync_tombstones WHERE gid = 'seed-personal'");
           } catch (_) {
             // A database without sync columns keeps the plain row.
           }

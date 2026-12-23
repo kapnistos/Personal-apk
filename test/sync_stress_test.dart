@@ -14,6 +14,7 @@ import 'package:hub/core/sync/sync_schema.dart';
 // ignore: depend_on_referenced_packages, drift brings it; only for [AllowedArgumentCount].
 import 'package:sqlite3/sqlite3.dart' show AllowedArgumentCount;
 
+import 'core_sync_old.dart';
 import 'sync_test.dart' show roundTrip;
 
 /// How many random stories to play; more with STRESS=400, and others with STRESS_FROM=400.
@@ -38,22 +39,39 @@ const _tables = [
   'savings_moves',
 ];
 
-/// A database whose sync ids come from [r], so the same story can be played again.
-NativeDatabase _repeatable(Random r) => NativeDatabase.memory(
-  setup: (raw) => raw.createFunction(
-    functionName: 'randomblob',
-    argumentCount: const AllowedArgumentCount(1),
-    // The sync triggers call it.
-    directOnly: false,
-    function: (args) => Uint8List.fromList([for (var i = 0; i < (args[0]! as int); i++) r.nextInt(256)]),
-  ),
+/// A database whose sync ids come from [r], so the same story can be played again, with a clock that is [ahead].
+NativeDatabase _repeatable(Random r, int Function() ahead) => NativeDatabase.memory(
+  setup: (raw) => raw
+    ..createFunction(
+      functionName: 'randomblob',
+      argumentCount: const AllowedArgumentCount(1),
+      // The sync triggers call it.
+      directOnly: false,
+      function: (args) => Uint8List.fromList([for (var i = 0; i < (args[0]! as int); i++) r.nextInt(256)]),
+    )
+    ..createFunction(
+      functionName: 'julianday',
+      argumentCount: const AllowedArgumentCount(1),
+      directOnly: false,
+      function: (_) => 2440587.5 + (DateTime.now().millisecondsSinceEpoch + ahead()) / 86400000,
+    ),
 );
 
 class _Device {
-  _Device(this.name, this.db) : engine = SyncEngine(db);
+  _Device(this.name, Random ids, {required this.old, required this.skewed}) {
+    db = AppDatabase(_repeatable(ids, () => ahead));
+    engine = old ? OldSyncEngine(db) : SyncEngine(db);
+  }
   final String name;
-  final AppDatabase db;
-  final SyncEngine engine;
+
+  /// Runs the sync of before December 2026.
+  final bool old;
+
+  /// Its clock is wrong, and changes now and then.
+  final bool skewed;
+  int ahead = 0;
+  late final AppDatabase db;
+  late final SyncEngine engine;
 
   Future<int?> any(String table, Random r) async {
     final rows = await db.customSelect('SELECT id FROM $table ORDER BY gid').get();
@@ -61,9 +79,10 @@ class _Device {
   }
 
   /// One random change, as a person would make it. Returns what it was.
-  Future<String> change(Random r, int n) async {
+  Future<String> change(Random r, int n, {required bool moveKeys}) async {
+    if (skewed && r.nextInt(6) == 0) ahead = r.nextInt(600000) - 300000;
     final day = DateTime(2026, 12, 1 + r.nextInt(5));
-    switch (r.nextInt(22)) {
+    switch (r.nextInt(moveKeys ? 25 : 23)) {
       case 0:
         await db.addTodo('task $n', spaceId: await any('spaces', r));
         return 'add task $n';
@@ -153,6 +172,18 @@ class _Device {
         final goal = await db.saveGoal(SavingsGoalsCompanion.insert(name: 'goal $n', targetCents: 100, color: 1));
         await db.addMove(goal, 10);
         return 'add goal $n';
+      case 21:
+        await db.addEntry(EntriesCompanion.insert(amountCents: n, kind: EntryKind.expense, category: 'Fun', date: day));
+        return 'add entry $n';
+      case 23 || 24:
+        // A bank payment that turns out to be one typed in by hand.
+        final key = 'due-${r.nextInt(6)}';
+        await db.customStatement(
+          'UPDATE entries SET import_key = ?1, category = ?2 WHERE id = (SELECT id FROM entries WHERE import_key IS NULL '
+          'ORDER BY gid LIMIT 1) AND NOT EXISTS (SELECT 1 FROM entries WHERE import_key = ?1)',
+          [key, 'bank $n'],
+        );
+        return 'bank finds $key';
       default:
         final gone = await db.recentlyDeleted();
         if (gone.isNotEmpty) await db.bringBack(gone[r.nextInt(gone.length)]);
@@ -188,14 +219,28 @@ void main() {
   personalEdition = false;
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
-  test('$_stories random stories on three devices end the same everywhere', () async {
+  _play('$_stories random stories on three devices end the same everywhere', moveKeys: true);
+  _play('$_mixed stories with an old laptop and new phones', old: {'laptop'}, stories: _mixed);
+  _play('$_mixed stories with a new laptop and old phones', old: {'phone', 'pc'}, stories: _mixed);
+  _play('$_mixed stories on devices whose clocks are wrong and change', skewed: true, moveKeys: true, stories: _mixed);
+}
+
+/// Fewer by default: each kind is one more round of the same stories.
+final _mixed = _stories == 25 ? 10 : _stories;
+
+void _play(String name, {Set<String> old = const {}, bool skewed = false, bool moveKeys = false, int? stories}) {
+  final count = stories ?? _stories;
+  test(name, () async {
     final problems = <String>[];
     Future<void> play(int seed) async {
       final r = Random(seed);
       final devices = [
-        for (final n in ['laptop', 'phone', 'pc']) _Device(n, AppDatabase(_repeatable(Random('$seed $n'.hashCode)))),
+        for (final n in ['laptop', 'phone', 'pc']) _Device(n, Random('$seed $n'.hashCode), old: old.contains(n), skewed: skewed),
       ];
       final [laptop, phone, pc] = devices;
+      for (final d in devices) {
+        if (d.old) await useOldTriggers(d.db);
+      }
       await laptop.engine.setRole('server');
       await phone.engine.setRole('client');
       await pc.engine.setRole('client');
@@ -215,7 +260,7 @@ void main() {
             await sync(r.nextBool() ? phone : pc);
           } else {
             final d = devices[r.nextInt(3)];
-            story.add('${d.name}: ${await d.change(r, n)}');
+            story.add('${d.name}: ${await d.change(r, n, moveKeys: moveKeys)}');
             // Two edits in the same millisecond have no order.
             await Future<void>.delayed(const Duration(milliseconds: 2));
           }
@@ -242,7 +287,7 @@ void main() {
         );
       } finally {
         // Playing one story again (STRESS=1 STRESS_FROM=its number): tell it.
-        if (_stories == 1) printOnFailure(story.join('\n'));
+        if (count == 1) printOnFailure(story.join('\n'));
         for (final d in devices) {
           await d.db.close();
         }
@@ -250,8 +295,8 @@ void main() {
     }
 
     // Each story has its own databases, so several can go at once: most of the time is waiting for the clock.
-    for (var first = 0; first < _stories; first += 20) {
-      await Future.wait([for (var seed = first; seed < min(first + 20, _stories); seed++) play(_from + seed)]);
+    for (var first = 0; first < count; first += 20) {
+      await Future.wait([for (var seed = first; seed < min(first + 20, count); seed++) play(_from + seed)]);
     }
     // One example of each kind, so a rare one is not hidden behind a common one.
     final kinds = <String, List<String>>{};
@@ -265,5 +310,5 @@ void main() {
       isEmpty,
       reason: kinds.entries.map((k) => '${k.value.length} x ${k.key}: ${k.value.first}').join('\n'),
     );
-  }, timeout: Timeout(Duration(minutes: 5 + _stories ~/ 25)));
+  }, timeout: Timeout(Duration(minutes: 5 + count ~/ 25)));
 }
