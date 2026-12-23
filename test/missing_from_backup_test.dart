@@ -1,9 +1,11 @@
 // Picking from a backup: what is in it but not in Ember any more, and bringing back only that.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/core/backup.dart';
 import 'package:hub/core/db/database.dart';
@@ -121,6 +123,16 @@ void main() {
   });
 
   testWidgets('the page: pick all of one kind, bring back', (t) async {
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    const secure = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    final dir = Directory.systemTemp.createTempSync('missing_backup');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, (_) async => dir.path);
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(secure, (_) async => null);
+    addTearDown(() {
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, null);
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(secure, null);
+      dir.deleteSync(recursive: true);
+    });
     late BackupCompare compare;
     final page = ValueNotifier<Widget>(const SizedBox());
     final live = await pumpPage(
@@ -145,7 +157,9 @@ void main() {
     await settle(t);
     expect(find.text('Bring back 2'), findsOneWidget);
     await t.tap(find.text('Bring back 2'));
-    await settle(t, 8);
+    for (var i = 0; i < 40 && find.text('2 items are back').evaluate().isEmpty; i++) {
+      await settle(t, 1);
+    }
     final back = (await t.runAsync(() => live.watchTodos().first))!;
     expect(back.map((x) => x.title), unorderedEquals(['Buy stamps', 'Call the bank']));
     expect((await t.runAsync(() => live.watchShopping().first))!, isEmpty);
