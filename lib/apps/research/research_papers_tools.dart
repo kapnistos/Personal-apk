@@ -621,109 +621,109 @@ class _PdfEditorPageState extends State<_PdfEditorPage> with WidgetsBindingObser
         if (didPop) _keep();
       },
       child: Scaffold(
-      appBar: HubBar(
-        title: const Text('PDF details'),
-        actions: [
-          if (relPath != null && relPath.isNotEmpty)
-            IconButton(
-              tooltip: 'Open file',
-              icon: const Icon(Icons.open_in_new_rounded),
-              onPressed: () => openResearchFile(context, relPath),
+        appBar: HubBar(
+          title: const Text('PDF details'),
+          actions: [
+            if (relPath != null && relPath.isNotEmpty)
+              IconButton(
+                tooltip: 'Open file',
+                icon: const Icon(Icons.open_in_new_rounded),
+                onPressed: () => openResearchFile(context, relPath),
+              ),
+            TextButton(onPressed: _save, child: const Text('Save')),
+          ],
+        ),
+        body: ListView(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 40 + MediaQuery.paddingOf(context).bottom),
+          children: [
+            ContentWidth(
+              child: TextField(
+                controller: _title,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Title'),
+              ),
             ),
-          TextButton(onPressed: _save, child: const Text('Save')),
-        ],
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 40 + MediaQuery.paddingOf(context).bottom),
-        children: [
-          ContentWidth(
-            child: TextField(
-              controller: _title,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Title'),
+            const SizedBox(height: 14),
+            ContentWidth(
+              child: DropdownButtonFormField<String>(
+                initialValue: _category,
+                decoration: const InputDecoration(labelText: 'Category'),
+                items: [for (final c in pdfCategories) DropdownMenuItem(value: c, child: Text(c))],
+                onChanged: (v) {
+                  if (v != null) setState(() => _category = v);
+                },
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          ContentWidth(
-            child: DropdownButtonFormField<String>(
-              initialValue: _category,
-              decoration: const InputDecoration(labelText: 'Category'),
-              items: [for (final c in pdfCategories) DropdownMenuItem(value: c, child: Text(c))],
-              onChanged: (v) {
-                if (v != null) setState(() => _category = v);
-              },
+            const SizedBox(height: 14),
+            ContentWidth(
+              child: DropdownButtonFormField<String>(
+                initialValue: paperItems.any((e) => e.value == _paperId) ? _paperId : '',
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Attached to paper'),
+                items: paperItems,
+                onChanged: (v) => setState(() => _paperId = v ?? ''),
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          ContentWidth(
-            child: DropdownButtonFormField<String>(
-              initialValue: paperItems.any((e) => e.value == _paperId) ? _paperId : '',
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Attached to paper'),
-              items: paperItems,
-              onChanged: (v) => setState(() => _paperId = v ?? ''),
+            const SizedBox(height: 14),
+            ContentWidth(
+              child: TextField(
+                controller: _tags,
+                decoration: const InputDecoration(labelText: 'Tags', hintText: 'e.g. shear, ageing, review'),
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          ContentWidth(
-            child: TextField(
-              controller: _tags,
-              decoration: const InputDecoration(labelText: 'Tags', hintText: 'e.g. shear, ageing, review'),
+            const SizedBox(height: 14),
+            ContentWidth(
+              child: TextField(
+                controller: _notes,
+                minLines: 4,
+                maxLines: null,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Notes', alignLabelWithHint: true),
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          ContentWidth(
-            child: TextField(
-              controller: _notes,
-              minLines: 4,
-              maxLines: null,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Notes', alignLabelWithHint: true),
+            const SizedBox(height: 14),
+            ContentWidth(
+              child: Text(
+                '${_fields['name'] ?? ''}${size.isNotEmpty ? ' · $size' : ''}',
+                style: TextStyle(color: p.muted, fontSize: 13),
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          ContentWidth(
-            child: Text(
-              '${_fields['name'] ?? ''}${size.isNotEmpty ? ' · $size' : ''}',
-              style: TextStyle(color: p.muted, fontSize: 13),
-            ),
-          ),
-          const SizedBox(height: 16),
-          ContentWidth(
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                if (relPath != null && relPath.isNotEmpty)
-                  FilledButton.icon(
-                    onPressed: () => openResearchFile(context, relPath),
-                    icon: const Icon(Icons.open_in_new_rounded),
-                    label: const Text('Open PDF'),
-                  ),
-                if (_paperId.isEmpty)
+            const SizedBox(height: 16),
+            ContentWidth(
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  if (relPath != null && relPath.isNotEmpty)
+                    FilledButton.icon(
+                      onPressed: () => openResearchFile(context, relPath),
+                      icon: const Icon(Icons.open_in_new_rounded),
+                      label: const Text('Open PDF'),
+                    ),
+                  if (_paperId.isEmpty)
+                    OutlinedButton.icon(
+                      onPressed: _createPaperFromPdf,
+                      icon: const Icon(Icons.article_outlined),
+                      label: const Text('Make paper entry'),
+                    ),
                   OutlinedButton.icon(
-                    onPressed: _createPaperFromPdf,
-                    icon: const Icon(Icons.article_outlined),
-                    label: const Text('Make paper entry'),
+                    onPressed: () async {
+                      _done = true;
+                      final db = context.db;
+                      await db.deleteResearch(widget.row.id);
+                      if (context.mounted) {
+                        Navigator.pop(context);
+                        showUndo(context, 'Deleted PDF entry', () => db.restoreResearch(widget.row));
+                      }
+                    },
+                    icon: Icon(Icons.delete_outline_rounded, color: p.danger),
+                    label: Text('Delete', style: TextStyle(color: p.danger)),
                   ),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    _done = true;
-                    final db = context.db;
-                    await db.deleteResearch(widget.row.id);
-                    if (context.mounted) {
-                      Navigator.pop(context);
-                      showUndo(context, 'Deleted PDF entry', () => db.restoreResearch(widget.row));
-                    }
-                  },
-                  icon: Icon(Icons.delete_outline_rounded, color: p.danger),
-                  label: Text('Delete', style: TextStyle(color: p.danger)),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
@@ -777,10 +777,7 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
                 title: Text('No PDF attached yet', style: TextStyle(color: p.muted, fontSize: 14)),
                 trailing: all.isEmpty
                     ? null
-                    : TextButton(
-                        onPressed: () => _pickExisting(context, db, all),
-                        child: const Text('Link existing'),
-                      ),
+                    : TextButton(onPressed: () => _pickExisting(context, db, all), child: const Text('Link existing')),
               )
             else ...[
               for (final pdf in attached)

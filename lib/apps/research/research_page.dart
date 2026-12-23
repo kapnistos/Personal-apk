@@ -57,7 +57,11 @@ class _ResearchPageState extends State<ResearchPage> {
         for (final r in allRows)
           if (r.section == 'tests') r,
       ];
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => TestEditorPage(row: row, allTests: tests)));
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => TestEditorPage(row: row, allTests: tests),
+        ),
+      );
       return;
     }
     if (row.section == 'pdfs') {
@@ -224,7 +228,11 @@ class _ResearchPageState extends State<ResearchPage> {
                         for (final (r, f) in matches.take(25))
                           Press(
                             child: ListTile(
-                              title: Text(r.title.isEmpty ? 'Untitled' : r.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              title: Text(
+                                r.title.isEmpty ? 'Untitled' : r.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                               subtitle: Text(
                                 [
                                   _sectionLabel(r.section),
@@ -300,9 +308,9 @@ class _ResearchPageState extends State<ResearchPage> {
                         visualDensity: VisualDensity.compact,
                         avatar: const Icon(Icons.add_rounded, size: 17),
                         label: const Text('Test'),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => TestEditorPage(allTests: testRows)),
-                        ),
+                        onPressed: () =>
+                            Navigator.of(context)
+                                .push(MaterialPageRoute(builder: (_) => TestEditorPage(allTests: testRows))),
                       ),
                       const SizedBox(width: 8),
                       for (final (id, label) in [('next', 'Next step'), ('papers', 'Paper'), ('notes', 'Note')]) ...[

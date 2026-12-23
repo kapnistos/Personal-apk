@@ -1,5 +1,5 @@
 // The note page while the same note changes elsewhere, and unsaved things in spaces.
-import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:drift/drift.dart' hide Column, isNotNull, isNull;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/notes/notes_page.dart';
@@ -177,12 +177,14 @@ void main() {
     final db = await pumpPage(
       t,
       _phone,
-      () => Scaffold(body: ListView(children: const [WorkLogCard(color: Color(0xFF1F7A5A))])),
+      () => Scaffold(
+        body: ListView(children: const [WorkLogCard(color: Color(0xFF1F7A5A))]),
+      ),
       demo: false,
       before: null,
     );
     final day = DateTime(now.year, now.month, 15);
-    Future<WorkDay?> saved() async => t.runAsync(() => db.select(db.workDays).getSingleOrNull());
+    Future<WorkDay?> saved() async => t.runAsync<WorkDay?>(() => db.select(db.workDays).getSingleOrNull());
     Future<void> tap() async {
       await t.tap(find.text('15').first);
       await settle(t);

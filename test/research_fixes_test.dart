@@ -224,7 +224,12 @@ void main() {
     test('the same name on two devices gets two paths, and earlier paths keep opening', () async {
       final other = Directory('${dir.path}/other')..createSync();
       Future<String> csv(Directory d) async =>
-          (await saveTestAttachmentBytes(testKey: 'test-1', fileName: 'data.csv', bytes: bytes('1'), baseDir: d))['relPath']
+          (await saveTestAttachmentBytes(
+                testKey: 'test-1',
+                fileName: 'data.csv',
+                bytes: bytes('1'),
+                baseDir: d,
+              ))['relPath']
               as String;
       Future<String> pdf(Directory d) async =>
           (await savePdfFileBytes(fileName: 'Paper.pdf', bytes: bytes('1'), baseDir: d))['relPath'] as String;
@@ -247,7 +252,9 @@ void main() {
       expect(list, hasLength(1), reason: 'the very same file');
       list = await read(list, '1,3');
       expect(list.map((a) => a['name']), ['data.csv', 'data (2).csv']);
-      final texts = [for (final a in list) await (await resolveResearchFile(a['relPath'] as String, baseDir: dir))!.readAsString()];
+      final texts = [
+        for (final a in list) await (await resolveResearchFile(a['relPath'] as String, baseDir: dir))!.readAsString(),
+      ];
       expect(texts, ['1,2', '1,3']);
       expect(Directory('${dir.path}/research_files/t1').listSync(), hasLength(2), reason: 'no stray files');
     });

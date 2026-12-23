@@ -1047,7 +1047,9 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
     if (_saved || now == _opened) return;
     _opened = now;
     final data = _collect();
-    if ('${data['title']}'.isEmpty) data['title'] = (widget.row?.title ?? '').isEmpty ? 'Untitled test' : widget.row!.title;
+    if ('${data['title']}'.isEmpty) {
+      data['title'] = (widget.row?.title ?? '').isEmpty ? 'Untitled test' : widget.row!.title;
+    }
     unawaited(_keeper.save(_db, data));
   }
 
@@ -1200,7 +1202,13 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
       final text = utf8.decode(bytes, allowMalformed: true);
       final parsed = parseResearchCsv(text);
       final docs = await getApplicationDocumentsDirectory();
-      final attachments = await attachCsv(_attachments, testKey: _testKey, fileName: f.name, bytes: bytes, baseDir: docs);
+      final attachments = await attachCsv(
+        _attachments,
+        testKey: _testKey,
+        fileName: f.name,
+        bytes: bytes,
+        baseDir: docs,
+      );
       if (!mounted) return;
       setState(() {
         _pendingCsv = parsed;
@@ -1427,8 +1435,15 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           initialValue: _status,
+                          isExpanded: true,
                           decoration: const InputDecoration(labelText: 'Status'),
-                          items: [for (final s in testStatuses) DropdownMenuItem(value: s, child: Text(s))],
+                          items: [
+                            for (final s in testStatuses)
+                              DropdownMenuItem(
+                                value: s,
+                                child: Text(s, overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
                           onChanged: (v) {
                             if (v != null) setState(() => _status = v);
                           },
@@ -1657,7 +1672,13 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
                     initialValue: _teffTypes.contains(_teffType) ? _teffType : _teffTypes.first,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Method'),
-                    items: [for (final t in _teffTypes) DropdownMenuItem(value: t, child: Text(t))],
+                    items: [
+                      for (final t in _teffTypes)
+                        DropdownMenuItem(
+                          value: t,
+                          child: Text(t, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
                     onChanged: (v) {
                       if (v != null) setState(() => _teffType = v);
                     },

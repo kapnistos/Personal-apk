@@ -55,7 +55,8 @@ void main() {
     });
 
     test('computes yield peak, post-yield softening, and monotonic curves', () {
-      const raw = 'Strain,Stress\n'
+      const raw =
+          'Strain,Stress\n'
           '0.00,0.0\n'
           '0.02,30.0\n'
           '0.04,55.0\n'
@@ -197,7 +198,9 @@ void main() {
           settings: settings,
           child: MaterialApp(
             theme: buildTheme(Brightness.light),
-            home: const Scaffold(appBar: PreferredSize(preferredSize: Size.fromHeight(56), child: AskAiPapersButton())),
+            home: const Scaffold(
+              appBar: PreferredSize(preferredSize: Size.fromHeight(56), child: AskAiPapersButton()),
+            ),
           ),
         ),
       );
@@ -366,10 +369,7 @@ void main() {
         Hub(
           db: wDb,
           settings: settings,
-          child: MaterialApp(
-            theme: buildTheme(Brightness.light),
-            home: const ResearchTestsPage(),
-          ),
+          child: MaterialApp(theme: buildTheme(Brightness.light), home: const ResearchTestsPage()),
         ),
       );
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
