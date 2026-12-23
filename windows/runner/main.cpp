@@ -2,6 +2,9 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <algorithm>
+
+#include "desk.h"
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -13,7 +16,10 @@ constexpr wchar_t kTitle[] = L"Ember";
 // and fight over the sync port, so a second one brings the first forward and
 // stops. When there is no window yet, the first is either starting or closing:
 // wait for it, as Ember may just have been closed to start again.
-bool IsOnlyEmber(HANDLE mutex) {
+//
+// Started out of sight, it leaves the first as it is. With --quit it closes the
+// first and waits until that is done, so an update can replace the files.
+bool IsOnlyEmber(HANDLE mutex, bool hidden, bool quit) {
   if (!mutex) {
     return true;
   }
@@ -23,8 +29,16 @@ bool IsOnlyEmber(HANDLE mutex) {
       return true;
     }
     if (HWND first = ::FindWindow(Win32Window::kClassName, kTitle)) {
-      ::ShowWindow(first, ::IsIconic(first) ? SW_RESTORE : SW_SHOW);
-      ::SetForegroundWindow(first);
+      if (quit) {
+        ::PostMessage(first, desk::CommandMessage(), desk::kQuit, 0);
+        ::WaitForSingleObject(mutex, 15000);
+      } else if (!hidden) {
+        // Only the program that was just started may let another come forward.
+        DWORD process = 0;
+        ::GetWindowThreadProcessId(first, &process);
+        ::AllowSetForegroundWindow(process);
+        ::PostMessage(first, desk::CommandMessage(), desk::kShow, 0);
+      }
       return false;
     }
   }
@@ -41,9 +55,19 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
+  std::vector<std::string> command_line_arguments =
+      GetCommandLineArguments();
+  const auto has = [&](const char* flag) {
+    return std::find(command_line_arguments.begin(),
+                     command_line_arguments.end(),
+                     flag) != command_line_arguments.end();
+  };
+  const bool hidden = has("--hidden");
+  const bool quit = has("--quit");
+
   // Held until this process ends.
   HANDLE mutex = ::CreateMutex(nullptr, FALSE, L"Local\\app.hub.personal.Ember");
-  if (!IsOnlyEmber(mutex)) {
+  if (!IsOnlyEmber(mutex, hidden, quit) || quit) {
     return EXIT_SUCCESS;
   }
 
@@ -53,12 +77,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
-
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, hidden);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1200, 820);
   if (!window.Create(kTitle, origin, size)) {

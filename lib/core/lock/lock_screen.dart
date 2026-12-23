@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -39,8 +40,17 @@ class _LockGateState extends State<LockGate> {
   @override
   void initState() {
     super.initState();
-    _life = AppLifecycleListener(onHide: _lock.paused, onShow: _lock.resumed);
+    _life = AppLifecycleListener(onHide: _lock.paused, onShow: _lock.resumed, onStateChange: _stateChanged);
     _lock.addListener(_lockChanged);
+  }
+
+  /// iPhone takes its picture for the list of recent apps as Ember leaves the front, so a plain page covers it by
+  /// then. Android leaves the picture out itself (see hide_in_recents.dart).
+  bool _covered = false;
+
+  void _stateChanged(AppLifecycleState state) {
+    final cover = defaultTargetPlatform == TargetPlatform.iOS && _lock.enabled && state != AppLifecycleState.resumed;
+    if (cover != _covered) setState(() => _covered = cover);
   }
 
   /// Whether the app under the lock has something for Back to close, as it last said.
@@ -93,6 +103,7 @@ class _LockGateState extends State<LockGate> {
               ),
             ),
           ),
+        if (_covered) Positioned.fill(child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor)),
       ],
     ),
     child: widget.child,

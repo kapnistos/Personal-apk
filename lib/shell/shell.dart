@@ -15,6 +15,7 @@ import '../apps/wallet/wallet_page.dart';
 import '../apps/registry.dart';
 import '../core/diagnostics.dart';
 import '../core/mini_app.dart';
+import '../core/last_place.dart';
 import '../core/motion.dart';
 import '../core/settings.dart';
 import '../core/glass.dart';
@@ -179,7 +180,8 @@ Future<void> setBarTabs(AppSettings s, List<int> tabs) =>
 
 /// The tab Hub opens on, if it is still on the bar; Home otherwise.
 int startTab(AppSettings s) {
-  final raw = s.raw(startTabKey);
+  // Android may have closed Ember a moment ago: then it opens where it was.
+  final raw = lastTab(s) ?? s.raw(startTabKey);
   final id = raw == 'notes' ? 'todo' : raw;
   final tabs = shownTabs(s);
   for (final t in tabs) {
