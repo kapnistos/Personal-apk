@@ -52,7 +52,7 @@ void main() {
     final weekly = plan.singleWhere((p) => p.title == 'Your week ahead');
     expect(weekly.at, DateTime(2026, 11, 1, 19));
 
-    final overdue = plan.singleWhere((p) => p.title == '1 overdue task');
+    final overdue = plan.singleWhere((p) => p.id == overdueId);
     expect(overdue.body, 'Late one');
     await db.close();
   });

@@ -78,7 +78,7 @@ const notificationRanges = <(String, int, int)>[
   ('bills', billIds, billIds + 10000),
   ('low balance', lowBalanceIds, lowBalanceIds + 10000),
   ('week ahead', weekAheadId, weekAheadId + 1),
-  ('overdue', overdueId, overdueId + 1),
+  ('overdue', overdueId, overdueId + 7),
   ('habits', habitIds, habitIds + 10000),
   ('end of day', eveningIds, eveningIds + 7),
   ('snooze', snoozeNotificationId, snoozeNotificationId + 1),

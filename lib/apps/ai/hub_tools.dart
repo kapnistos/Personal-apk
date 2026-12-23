@@ -152,8 +152,10 @@ class HubTools {
     ),
     AiTool(
       'search_notes',
-      'Notes, newest first, with their text. Without a query, the most recent ones.',
+      'Notes, newest first, with their text. Without a query, the most recent ones. A long note comes with only its '
+          'start and "cut": give its id to read all of it, which is needed before its text can be replaced.',
       _obj({
+        'id': {'type': 'integer', 'description': 'One note, in full.'},
         'query': {'type': 'string'},
         'limit': {'type': 'integer', 'description': 'Default 15.'},
       }),
@@ -216,7 +218,7 @@ class HubTools {
     ),
     AiTool(
       'search_hub',
-      'Searches everything at once: notes, tasks, events (a year back and ahead), wallet entries (two years), '
+      'Searches everything at once: notes, tasks, events (the next ones, and the latest past ones), wallet entries (two years), '
           'recurring payments, shopping and space items. Use it to find when or where something was.',
       _obj(
         {
@@ -268,6 +270,32 @@ class HubTools {
           'account': {'type': 'string'},
         },
         ['amount'],
+      ),
+    ),
+    AiTool(
+      'propose_edit_entry',
+      'Proposes correcting a payment or income that is already in Wallet: amount, category, note, date or account. '
+          'Give only what changes. $_saved',
+      _obj(
+        {
+          'id': {'type': 'integer', 'description': 'The id from get_transactions.'},
+          'amount': {'type': 'number'},
+          'category': {'type': 'string'},
+          'note': {'type': 'string'},
+          'date': _date,
+          'account': {'type': 'string'},
+        },
+        ['id'],
+      ),
+    ),
+    AiTool(
+      'propose_delete_entry',
+      'Proposes deleting a payment or income from Wallet. Only when the user asks to delete or remove it. $_saved',
+      _obj(
+        {
+          'id': {'type': 'integer', 'description': 'The id from get_transactions.'},
+        },
+        ['id'],
       ),
     ),
     AiTool(
@@ -337,7 +365,7 @@ class HubTools {
         {
           'title': {'type': 'string'},
           'start': _time,
-          'end': {..._time, 'description': 'Default one hour after start, or the same day for all day.'},
+          'end': {..._time, 'description': 'Default one hour after start. For all day, the last day, included.'},
           'allDay': {'type': 'boolean'},
           'location': {'type': 'string'},
           'calendar': {
@@ -371,7 +399,7 @@ class HubTools {
           'id': _id,
           'title': {'type': 'string'},
           'start': _time,
-          'end': _time,
+          'end': {..._time, 'description': 'For all day, the last day, included.'},
           'allDay': {'type': 'boolean'},
           'location': {'type': 'string'},
           'calendar': {'type': 'string'},
@@ -792,7 +820,7 @@ class HubTools {
       case 'get_investments':
         return investments();
       case 'search_notes':
-        return notes(query: s('query'), limit: (a['limit'] as num?)?.toInt() ?? 15);
+        return notes(id: int.tryParse(s('id') ?? ''), query: s('query'), limit: (a['limit'] as num?)?.toInt() ?? 15);
       case 'get_habits':
         return habits(days: ((a['days'] as num?)?.toInt() ?? 14).clamp(1, 120));
       case 'get_shopping_list':
@@ -884,7 +912,7 @@ class HubTools {
   }
 
   Future<Map<String, Object?>> _propose(String what, Map<String, dynamic> a) async {
-    final fields = Map<String, dynamic>.of(a);
+    final fields = Map<String, dynamic>.of(a)..removeWhere((k, _) => AgentAction.ownFields.contains(k));
     final type = _proposeTypes[what] ?? what;
     if (fields.containsKey('next_date')) fields['next'] = fields.remove('next_date');
     if (fields.containsKey('period_months')) fields['period'] = fields.remove('period_months');
@@ -894,6 +922,18 @@ class HubTools {
     }
     if (!AgentAction.types.contains(type) || !action.valid) {
       return {'proposed': false, 'error': 'Something needed is missing, so nothing was proposed.'};
+    }
+    if (type == 'edit_note' && '${fields['body'] ?? ''}'.trim().isNotEmpty) {
+      final seen = _readNotes[action.id];
+      if (seen == null) {
+        return {
+          'proposed': false,
+          'error':
+              'Replacing the text of a note needs all of it read first: call search_notes with its id. To only add '
+              'something, use append.',
+        };
+      }
+      fields['seen'] = seen;
     }
     final problem = await action.resolve(db, now: clock());
     if (problem != null) return {'proposed': false, 'error': problem};
@@ -1040,6 +1080,7 @@ class HubTools {
   }
 
   Map<String, Object?> _entry(Entry e) => {
+    'id': e.id,
     'date': day(e.date),
     'amount': _m(e.amountCents),
     'kind': e.kind.name,
@@ -1237,18 +1278,34 @@ class HubTools {
 
   // Notes, habits, shopping
 
-  Future<Map<String, Object?>> notes({String? query, int limit = 15}) async {
+  /// Notes the model read to the end during this answer, with what they said ([AgentAction.noteMark]). Only those may
+  /// have their text replaced; a note it saw half of would lose the rest.
+  final _readNotes = <int, String>{};
+
+  /// How much of a note comes along in a list, and at most when it is asked for by its id.
+  static const noteChars = 1500, oneNoteChars = 40000;
+
+  Future<Map<String, Object?>> notes({int? id, String? query, int limit = 15}) async {
     // A plain list is the Notes page; looking for something also finds archived notes, so they can be opened or edited.
     final q = query?.trim() ?? '';
-    final list = await db.watchNotes(query: q, archived: q.isEmpty ? false : null).first;
+    final list = id != null
+        ? await (db.select(db.notes)..where((n) => n.id.equals(id))).get()
+        : await db.watchNotes(query: q, archived: q.isEmpty ? false : null).first;
+    final max = id == null ? noteChars : oneNoteChars;
+    final shown = list.take(limit.clamp(1, 60)).toList();
+    for (final n in shown) {
+      if (n.body.length <= max) _readNotes[n.id] = AgentAction.noteMark(n.body);
+    }
     return {
       'count': list.length,
       'notes': [
-        for (final n in list.take(limit.clamp(1, 60)))
+        for (final n in shown)
           {
             'id': n.id,
             if (n.title.isNotEmpty) 'title': n.title,
-            'text': _clip(n.body, 1500),
+            // Line breaks and all: this text can come back as the whole note.
+            'text': n.body.length > max ? '${n.body.substring(0, max)}…' : n.body,
+            if (n.body.length > max) 'cut': true,
             if (n.pinned) 'pinned': true,
             if (n.archived) 'archived': true,
             'updated': day(n.updatedAt),
@@ -1484,7 +1541,14 @@ class HubTools {
     bool hit(String s) => s.toLowerCase().contains(q);
     final notesHit = (await db.watchNotes(query: query.trim(), archived: null).first).take(10);
     final todos = (await db.watchTodos().first).where((t) => hit('${t.title} ${t.details}')).take(20);
-    final ev = await events(addDays(today, -365), addDays(today, 366), query: q, limit: 30);
+    // What is still to come first: a weekly lecture would fill any list with its past dates.
+    final ahead = await events(today, addDays(today, 366), query: q, limit: 20);
+    final all = (await events(addDays(today, -365), today, query: q, limit: 100000))['events']! as List;
+    final going = {for (final e in ahead['events']! as List) '${e['id']} ${e['date'] ?? e['start']}'};
+    final past = [
+      for (final e in all.reversed)
+        if (!going.contains('${e['id']} ${e['date'] ?? e['start']}')) e,
+    ];
     final entries = (await db.watchEntries(addDays(today, -730), addDays(today, 1)).first)
         .where((e) => hit('${e.note} ${e.category} ${e.account}'))
         .toList();
@@ -1507,7 +1571,10 @@ class HubTools {
         for (final t in todos)
           {'id': t.id, 'title': t.title, 'due': t.due == null ? null : day(t.due!), 'done': t.done},
       ],
-      'events': ev['events'],
+      'events': ahead['events'],
+      'moreEvents': ?ahead['more'],
+      if (past.isNotEmpty) 'pastEvents': past.take(10).toList(),
+      if (past.length > 10) 'morePastEvents': past.length - 10,
       'entries': {
         'count': entries.length,
         'total': _m(MonthSummary(entries).out),
@@ -1533,7 +1600,10 @@ class HubTools {
   /// Everything a model without tools needs in one block: the next two weeks, all recurring money, this
   /// month's spending, open tasks, notes, habits, shopping, spaces and more. Used for Claude Code, the
   /// Claude app and models that cannot call tools.
-  Future<String> snapshot() async {
+  ///
+  /// At most [maxChars]: the parts come in order of use, and one that does not fit is left out by name, so a full
+  /// Ember still gets an answer.
+  Future<String> snapshot({int maxChars = 70000}) async {
     final today = dateOnly(clock());
     final parts = <String, Future<Object?>>{
       'Calendar, today and the next 14 days': events(today, addDays(today, 15), limit: 120),
@@ -1553,10 +1623,19 @@ class HubTools {
       'Apps Ember made for the user': apps(),
     };
     final out = StringBuffer();
+    final left = <String>[];
     for (final e in parts.entries) {
       try {
-        out.writeln('## ${e.key}\n${jsonEncode(await e.value)}');
+        final text = '## ${e.key}\n${jsonEncode(await e.value)}';
+        if (out.length + text.length > maxChars) {
+          left.add(e.key);
+        } else {
+          out.writeln(text);
+        }
       } catch (_) {}
+    }
+    if (left.isNotEmpty) {
+      out.writeln('## Left out because there is too much of it (say so when asked about it)\n${left.join(', ')}');
     }
     final cities = await db.watchCities().first;
     if (cities.isNotEmpty) {

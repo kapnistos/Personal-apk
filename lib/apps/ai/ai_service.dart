@@ -436,7 +436,14 @@ class AiSetup {
   void close() {
     _own?.close();
     _own = null;
+    _closed.complete();
+    _closed = Completer<void>();
   }
+
+  Completer<void> _closed = Completer<void>();
+
+  /// Ends at the next [close]: for what runs outside [client], such as Claude Code and the agent on the computer.
+  Future<void> get stopped => _closed.future;
 
   AiModel get model => aiModelById(settings.raw(AiSettings.model));
 
@@ -508,8 +515,14 @@ class AiSetup {
       : modelIdFor(model);
 
   /// Models that refused tools before, one id a line, so they get the data in the prompt straight away.
+  /// Each with the day it was found out, as "id|2026-12-23": models get better, and a mark made by mistake wears off.
   static const noToolsKey = 'ai.notools';
-  Set<String> get _noTools => {...(settings.raw(noToolsKey) ?? '').split('\n').where((s) => s.trim().isNotEmpty)};
+  static const noToolsDays = 30;
+  Set<String> get _noTools => {
+    for (final line in (settings.raw(noToolsKey) ?? '').split('\n'))
+      if (line.split('|') case [final id, final day])
+        if (DateTime.tryParse(day) case final since? when DateTime.now().difference(since).inDays < noToolsDays) id,
+  };
 
   /// Whether this setup can let the model look things up itself. API keys can; Claude Code and the
   /// Claude app get the data written into the prompt instead.
@@ -522,7 +535,19 @@ class AiSetup {
   }
 
   /// Remembers that the current model cannot call tools.
-  Future<void> markNoTools() => settings.setRaw(noToolsKey, {..._noTools, modelIdFor(model)}.join('\n'), quiet: true);
+  Future<void> markNoTools() {
+    final id = modelIdFor(model), known = _noTools;
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    return settings.setRaw(
+      noToolsKey,
+      [
+        for (final line in (settings.raw(noToolsKey) ?? '').split('\n'))
+          if (line.split('|').first != id && known.contains(line.split('|').first)) line,
+        '$id|$today',
+      ].join('\n'),
+      quiet: true,
+    );
+  }
 
   /// What answers, in a few words for the header chip: "Claude Haiku · Claude Code".
   String get label => switch (billing) {
@@ -559,6 +584,9 @@ class AiSetup {
   ///
   /// [systemTail] is the part of the system prompt that changes between calls (the time, today's data). It
   /// goes after [system] so the fixed start stays identical and the provider can cache it.
+  ///
+  /// The Ember agent on the computer answers this from the words alone, without looking at the owner's data. With
+  /// [onlyWords] an older agent, which cannot promise that, is refused.
   Future<AiReply> ask(
     List<AiMessage> messages, {
     String? system,
@@ -568,11 +596,21 @@ class AiSetup {
     AiToolRunner? runTool,
     AiModelChoice? as,
     Duration? timeout,
+    bool onlyWords = false,
   }) async {
     final m = as?.model ?? model;
     // The agent on the computer has its own instructions, so a request that names a model goes past it.
     if (useMastra && as == null) {
-      final a = await MastraAgent.ask(settings, messages, agent: false, client: httpClient);
+      final a = await MastraAgent.ask(
+        settings,
+        messages,
+        agent: false,
+        plain: true,
+        strict: onlyWords,
+        system: AiClient.joinSystem(system, systemTail),
+        stopped: stopped,
+        client: httpClient,
+      );
       return a.reply;
     }
     if (as == null ? usePlan : as.planAlias != null) {
@@ -583,6 +621,7 @@ class AiSetup {
         model: as?.planAlias ?? planAlias,
         client: httpClient,
         timeout: timeout,
+        stopped: stopped,
       );
       return r.copyWith(model: 'claude-code/${as?.planAlias ?? planAlias}');
     }
@@ -953,9 +992,19 @@ class AiClient {
   }
 
   /// An error that means "this model cannot call tools", not a broken request.
+  /// A question that got too long, or one badly written tool, also talks about tools; those say so in other words.
   static bool _refusesTools(int status, String body) =>
       (status == 400 || status == 404 || status == 422) &&
-      RegExp(r'tool|function', caseSensitive: false).hasMatch(body);
+      _noToolSupport.hasMatch(body) &&
+      !RegExp(r'context|too long|too many|maximum|exceed', caseSensitive: false).hasMatch(body);
+
+  static final _noToolSupport = RegExp(
+    // "does not support tools", "No endpoints found that support tool use", "function calling is not enabled"
+    r"(not|n't|no |un|without)[^.{}]{0,60}support[^.{}]{0,40}(tool|function)"
+    r"|(tool|function)[^.{}]{0,60}(not|n't|un)[^.{}]{0,20}(support|enabled|available|allowed|permitted|recogni[sz]ed)"
+    r'|(unknown|unrecogni[sz]ed|unexpected|extra)[^.{}]{0,40}(tool|function)',
+    caseSensitive: false,
+  );
 
   /// The tool calls in one answer, for either API shape.
   static List<AiToolCall> toolCalls(Map<String, dynamic> j, {required bool anthropic}) {
