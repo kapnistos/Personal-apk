@@ -115,6 +115,18 @@ class BankTransaction {
     this.booked = true,
   });
 
+  BankTransaction withId(String id) => BankTransaction(
+    id: id,
+    date: date,
+    cents: cents,
+    currency: currency,
+    description: description,
+    counterparty: counterparty,
+    counterpartyIban: counterpartyIban,
+    mcc: mcc,
+    booked: booked,
+  );
+
   /// Stable id within the account (the bank's reference, or a hash of the fields when it gives none).
   final String id;
   final DateTime date;

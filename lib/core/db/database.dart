@@ -5,6 +5,7 @@ import 'open_db_cli.dart' if (dart.library.ui) 'open_db_flutter.dart';
 import '../format.dart';
 import '../sync/sync_schema.dart';
 import '../edition.dart';
+import '../finance/booked_match.dart';
 import 'my_recurring.dart';
 import 'research_tables.dart';
 
@@ -1061,8 +1062,13 @@ class AppDatabase extends _$AppDatabase {
         ).getSingleOrNull();
         final key = gidRow?.read<String?>('gid') ?? '${s.id}';
         var next = s.nextDate;
+        final anchor = await _anchorDay('sub:$key:', next, s.periodMonths);
         // Cap catch-up so a years-old start date can't flood the wallet.
         for (var i = 0; i < 36 && !next.isAfter(today); i++) {
+          if (await _bankHasIt(s, next)) {
+            next = _nextBooking(next, s.periodMonths, anchor);
+            continue;
+          }
           await into(entries).insert(
             EntriesCompanion.insert(
               amountCents: s.amountCents,
@@ -1078,7 +1084,7 @@ class AppDatabase extends _$AppDatabase {
             mode: InsertMode.insertOrIgnore,
           );
           booked++;
-          next = addMonths(next, s.periodMonths);
+          next = _nextBooking(next, s.periodMonths, anchor);
         }
         await (update(
           subscriptions,
@@ -1086,6 +1092,71 @@ class AppDatabase extends _$AppDatabase {
       }
     });
     return booked;
+  }
+
+  static DateTime _nextBooking(DateTime d, int months, int anchor) {
+    final n = addMonths(d, months);
+    final last = DateTime(n.year, n.month + 1, 0).day;
+    return DateTime(n.year, n.month, anchor > last ? last : anchor, n.hour, n.minute);
+  }
+
+  /// The day of the month a recurring payment really belongs on. A payment on the 31st sits on the 28th in February;
+  /// the ones booked before (their import keys start with [prefix]) tell that it goes back to the 31st.
+  Future<int> _anchorDay(String prefix, DateTime next, int months) async {
+    bool isLast(DateTime d) => d.day == DateTime(d.year, d.month + 1, 0).day;
+    if (!isLast(next)) return next.day;
+    final rows = await customSelect(
+      'SELECT import_key AS k FROM entries WHERE substr(import_key, 1, ?1) = ?2 ORDER BY import_key DESC LIMIT 24',
+      variables: [Variable.withInt(prefix.length), Variable.withString(prefix)],
+    ).get();
+    var anchor = next.day;
+    var at = next;
+    for (final r in rows) {
+      final day = DateTime.tryParse(r.read<String>('k').substring(prefix.length));
+      if (day == null || !day.isBefore(dateOnly(at))) continue;
+      final due = addMonths(day, months);
+      if (due.year != at.year || due.month != at.month || !isLast(day) && due.day != at.day) break;
+      if (day.day > anchor) anchor = day.day;
+      if (!isLast(day)) break;
+      at = day;
+    }
+    return anchor;
+  }
+
+  /// Whether the bank already brought the payment of [s] planned for [day]; then it is marked as belonging to [s]
+  /// instead of being booked a second time.
+  Future<bool> _bankHasIt(Subscription s, DateTime day) async {
+    if (s.account.isEmpty) return false;
+    final from = dateOnly(day);
+    final near =
+        await (select(entries)..where(
+              (e) =>
+                  e.source.equals('enablebanking') &
+                  e.account.equals(s.account) &
+                  (e.subscriptionId.isNull() | e.subscriptionId.equals(s.id)) &
+                  e.date.isBiggerOrEqualValue(addDays(from, -bookedDaysApart)) &
+                  e.date.isSmallerThanValue(addDays(from, bookedDaysApart + 1)),
+            ))
+            .get();
+    for (final e in near) {
+      if ((e.kind == EntryKind.income) != (s.kind == EntryKind.income)) continue;
+      if (!isBookedPayment(
+        name: s.name,
+        kind: s.kind,
+        cents: s.amountCents,
+        day: day,
+        bankText: '${e.counterparty} ${e.note}',
+        bankCents: e.kind == EntryKind.income ? e.amountCents : -e.amountCents,
+        bankDay: e.date,
+      )) {
+        continue;
+      }
+      if (e.subscriptionId == null) {
+        await (update(entries)..where((x) => x.id.equals(e.id))).write(EntriesCompanion(subscriptionId: Value(s.id)));
+      }
+      return true;
+    }
+    return false;
   }
 
   // Calendar
