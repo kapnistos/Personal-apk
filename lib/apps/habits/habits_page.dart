@@ -16,6 +16,7 @@ import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
+import 'habit_stats.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -160,6 +161,8 @@ class HabitsPage extends StatelessWidget {
             }
             final dueToday = habits.where((h) => habitDueOn(h, today)).toList();
             final doneToday = dueToday.where((h) => byHabit[h.id]?.contains(AppDatabase.dayKey(today)) ?? false).length;
+            final doneKeys = <(int, String)>{for (final c in cSnap.data ?? const <HabitCheck>[]) (c.habitId, c.day)};
+            final overview = computeHabitOverview(habits, doneKeys, today);
             return ListView(
               primary: true,
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
@@ -211,6 +214,48 @@ class HabitsPage extends StatelessWidget {
                           ),
                         ],
                       ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ContentWidth(
+                  child: Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: p.line),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 16,
+                      runSpacing: 6,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.insights_rounded, size: 16, color: p.accent),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Last 30 days · ${overview.percent}%',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.ink),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.local_fire_department_rounded, size: 16, color: p.muted),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Best streak · ${overview.bestStreak} ${overview.bestStreak == 1 ? 'day' : 'days'}',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: p.ink),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),

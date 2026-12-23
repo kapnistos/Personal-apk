@@ -19,6 +19,8 @@ import '../claude/claude_bridge.dart';
 
 import 'package:hub/core/snack.dart';
 
+import 'note_stats.dart';
+
 /// Soft card colours for notes, light and dark. Index 0 is the normal card.
 const noteColors = <(Color, Color)>[
   (Color(0x00000000), Color(0x00000000)),
@@ -942,6 +944,13 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _changed();
   }
 
+  Future<void> _copyNote() async {
+    final text = [_title.text.trim(), _body.text.trim()].where((s) => s.isNotEmpty).join('\n\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Note copied')));
+  }
+
   Future<void> _delete() async {
     _debounce?.cancel();
     _deleted = true;
@@ -1102,9 +1111,15 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       contentPadding: EdgeInsets.zero,
       hintStyle: TextStyle(color: p.muted),
     );
-    final words = RegExp(r'\S+').allMatches(_body.text).length;
-    final (done, total) = checklistCount(_body.text);
+    final stats = computeNoteStats(_title.text, _body.text);
+    final statsText = formatNoteStats(stats);
+    final done = stats.checksDone;
+    final total = stats.checksTotal;
     final checklist = _checklistView && total > 0;
+    final meta = [
+      if (widget.note != null) 'Edited ${relativeTime(widget.note!.updatedAt)}',
+      if (statsText.isNotEmpty) statsText,
+    ].join(' · ');
     final head = <Widget>[
       TextField(
         controller: _title,
@@ -1113,17 +1128,16 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         style: Theme.of(context).textTheme.headlineSmall,
         decoration: plain.copyWith(hintText: 'Title'),
       ),
-      Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 4),
-        child: Text(
-          [
-            if (widget.note != null) 'Edited ${relativeTime(widget.note!.updatedAt)}',
-            '$words ${words == 1 ? 'word' : 'words'}',
-            if (total > 0) '$done of $total done',
-          ].join(' · '),
-          style: TextStyle(color: p.muted, fontSize: 13),
+      if (meta.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 4),
+          child: Text(
+            meta,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: p.muted, fontSize: 13),
+          ),
         ),
-      ),
       const SizedBox(height: 12),
     ];
     return Scaffold(
@@ -1138,6 +1152,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 setState(() => _checklistView = !checklist);
               },
             ),
+          IconButton(tooltip: 'Copy note', icon: const Icon(Icons.copy_outlined), onPressed: _copyNote),
           IconButton(
             tooltip: _pinned ? 'Unpin' : 'Pin',
             icon: Icon(

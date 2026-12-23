@@ -16,6 +16,7 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'rain_chart.dart';
 import 'weather_service.dart';
+import 'weather_summary.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -184,6 +185,7 @@ class _CityForecastState extends State<_CityForecast> {
       return const SingleChildScrollView(child: Skeleton(lines: 6, padding: EdgeInsets.fromLTRB(16, 12, 16, 12)));
     }
     final unit = context.settings.tempUnit;
+    final outlook = buildDayOutlook(f.hours, f.localNow);
     return RefreshIndicator(
       onRefresh: () => _load(force: true),
       child: ListView(
@@ -201,6 +203,7 @@ class _CityForecastState extends State<_CityForecast> {
           ContentWidth(
             child: _NowCard(city: widget.city, f: f, unit: unit),
           ),
+          if (outlook != null) ...[const SizedBox(height: 12), ContentWidth(child: _OutlookCard(text: outlook))],
           const SizedBox(height: 16),
           ContentWidth(
             child: RainNowcastCard(key: _nowcastKey, city: widget.city),
@@ -295,6 +298,46 @@ class _NowCard extends StatelessWidget {
               'High ${formatTemp(today.max, unit)} · Low ${formatTemp(today.min, unit)} · Feels like ${formatTemp(f.feelsLike, unit)}',
               style: TextStyle(color: dim),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OutlookCard extends StatelessWidget {
+  const _OutlookCard({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.line),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.schedule_rounded, size: 18, color: p.muted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Today's outlook",
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.muted),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  text,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.ink),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
