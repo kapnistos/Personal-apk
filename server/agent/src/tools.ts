@@ -1,6 +1,10 @@
+import { createHash } from 'node:crypto';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { addDays, dateOnly, day, dayShort, dayTime, money, parseDay, startOfMonth, toDate, type Db } from './db.ts';
+import { daysBetween, occurrences } from './repeat.ts';
+
+export { occurrences };
 
 /** One change the app will show as a card. Nothing is saved until the user taps it. */
 export type Proposal = { type: string } & Record<string, unknown>;
@@ -19,13 +23,17 @@ const KINDS_DOWN = new Set(['expense', 'subscription', 'tax', 'transfer']);
  * Everything the Ember agent can do on this computer: read the app's database, and
  * propose changes the app shows as cards. Tools close over [proposals], which the
  * request handler sends back with the answer.
+ *
+ * Every device numbers its rows itself, so a card about something that exists carries the row's gid, its name on every
+ * device. [opts.gids] says the asking app reads those; one that does not would change whatever has that number there,
+ * so it gets no such cards.
  */
 export function emberTools(
   db: Db,
   proposals: Proposal[],
   blocks: Block[],
   currency = 'EUR',
-  opts: { writes?: boolean } = {},
+  opts: { writes?: boolean; gids?: boolean } = {},
 ) {
   const m = (cents: number) => money(cents, currency);
 
@@ -84,23 +92,25 @@ export function emberTools(
       const end = toDate(e.end);
       if (!start || !end) continue;
       const repeat = str(e.repeat) || 'none';
-      for (const s of occurrences(start, end, repeat, from, to)) {
+      const cal = cals.get(Number(e.calendar_id));
+      const allDay = Number(e.all_day) === 1;
+      // The midnight an all-day event ends at is not a day of its own.
+      const lastDay = allDay ? Math.max(0, daysBetween(start, end) - 1) : 0;
+      for (const s of occurrences(start, end, repeat, from, to, { rule: str(e.rule), skips: str(e.skips) })) {
         const dur = end.getTime() - start.getTime();
         const eEnd = new Date(s.getTime() + dur);
-        const cal = cals.get(Number(e.calendar_id));
-        const allDay = Number(e.all_day) === 1;
         out.push({
           start: s,
           event: {
             id: Number(e.id),
             title: str(e.title),
             ...(allDay
-              ? { date: day(s), allDay: true }
+              ? { date: day(s), ...(lastDay > 0 ? { lastDay: day(addDays(s, lastDay)) } : {}), allDay: true }
               : { start: dayTime(s), end: dayTime(eEnd) }),
             weekday: new Intl.DateTimeFormat('en-GB', { weekday: 'long' }).format(s),
             ...(str(e.location) ? { location: str(e.location) } : {}),
             ...(str(e.notes).trim() ? { notes: clip(str(e.notes), 200) } : {}),
-            ...(repeat !== 'none' ? { repeats: repeat } : {}),
+            ...(repeat !== 'none' ? { repeats: repeat, occurrence: day(s) } : {}),
             ...(cal ? { calendar: str(cal.name) } : {}),
             ...(cal && Number(cal.visible) === 0 ? { hiddenCalendar: true } : {}),
             ...(cal && cal.ics_url != null ? { readOnly: true } : {}),
@@ -164,15 +174,59 @@ export function emberTools(
     };
   };
 
-  const summary = (entries: Row[]) => {
+  /**
+   * Money moving between the user's own accounts is neither income nor spending, as in the app: marked so, of the kind
+   * transfer, or the same amount leaving one account and reaching another within three days. The app also knows some by
+   * name; those it marks itself when the bank says so.
+   */
+  const ownTransfers = (): Set<number> => {
+    const own = new Set<number>();
+    if (settingsMap.get('money.ownTransfers') === 'off') return own;
+    const left: { id: number; cents: number; at: Date; account: string }[] = [];
+    const came: typeof left = [];
+    for (const e of db.prepare('SELECT * FROM entries').all() as Row[]) {
+      const mark = str(e.transfer_mark);
+      if (mark === 'not') continue;
+      const kind = str(e.kind);
+      if (mark === 'own' || mark === 'iban' || kind === 'transfer') own.add(Number(e.id));
+      const at = toDate(e.date);
+      const account = str(e.account).trim().toLowerCase();
+      const cents = Number(e.amount_cents) || 0;
+      if (!at || account === '' || cents <= 0 || kind === 'transfer') continue;
+      (kind === 'income' ? came : left).push({ id: Number(e.id), cents, at, account });
+    }
+    const pairs = left.flatMap((o) =>
+      came
+        .filter(
+          (i) =>
+            i.account !== o.account &&
+            Math.abs(daysBetween(o.at, i.at)) <= 3 &&
+            Math.abs(o.cents - i.cents) / Math.max(o.cents, i.cents) <= 0.02,
+        )
+        .map((i) => ({ o: o.id, i: i.id, days: Math.abs(daysBetween(o.at, i.at)), diff: Math.abs(o.cents - i.cents) })),
+    );
+    pairs.sort((a, b) => a.days - b.days || a.diff - b.diff);
+    const used = new Set<number>();
+    for (const p of pairs) {
+      if (used.has(p.o) || used.has(p.i)) continue;
+      used.add(p.o).add(p.i);
+    }
+    for (const id of used) own.add(id);
+    return own;
+  };
+
+  const summary = (entries: Row[], own: Set<number>) => {
     let income = 0;
     let out = 0;
+    let moved = 0;
     const byCategory = new Map<string, number>();
     const byKind = new Map<string, number>();
     for (const e of entries) {
       const kind = str(e.kind);
       const cents = Number(e.amount_cents) || 0;
-      if (kind === 'income') {
+      if (own.has(Number(e.id))) {
+        moved += kind === 'income' ? 0 : cents;
+      } else if (kind === 'income') {
         income += cents;
       } else if (KINDS_DOWN.has(kind)) {
         out += cents;
@@ -180,10 +234,11 @@ export function emberTools(
         byKind.set(kind, (byKind.get(kind) ?? 0) + cents);
       }
     }
-    return { income, out, byCategory, byKind };
+    return { income, out, moved, byCategory, byKind };
   };
 
   const entryRow = (e: Row) => ({
+    id: Number(e.id),
     date: day(toDate(e.date) ?? new Date(0)),
     amount: m(Number(e.amount_cents) || 0),
     kind: str(e.kind),
@@ -225,7 +280,7 @@ export function emberTools(
         return `Event “${action.title}” · ${action.start}`;
       default:
         return `${action.type}: ${Object.entries(action)
-          .filter(([k]) => k !== 'type')
+          .filter(([k]) => !['type', 'gid', 'seen'].includes(k))
           .map(([k, v]) => `${k}=${v}`)
           .join(', ')}`;
     }
@@ -247,12 +302,49 @@ export function emberTools(
     error: `No ${what} with that id. Read it first with a get_ tool.`,
   });
 
-  const taskExists = (id: number) => db.prepare('SELECT id FROM todos WHERE id = ?').get(id) != null;
-  const eventExists = (id: number) => db.prepare('SELECT id FROM events WHERE id = ?').get(id) != null;
-  const noteExists = (id: number) => db.prepare('SELECT id FROM notes WHERE id = ?').get(id) != null;
-  const recurringExists = (id: number) =>
-    db.prepare('SELECT id FROM subscriptions WHERE id = ?').get(id) != null;
-  const habitExists = (id: number) => db.prepare('SELECT id FROM habits WHERE id = ?').get(id) != null;
+  const tooOld = {
+    proposed: false,
+    error: 'Ember on this device is an older version, so it cannot change that from here. Tell the user to update Ember.',
+  };
+
+  /** Notes read to the end during this answer, with what they said. Only those may have their text replaced. */
+  const readNotes = new Map<number, string>();
+  const noteMark = (body: string) => createHash('sha256').update(body, 'utf8').digest('hex').slice(0, 16);
+
+  /** Proposes a change to the row [id] of [table], named by its gid. */
+  const proposeFor = (table: string, what: string, id: number, action: Proposal, check?: (row: Row) => string | null) => {
+    if (opts.gids === false) return tooOld;
+    const row = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Row | undefined;
+    if (!row) return notFound(what);
+    const problem = check?.(row);
+    if (problem) return { proposed: false, error: problem };
+    return propose({ ...action, id, ...(str(row.gid) ? { gid: str(row.gid) } : {}) });
+  };
+
+  const which = z
+    .enum(['one', 'following', 'all'])
+    .optional()
+    .describe('Needed for an event that repeats: only that date, that date and the ones after it, or all of them.');
+  const occurrence = z.string().optional().describe('yyyy-mm-dd, the date that is meant, for an event that repeats.');
+
+  const checkSeries = (args: { which?: string; occurrence?: string }, moves: boolean) => (e: Row) => {
+    const repeat = str(e.repeat) || 'none';
+    if (repeat === 'none') return null;
+    if (!args.which) {
+      return 'That event repeats. Give which (one, following or all) and occurrence, or ask the user which they mean.';
+    }
+    if (args.which === 'all' && !moves) return null;
+    const on = parseDay(args.occurrence);
+    const start = toDate(e.start);
+    const end = toDate(e.end);
+    const real =
+      on && start && end
+        ? occurrences(start, end, repeat, on, addDays(on, 1), { rule: str(e.rule), skips: str(e.skips) }).some(
+            (s) => day(s) === day(on),
+          )
+        : false;
+    return real ? null : 'That event does not happen on that date. Give occurrence, a date from get_calendar.';
+  };
 
   const d = z.string().describe('yyyy-mm-dd');
 
@@ -368,8 +460,10 @@ export function emberTools(
         to: d.optional().describe('Only tasks due on or before this day.'),
         query: z.string().optional().describe('Only tasks mentioning this word.'),
       }),
-      execute: async (args) =>
-        tasksOf(args.status ?? 'open', parseDay(args.from), parseDay(args.to), args.query),
+      execute: async (args) => {
+        const to = parseDay(args.to);
+        return tasksOf(args.status ?? 'open', parseDay(args.from), to ? addDays(to, 1) : null, args.query);
+      },
     }),
 
     get_transactions: createTool({
@@ -398,7 +492,7 @@ export function emberTools(
             return false;
           return true;
         });
-        const sum = summary(list);
+        const sum = summary(list, ownTransfers());
         const top = [...sum.byCategory.entries()].sort((a, b) => b[1] - a[1]);
         const limit = 80;
         return {
@@ -407,8 +501,12 @@ export function emberTools(
           count: list.length,
           income: m(sum.income),
           spent: m(sum.out),
+          ...(sum.moved ? { betweenOwnAccounts: m(sum.moved) } : {}),
           byCategory: Object.fromEntries(top.map(([k, v]) => [k, m(v)])),
-          entries: list.slice(0, limit).map(entryRow),
+          entries: [...list]
+            .sort((a, b) => (toDate(b.date)?.getTime() ?? 0) - (toDate(a.date)?.getTime() ?? 0))
+            .slice(0, limit)
+            .map(entryRow),
           ...(list.length > limit ? { more: list.length - limit } : {}),
         };
       },
@@ -425,17 +523,19 @@ export function emberTools(
         const now = new Date();
         const month = startOfMonth(parseDay(args.month) ?? now);
         const next = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+        const last = new Date(month.getFullYear(), month.getMonth() - 1, 1);
+        const own = ownTransfers();
         const all = db.prepare('SELECT * FROM entries').all() as Row[];
         const inMonth = all.filter((e) => {
           const at = toDate(e.date);
-          return at != null && at >= month && at <= now;
+          return at != null && at >= month && at < next && at <= now;
         });
         const before = all.filter((e) => {
           const at = toDate(e.date);
-          return at != null && at < month;
+          return at != null && at >= last && at < month;
         });
-        const cur = summary(inMonth);
-        const prev = summary(before);
+        const cur = summary(inMonth, own);
+        const prev = summary(before, own);
         const budgets = db.prepare('SELECT * FROM budgets').all() as Row[];
         const subs = (db.prepare('SELECT * FROM subscriptions').all() as Row[]).filter((s) => Number(s.active) === 1);
         const ahead = subs.filter((s) => {
@@ -449,6 +549,7 @@ export function emberTools(
           income: m(cur.income),
           spent: m(cur.out),
           net: m(cur.income - cur.out),
+          ...(cur.moved ? { betweenOwnAccounts: m(cur.moved) } : {}),
           byCategory: Object.fromEntries(top.map(([k, v]) => [k, m(v)])),
           byKind: Object.fromEntries([...cur.byKind.entries()].map(([k, v]) => [k, m(v)])),
           ...(Number.isFinite(target) && target > 0 ? { monthlySpendingTarget: m(target) } : {}),
@@ -506,15 +607,26 @@ export function emberTools(
       inputSchema: z.object({}),
       execute: async () => {
         const rows = db.prepare('SELECT * FROM accounts').all() as Row[];
+        const entries = db.prepare('SELECT * FROM entries').all() as Row[];
+        const now = new Date();
         let total = 0;
         const accounts = rows.map((a) => {
-          const balance = Number(a.balance_cents) || 0;
-          total += balance;
+          // The balance as it was set on a day, moved by what came after.
+          const setAt = toDate(a.balance_at);
+          let balance = Number(a.balance_cents) || 0;
+          for (const e of entries) {
+            const at = toDate(e.date);
+            if (!setAt || !at || at <= setAt || at > now) continue;
+            if (str(e.account).trim().toLowerCase() !== str(a.name).trim().toLowerCase()) continue;
+            const sign = str(e.kind) === 'income' ? 1 : str(e.kind) === 'transfer' ? 0 : -1;
+            balance += sign * (Number(e.amount_cents) || 0);
+          }
+          if (setAt) total += balance;
           return {
             id: Number(a.id),
             name: str(a.name),
             kind: str(a.kind) || 'current',
-            balance: money(balance, str(a.currency) || currency),
+            balance: setAt ? money(balance, str(a.currency) || currency) : 'not set',
             ...(str(a.provider) ? { connected: true } : {}),
           };
         });
@@ -590,23 +702,32 @@ export function emberTools(
 
     search_notes: createTool({
       id: 'search-notes',
-      description: 'The notes in the app, newest first, matching a word when one is given.',
+      description:
+        'The notes in the app, newest first, matching a word when one is given. A long note comes with only its start ' +
+        'and "cut": give its id to read all of it, which is needed before its text can be replaced.',
       inputSchema: z.object({
+        id: z.number().optional().describe('One note, in full.'),
         query: z.string().optional().describe('Only notes mentioning this word.'),
         limit: z.number().optional().describe('How many, default 12.'),
       }),
       execute: async (args) => {
         const q = args.query?.toLowerCase();
         const rows = (db.prepare('SELECT * FROM notes').all() as Row[])
-          .filter((n) => !q || `${str(n.title)} ${str(n.body)}`.toLowerCase().includes(q))
+          .filter((n) => (args.id != null ? Number(n.id) === args.id : true))
+          .filter((n) => args.id != null || !q || `${str(n.title)} ${str(n.body)}`.toLowerCase().includes(q))
           .sort((a, b) => (toDate(b.updated_at)?.getTime() ?? 0) - (toDate(a.updated_at)?.getTime() ?? 0));
         const limit = Math.min(Math.max(args.limit ?? 12, 1), 50);
+        const max = args.id != null ? 40_000 : 1500;
+        for (const n of rows.slice(0, limit)) {
+          if (str(n.body).length <= max) readNotes.set(Number(n.id), noteMark(str(n.body)));
+        }
         return {
           count: rows.length,
           notes: rows.slice(0, limit).map((n) => ({
             id: Number(n.id),
             title: str(n.title),
-            body: clip(str(n.body), 400),
+            body: str(n.body).length > max ? `${str(n.body).slice(0, max)}…` : str(n.body),
+            ...(str(n.body).length > max ? { cut: true } : {}),
             ...(Number(n.pinned) === 1 ? { pinned: true } : {}),
             updated: day(toDate(n.updated_at) ?? new Date()),
           })),
@@ -792,8 +913,7 @@ export function emberTools(
       inputSchema: z.object({ query: z.string().describe('The word or phrase to look for.') }),
       execute: async (args) => {
         const q = args.query.toLowerCase();
-        const from = addDays(dateOnly(new Date()), -30);
-        const to = addDays(from, 395);
+        const today = dateOnly(new Date());
         const hits: { where: string; what: string }[] = [];
         for (const t of db.prepare('SELECT * FROM todos').all() as Row[]) {
           if (`${str(t.title)} ${str(t.details)}`.toLowerCase().includes(q)) hits.push({ where: 'task', what: str(t.title) });
@@ -801,9 +921,11 @@ export function emberTools(
         for (const n of db.prepare('SELECT * FROM notes').all() as Row[]) {
           if (`${str(n.title)} ${str(n.body)}`.toLowerCase().includes(q)) hits.push({ where: 'note', what: str(n.title) });
         }
-        for (const e of (eventsIn(from, to).events as Row[])) {
-          if (`${str(e.title)} ${str(e.location)}`.toLowerCase().includes(q))
-            hits.push({ where: 'event', what: `${str(e.title)} · ${str(e.date ?? e.start)}` });
+        // What is still to come first, then the latest past ones: a weekly lecture would fill the list with old dates.
+        const ahead = eventsIn(today, addDays(today, 366), args.query).events as Row[];
+        const past = (eventsIn(addDays(today, -60), today, args.query).events as Row[]).reverse();
+        for (const e of [...ahead.slice(0, 15), ...past.slice(0, 5)]) {
+          hits.push({ where: 'event', what: `${str(e.title)} · ${str(e.date ?? e.start)}` });
         }
         for (const e of db.prepare('SELECT * FROM entries').all() as Row[]) {
           if (`${str(e.note)} ${str(e.category)} ${str(e.counterparty)}`.toLowerCase().includes(q))
@@ -862,6 +984,44 @@ export function emberTools(
         }),
     }),
 
+    propose_edit_entry: createTool({
+      id: 'propose-edit-entry',
+      description:
+        'Proposes correcting a payment or income that is already in Wallet. Give only what changes. Find its id with ' +
+        'get_transactions.',
+      inputSchema: z.object({
+        id: z.number(),
+        amount: z.number().optional().describe('Positive amount.'),
+        category: z.string().optional(),
+        note: z.string().optional(),
+        date: d.optional(),
+        account: z.string().optional(),
+      }),
+      execute: async (args) =>
+        proposeFor('entries', 'wallet entry', args.id, {
+          type: 'edit_entry',
+          ...(args.amount ? { amount: args.amount } : {}),
+          ...(args.category ? { category: args.category } : {}),
+          ...(args.note ? { note: args.note } : {}),
+          ...(args.date ? { date: args.date } : {}),
+          ...(args.account ? { account: args.account } : {}),
+        }),
+    }),
+
+    propose_delete_entry: createTool({
+      id: 'propose-delete-entry',
+      description:
+        'Proposes deleting a payment or income from Wallet. Only when the user asks to delete it. Find its id with ' +
+        'get_transactions.',
+      inputSchema: z.object({ id: z.number() }),
+      execute: async (args) =>
+        proposeFor('entries', 'wallet entry', args.id, { type: 'delete_entry' }, (e) =>
+          ['enablebanking', 'trading212'].includes(str(e.source))
+            ? 'That one came from the bank and would come back with the next bank sync. Correct it instead.'
+            : null,
+        ),
+    }),
+
     propose_note: createTool({
       id: 'propose-note',
       description: 'Proposes a new note.',
@@ -880,14 +1040,14 @@ export function emberTools(
         append: z.string().optional().describe('Text added to the end of the note.'),
       }),
       execute: async (args) => {
-        if (!noteExists(args.id)) return notFound('note');
-        return propose({
+        return proposeFor('notes', 'note', args.id, {
           type: 'edit_note',
-          id: args.id,
           ...(args.title ? { title: args.title } : {}),
           ...(args.body ? { body: args.body } : {}),
-          ...(args.append ? { append: args.append } : {}),
-        });
+          ...(args.append ? { append: args.append } : {}), ...(args.body ? { seen: readNotes.get(args.id) } : {}) }, () =>
+          args.body && !readNotes.has(args.id)
+            ? 'Replacing the text of a note needs all of it read first: call search_notes with its id. To only add something, use append.'
+            : null);
       },
     }),
 
@@ -926,10 +1086,8 @@ export function emberTools(
         details: z.string().optional(),
       }),
       execute: async (args) => {
-        if (!taskExists(args.id)) return notFound('task');
-        return propose({
+        return proposeFor('todos', 'task', args.id, {
           type: 'edit_task',
-          id: args.id,
           ...(args.title ? { title: args.title } : {}),
           ...(args.due ? { due: args.due } : {}),
           ...(args.clear_due ? { clear_due: true } : {}),
@@ -944,8 +1102,7 @@ export function emberTools(
       description: 'Proposes ticking a task off.',
       inputSchema: z.object({ id: z.number(), title: z.string().optional() }),
       execute: async (args) => {
-        if (!taskExists(args.id)) return notFound('task');
-        return propose({ type: 'complete', id: args.id, ...(args.title ? { title: args.title } : {}) });
+        return proposeFor('todos', 'task', args.id, { type: 'complete', ...(args.title ? { title: args.title } : {}) });
       },
     }),
 
@@ -954,8 +1111,7 @@ export function emberTools(
       description: 'Proposes deleting a task. Only when the user is sure which one.',
       inputSchema: z.object({ id: z.number(), title: z.string().optional() }),
       execute: async (args) => {
-        if (!taskExists(args.id)) return notFound('task');
-        return propose({ type: 'delete_task', id: args.id, ...(args.title ? { title: args.title } : {}) });
+        return proposeFor('todos', 'task', args.id, { type: 'delete_task', ...(args.title ? { title: args.title } : {}) });
       },
     }),
 
@@ -1006,7 +1162,7 @@ export function emberTools(
       inputSchema: z.object({
         title: z.string(),
         start: z.string().describe('yyyy-mm-ddTHH:MM, or yyyy-mm-dd for an all day event.'),
-        end: z.string().optional().describe('yyyy-mm-ddTHH:MM. Default an hour after start.'),
+        end: z.string().optional().describe('yyyy-mm-ddTHH:MM, default an hour after start. For all day, the last day, included.'),
         allDay: z.boolean().optional(),
         location: z.string().optional(),
         calendar: z.string().optional().describe('Calendar name from get_calendar. Default Personal.'),
@@ -1030,31 +1186,29 @@ export function emberTools(
         id: z.number(),
         title: z.string().optional(),
         start: z.string().optional(),
-        end: z.string().optional(),
+        end: z.string().optional().describe('For all day, the last day, included.'),
         location: z.string().optional(),
         calendar: z.string().optional(),
+        which,
+        occurrence,
       }),
       execute: async (args) => {
-        if (!eventExists(args.id)) return notFound('event');
-        return propose({
+        return proposeFor('events', 'event', args.id, {
           type: 'edit_event',
-          id: args.id,
           ...(args.title ? { title: args.title } : {}),
           ...(args.start ? { start: args.start } : {}),
           ...(args.end ? { end: args.end } : {}),
           ...(args.location ? { location: args.location } : {}),
-          ...(args.calendar ? { calendar: args.calendar } : {}),
-        });
+          ...(args.calendar ? { calendar: args.calendar } : {}), ...(args.which ? { which: args.which } : {}), ...(args.occurrence ? { occurrence: args.occurrence } : {}) }, checkSeries(args, Boolean(args.start || args.end)));
       },
     }),
 
     propose_delete_event: createTool({
       id: 'propose-delete-event',
       description: 'Proposes deleting an event. Only when the user is sure which one.',
-      inputSchema: z.object({ id: z.number(), title: z.string().optional() }),
+      inputSchema: z.object({ id: z.number(), title: z.string().optional(), which, occurrence }),
       execute: async (args) => {
-        if (!eventExists(args.id)) return notFound('event');
-        return propose({ type: 'delete_event', id: args.id, ...(args.title ? { title: args.title } : {}) });
+        return proposeFor('events', 'event', args.id, { type: 'delete_event', ...(args.title ? { title: args.title } : {}), ...(args.which ? { which: args.which } : {}), ...(args.occurrence ? { occurrence: args.occurrence } : {}) }, checkSeries(args, false));
       },
     }),
 
@@ -1103,10 +1257,8 @@ export function emberTools(
         active: z.boolean().optional(),
       }),
       execute: async (args) => {
-        if (!recurringExists(args.id)) return notFound('recurring payment');
-        return propose({
+        return proposeFor('subscriptions', 'recurring payment', args.id, {
           type: 'edit_recurring',
-          id: args.id,
           ...(args.name ? { name: args.name } : {}),
           ...(args.amount != null ? { amount: args.amount } : {}),
           ...(args.category ? { category: args.category } : {}),
@@ -1264,14 +1416,13 @@ export function emberTools(
       description: 'Proposes ticking a habit off for a day.',
       inputSchema: z.object({ id: z.number().optional(), name: z.string().optional(), date: d.optional() }),
       execute: async (args) => {
-        if (args.id != null && !habitExists(args.id)) return notFound('habit');
         if (args.id == null && !args.name) return { proposed: false, error: 'Give the habit id or name.' };
-        return propose({
+        const action = {
           type: 'habit',
-          ...(args.id != null ? { id: args.id } : {}),
           ...(args.name ? { name: args.name } : {}),
           date: args.date ?? day(new Date()),
-        });
+        };
+        return args.id != null ? proposeFor('habits', 'habit', args.id, action) : propose(action);
       },
     }),
   };
@@ -1355,36 +1506,6 @@ export async function searchWeb(
 /** Brave, TinyFish and Context.dev all wrap matches in tags; the model does not want markup. */
 function strip(text: string): string {
   return text.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
-}
-
-/** Starts of an event between [from] and [to], following its repeat. */
-export function occurrences(start: Date, end: Date, repeat: string, from: Date, to: Date): Date[] {
-  if (repeat === 'none') return start < to && end >= from ? [start] : [];
-  const out: Date[] = [];
-  let s = new Date(start);
-  for (let guard = 0; s < to && guard < 2000; guard++) {
-    if (s >= from) out.push(new Date(s));
-    const next = new Date(s);
-    switch (repeat) {
-      case 'daily':
-        next.setDate(next.getDate() + 1);
-        break;
-      case 'weekly':
-        next.setDate(next.getDate() + 7);
-        break;
-      case 'monthly':
-        next.setMonth(next.getMonth() + 1);
-        break;
-      case 'yearly':
-        next.setFullYear(next.getFullYear() + 1);
-        break;
-      default:
-        return out;
-    }
-    if (next.getTime() <= s.getTime()) return out;
-    s = next;
-  }
-  return out;
 }
 
 /** "Sat 1 Nov" for a change card. */

@@ -77,7 +77,7 @@ beforeEach(() => {
   ).run('Netflix', 'subscription', 'Streaming', tomorrow);
   db.prepare('INSERT INTO budgets (category, monthly_cents) VALUES (?, 40000)').run('Eating out');
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('wallet.target', '120000');
-  db.prepare('INSERT INTO accounts (id, name, color, balance_cents) VALUES (1, ?, 1, 150000)').run('Current');
+  db.prepare('INSERT INTO accounts (id, name, color, balance_cents, balance_at) VALUES (1, ?, 1, 150000, ?)').run('Current', today);
   db.prepare('INSERT INTO savings_goals (id, name, target_cents, color) VALUES (1, ?, ?, 1)').run('Holiday', 100000);
   db.prepare('INSERT INTO savings_moves (goal_id, amount_cents, date) VALUES (1, ?, ?)').run(25000, today);
   db.prepare(

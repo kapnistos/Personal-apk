@@ -35,9 +35,19 @@ phone, connect to that computer first in **Me → Sync**, then pick the same opt
 | `src/agent.ts` | Builds the Mastra agent per request, with the time and the currency of the moment. |
 | `src/prompt.ts` | Who the agent is and how it talks — the same voice as the app's own agent. |
 | `src/tools.ts` | The `get_` / `search_` reads, `web_search`, the `render` layouts, and the `propose_` tools that become cards. |
+| `src/repeat.ts` | When repeating events happen, by the same rules as the app. |
+| `src/turns.ts` | One question at a time, and how one is stopped. |
 | `src/db.ts` | Opens `hub.sqlite` read-only, and formats dates and money the way the app does. |
 
-`mode` in the request picks the job: `agent` may propose changes, `chat` only reads.
+`mode` in the request picks the job: `agent` may propose changes, `chat` only reads, `plain`
+is the model alone with the `system` text it is given, no tools and no data. The answer names the
+mode it used, so an app can tell an older service from one that kept to it.
+
+Ember numbers its rows on each device by itself, so a card about something that exists
+carries that row's `gid`. An app that can use those sends `gids: true`; any other gets
+no such cards. `ask` names a question and `{"stop": "<that name>"}` ends it.
+
+After updating Ember, update this folder too, run `npm install` and start it again.
 
 ## Web search
 
