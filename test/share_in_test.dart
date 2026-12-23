@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -52,6 +53,90 @@ void main() {
     expect(task.title, 'Look at this flat near campus');
     expect(task.details, contains('https://flats.example/123'));
     expect(task.done, isFalse);
+  });
+
+  test('in a space: a link keeps its address apart, plain words become a note', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final space = (await db.allSpaces().get()).first;
+    await saveSharedInSpace(db, const SharedText('https://example.com/paper', subject: 'A paper'), space.id);
+    await saveSharedInSpace(db, const SharedText('Read this https://example.com/b soon'), space.id);
+    await saveSharedInSpace(db, const SharedText('Ask about the deadline'), space.id);
+    final items = await (db.select(db.spaceItems)..orderBy([(i) => OrderingTerm.asc(i.id)])).get();
+    expect(
+      [for (final i in items) (i.kind, i.title, i.body, i.url)],
+      [
+        ('link', 'A paper', '', 'https://example.com/paper'),
+        ('link', 'Read this soon', 'Read this https://example.com/b soon', 'https://example.com/b'),
+        ('note', 'Ask about the deadline', '', ''),
+      ],
+    );
+  });
+
+  testWidgets('the sheet asks which space and saves it there', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final settings = AppSettings(db);
+    await tester.runAsync(settings.load);
+    await tester.pumpWidget(
+      Hub(
+        db: db,
+        settings: settings,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () =>
+                    showSharedSheet(context, const SharedText('https://example.com/form', subject: 'Housing form')),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> wait() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A space'));
+    await wait();
+    expect(find.text('Which space?'), findsOneWidget);
+    await tester.tap(find.text('University'));
+    await wait();
+    expect(find.text('Saved in University'), findsOneWidget);
+    final item = (await tester.runAsync(() => db.select(db.spaceItems).getSingle()))!;
+    expect(item.title, 'Housing form');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 15));
+    await tester.runAsync(db.close);
+  });
+
+  test('a shared file is offered with its name, also without any text', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    ShareIn.debugOverrideAndroid = true;
+    addTearDown(() => ShareIn.debugOverrideAndroid = null);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      ShareIn.channel,
+      (call) async => {
+        'text': '',
+        'subject': '',
+        'files': ['/cache/shared/1/Lecture 3.pdf'],
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(ShareIn.channel, null));
+    final got = <SharedText>[];
+    ShareIn.start(got.add);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      (got.single.isFile, got.single.title, got.single.files.single),
+      (true, 'Lecture 3.pdf', '/cache/shared/1/Lecture 3.pdf'),
+    );
   });
 
   testWidgets('what Android hands over is offered once, at start and when it arrives later', (tester) async {

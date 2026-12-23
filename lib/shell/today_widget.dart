@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/foundation.dart';
@@ -25,6 +26,7 @@ class TodayWidgetData {
     required this.events,
     required this.money,
     required this.tasks,
+    this.due = const [],
     required this.builtAt,
   });
 
@@ -36,6 +38,9 @@ class TodayWidgetData {
   final List<({String title, String sub, DateTime at})> events;
   final WidgetLine money;
   final WidgetLine tasks;
+
+  /// The tasks due today, by sync id, so they can be ticked off there.
+  final List<({String gid, String title})> due;
   final DateTime builtAt;
 
   Map<String, Object?> toJson() => {
@@ -48,6 +53,11 @@ class TodayWidgetData {
     'free': 'Rest of day free',
     'money': {'t': money.title, 's': money.sub},
     'tasks': {'t': tasks.title, 's': tasks.sub},
+    // Absent when locked, so nothing can be ticked off either.
+    if (!locked)
+      'todo': [
+        for (final t in due) {'id': t.gid, 't': t.title},
+      ],
   };
 }
 
@@ -124,6 +134,10 @@ Future<TodayWidgetData> buildTodayWidget(
               .get())
           .where((t) => isTodayTask(t, now: n))
           .toList();
+  final gids = {
+    for (final r in await db.customSelect('SELECT id, gid FROM todos WHERE done = 0 AND gid IS NOT NULL').get())
+      r.read<int>('id'): r.read<String>('gid'),
+  };
   return TodayWidgetData(
     locked: false,
     events: events,
@@ -132,6 +146,11 @@ Future<TodayWidgetData> buildTodayWidget(
       title: due.isEmpty ? 'Tasks' : due.first.title,
       sub: due.isEmpty ? 'Nothing due today' : '${due.length} due today',
     ),
+    // Enough to keep ticking while Ember stays closed.
+    due: [
+      for (final t in due.take(30))
+        if (gids[t.id] case final gid?) (gid: gid, title: t.title),
+    ],
     builtAt: n,
   );
 }
@@ -168,11 +187,44 @@ class TodayWidget {
     }
   }
 
+  static Future<void>? _ticking;
+
+  /// Does what was ticked off (or undone) on the widget. At start, on coming back, and when the widget says so.
+  static Future<void> takeTicks(AppDatabase db, AppSettings settings, {bool Function()? locked}) async {
+    if (!_here) return;
+    // One at a time, so a repeating task is never finished twice.
+    final before = _ticking;
+    final mine = Completer<void>();
+    _ticking = mine.future;
+    await before;
+    try {
+      final raw = await channel.invokeMethod<String>('ticks');
+      final ticks = [for (final t in jsonDecode(raw ?? '[]') as List) (t as Map).cast<String, Object?>()];
+      if (ticks.isEmpty) return;
+      var upTo = 0;
+      for (final t in ticks) {
+        final row = await db
+            .customSelect('SELECT id FROM todos WHERE gid = ?', variables: [Variable.withString('${t['gid']}')])
+            .getSingleOrNull();
+        if (row != null) await db.setTodoDone(row.read<int>('id'), t['done'] == true);
+        upTo = max(upTo, (t['at'] as num).toInt());
+      }
+      // The new lines first: a tick is only forgotten once the task is out of them.
+      await refresh(db, settings, locked: locked);
+      await channel.invokeMethod<void>('ticksDone', upTo);
+    } catch (e) {
+      debugPrint('Widget ticks: $e');
+    } finally {
+      mine.complete();
+    }
+  }
+
   /// Opens the page a tapped widget row asked for: at start, and whenever one is tapped while Ember runs.
-  static void listenOpen(void Function(String page) open) {
+  static void listenOpen(void Function(String page) open, {void Function()? onTick}) {
     if (!_here) return;
     channel.setMethodCallHandler((call) async {
       if (call.method == 'onOpen') await _takeOpen(open);
+      if (call.method == 'onTick') onTick?.call();
       return null;
     });
     unawaited(_takeOpen(open));

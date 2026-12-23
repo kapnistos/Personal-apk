@@ -3,7 +3,9 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/core/edition.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/recently_deleted.dart';
 import 'package:hub/core/sync/sync_engine.dart';
+import 'package:hub/core/sync/sync_schema.dart';
 
 /// Simulates the HTTP round trip between a client and the server.
 Future<void> roundTrip(SyncEngine client, SyncEngine server) async {
@@ -66,6 +68,174 @@ void main() {
     await roundTrip(a, s);
     await roundTrip(b, s);
     expect((await pc.watchCalendars().first).map((c) => c.name), containsAll(['Personal', 'Job', 'Study']));
+  });
+
+  test('a deletion in any synced table reaches the other device', () async {
+    for (final t in syncedTables) {
+      final payload = {
+        'rows': <String, Object?>{},
+        'tombstones': [
+          {'gid': 'gone-$t', 'tbl': t, 'at': SyncEngine.now()},
+        ],
+      };
+      await a.apply(payload);
+    }
+    // With a row there to delete, in the tables that have no id of their own.
+    await phone.setBudget('Food', 20000);
+    await phone.setWorkDay(DateTime(2026, 12, 1), 'work');
+    await tick();
+    await roundTrip(a, s);
+    await tick();
+    await phone.setBudget('Food', null);
+    await phone.setWorkDay(DateTime(2026, 12, 1), null);
+    await tick();
+    await roundTrip(a, s);
+    expect(await server.watchBudgets().first, isEmpty);
+    expect(await server.select(server.workDays).get(), isEmpty);
+  });
+
+  test('a space deleted on one device and renamed on another: its task is the same everywhere', () async {
+    await roundTrip(a, s);
+    await roundTrip(b, s);
+    await tick();
+    final job = (await phone.watchSpaces().first).firstWhere((x) => x.name == 'Job');
+    await phone.addTodo('Fill in hours', spaceId: job.id);
+    await tick();
+    await roundTrip(a, s);
+    await tick();
+    await pc.deleteSpace((await pc.watchSpaces().first).firstWhere((x) => x.name == 'Job').id);
+    await tick();
+    await phone.customStatement("UPDATE spaces SET name = 'Work' WHERE id = ?", [job.id]);
+    await tick();
+    for (final e in [b, a, b, a]) {
+      await roundTrip(e, s);
+      await tick();
+    }
+    Future<String?> spaceOfTask(AppDatabase db) async =>
+        (await db.customSelect('SELECT (SELECT gid FROM spaces WHERE id = t.space_id) AS g FROM todos t').getSingle())
+            .read<String?>('g');
+    for (final db in [server, phone, pc]) {
+      expect((await db.watchSpaces().first).map((x) => x.name), contains('Work'));
+    }
+    expect({await spaceOfTask(server), await spaceOfTask(phone), await spaceOfTask(pc)}, hasLength(1));
+  });
+
+  test('deleting a calendar takes it off its space, on every device', () async {
+    await roundTrip(a, s);
+    await tick();
+    final space = (await phone.watchSpaces().first).firstWhere((x) => x.calendarId != null);
+    await phone.deleteCalendar(space.calendarId!);
+    await tick();
+    await roundTrip(a, s);
+    for (final db in [phone, server]) {
+      expect((await db.watchSpaces().first).firstWhere((x) => x.name == space.name).calendarId, isNull);
+    }
+  });
+
+  test('a habit ticked on two devices ends under one id, also when one tick never reached the computer', () async {
+    final habit = await phone.saveHabit(HabitsCompanion.insert(name: 'Read', color: 1));
+    await tick();
+    await roundTrip(a, s);
+    await roundTrip(b, s);
+    final day = DateTime(2026, 12, 4);
+    Future<void> tickAs(AppDatabase db, int habitId, String gid) async {
+      await db.setHabitDone(habitId, day, true);
+      await db.customStatement('UPDATE habit_checks SET gid = ?', [gid]);
+    }
+
+    // The PC's tick has the id that wins, but counts as sent while the computer never got it.
+    await tickAs(pc, (await pc.watchHabits().first).single.id, 'a-from-pc');
+    await tick();
+    await b.saveState(lastPush: SyncEngine.now());
+    await tick();
+    await tickAs(phone, habit, 'b-from-phone');
+    await tick();
+    for (final e in [a, b, b, a]) {
+      await roundTrip(e, s);
+      await tick();
+    }
+    for (final db in [server, phone, pc]) {
+      final rows = await db.customSelect('SELECT gid FROM habit_checks').get();
+      expect(rows.map((r) => r.read<String>('gid')), ['a-from-pc']);
+    }
+    // So unticking it on one takes it off everywhere.
+    await phone.setHabitDone(habit, day, false);
+    await tick();
+    await roundTrip(a, s);
+    await roundTrip(b, s);
+    expect(await pc.select(pc.habitChecks).get(), isEmpty);
+  });
+
+  group('a space deleted on one device and changed later on another comes back', () {
+    late int onServer, onPhone, onPc;
+    Future<int> uni(AppDatabase db) async =>
+        (await db.watchSpaces().first).firstWhere((x) => x.name.startsWith('University')).id;
+    Future<void> item(AppDatabase db, int space, String title) =>
+        db.saveSpaceItem(SpaceItemsCompanion.insert(spaceId: space, kind: 'note', title: Value(title)));
+    Future<List<String>> items(AppDatabase db) async =>
+        [for (final i in await db.watchSpaceItems(await uni(db)).first) i.title]..sort();
+    Future<void> everyone() async {
+      for (final e in [a, b, a, b, a]) {
+        await tick();
+        await roundTrip(e, s);
+      }
+      await tick();
+    }
+
+    setUp(() async {
+      await item(phone, await uni(phone), 'Known to all');
+      await everyone();
+      (onServer, onPhone, onPc) = (await uni(server), await uni(phone), await uni(pc));
+      // The phone deletes it while offline.
+      await phone.deleteSpace(onPhone);
+      await tick();
+    });
+    Future<void> changeOnPc() =>
+        pc.customStatement("UPDATE spaces SET name = 'University, year 3' WHERE id = ?", [onPc]);
+
+    test('with what the laptop had added to it, which the phone never knew', () async {
+      await item(server, onServer, 'Added on the laptop');
+      await tick();
+      await roundTrip(b, s);
+      await tick();
+      await changeOnPc();
+      await everyone();
+      // What was deleted on purpose stays deleted; what only went along is back everywhere.
+      for (final db in [server, phone, pc]) {
+        expect(await items(db), ['Added on the laptop']);
+      }
+    });
+
+    test('with what another phone had added to it, and its newest text', () async {
+      await item(pc, onPc, 'Draft');
+      await tick();
+      await roundTrip(b, s);
+      await tick();
+      await roundTrip(a, s);
+      await tick();
+      await changeOnPc();
+      await pc.customStatement("UPDATE space_items SET title = 'Final' WHERE title = 'Draft'");
+      await everyone();
+      for (final db in [server, phone, pc]) {
+        expect(await items(db), ['Final']);
+      }
+    });
+
+    test('also when the one who added it was offline all along', () async {
+      await roundTrip(a, s);
+      await tick();
+      // The PC does not know yet that the space is gone on the laptop.
+      await item(pc, onPc, 'Offline idea');
+      await tick();
+      await roundTrip(b, s);
+      await tick();
+      // Brought back on the phone.
+      await phone.bringBack((await phone.recentlyDeleted()).singleWhere((d) => d.tbl == 'spaces'));
+      await everyone();
+      for (final db in [server, phone, pc]) {
+        expect(await items(db), ['Known to all', 'Offline idea']);
+      }
+    });
   });
 
   test('later edit wins and deletes propagate', () async {

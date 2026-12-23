@@ -13,6 +13,7 @@ import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
 import 'package:hub/apps/wallet/insights.dart' show spendTargetKey;
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/recently_deleted.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/main.dart';
 
@@ -65,6 +66,18 @@ final _cases = <_Case>[
     (db, _) async => (await db.select(db.todos).get()).map((t) => t.title).toSet(),
     {'Hand in report'},
     verb: 'Delete',
+  ),
+  _Case(
+    'propose_bring_back',
+    (db) async {
+      await db.customStatement("DELETE FROM todos WHERE title = 'Hand in report'");
+      return {
+        'ids': [(await db.recentlyDeleted()).single.id],
+      };
+    },
+    (db, _) async => (await db.select(db.todos).get()).map((t) => t.title).toSet(),
+    {'Buy birthday gift for mum', 'Hand in report'},
+    verb: 'Bring back',
   ),
   _Case('propose_event', (db) async => {'title': 'Team lunch', 'start': '2026-11-03T12:30', 'calendar': 'work'}, (
     db,
@@ -298,6 +311,36 @@ void main() {
       await _seedMore(db);
       tools = HubTools(db, clock: () => now);
     });
+
+    test('a whole shopping list comes back on one card, unless that part is switched off', () async {
+      await db.customStatement('DELETE FROM shopping_items');
+      for (final name in ['Milk', 'Bread', 'Eggs', 'Rice', 'Tea']) {
+        await db.addShoppingItem(name);
+      }
+      await db.forgetAllDeleted();
+      await db.customStatement('DELETE FROM shopping_items');
+      final found = jsonDecode(await tools.run('get_recently_deleted', {'kind': 'Shopping'})) as Map;
+      expect(found['total'], 5);
+      final ids = [for (final d in found['deleted'] as List) (d as Map)['id']];
+
+      final off = HubTools(db, clock: () => now, blocked: {'notes'});
+      final refused = jsonDecode(await off.run('propose_bring_back', {'ids': ids})) as Map;
+      expect((refused['proposed'], off.proposals.length), (false, 0));
+
+      final ok = jsonDecode(
+        await tools.run('propose_bring_back', {
+          'ids': [...ids, 999999],
+        }),
+      ) as Map;
+      expect(ok['proposed'], isTrue);
+      final card = tools.proposals.single;
+      expect(card.summaryIn('EUR'), endsWith('and 2 more'));
+      await card.apply(db, now: now);
+      expect(await db.watchShopping().first, hasLength(5));
+
+      final gone = jsonDecode(await tools.run('propose_bring_back', {'ids': ids})) as Map;
+      expect(gone['error'], contains('get_recently_deleted'));
+    });
     tearDown(() => db.close());
 
     Future<Map> call(String name, Map<String, dynamic> args) async => jsonDecode(await tools.run(name, args)) as Map;
@@ -350,7 +393,10 @@ void main() {
       final moved = await call('propose_edit_event', {'id': gym, 'start': '2026-11-03T19:30'});
       expect(moved['card'], contains('Reschedule event: Gym'));
       final a = tools.proposals.last;
-      expect(a.detailIn('EUR'), allOf(contains('Tue 3 Nov, 19:30'), contains('was Tue 3 Nov, 18:00, repeats every week')));
+      expect(
+        a.detailIn('EUR'),
+        allOf(contains('Tue 3 Nov, 19:30'), contains('was Tue 3 Nov, 18:00, repeats every week')),
+      );
 
       await call('propose_delete_event', {'id': gym});
       final del = tools.proposals.last;

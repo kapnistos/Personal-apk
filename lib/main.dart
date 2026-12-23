@@ -25,6 +25,8 @@ import 'core/finance/bank_link.dart';
 import 'core/lock/app_lock.dart';
 import 'core/lock/lock_screen.dart';
 import 'core/finance/finance_sync.dart';
+import 'core/kept_files.dart';
+import 'core/recently_deleted.dart';
 import 'core/reminders.dart';
 import 'core/launch_actions.dart';
 import 'core/settings.dart';
@@ -94,6 +96,9 @@ Future<void> _startHeavy(AppDatabase db, AppSettings settings) async {
   } else {
     unawaited(DriveBackupService.instance.syncDailyIfNeeded(db, settings).catchError((_) => null));
   }
+  // What was deleted more than 30 days ago goes for good.
+  unawaited(KeptFiles.forgetting(db, db.forgetOldDeleted).then((_) {}, onError: (_) {}));
+  unawaited(KeptFiles.rescue(db).then((_) {}, onError: (_) {}));
   unawaited(FeedSync.instance.syncStale(db));
   Timer.periodic(const Duration(minutes: 30), (_) => FeedSync.instance.syncStale(db));
   if (const PhoneCalendarStore().here) {
@@ -183,7 +188,11 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     if (page != null) nav.push(MaterialPageRoute(builder: (_) => page));
   };
   // A tapped row on the home screen widget opens its page, the way a tapped notification does.
-  TodayWidget.listenOpen((page) => Reminders.instance.onOpen?.call(page));
+  // A task ticked off there is done here too, now or when Ember is next opened.
+  bool locked() => AppLock.instance.enabled;
+  Future<void> takeTicks() => TodayWidget.takeTicks(db, settings, locked: locked);
+  TodayWidget.listenOpen((page) => Reminders.instance.onOpen?.call(page), onTick: takeTicks);
+  await takeTicks();
   await Reminders.instance.init(db);
   await Reminders.instance.resync(db);
   // Ask for notification permission on first start instead of waiting for a visit to Me.
@@ -201,11 +210,16 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   }
 
   // The "Today" widget on the Android home screen follows the same changes, and the lock and hidden amounts.
-  bool locked() => AppLock.instance.enabled;
   void widgetLater() => TodayWidget.refreshSoon(db, settings, locked: locked);
   unawaited(TodayWidget.refresh(db, settings, locked: locked));
   Timer.periodic(const Duration(minutes: 30), (_) => TodayWidget.refresh(db, settings, locked: locked));
-  AppLifecycleListener(onPause: widgetLater, onResume: widgetLater);
+  AppLifecycleListener(
+    onPause: widgetLater,
+    onResume: () {
+      unawaited(takeTicks());
+      widgetLater();
+    },
+  );
   settings.addListener(widgetLater);
 
   db

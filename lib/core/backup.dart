@@ -15,8 +15,8 @@ import 'settings.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_schema.dart';
 
-/// Tables a backup leaves out: sync bookkeeping and caches that rebuild themselves.
-const _skipTables = {'sync_state', 'sync_tombstones', 'sqlite_sequence'};
+/// Tables a backup leaves out: sync bookkeeping, caches that rebuild themselves and what was deleted.
+const _skipTables = {'sync_state', 'sync_tombstones', 'sqlite_sequence', 'deleted_items'};
 const _skipSettings = {'news.cache', 'ai.openrouter.models', ..._keys};
 
 /// Keys that open something. An export is a plain file that may end up anywhere, so they are never in it.
@@ -228,6 +228,10 @@ Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) a
         for (final r in await db.customSelect('SELECT "key" FROM settings').get())
           if (deviceSetting(r.read<String>('key'))) r.read<String>('key'),
     };
+    // Emptying the app to fill it again is no deletion to undo one by one: the safety copy made before it is for that.
+    final deletedBefore = existing.contains('deleted_items')
+        ? (await db.customSelect('SELECT coalesce(max(id), 0) AS n FROM deleted_items').getSingle()).read<int>('n')
+        : null;
     if (replace) {
       for (final name in tables.keys) {
         if (!existing.contains(name) || _skipTables.contains(name)) continue;
@@ -260,6 +264,9 @@ Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) a
         );
         count++;
       }
+    }
+    if (replace && deletedBefore != null) {
+      await db.customStatement('DELETE FROM deleted_items WHERE id > ?', [deletedBefore]);
     }
     // Emptying the tables marked every row as deleted for sync; the ones that came straight back are not.
     if (replace && existing.contains('sync_tombstones')) {
@@ -460,8 +467,13 @@ String backupLabel(File f) {
   if (upgrade != null) {
     return '$day, ${upgrade[3]}:${upgrade[4]} (before upgrade v${upgrade[1]}→v${upgrade[2]})';
   }
-  final extra = RegExp(r'-(merge|replace|first-sync)-(\d{2})(\d{2})\d{2}\.json$').firstMatch(f.path);
+  final extra = RegExp(r'-(merge|replace|first-sync|big-delete)-(\d{2})(\d{2})\d{2}\.json$').firstMatch(f.path);
   if (extra == null) return day;
-  final what = {'merge': 'before merge', 'replace': 'before replace', 'first-sync': 'before first sync'}[extra[1]];
+  final what = {
+    'merge': 'before merge',
+    'replace': 'before replace',
+    'first-sync': 'before first sync',
+    'big-delete': 'before many were deleted',
+  }[extra[1]];
   return '$day, ${extra[2]}:${extra[3]} ($what)';
 }

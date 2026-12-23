@@ -8,6 +8,7 @@ import '../../shell/shell.dart' show aboveBar;
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/kept_files.dart';
 import '../../core/db/database.dart';
 import '../../core/drafts.dart';
 import '../../core/format.dart';
@@ -760,20 +761,43 @@ class _SavedState extends State<_Saved> {
       editSpaceItem(context, space, item: i, kind: 'note');
       return;
     }
-    final uri = i.kind == 'file' ? Uri.file(i.url) : Uri.tryParse(i.url.contains('://') ? i.url : 'https://${i.url}');
-    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+    if (i.kind == 'file') {
+      if (await KeptFiles.open(i.url)) return;
+      final here = await KeptFiles.isHere(i.url);
       messenger.showOnly(
         SnackBar(
           persist: false,
-          content: Text(i.kind == 'file' ? 'That file is not on this device.' : 'Could not open the link.'),
+          content: Text(here ? 'No app here can open this file.' : 'That file is not on this device.'),
         ),
       );
+      return;
+    }
+    final uri = Uri.tryParse(i.url.contains('://') ? i.url : 'https://${i.url}');
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      messenger.showOnly(const SnackBar(persist: false, content: Text('Could not open the link.')));
     }
   }
 }
 
+/// On a computer that syncs: whether a picked file also goes to the other devices. Null when closed.
+Future<bool?> askKeepCopy(BuildContext context, String name) => showDialog<bool>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: const Text('Open it on your phone too?'),
+    content: Text(
+      'Ember can keep a copy of $name and sync it to your other devices. Later changes to your own file don\'t go into '
+      'that copy.\n\nOr it only points to the file on this computer, and always opens the latest version here.',
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Only here')),
+      FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sync a copy')),
+    ],
+  ),
+);
+
 Future<void> pickSpaceFile(BuildContext context, Space space) async {
   final db = context.db;
+  final syncs = context.settingsOnce.syncMode != 'off';
   final messenger = ScaffoldMessenger.maybeOf(context);
   final List<PlatformFile> res;
   try {
@@ -784,8 +808,25 @@ Future<void> pickSpaceFile(BuildContext context, Space space) async {
   }
   final f = res.firstOrNull;
   if (f == null || f.path == null) return;
+  final bool copy;
+  if (KeptFiles.picksAreTemporary) {
+    copy = true;
+  } else if (syncs && context.mounted) {
+    final answer = await askKeepCopy(context, f.name);
+    if (answer == null) return;
+    copy = answer;
+  } else {
+    copy = false;
+  }
+  final String path;
+  try {
+    path = copy ? await KeptFiles.keep(f.path!, f.name) : f.path!;
+  } catch (_) {
+    messenger?.showOnly(const SnackBar(persist: false, content: Text('Could not save that file')));
+    return;
+  }
   await db.saveSpaceItem(
-    SpaceItemsCompanion.insert(spaceId: space.id, kind: 'file', title: Value(f.name), url: Value(f.path!)),
+    SpaceItemsCompanion.insert(spaceId: space.id, kind: 'file', title: Value(f.name), url: Value(path)),
   );
 }
 

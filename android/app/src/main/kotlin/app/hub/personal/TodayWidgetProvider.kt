@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
+import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -15,7 +17,8 @@ import java.util.Locale
 
 /// The "Today" widget on the home screen: the next event, money for the month and tasks due today. Ember works
 /// the lines out and saves them (see [WidgetPlugin]); this only draws them. Events that have started by the time
-/// it draws are skipped, so it stays right between Ember's updates.
+/// it draws are skipped, so it stays right between Ember's updates. A task has a circle to tick it off (see
+/// [WidgetTicks]); a taller widget shows more of them.
 class TodayWidgetProvider : AppWidgetProvider() {
     companion object {
         const val PREFS = "ember_widget"
@@ -43,10 +46,21 @@ class TodayWidgetProvider : AppWidgetProvider() {
         fun updateAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, TodayWidgetProvider::class.java))
-            if (ids.isNotEmpty()) render(context, mgr, ids)
+            render(context, mgr, ids)
         }
 
         fun render(context: Context, mgr: AppWidgetManager, ids: IntArray) {
+            // Each one by itself: they can have different heights.
+            for (id in ids) {
+                val height = mgr.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+                mgr.updateAppWidget(id, build(context, height))
+            }
+        }
+
+        /// Rows beside the first task that fit in [height] dp.
+        private fun moreRows(height: Int) = ((height - 190) / 34).coerceIn(0, 3)
+
+        private fun build(context: Context, height: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.today_widget)
             val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TODAY, null)
             val now = System.currentTimeMillis()
@@ -55,6 +69,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
             var event = Pair("Calendar", "Open Ember to load your day")
             var money = Pair("Monthly spending", "")
             var tasks = Pair("Tasks", "")
+            var due = emptyList<Pair<String, String>>()
             try {
                 if (raw != null) {
                     val j = JSONObject(raw)
@@ -75,6 +90,15 @@ class TodayWidgetProvider : AppWidgetProvider() {
                     j.optJSONObject("money")?.let { money = Pair(it.optString("t"), it.optString("s")) }
                     j.optJSONObject("tasks")?.let { tasks = Pair(it.optString("t"), it.optString("s")) }
                     if (!sameDay && !j.optBoolean("locked")) tasks = Pair("Tasks", "Open Ember to load today")
+                    val todo = j.optJSONArray("todo")
+                    if (sameDay && todo != null) {
+                        val ticked = WidgetTicks.ticked(context)
+                        due = (0 until todo.length()).map { todo.getJSONObject(it) }
+                            .map { Pair(it.optString("id"), it.optString("t")) }
+                            .filter { it.first !in ticked }
+                        tasks = if (due.isEmpty()) Pair("Tasks", "Nothing due today")
+                        else Pair(due.first().second, "${due.size} due today")
+                    }
                 }
             } catch (_: Throwable) {
             }
@@ -89,7 +113,41 @@ class TodayWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.row_event, openIntent(context, "event", 1))
             views.setOnClickPendingIntent(R.id.row_money, openIntent(context, "wallet", 2))
             views.setOnClickPendingIntent(R.id.row_tasks, openIntent(context, "todo", 3))
-            for (id in ids) mgr.updateAppWidget(id, views)
+
+            tick(context, views, R.id.tasks_tick, due.firstOrNull())
+            val more = due.drop(1).take(moreRows(height))
+            for ((i, ids) in MORE.withIndex()) {
+                val task = more.getOrNull(i)
+                views.setViewVisibility(ids.row, if (task == null) View.GONE else View.VISIBLE)
+                views.setTextViewText(ids.title, task?.second ?: "")
+                views.setOnClickPendingIntent(ids.title, openIntent(context, "todo", 3))
+                tick(context, views, ids.tick, task)
+            }
+            // Ticked by mistake: the line under the first task takes it back. "Undo" first, as a long name is cut off.
+            val undo = WidgetTicks.undoable(context)?.takeIf { u -> due.none { it.first == u.first } }
+            if (undo != null && raw != null && !raw.contains("\"locked\":true")) {
+                views.setTextViewText(R.id.tasks_sub, "Undo: ${undo.second}")
+                views.setOnClickPendingIntent(R.id.tasks_sub, WidgetTicks.intent(context, undo.first, undo.second, false))
+            } else {
+                views.setOnClickPendingIntent(R.id.tasks_sub, openIntent(context, "todo", 3))
+            }
+            return views
+        }
+
+        private class More(val row: Int, val title: Int, val tick: Int)
+
+        private val MORE = listOf(
+            More(R.id.row_more1, R.id.more1_title, R.id.more1_tick),
+            More(R.id.row_more2, R.id.more2_title, R.id.more2_tick),
+            More(R.id.row_more3, R.id.more3_title, R.id.more3_tick),
+        )
+
+        /// Shows the circle for [task] (its gid and title), or none.
+        private fun tick(context: Context, views: RemoteViews, view: Int, task: Pair<String, String>?) {
+            views.setViewVisibility(view, if (task == null) View.GONE else View.VISIBLE)
+            if (task == null) return
+            views.setContentDescription(view, "Mark ${task.second} as done")
+            views.setOnClickPendingIntent(view, WidgetTicks.intent(context, task.first, task.second, true))
         }
 
         private fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
@@ -103,5 +161,15 @@ class TodayWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         render(context, appWidgetManager, appWidgetIds)
+    }
+
+    /// Made taller or shorter: show more or fewer tasks.
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        render(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 }

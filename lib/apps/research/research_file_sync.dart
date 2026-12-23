@@ -5,10 +5,11 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../../core/db/database.dart';
+import '../../core/kept_files.dart';
 import 'research_files.dart';
 
-/// Moving research files (test attachments, raw curves, PDFs) between devices
-/// and into backups.
+/// Moving research files (test attachments, raw curves, PDFs) and files kept in
+/// spaces between devices and into backups.
 ///
 /// Research rows already sync; they point at their files by `relPath`, a path
 /// under the app's research_files folder. This module makes sure the bytes
@@ -38,7 +39,8 @@ String? cleanResearchPath(String? raw) {
   return parts.join('/');
 }
 
-/// Every file any research row points at: maps with a `relPath`, at any depth of the row's data.
+/// Every file any research row points at (maps with a `relPath`, at any depth of the row's data), and the files kept
+/// in spaces.
 Future<List<ResearchFileRef>> researchFileRefs(AppDatabase db) async {
   final out = <String, ResearchFileRef>{};
   void walk(Object? v) {
@@ -56,10 +58,17 @@ Future<List<ResearchFileRef>> researchFileRefs(AppDatabase db) async {
       walk(jsonDecode(r.data));
     } catch (_) {}
   }
+  final kept = await db.customSelect("SELECT url FROM space_items WHERE kind = 'file'").get();
+  for (final r in kept) {
+    final p = cleanResearchPath(KeptFiles.relOf(r.read<String>('url')));
+    if (p != null) out[p] = ResearchFileRef(p, null);
+  }
   return out.values.toList();
 }
 
 Future<File> _fileAt(String relPath, Directory? baseDir) async {
+  // Files from spaces have a folder of their own, beside the research data.
+  if (relPath.startsWith(KeptFiles.prefix)) return KeptFiles.fileAt(relPath, baseDir);
   final root = await researchFilesRoot(baseDir);
   return File('${root.path}${Platform.pathSeparator}${relPath.split('/').join(Platform.pathSeparator)}');
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An empty circle, as in the to-do list: tap it and the task is done. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="22"
+    android:viewportHeight="22">
+    <path
+        android:pathData="M11,2.5a8.5,8.5 0,1 0,0 17a8.5,8.5 0,1 0,0 -17z"
+        android:strokeColor="@color/ember_widget_muted"
+        android:strokeWidth="1.6"/>
+</vector>

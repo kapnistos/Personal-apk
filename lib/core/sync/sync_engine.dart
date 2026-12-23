@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../db/database.dart';
@@ -5,6 +7,9 @@ import 'sync_schema.dart';
 
 /// Set once this device compared everything with the server (see [SyncEngine.recheckOnce]).
 const syncRecheckedKey = 'device.sync.rechecked';
+
+/// Something that went away with the [parent] it belongs to, as it was.
+typedef _Part = ({String table, String gid, String column, String parent, String parentGid, Map<String, Object?> row});
 
 /// Reads local changes and applies remote ones. Shared by the server and the client.
 class SyncEngine {
@@ -98,6 +103,8 @@ class SyncEngine {
     var changed = 0;
     final touched = <String>{};
     await db.transaction(() async {
+      final client = await _isClient();
+      final returning = <_Part>[];
       await db.customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
       try {
         final rows = (payload['rows'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -126,6 +133,8 @@ class SyncEngine {
               if (!m.containsKey('${col}_gid')) continue;
               final parentGid = m.remove('${col}_gid') as String?;
               m[col] = parentGid == null ? null : await _idOf(parent, parentGid);
+              // Losing the link here is a change the sender has to hear about, or the two stay different.
+              if (parentGid != null && m[col] == null && !client) m['modified'] = modified + 1;
             }
             // A child whose required parent is unknown here is skipped until the parent arrives.
             final required = syncRequiredKeys[t];
@@ -136,6 +145,8 @@ class SyncEngine {
               touched.add(t);
               continue;
             }
+            // Before the row is written: that takes it off the list of deleted things.
+            if (local == null) returning.addAll(await _wentAlong(t, gid));
             final keys = m.keys.where(cols.contains).toList();
             final values = [for (final k in keys) _variable(m[k])];
             if (local != null) {
@@ -165,6 +176,7 @@ class SyncEngine {
               .getSingleOrNull();
           if (local != null && local.read<int>('modified') > at) continue;
           if (local != null) {
+            touched.addAll(await _leaveNothingBehind(t, gid));
             await db.customUpdate('DELETE FROM $t WHERE gid = ?', variables: [Variable.withString(gid)]);
             changed++;
             touched.add(t);
@@ -175,12 +187,93 @@ class SyncEngine {
             [gid, t, at, now()],
           );
         }
+        touched.addAll(await _bringAlong(returning, client: client));
       } finally {
         await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
       }
     });
     if (touched.isNotEmpty) {
       db.notifyUpdates({for (final t in touched) TableUpdate(t)});
+    }
+    return changed;
+  }
+
+  /// Before [t]'s row [gid] goes because another device deleted it: what was added to it here meanwhile would stay
+  /// behind where no screen shows it. What can't be without it goes along, to Recently deleted, and comes back with
+  /// it; the rest only loses the link. Returns the tables that changed.
+  Future<Set<String>> _leaveNothingBehind(String t, String gid) async {
+    final changed = <String>{};
+    // Most tables have nothing that belongs to them, and some (budgets, made apps) have no id at all.
+    if (!syncForeignKeys.values.any((links) => links.containsValue(t))) return changed;
+    final id = await _idOf(t, gid);
+    if (id == null) return changed;
+    final client = await _isClient();
+    for (final MapEntry(key: child, value: links) in syncForeignKeys.entries) {
+      for (final MapEntry(key: column, value: parent) in links.entries) {
+        if (parent != t) continue;
+        final n = await db.customUpdate(
+          syncRequiredKeys[child] == column
+              ? 'DELETE FROM $child WHERE $column = ?'
+              // On the computer a hair newer than before, so devices that still have the link drop it too: the parent
+              // may live on there, when it was edited after it was deleted.
+              : 'UPDATE $child SET $column = NULL${client ? '' : ', modified = modified + 1'} WHERE $column = ?',
+          variables: [Variable.withInt(id)],
+        );
+        if (n > 0) changed.add(child);
+      }
+    }
+    return changed;
+  }
+
+  /// [t]'s row [gid] was deleted here and now comes back, as it was changed elsewhere after that. These are the things
+  /// that only went along with it ([_leaveNothingBehind]). What someone deleted has a tombstone and is not among them.
+  Future<List<_Part>> _wentAlong(String t, String gid) async {
+    final parts = <_Part>[];
+    for (final MapEntry(key: child, value: column) in syncRequiredKeys.entries) {
+      if (syncForeignKeys[child]![column] != t) continue;
+      final rows = await db
+          .customSelect(
+            'SELECT c.gid, c.data FROM deleted_items p JOIN deleted_items c '
+            "ON c.tbl = ? AND json_extract(c.data, '\$.$column') = p.row_number AND abs(c.at - p.at) <= 60000 "
+            'WHERE p.tbl = ? AND p.gid = ? AND c.gid NOT IN (SELECT gid FROM sync_tombstones)',
+            variables: [Variable.withString(child), Variable.withString(t), Variable.withString(gid)],
+          )
+          .get();
+      for (final r in rows) {
+        parts.add((
+          table: child,
+          gid: r.read<String>('gid'),
+          column: column,
+          parent: t,
+          parentGid: gid,
+          row: (jsonDecode(r.read<String>('data')) as Map).cast<String, Object?>(),
+        ));
+      }
+    }
+    return parts;
+  }
+
+  /// Puts [parts] back with the parent they belong to. Last, so a newer version that came along now is what stays.
+  Future<Set<String>> _bringAlong(List<_Part> parts, {required bool client}) async {
+    final changed = <String>{};
+    for (final p in parts) {
+      final parent = await _idOf(p.parent, p.parentGid);
+      if (parent == null || await _idOf(p.table, p.gid) != null) continue;
+      final cols = await _columns(p.table);
+      final row = {
+        for (final MapEntry(:key, :value) in p.row.entries)
+          if (key != 'id' && key != 'srv' && cols.contains(key)) key: value,
+        p.column: parent,
+      };
+      // The computer passes on whatever it writes. A client has to send it as its own change: the computer may never
+      // have had it.
+      if (client) await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
+      await db.customInsert(
+        'INSERT OR IGNORE INTO ${p.table} (${row.keys.join(', ')}) VALUES (${row.keys.map((_) => '?').join(', ')})',
+        variables: [for (final v in row.values) _variable(v)],
+      );
+      if (client) await db.customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
+      changed.add(p.table);
     }
     return changed;
   }
@@ -210,7 +303,8 @@ class SyncEngine {
     next['gid'] = stays;
     // A newer edit on a client has not been sent yet, or was sent under a gid the server did not know. Writing it as
     // an edit made here sends it again. On the server every write goes out to the others anyway.
-    final resend = !theirsWins && modified != oursAt && await _isClient();
+    // The same goes for an id that stays ours: the server has the pair under the other one and has to change too.
+    final resend = (stays == ours || !theirsWins && modified != oursAt) && await _isClient();
     if (resend) await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
     await db.customUpdate(
       'UPDATE $t SET ${next.keys.map((k) => '$k = ?').join(', ')} WHERE gid = ?',

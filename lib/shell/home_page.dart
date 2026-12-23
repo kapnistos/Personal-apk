@@ -30,10 +30,10 @@ import '../core/mini_app.dart';
 import '../core/motion.dart';
 import '../core/settings.dart';
 import '../core/sheet.dart';
-import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/watch_builder.dart';
 import '../core/widgets.dart';
+import 'attention_dot.dart';
 import 'customize.dart';
 import 'dashboard.dart';
 import 'settings_page.dart';
@@ -187,28 +187,7 @@ class _HomePageState extends State<HomePage> {
                             backgroundColor: Colors.transparent,
                             child: EmberMascot(size: 44),
                           ),
-                          Positioned(
-                            right: -2,
-                            top: -2,
-                            child: ValueListenableBuilder<int>(
-                              valueListenable: SyncService.instance.failures,
-                              builder: (context, failures, _) => failures < SyncService.failuresToShow
-                                  ? const SizedBox.shrink()
-                                  : Semantics(
-                                      label: 'Sync is failing',
-                                      child: Container(
-                                        key: const ValueKey('sync-failing-dot'),
-                                        width: 12,
-                                        height: 12,
-                                        decoration: BoxDecoration(
-                                          color: p.accent,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: p.background, width: 2),
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                          ),
+                          Positioned(right: -2, top: -2, child: const AttentionDot()),
                         ],
                       ),
                       Transform.translate(

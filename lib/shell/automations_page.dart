@@ -24,7 +24,9 @@ import 'week_review_page.dart';
 
 import 'package:hub/core/snack.dart';
 
+import '../core/missing_from_backup.dart';
 import 'backup_reminder.dart';
+import 'missing_page.dart';
 
 /// What Ember tells you by itself, and when: summaries, alerts and quiet hours.
 class NotificationsPage extends StatefulWidget {
@@ -640,24 +642,38 @@ class _BackupPageState extends State<BackupPage> {
     final messenger = ScaffoldMessenger.of(context);
     final json = await _decryptIfNeeded(raw);
     if (json == null || !mounted) return;
-    final replace = await showDialog<bool>(
+    final how = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Import this file?'),
         content: const Text(
+          'Pick: see what is in the file but not here any more, and choose what comes back. Nothing else changes.\n\n'
           'Merge: what\'s in the file and what\'s here are combined. Nothing is deleted on either side; '
           'when the same item was changed in both places, the newest change is kept.\n\n'
           'Replace everything: Ember ends up exactly like the file.\n\n'
-          'Either way, a copy of how things are now is saved first under Daily copies.',
+          'In every case, a copy of how things are now is saved first under Daily copies.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Replace everything')),
-          FilledButton(onPressed: () => Navigator.pop(context, false), child: const Text('Merge')),
+          TextButton(onPressed: () => Navigator.pop(context, 'replace'), child: const Text('Replace everything')),
+          TextButton(onPressed: () => Navigator.pop(context, 'merge'), child: const Text('Merge')),
+          FilledButton(onPressed: () => Navigator.pop(context, 'pick'), child: const Text('Pick')),
         ],
       ),
     );
-    if (replace == null || !mounted) return;
+    if (how == null || !mounted) return;
+    if (how == 'pick') {
+      final nav = Navigator.of(context);
+      try {
+        final compare = await BackupCompare.read(db, json);
+        await nav.push(MaterialPageRoute<void>(builder: (_) => MissingPage(compare: compare)));
+        if (mounted) await _refresh();
+      } catch (_) {
+        messenger.showOnly(const SnackBar(persist: false, content: Text('That file is not an Ember export')));
+      }
+      return;
+    }
+    final replace = how == 'replace';
     setState(() => _busy = true);
     try {
       // Keep a copy of how things are now, in case the restore was a mistake.

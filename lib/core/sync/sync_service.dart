@@ -13,6 +13,7 @@ import '../../apps/ai/claude_code.dart';
 import '../../apps/research/research_file_sync.dart';
 import '../backup.dart';
 import '../db/database.dart';
+import '../recently_deleted.dart';
 import 'sync_addresses.dart';
 import 'sync_engine.dart';
 import 'sync_log.dart';
@@ -33,6 +34,9 @@ class SyncService {
   final failures = ValueNotifier<int>(0);
   static const failuresToShow = 3;
 
+  /// Set after another device deleted a lot at once, until it has been looked at ([noteBigDeletion]).
+  final bigDeletion = ValueNotifier<({int count, DateTime at})?>(null);
+
   /// The last attempts, for Settings → Sync → Sync details. Only written beside sync, never read by it.
   final log = SyncLog();
   HttpServer? _server;
@@ -51,6 +55,7 @@ class SyncService {
     await stop();
     failures.value = 0;
     await log.load(db);
+    bigDeletion.value = readBigDeletion((await db.readSettings())[bigDeletionKey]);
     final engine = SyncEngine(db);
     if (mode == 'server' && token.isNotEmpty) {
       await engine.setRole('server');
@@ -65,6 +70,28 @@ class SyncService {
       await engine.setRole('none');
       status.value = 'Off';
     }
+  }
+
+  /// Applies what another device sent. When that deletes a lot here, a safety copy is made first and Settings says so
+  /// afterwards: a mistake or a fault on one device should not quietly empty the other.
+  Future<int> _apply(SyncEngine engine, Map<String, dynamic> changes) async {
+    final deleted = await engine.db.countDeletions((changes['tombstones'] as List?) ?? const []);
+    final big = deleted >= bigDeletionFrom;
+    if (big) await safetyBackup(engine.db, 'big-delete');
+    final n = await engine.apply(changes);
+    if (big) {
+      await engine.db.noteBigDeletion(deleted);
+      bigDeletion.value = (count: deleted, at: DateTime.now());
+    }
+    return n;
+  }
+
+  Future<void> seenBigDeletion(AppDatabase db) async {
+    if (bigDeletion.value == null) return;
+    // After the frame that may be building right now.
+    await Future<void>.value();
+    bigDeletion.value = null;
+    await db.writeSetting(bigDeletionKey, '');
   }
 
   Future<void> stop() async {
@@ -133,7 +160,7 @@ class SyncService {
         final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;
         // A device syncing for the first time: keep a copy of the server's data before it merges in.
         if (((body['since'] as num?)?.toInt() ?? 0) == 0) await safetyBackup(engine.db, 'first-sync');
-        final received = await engine.apply((body['changes'] as Map).cast<String, dynamic>());
+        final received = await _apply(engine, (body['changes'] as Map).cast<String, dynamic>());
         final now = SyncEngine.now();
         final changes = await engine.collect((body['since'] as num?)?.toInt() ?? 0);
         res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': await advertisedHosts(), 'joins': true}));
@@ -215,13 +242,22 @@ class SyncService {
     }
   }
 
-  /// The request body as text, or null when it is longer than [maxBytes].
+  /// The request body as text, or null when it is longer than [maxBytes]. The rest of a long one is still read (and
+  /// dropped), up to a point: hanging up on a device that is still sending looks like a lost connection there, and it
+  /// never sees why.
   static Future<String?> _readCapped(HttpRequest req, int maxBytes) async {
     final bytes = BytesBuilder(copy: false);
+    var length = 0;
     await for (final chunk in req) {
-      bytes.add(chunk);
-      if (bytes.length > maxBytes) return null;
+      length += chunk.length;
+      if (length <= maxBytes) {
+        bytes.add(chunk);
+      } else {
+        bytes.clear();
+        if (length > maxBytes + 16 * 1024 * 1024) return null;
+      }
     }
+    if (length > maxBytes) return null;
     return utf8.decode(bytes.takeBytes(), allowMalformed: true);
   }
 
@@ -353,7 +389,7 @@ class SyncService {
       // The first time this device meets the server, keep a copy of how it was. Only once there is something to merge
       // in: a server that can't be reached would otherwise leave a new copy at every try.
       if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
-      final received = await engine.apply((body['changes'] as Map).cast<String, dynamic>());
+      final received = await _apply(engine, (body['changes'] as Map).cast<String, dynamic>());
       await _remember(engine.db, body['addresses']);
       await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
       // A server that can join rows both sides made: compare everything once, so the ones from before are joined too.

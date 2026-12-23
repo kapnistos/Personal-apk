@@ -12,9 +12,9 @@ import '../../core/diagnostics.dart';
 import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
-import '../../core/sync/sync_service.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../shell/attention_dot.dart';
 import '../../shell/dashboard.dart' show homeGreetingKey;
 import '../../shell/home_page.dart' show MuseSummaryCard, showMuseSpendingSheet;
 import '../../shell/ember_sheet.dart';
@@ -1113,6 +1113,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     'complete' || 'edit_task' || 'delete_task' => 'Could not find that task',
     'edit_event' || 'delete_event' => 'Could not find that event',
     'edit_note' => 'Could not find that note',
+    'bring_back' => 'Could not bring that back',
     'edit_app' || 'app_record' => 'Could not find that app',
     _ => 'Could not do that',
   };
@@ -1309,28 +1310,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                               backgroundColor: Colors.transparent,
                               child: EmberMascot(size: 44),
                             ),
-                            Positioned(
-                              right: -2,
-                              top: -2,
-                              child: ValueListenableBuilder<int>(
-                                valueListenable: SyncService.instance.failures,
-                                builder: (context, failures, _) => failures < SyncService.failuresToShow
-                                    ? const SizedBox.shrink()
-                                    : Semantics(
-                                        label: 'Sync is failing',
-                                        child: Container(
-                                          key: const ValueKey('sync-failing-dot'),
-                                          width: 12,
-                                          height: 12,
-                                          decoration: BoxDecoration(
-                                            color: p.accent,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(color: p.background, width: 2),
-                                          ),
-                                        ),
-                                      ),
-                              ),
-                            ),
+                            Positioned(right: -2, top: -2, child: const AttentionDot()),
                           ],
                         ),
                         Transform.translate(
@@ -2669,6 +2649,7 @@ class _ActionCard extends StatelessWidget {
     'event' => Icons.event_outlined,
     'edit_event' => Icons.edit_calendar_rounded,
     'delete_event' || 'delete_task' => Icons.delete_outline_rounded,
+    'bring_back' => Icons.restore_rounded,
     'shopping' => Icons.shopping_basket_outlined,
     'alarm' => Icons.alarm_rounded,
     'timer' => Icons.timer_outlined,

@@ -5,6 +5,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Done in December 2026
 
+- Recently deleted: everything deleted, by hand or through sync, can come back for 30 days (a new `deleted_items`
+  table, schema 16), and a warning when another device deletes a lot at once.
 - Notes: archive a note instead of deleting it (a new `archived` column, schema 15), with an Archive page, Undo,
   and search that still finds archived notes. Checklist lines could already be dragged into a new order.
 - Saving drafts in other editors: the event editor and space sheets, then mail compose (new emails and replies)
@@ -71,10 +73,10 @@ a day has to be right every time. Each item says why it matters and roughly how 
 
 ## Later: bigger pieces
 
-11. **Home screen widgets on Android (L).** The "Today" widget is done (next event, money, tasks). Still open:
-    more widget sizes and kinds, ticking a task off from the widget, iPhone.
-12. **Share sheet (M).** Done for text and links into a note, a task or the chat (Android). Still open: a space
-    item, shared images and files, and iPhone.
+11. **Home screen widgets on Android (L).** The "Today" widget is done (next event, money, tasks), with
+    ticking a task off and more tasks when it is taller. Still open: more kinds of widget, iPhone.
+12. **Share sheet (M).** Done for text and links into a note, a task, a space or the chat, and files into a space
+    (Android). Still open: iPhone.
 13. **Accessibility pass (M).** Icon buttons, colour choices and habit ticks are labelled (a test keeps every
     IconButton labelled), main charts are described, and every main screen fits the smallest phone at 2x text
     (tested).

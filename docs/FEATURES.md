@@ -348,12 +348,16 @@ read in lib/apps/airpods/aap.dart.
   (spent, or left to spend with a target) and tasks due today. Ember refreshes it when your data changes, when you
   leave or come back to the app and every half hour; Android redraws it every 30 minutes and skips events that have
   started. Respects hidden amounts; with the app lock on it only says to open Ember.
+- Tap a task's circle on the widget to tick it off; Undo stays under it for half an hour. Taller widgets show up to four
+  tasks. When Ember is closed, the tick goes into your list the next time it opens.
 
 ## Share to Ember (Android)
 
 - In any app's share menu, pick **Ember**: the shared text or link opens in a small sheet to keep as a **Note** or a
-  **Task**, or to **Ask Ember** about. A browser share uses the page title; the full text and address go
+  **Task**, in **A space**, or to **Ask Ember** about. A browser share uses the page title; the full text and address go
   underneath. The app lock still comes first.
+- Shared **files** (PDF, photo, document, up to 200 MB each) go into a space, also several at once. Ember keeps its own copy, and the
+  next sync brings it to your computer and other devices. Export everything includes it.
 
 ## Search
 
@@ -426,6 +430,12 @@ automations can no longer replace each other.
   phone, when it last synced, which address worked, how many changes went each way, and the last 20 tries with why
   one failed ("Laptop not reachable", "Wrong key", "Timed out"). Sync now is there too. The list stays on this
   device and holds no keys and none of your data.
+- **Recently deleted** (Settings → Recently deleted) keeps what was deleted on this device, by hand or through sync, for
+  30 days, by day and with a filter for each kind. Bring back one item or a whole day; a space, habit, goal or calendar
+  returns with what was in it. Events from a link or the phone's own calendars are not kept, as they are read again.
+  When sync deletes ten things or more at once, a safety copy is made first and a card in Settings says so.
+- **Pick from a backup**: opening a daily copy or an exported file offers Pick, next to Merge and Replace everything. It
+  lists what the copy has and Ember has not, by kind, and brings back only what you choose, on your other devices too.
 - **Last backup** at the top of Settings → Backup and export: "3 days ago", or "Never". An exported file or a Google
   Drive backup counts. Each device keeps its own; importing a file never changes it.
 - **Backup reminder**: after two weeks without a backup (or two weeks of use with none at all), a quiet card at the

@@ -15,6 +15,9 @@ export 'made_tables.dart';
 import 'finance_tables.dart';
 
 export 'finance_tables.dart';
+import 'deleted_tables.dart';
+
+export 'deleted_tables.dart' show DeletedItems;
 
 export 'my_recurring.dart';
 
@@ -438,6 +441,7 @@ class Settings extends Table {
     MadeApps,
     MadeVersions,
     MadeData,
+    DeletedItems,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -448,7 +452,7 @@ class AppDatabase extends _$AppDatabase {
   static Future<void> Function(AppDatabase db, int from, int to)? onBeforeUpgrade;
 
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -475,6 +479,7 @@ class AppDatabase extends _$AppDatabase {
       await restoreTasks();
       await _installSync();
       await _fixSpaceGids();
+      await _keepDeleted();
     },
     onUpgrade: (m, from, to) async {
       final hook = AppDatabase.onBeforeUpgrade;
@@ -588,6 +593,9 @@ class AppDatabase extends _$AppDatabase {
         await _addMissingColumns(m, events, [events.phoneBase]);
       }
       if (from < 15) await _addMissingColumns(m, notes, [notes.archived]);
+      if (from < 16) await m.createTable(deletedItems);
+      // Last, and after every upgrade: these name the columns of each table as they are now.
+      await _keepDeleted();
     },
     beforeOpen: (details) async {
       // Sync triggers assume this stays off (it is SQLite's default).
@@ -599,6 +607,17 @@ class AppDatabase extends _$AppDatabase {
       }
     },
   );
+
+  /// Makes every delete leave a copy in [deletedItems] (see deleted_tables.dart).
+  Future<void> _keepDeleted() async {
+    final columns = {
+      for (final t in deletedLabels.keys)
+        t: [for (final c in await customSelect('PRAGMA table_info("$t")').get()) c.read<String>('name')],
+    };
+    for (final sql in deletedItemsTriggers(columns)) {
+      await customStatement(sql);
+    }
+  }
 
   /// Adds synced tables (research in schema 10, made apps in 12). Safe to run twice, so it works whichever
   /// order this and other schema steps were merged in.
@@ -1090,6 +1109,8 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteCalendar(int id) => transaction(() async {
     await (delete(events)..where((e) => e.calendarId.equals(id))).go();
+    // A space that used it has no calendar now, here and on the other devices.
+    await (update(spaces)..where((s) => s.calendarId.equals(id))).write(const SpacesCompanion(calendarId: Value(null)));
     await (delete(calendars)..where((c) => c.id.equals(id))).go();
   });
 

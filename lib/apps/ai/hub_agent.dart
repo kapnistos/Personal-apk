@@ -8,6 +8,7 @@ import '../clock/alarms.dart';
 import '../connect/connections.dart';
 import '../clock/clock_page.dart' show addAlarm, removeAlarm, startClockTimer, stopClockTimer;
 
+import '../../core/recently_deleted.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/repeat.dart';
@@ -198,6 +199,7 @@ class AgentAction {
     'edit_task',
     'complete',
     'delete_task',
+    'bring_back',
     'event',
     'edit_event',
     'delete_event',
@@ -312,6 +314,21 @@ class AgentAction {
     _ => true,
   };
 
+  /// Several ids at once, for bringing things back.
+  List<int> get _ids => [
+    for (final v in fields['ids'] is List ? fields['ids'] as List : const [])
+      ?(v is num ? v.toInt() : int.tryParse('$v')),
+  ];
+
+  /// The deleted things a 'bring_back' is about, as far as they can still come back.
+  Future<List<DeletedItem>> deletedItems(AppDatabase db) async {
+    final ids = _ids.toSet();
+    return [
+      for (final d in await db.recentlyDeleted())
+        if (ids.contains(d.id)) d,
+    ];
+  }
+
   /// Actions missing what they need are dropped.
   bool get valid => switch (type) {
     'expense' || 'income' => cents > 0,
@@ -323,6 +340,7 @@ class AgentAction {
     'recurring' => name.isNotEmpty && cents > 0,
     'edit_note' || 'edit_task' || 'edit_event' || 'edit_recurring' => id != null && _editsSomething,
     'delete_task' || 'delete_event' => id != null,
+    'bring_back' => _ids.isNotEmpty,
     'saving' => cents > 0,
     'purchase_goal' => name.isNotEmpty && cents > 0,
     'budget_target' => amount != null && amount! >= 0,
@@ -359,6 +377,7 @@ class AgentAction {
       'edit_note' => _s('target').isNotEmpty ? _s('target') : (title.isNotEmpty ? title : 'Note $id'),
       'task' => '$title${date('due') == null ? '' : ', due ${DateFormat('d MMM').format(date('due')!)}'}',
       'edit_task' || 'delete_task' => _s('target').isNotEmpty ? _s('target') : (title.isNotEmpty ? title : 'Task $id'),
+      'bring_back' => _has('target') ? _s('target') : '${_ids.length} deleted items',
       'complete' => title.isEmpty ? (_s('target').isEmpty ? 'Task $taskId' : _s('target')) : title,
       'event' => '$title, ${_allDay ? HubDates.short(_start()) : HubDates.withTime(_start())}',
       'edit_event' ||
@@ -578,6 +597,7 @@ class AgentAction {
           : 'Edit task',
     'complete' => 'Mark done',
     'delete_task' => 'Delete task',
+    'bring_back' => 'Bring back',
     'event' => 'Event',
     'edit_event' => _has('start') && !_has('title') && !_has('location') ? 'Reschedule event' : 'Edit event',
     'delete_event' => 'Delete event',
@@ -604,6 +624,7 @@ class AgentAction {
   String get verb => switch (type) {
     'complete' || 'habit' => 'Done',
     'delete_task' || 'delete_event' => 'Delete',
+    'bring_back' => 'Bring back',
     'edit_note' || 'edit_task' || 'edit_event' || 'edit_recurring' || 'budget_target' => 'Save',
     'work_day' => 'Log',
     'alarm' => 'Set',
@@ -619,6 +640,7 @@ class AgentAction {
   String get doneLabel => switch (verb) {
     'Done' || 'Do it' => 'Done',
     'Delete' => 'Deleted',
+    'Bring back' => 'Back',
     'Save' => 'Saved',
     'Log' => 'Logged',
     'Set' => 'Set',
@@ -635,6 +657,7 @@ class AgentAction {
     'habit' => 'Habit ticked',
     'airpods' => 'AirPods switched',
     'delete_task' => 'Task deleted',
+    'bring_back' => 'Brought back',
     'delete_event' => 'Event deleted',
     'edit_note' => 'Note saved',
     'edit_task' => 'Task saved',
@@ -806,6 +829,14 @@ class AgentAction {
           fields['was'] = t.due == null ? 'no due date' : 'due ${HubDates.short(t.due!)}';
         }
         if (type == 'delete_task' && t.due != null) fields['was'] = 'due ${HubDates.short(t.due!)}';
+      case 'bring_back':
+        final items = await deletedItems(db);
+        if (items.isEmpty) return 'None of those can be brought back. Look them up with get_recently_deleted first.';
+        fields['ids'] = [for (final d in items) d.id];
+        final names = [for (final d in items) _clip(d.label.trim().split('\n').first, 40)];
+        fields['target'] = names.length <= 3
+            ? names.join(', ')
+            : '${names.take(3).join(', ')} and ${names.length - 3} more';
       case 'edit_event' || 'delete_event':
         final e = await _findEvent(db);
         if (e == null) return 'There is no event with that id. Look it up with get_calendar first.';
@@ -960,6 +991,12 @@ class AgentAction {
         if (t == null) throw StateError('No such task');
         await db.setTodoDone(t.id, true);
         return () => db.setTodoDone(t.id, false);
+      case 'bring_back':
+        final items = await deletedItems(db);
+        if (items.isEmpty || await db.bringBackAll(items) == 0) {
+          throw StateError('That can\'t be brought back any more');
+        }
+        return () => db.deleteAgain(items);
       case 'delete_task':
         final old = await _findTask(db);
         if (old == null) throw StateError('No such task');

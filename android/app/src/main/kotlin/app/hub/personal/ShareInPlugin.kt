@@ -4,11 +4,11 @@ import android.content.Intent
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/// Keeps the latest text shared into Ember until the app asks for it ("takeShared"), and pings the app
+/// Keeps the latest text or files shared into Ember until the app asks for it ("takeShared"), and pings the app
 /// ("onShare") when one arrives while it runs. Taking it clears it, so it is offered once.
 class ShareInPlugin(engine: FlutterEngine) {
     private val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "app.hub.personal/share")
-    private var pending: Map<String, String>? = null
+    private var pending: Map<String, Any>? = null
 
     init {
         channel.setMethodCallHandler { call, result ->
@@ -22,13 +22,14 @@ class ShareInPlugin(engine: FlutterEngine) {
         }
     }
 
-    /// Returns true when [intent] carried shared text.
+    /// Returns true when [intent] carried something shared.
     fun handle(intent: Intent?): Boolean {
         if (intent?.action != ShareReceiverActivity.ACTION_SHARE_IN) return false
         val text = intent.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_TEXT)?.trim().orEmpty()
-        if (text.isEmpty()) return false
+        val files = intent.getStringArrayExtra(ShareReceiverActivity.EXTRA_SHARED_FILES)?.toList().orEmpty()
+        if (text.isEmpty() && files.isEmpty()) return false
         val subject = intent.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_SUBJECT)?.trim().orEmpty()
-        pending = mapOf("text" to text, "subject" to subject)
+        pending = mapOf("text" to text, "subject" to subject, "files" to files)
         channel.invokeMethod("onShare", null)
         return true
     }

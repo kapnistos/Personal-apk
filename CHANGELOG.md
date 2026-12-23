@@ -4,6 +4,50 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Tick tasks from your home screen
+- **Each task on the Ember · Today widget has a circle: tap it and the task is done**, without opening Ember. The next
+  one takes its place, and "Undo" under it takes the tick back for half an hour.
+- Make the widget taller and it shows up to four tasks.
+- If Ember is closed, the tick is kept and goes into your list (and to your computer) the next time Ember opens.
+  With the app lock on, the widget shows no tasks, so there is nothing to tick.
+
+### Files and sharing
+- **Share to Ember can now keep a link, a text or a file in a space** (Android): a PDF, a photo, a document, or several at
+  once. Pick A space, then which one.
+- Fixed on Android: **files in a space and saved papers open again** in your PDF or photo app. Tapping one did nothing.
+- Fixed on Android: a file you added to a space sat in temporary storage, which the phone may clear. Ember now keeps its
+  own copy, and moves the ones that are still there to safety.
+- **Files you add to a space on the phone now sync**: the next sync brings them to your computer, so they open there too.
+  Adding one on the computer asks whether a copy should go to your phone. A full export includes them.
+- Search finds Recently deleted too ("trash", "restore", "undo").
+- Fixed: a question that was too long for Claude Code on your computer showed up on the phone as a lost connection. It
+  now says it is too long.
+
+### Nothing left behind by sync
+- Fixed: something added to a space, calendar, habit or goal on one device, while another device deleted it, stayed in
+  the database where no screen showed it. It now goes to Recently deleted together with the space, and comes back with
+  it. A task keeps existing and only loses its link to the space.
+- Fixed: a space deleted on one device but changed later on another comes back, and now brings back what had been added
+  to it meanwhile. Before, such an item could be missing on some devices.
+- Fixed: after deleting a calendar, its space still pointed at it, differently on each device.
+- Sync is now tested with random changes on three devices at once, which must always end the same everywhere.
+
+### Recently deleted
+- **What you delete can come back for 30 days** (Settings → Recently deleted): tasks, notes, events, calendars,
+  shopping, spaces, habits, wallet entries, goals and more. A space or habit comes back with everything that was in it,
+  and **Bring back all** returns a whole day at once. Sync takes it to your other devices too.
+- It also keeps what another device deleted through sync. When that is ten things or more at once, Ember makes a safety
+  copy first and tells you in Settings, with a dot on the profile picture, so nothing disappears unnoticed.
+- **Or ask Ember in the chat**: "bring back the dentist task" or "I lost my shopping list" gives one card with what it
+  found; nothing changes until you tap Bring back.
+- Clearing the basket in Shopping and clearing finished tasks now offer Undo.
+- **For something from longer ago, pick it out of a backup** (Settings → Backup and export → Restore on a daily copy, or
+  Import a file → Pick): Ember shows what is in that copy but not here any more, and brings back only what you tick.
+  What you changed or added since stays as it is.
+- The list stays on each device and is not in backups. Hold an item to delete it for good, or tap Empty.
+  A file Ember kept for it is then removed from that device too.
+- Update Ember on your phone and your computer together: an older one can't open this version's data.
+
 ### Faster start
 - **Ember opens a little quicker on older phones**: the daily backup, news refresh, phone calendars and made apps now
   wait about two seconds after Home is on screen, so Home can load its weather, events and lists first. Nothing
