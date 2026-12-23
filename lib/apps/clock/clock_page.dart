@@ -50,6 +50,7 @@ class _ClockPageState extends State<ClockPage> {
             )
           : null,
       body: ContentWidth(
+        maxWidth: 960,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -122,28 +123,54 @@ class _AlarmsView extends StatelessWidget {
           final t = a.nextAfter(now);
           if (t != null && (next == null || t.isBefore(next))) next = t;
         }
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 140),
-          children: [
-            _Snoozed(now),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
-              child: Text(
-                next == null ? 'No alarm is on' : 'Next alarm ${ringsIn(next, now)}',
-                style: TextStyle(color: p.muted, fontSize: 14.5),
-              ),
-            ),
-            LiveColumn(
+        return LayoutBuilder(
+          builder: (context, box) {
+            final wide = box.maxWidth >= 760;
+            return ListView(
+              primary: true,
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 140),
               children: [
-                for (final a in alarms)
-                  Padding(
-                    key: ValueKey(a.id),
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _AlarmTile(alarm: a, all: alarms, now: now),
+                _Snoozed(now),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+                  child: Text(
+                    next == null ? 'No alarm is on' : 'Next alarm ${ringsIn(next, now)}',
+                    style: TextStyle(color: p.muted, fontSize: 14.5),
+                  ),
+                ),
+                if (wide)
+                  for (var i = 0; i < alarms.length; i += 2)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: _AlarmTile(alarm: alarms[i], all: alarms, now: now),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: i + 1 < alarms.length
+                                ? _AlarmTile(alarm: alarms[i + 1], all: alarms, now: now)
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ),
+                    )
+                else
+                  LiveColumn(
+                    children: [
+                      for (final a in alarms)
+                        Padding(
+                          key: ValueKey(a.id),
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _AlarmTile(alarm: a, all: alarms, now: now),
+                        ),
+                    ],
                   ),
               ],
-            ),
-          ],
+            );
+          },
         );
       },
     );
@@ -214,7 +241,7 @@ class _AlarmTile extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 24),
         decoration: BoxDecoration(color: p.danger, borderRadius: BorderRadius.circular(14)),
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+        child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
       ),
       onDismissed: (_) {
         saveAlarms(s, [
@@ -526,6 +553,7 @@ class _TimerViewState extends State<_TimerView> {
     final now = DateTime.now();
     if (t == null) {
       return ListView(
+        primary: true,
         padding: const EdgeInsets.fromLTRB(20, 28, 20, 140),
         children: [
           Center(
@@ -580,6 +608,7 @@ class _TimerViewState extends State<_TimerView> {
     final done = !t.paused && left == Duration.zero;
     final progress = t.total == 0 ? 0.0 : 1 - left.inMilliseconds / t.total;
     return ListView(
+      primary: true,
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 140),
       children: [
         Center(
@@ -771,6 +800,7 @@ class _StopwatchViewState extends State<_StopwatchView> {
     final running = _startedAt != null;
     final elapsed = _elapsed;
     return ListView(
+      primary: true,
       padding: const EdgeInsets.fromLTRB(20, 36, 20, 140),
       children: [
         Center(

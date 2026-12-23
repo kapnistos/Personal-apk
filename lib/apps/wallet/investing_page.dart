@@ -135,16 +135,23 @@ class _InvestingTabState extends State<InvestingTab> {
             .map((h) => h.priceAt)
             .whereType<DateTime>()
             .fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+        final maxWidth = MediaQuery.sizeOf(context).width >= 820 ? 1040.0 : 720.0;
         return RefreshIndicator(
           onRefresh: _refresh,
           child: ListView(
+            primary: PrimaryScrollController.maybeOf(context) != null,
             // The bottom inset lets the list scroll on under the bottom bar when Wallet is a tab.
             padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + MediaQuery.paddingOf(context).bottom),
             children: [
               ContentWidth(
+                maxWidth: maxWidth,
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(20, 18, 12, 18),
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: const Color(0xFF2B4A73)),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(cardRadius),
+                    color: p.surface,
+                    border: Border.all(color: p.line),
+                  ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -152,23 +159,26 @@ class _InvestingTabState extends State<InvestingTab> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Portfolio value',
-                              style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontWeight: FontWeight.w500),
-                            ),
-                            const SizedBox(height: 4),
-                            BigAmount(money(value, currency), size: 38, color: Colors.white),
+                            const SectionLabel('Portfolio value'),
+                            const SizedBox(height: 6),
+                            BigAmount(money(value, currency), size: 38, color: p.ink),
                             const SizedBox(height: 6),
                             Text(
                               invested == 0
                                   ? 'Add what you own to follow it here'
                                   : '${money(gain, currency, signed: true)} (${(gain / invested * 100).toStringAsFixed(1)}%) on ${money(invested, currency)} put in',
-                              style: TextStyle(color: Colors.white.withValues(alpha: 0.88)),
+                              style: TextStyle(
+                                color: invested == 0 ? p.muted : (gain >= 0 ? p.positive : p.danger),
+                                fontWeight: invested == 0 ? FontWeight.w400 : FontWeight.w500,
+                              ),
                             ),
                             if (updated != null)
-                              Text(
-                                'Prices from ${relativeTime(updated)}',
-                                style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 13),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  'Prices from ${relativeTime(updated)}',
+                                  style: TextStyle(color: p.muted, fontSize: 13),
+                                ),
                               ),
                           ],
                         ),
@@ -177,12 +187,12 @@ class _InvestingTabState extends State<InvestingTab> {
                         tooltip: 'Update prices',
                         onPressed: _refreshing ? null : _refresh,
                         icon: _refreshing
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 18,
                                 height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
                               )
-                            : const Icon(Icons.refresh_rounded, color: Colors.white),
+                            : Icon(Icons.refresh_rounded, color: p.ink),
                       ),
                     ],
                   ),
@@ -191,6 +201,7 @@ class _InvestingTabState extends State<InvestingTab> {
               if (value > 0) ...[
                 const SizedBox(height: 12),
                 ContentWidth(
+                  maxWidth: maxWidth,
                   child: GroupSection(
                     title: 'Spread',
                     child: Padding(
@@ -247,10 +258,12 @@ class _InvestingTabState extends State<InvestingTab> {
               if (hasBroker) ...[
                 const SizedBox(height: 12),
                 ContentWidth(
+                  maxWidth: maxWidth,
                   child: BrokerSection(data: broker, currency: currency),
                 ),
                 const SizedBox(height: 12),
                 ContentWidth(
+                  maxWidth: maxWidth,
                   child: PerformanceSection(data: broker, currency: currency),
                 ),
               ],
@@ -267,6 +280,7 @@ class _InvestingTabState extends State<InvestingTab> {
                 )
               else
                 ContentWidth(
+                  maxWidth: maxWidth,
                   child: Card(
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -281,6 +295,7 @@ class _InvestingTabState extends State<InvestingTab> {
                 ),
               const SizedBox(height: 12),
               ContentWidth(
+                maxWidth: maxWidth,
                 child: Text(
                   hasBroker
                       ? 'Trading 212 is read only: Ember never places orders or moves money. Holdings you add '
@@ -317,7 +332,7 @@ class _HoldingTile extends StatelessWidget {
           backgroundColor: color,
           child: Text(
             (h.symbol.isNotEmpty ? h.symbol : h.name).characters.take(2).toString().toUpperCase(),
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14),
+            style: TextStyle(color: textOn(color), fontWeight: FontWeight.w700, fontSize: 14),
           ),
         ),
         title: Text(h.name, maxLines: 1, overflow: TextOverflow.ellipsis),

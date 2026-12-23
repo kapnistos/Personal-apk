@@ -36,6 +36,7 @@ class YearView extends StatelessWidget {
           const gap = 16.0;
           final w = (box.maxWidth - 32 - gap * (columns - 1)) / columns;
           return SingleChildScrollView(
+            primary: true,
             padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
             child: Wrap(
               spacing: gap,

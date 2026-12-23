@@ -113,6 +113,7 @@ class _MailPageState extends State<MailPage> {
               : RefreshIndicator(
                   onRefresh: () => _refresh(accounts),
                   child: ListView(
+                    primary: true,
                     padding: const EdgeInsets.only(bottom: 96),
                     children: [
                       if (accounts.length > 1)
@@ -222,7 +223,7 @@ class _MailRow extends StatelessWidget {
                 backgroundColor: Color(item.account.color),
                 child: Text(
                   item.sender.characters.first.toUpperCase(),
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: textOn(Color(item.account.color)), fontWeight: FontWeight.w700),
                 ),
               ),
               const SizedBox(width: 12),
@@ -348,6 +349,7 @@ class _MessagePageState extends State<_MessagePage> {
       ),
       body: ContentWidth(
         child: ListView(
+          primary: true,
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
           children: [
             SelectableText(item.subject, style: Theme.of(context).textTheme.headlineSmall),
@@ -359,7 +361,7 @@ class _MessagePageState extends State<_MessagePage> {
                   backgroundColor: Color(item.account.color),
                   child: Text(
                     item.sender.characters.first.toUpperCase(),
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                    style: TextStyle(color: textOn(Color(item.account.color)), fontWeight: FontWeight.w700),
                   ),
                 ),
                 const SizedBox(width: 10),

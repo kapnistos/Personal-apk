@@ -93,40 +93,58 @@ class _NewsPageState extends State<NewsPage> {
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
-        child: Builder(
-          builder: (context) {
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final wide = box.maxWidth >= 760;
+            final hasLead = items.isNotEmpty && items.first.image != null;
+            final rest = hasLead ? items.sublist(1) : items;
             final header = <Widget>[
-              PillTabs<String>(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                options: [
-                  for (final t in ['Briefing', 'Latest', ...newsTopics]) (t, t),
-                ],
-                value: _topic,
-                onChanged: (t) => setState(() => _topic = t),
+              ContentWidth(
+                maxWidth: 1040,
+                child: PillTabs<String>(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  options: [
+                    for (final t in ['Briefing', 'Latest', ...newsTopics]) (t, t),
+                  ],
+                  value: _topic,
+                  onChanged: (t) => setState(() => _topic = t),
+                ),
               ),
               if (_loading) const LinearProgressIndicator(minHeight: 2, color: newsColor),
               // Every feed failed: say so once, above the stories from last time.
               if (_news.lastError != null && _news.items.isNotEmpty && !_loading)
-                StaleBanner(
-                  what: 'the news',
-                  error: _news.lastError!,
-                  loadedAt: _news.fetchedAt,
-                  onRetry: _refresh,
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                ContentWidth(
+                  maxWidth: 1040,
+                  child: StaleBanner(
+                    what: 'the news',
+                    error: _news.lastError!,
+                    loadedAt: _news.fetchedAt,
+                    onRetry: _refresh,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                child: Text(
-                  [
-                    if (_news.fetchedAt != null) 'Updated ${relativeTime(_news.fetchedAt!)}',
-                    // Only some feeds failed (all failing shows the banner instead).
-                    if (_news.failed.isNotEmpty && _news.lastError == null) 'could not load ${_news.failed.join(', ')}',
-                    if (_topic == 'Briefing') 'the newest stories from each topic',
-                  ].join(' · '),
-                  style: TextStyle(color: p.muted, fontSize: 13),
+              ContentWidth(
+                maxWidth: 1040,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                  child: Text(
+                    [
+                      if (_news.fetchedAt != null) 'Updated ${relativeTime(_news.fetchedAt!)}',
+                      // Only some feeds failed (all failing shows the banner instead).
+                      if (_news.failed.isNotEmpty && _news.lastError == null)
+                        'could not load ${_news.failed.join(', ')}',
+                      if (_topic == 'Briefing') 'the newest stories from each topic',
+                    ].join(' · '),
+                    style: TextStyle(color: p.muted, fontSize: 13),
+                  ),
                 ),
               ),
-              if (items.isEmpty && !_loading && _news.items.isNotEmpty)
+              if (items.isEmpty && _loading)
+                const ContentWidth(
+                  maxWidth: 1040,
+                  child: Skeleton(lines: 6, padding: EdgeInsets.fromLTRB(16, 8, 16, 8)),
+                )
+              else if (items.isEmpty && !_loading && _news.items.isNotEmpty)
                 // Other topics have stories; this one just has none (or its feeds are switched off).
                 EmptyState(
                   icon: Icons.newspaper_rounded,
@@ -142,17 +160,55 @@ class _NewsPageState extends State<NewsPage> {
                   message: 'Pull down to load the latest headlines.',
                 ),
             ];
+            final storyRows = wide ? (hasLead ? 1 : 0) + (rest.length + 1) ~/ 2 : items.length;
             // Built lazily: the full list can hold a hundred stories with pictures.
             return ListView.builder(
+              primary: true,
               padding: const EdgeInsets.fromLTRB(0, 0, 0, 32),
-              itemCount: header.length + items.length,
+              itemCount: header.length + storyRows,
               itemBuilder: (context, index) {
                 if (index < header.length) return header[index];
-                final i = index - header.length;
-                return ContentWidth(
+                final row = index - header.length;
+                if (!wide) {
+                  return ContentWidth(
+                    maxWidth: 1040,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                      child: row == 0 && hasLead ? _LeadStory(item: items[row]) : NewsTile(item: items[row]),
+                    ),
+                  );
+                }
+                if (hasLead && row == 0) {
+                  return ContentWidth(
+                    maxWidth: 1040,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                      child: _LeadStory(item: items[0], wide: true),
+                    ),
+                  );
+                }
+                final pairIndex = (hasLead ? row - 1 : row) * 2;
+                final left = rest[pairIndex];
+                final right = pairIndex + 1 < rest.length ? rest[pairIndex + 1] : null;
+                Widget card(NewsItem item) => Card(
+                  clipBehavior: Clip.antiAlias,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-                    child: i == 0 && items[i].image != null ? _LeadStory(item: items[i]) : NewsTile(item: items[i]),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    child: NewsTile(item: item),
+                  ),
+                );
+                return ContentWidth(
+                  maxWidth: 1040,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: card(left)),
+                        const SizedBox(width: 12),
+                        Expanded(child: right != null ? card(right) : const SizedBox.shrink()),
+                      ],
+                    ),
                   ),
                 );
               },
@@ -165,63 +221,64 @@ class _NewsPageState extends State<NewsPage> {
 }
 
 class _LeadStory extends StatelessWidget {
-  const _LeadStory({required this.item});
+  const _LeadStory({required this.item, this.wide = false});
   final NewsItem item;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final image = AspectRatio(
+      aspectRatio: wide ? 16 / 10 : 16 / 9,
+      child: LayoutBuilder(
+        builder: (context, box) => Image.network(
+          item.image!,
+          fit: BoxFit.cover,
+          cacheWidth: box.maxWidth.isFinite
+              ? (box.maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 1600)
+              : null,
+          errorBuilder: (_, _, _) => Container(color: p.raised),
+        ),
+      ),
+    );
+    final text = Padding(
+      padding: wide ? const EdgeInsets.all(20) : const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Byline(item: item),
+          const SizedBox(height: 6),
+          Text(
+            item.title,
+            style: TextStyle(fontFamily: display, fontSize: wide ? 22 : 19, fontWeight: FontWeight.w500, height: 1.25),
+          ),
+          if (item.summary.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              item.summary,
+              maxLines: wide ? 4 : 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: p.muted, height: 1.4),
+            ),
+          ],
+        ],
+      ),
+    );
     return Press(
       child: Card(
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => openArticle(item.link),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: LayoutBuilder(
-                  builder: (context, box) => Image.network(
-                    item.image!,
-                    fit: BoxFit.cover,
-                    cacheWidth: box.maxWidth.isFinite
-                        ? (box.maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 1600)
-                        : null,
-                    errorBuilder: (_, _, _) => Container(color: p.raised),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: wide
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    _Byline(item: item),
-                    const SizedBox(height: 6),
-                    Text(
-                      item.title,
-                      style: const TextStyle(
-                        fontFamily: display,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w500,
-                        height: 1.25,
-                      ),
-                    ),
-                    if (item.summary.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        item.summary,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.muted, height: 1.4),
-                      ),
-                    ],
+                    Expanded(flex: 5, child: image),
+                    Expanded(flex: 6, child: text),
                   ],
-                ),
-              ),
-            ],
-          ),
+                )
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [image, text]),
         ),
       ),
     );
@@ -410,6 +467,7 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
       ),
       floatingActionButton: aboveBar(FloatingActionButton(onPressed: _add, child: const Icon(Icons.add_rounded))),
       body: ListView(
+        primary: true,
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         children: [
           for (final t in newsTopics)

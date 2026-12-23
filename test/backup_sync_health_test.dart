@@ -307,6 +307,7 @@ void main() {
     expect(find.text('Today, 09:30'), findsOneWidget);
     expect(find.text('3 sent, 5 received'), findsOneWidget);
     expect(find.text('100.64.0.2'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Laptop not reachable'), 200);
     expect(find.text('Laptop not reachable'), findsOneWidget);
     expect(find.text('Today, 09:30 · 3 sent, 5 received'), findsOneWidget);
     expect(find.text('Sync now'), findsOneWidget);

@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
@@ -14,6 +14,37 @@ import '../../core/widgets.dart';
 import 'wallet_model.dart';
 
 import 'package:hub/core/snack.dart';
+
+/// Percentage of income saved, rounded to the nearest whole percent.
+/// Returns null when [incomeCents] is zero or negative.
+int? savingsRatePercent(int incomeCents, int expenseCents) {
+  if (incomeCents <= 0) return null;
+  return ((incomeCents - expenseCents) * 100 / incomeCents).round();
+}
+
+/// Plain-text yearly recap suitable for copying to the clipboard.
+/// When [hideAmounts] is true, all monetary figures and the savings rate are masked as `••••`.
+String formatYearSummary({
+  required int year,
+  required int incomeCents,
+  required int expenseCents,
+  required String currency,
+  required bool hideAmounts,
+}) {
+  final netCents = incomeCents - expenseCents;
+  final rate = savingsRatePercent(incomeCents, expenseCents);
+  final incomeText = hideAmounts ? '••••' : money(incomeCents, currency, forceShow: true);
+  final expenseText = hideAmounts ? '••••' : money(expenseCents, currency, forceShow: true);
+  final netText = hideAmounts ? '••••' : money(netCents, currency, signed: true, forceShow: true);
+  final rateText = hideAmounts ? '••••' : (rate == null ? '—' : '$rate%');
+  return [
+    '$year summary',
+    'Came in: $incomeText',
+    'Went out: $expenseText',
+    'Left over: $netText',
+    if (rate != null || hideAmounts) 'Savings rate: $rateText',
+  ].join('\n');
+}
 
 /// Twelve months side by side: what came in, what went out, taxes and savings rate.
 class YearPage extends StatefulWidget {
@@ -29,56 +60,83 @@ class _YearPageState extends State<YearPage> {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final currency = context.settings.currency;
-    return Scaffold(
-      appBar: HubBar(
-        title: Text('$_year'),
-        actions: [
-          IconButton(
-            tooltip: 'Previous year',
-            onPressed: () => setState(() => _year--),
-            icon: const Icon(Icons.chevron_left_rounded),
+    final settings = context.settings;
+    final currency = settings.currency;
+    final hideAmounts = settings.hideAmounts;
+    return StreamBuilder<List<Entry>>(
+      stream: context.db.watchEntries(DateTime(_year), DateTime(_year + 1)),
+      builder: (context, snap) {
+        final inYear = (snap.data ?? const <Entry>[]).where((e) => e.date.year == _year).toList();
+        // Planned entries dated after today have not come in or gone out yet.
+        final entries = bookedSoFar(inYear, DateTime.now());
+        final year = MonthSummary(entries);
+        final taxes = year.byKind[EntryKind.tax] ?? 0;
+        final rate = savingsRatePercent(year.income, year.out);
+        final months = [
+          for (var m = 1; m <= 12; m++) (m, MonthSummary(entries.where((e) => e.date.month == m).toList())),
+        ];
+        final taxByCategory = <String, int>{};
+        for (final e in entries.where((e) => e.kind == EntryKind.tax)) {
+          taxByCategory[e.category] = (taxByCategory[e.category] ?? 0) + e.amountCents;
+        }
+        return Scaffold(
+          appBar: HubBar(
+            title: Text('$_year'),
+            actions: [
+              IconButton(
+                tooltip: 'Copy year summary',
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final summary = formatYearSummary(
+                    year: _year,
+                    incomeCents: year.income,
+                    expenseCents: year.out,
+                    currency: currency,
+                    hideAmounts: hideAmounts,
+                  );
+                  await Clipboard.setData(ClipboardData(text: summary));
+                  if (!mounted) return;
+                  messenger.showOnly(const SnackBar(persist: false, content: Text('Year summary copied')));
+                },
+                icon: const Icon(Icons.copy_outlined),
+              ),
+              IconButton(
+                tooltip: 'Previous year',
+                onPressed: () => setState(() => _year--),
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              IconButton(
+                tooltip: 'Next year',
+                onPressed: _year >= DateTime.now().year ? null : () => setState(() => _year++),
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+              const SizedBox(width: 8),
+            ],
           ),
-          IconButton(
-            tooltip: 'Next year',
-            onPressed: _year >= DateTime.now().year ? null : () => setState(() => _year++),
-            icon: const Icon(Icons.chevron_right_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: StreamBuilder<List<Entry>>(
-        stream: context.db.watchEntries(DateTime(_year), DateTime(_year + 1)),
-        builder: (context, snap) {
-          final inYear = (snap.data ?? const <Entry>[]).where((e) => e.date.year == _year).toList();
-          // Planned entries dated after today have not come in or gone out yet.
-          final entries = bookedSoFar(inYear, DateTime.now());
-          final year = MonthSummary(entries);
-          final taxes = year.byKind[EntryKind.tax] ?? 0;
-          final rate = year.income == 0 ? null : (year.net / year.income * 100);
-          final months = [
-            for (var m = 1; m <= 12; m++) (m, MonthSummary(entries.where((e) => e.date.month == m).toList())),
-          ];
-          final taxByCategory = <String, int>{};
-          for (final e in entries.where((e) => e.kind == EntryKind.tax)) {
-            taxByCategory[e.category] = (taxByCategory[e.category] ?? 0) + e.amountCents;
-          }
-          return ListView(
+          body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
               ContentWidth(
                 child: Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Wrap(
-                      spacing: 24,
-                      runSpacing: 14,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _Stat('Came in', money(year.income, currency), p.positive),
-                        _Stat('Went out', money(year.out, currency), p.ink),
-                        _Stat('Left over', money(year.net, currency, signed: true), p.ink),
-                        _Stat('Taxes', money(taxes, currency), p.ink),
-                        if (rate != null) _Stat('Savings rate', '${rate.toStringAsFixed(0)}%', p.ink),
+                        Wrap(
+                          spacing: 24,
+                          runSpacing: 14,
+                          children: [
+                            _Stat('Came in', money(year.income, currency), p.positive),
+                            _Stat('Went out', money(year.out, currency), p.ink),
+                            _Stat('Left over', money(year.net, currency, signed: true), p.ink),
+                            _Stat('Taxes', money(taxes, currency), p.ink),
+                          ],
+                        ),
+                        if (rate != null) ...[
+                          const SizedBox(height: 14),
+                          _SavingsRateHighlight(rate: rate, hideAmounts: hideAmounts),
+                        ],
                       ],
                     ),
                   ),
@@ -143,8 +201,49 @@ class _YearPageState extends State<YearPage> {
                 ),
               ),
             ],
-          );
-        },
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SavingsRateHighlight extends StatelessWidget {
+  const _SavingsRateHighlight({required this.rate, required this.hideAmounts});
+  final int rate;
+  final bool hideAmounts;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final Color tone = hideAmounts ? p.muted : (rate > 0 ? p.positive : (rate < 0 ? p.danger : p.muted));
+    final IconData icon = hideAmounts || rate >= 0 ? Icons.savings_outlined : Icons.trending_down_rounded;
+    final String label = hideAmounts
+        ? '••••'
+        : (rate >= 0 ? 'Saved $rate% of income' : 'Spent ${-rate}% more than income');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.line),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: tone),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: hideAmounts ? p.muted : (rate < 0 ? p.danger : p.ink),
+              ),
+            ),
+          ),
+          if (!hideAmounts) Text('$rate%', style: numeralStyle(15, color: tone)),
+        ],
       ),
     );
   }

@@ -524,7 +524,7 @@ class _TransactionRow extends StatelessWidget {
           width: 40,
           height: 40,
           decoration: BoxDecoration(color: info.color, shape: BoxShape.circle),
-          child: Icon(info.icon, size: 20, color: Colors.white),
+          child: Icon(info.icon, size: 20, color: textOn(info.color)),
         ),
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(

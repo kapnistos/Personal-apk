@@ -117,7 +117,7 @@ class CardPreview extends StatelessWidget {
     final p = Palette.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
     // The app's own colour may be too dark or too pale for the card it sits on.
-    final tint = Color.lerp(color, dark ? Colors.white : Colors.black, dark ? 0.25 : 0.05)!;
+    final tint = Color.lerp(color, p.ink, dark ? 0.25 : 0.05)!;
     final track = Color.alphaBlend(tint.withValues(alpha: 0.16), p.raised);
     final small = TextStyle(fontSize: 12.5, color: p.muted, height: 1.25);
     final parts = <Widget>[

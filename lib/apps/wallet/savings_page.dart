@@ -48,26 +48,49 @@ class SavingsTab extends StatelessWidget {
               .fold<int>(0, (a, m) => a + m.amountCents);
           final active = goals.where((g) => !g.archived).toList();
           final archived = goals.where((g) => g.archived).toList();
+          final wide = MediaQuery.sizeOf(context).width >= 820;
+          final maxWidth = wide ? 1040.0 : 720.0;
+          final totalCard = _TotalCard(
+            label: 'Saved in total',
+            value: money(total, currency),
+            footer: thisMonth == 0
+                ? 'Nothing put aside yet this month'
+                : '${money(thisMonth, currency, signed: true)} this month',
+            footerColor: thisMonth > 0 ? p.positive : null,
+          );
           return ListView(
+            primary: PrimaryScrollController.maybeOf(context) != null,
             // The bottom inset lets the list scroll on under the bottom bar when Wallet is a tab.
             padding: EdgeInsets.fromLTRB(16, 12, 16, 96 + MediaQuery.paddingOf(context).bottom),
             children: [
-              ContentWidth(child: NetWorthCard(currency: currency)),
+              if (wide)
+                ContentWidth(
+                  maxWidth: maxWidth,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: NetWorthCard(currency: currency)),
+                      const SizedBox(width: 14),
+                      Expanded(child: totalCard),
+                    ],
+                  ),
+                )
+              else ...[
+                ContentWidth(
+                  maxWidth: maxWidth,
+                  child: NetWorthCard(currency: currency),
+                ),
+                const SizedBox(height: 12),
+                ContentWidth(maxWidth: maxWidth, child: totalCard),
+              ],
               const SizedBox(height: 12),
               ContentWidth(
-                child: _TotalCard(
-                  label: 'Saved in total',
-                  value: money(total, currency),
-                  footer: thisMonth == 0
-                      ? 'Nothing put aside yet this month'
-                      : '${money(thisMonth, currency, signed: true)} this month',
-                  color: const Color(0xFF1F7A5A),
-                ),
+                maxWidth: maxWidth,
+                child: RoundUpTile(goals: all),
               ),
               const SizedBox(height: 12),
-              ContentWidth(child: RoundUpTile(goals: all)),
-              const SizedBox(height: 12),
               ContentWidth(
+                maxWidth: maxWidth,
                 child: PaydayTile(goals: all, moves: mSnap.data ?? const <SavingsMove>[]),
               ),
               const SizedBox(height: 12),
@@ -79,17 +102,23 @@ class SavingsTab extends StatelessWidget {
                 ),
               for (final g in active)
                 ContentWidth(
+                  maxWidth: maxWidth,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: GoalCard(goal: g, saved: saved[g.id] ?? 0, currency: currency, firstMove: first[g.id]),
                   ),
                 ),
               if (archived.isNotEmpty) ...[
-                const ContentWidth(
-                  child: Padding(padding: EdgeInsets.fromLTRB(4, 10, 4, 8), child: SectionLabel('Reached or put away')),
+                ContentWidth(
+                  maxWidth: maxWidth,
+                  child: const Padding(
+                    padding: EdgeInsets.fromLTRB(4, 10, 4, 8),
+                    child: SectionLabel('Reached or put away'),
+                  ),
                 ),
                 for (final g in archived)
                   ContentWidth(
+                    maxWidth: maxWidth,
                     child: Card(
                       child: ListTile(
                         leading: Icon(Icons.check_circle_rounded, color: Color(g.color)),
@@ -101,10 +130,12 @@ class SavingsTab extends StatelessWidget {
                   ),
               ],
               if (moves.isNotEmpty) ...[
-                const ContentWidth(
-                  child: Padding(padding: EdgeInsets.fromLTRB(4, 14, 4, 8), child: SectionLabel('Latest moves')),
+                ContentWidth(
+                  maxWidth: maxWidth,
+                  child: const Padding(padding: EdgeInsets.fromLTRB(4, 14, 4, 8), child: SectionLabel('Latest moves')),
                 ),
                 ContentWidth(
+                  maxWidth: maxWidth,
                   child: Card(
                     child: Column(
                       children: [
@@ -137,29 +168,34 @@ class SavingsTab extends StatelessWidget {
 }
 
 class _TotalCard extends StatelessWidget {
-  const _TotalCard({required this.label, required this.value, required this.footer, required this.color});
+  const _TotalCard({required this.label, required this.value, required this.footer, this.footerColor});
   final String label;
   final String value;
   final String footer;
-  final Color color;
+  final Color? footerColor;
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: color),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(cardRadius),
+        color: p.surface,
+        border: Border.all(color: p.line),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontWeight: FontWeight.w500),
-          ),
-          const SizedBox(height: 4),
-          BigAmount(value, size: 38, color: Colors.white),
+          SectionLabel(label),
           const SizedBox(height: 6),
-          Text(footer, style: TextStyle(color: Colors.white.withValues(alpha: 0.85))),
+          BigAmount(value, size: 38, color: p.ink),
+          const SizedBox(height: 6),
+          Text(
+            footer,
+            style: TextStyle(color: footerColor ?? p.muted, fontWeight: footerColor != null ? FontWeight.w500 : null),
+          ),
         ],
       ),
     );
@@ -517,7 +553,7 @@ class _GoalEditorState extends State<_GoalEditor> {
                     child: CircleAvatar(
                       radius: 14,
                       backgroundColor: Color(c),
-                      child: _color == c ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
+                      child: _color == c ? Icon(Icons.check_rounded, size: 16, color: textOn(Color(c))) : null,
                     ),
                   ),
                 ),

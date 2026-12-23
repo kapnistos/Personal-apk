@@ -74,6 +74,7 @@ class SpacesPage extends StatelessWidget {
       ),
     ),
     body: ListView(
+      primary: true,
       padding: EdgeInsets.fromLTRB(16, 4, 16, 96 + MediaQuery.paddingOf(context).bottom),
       children: const [ContentWidth(maxWidth: 720, child: SpacesGrid())],
     ),

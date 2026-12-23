@@ -353,6 +353,18 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     }
   }
 
+  Future<void> _copyList(List<ShoppingItem> openItems) async {
+    final text = formatShoppingList(openItems);
+    final messenger = ScaffoldMessenger.of(context);
+    if (text.isEmpty) {
+      messenger.showOnly(const SnackBar(persist: false, content: Text('Nothing left to buy')));
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Shopping list copied')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final db = context.db;
@@ -381,6 +393,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
           appBar: HubBar(
             title: widget.title ?? const Text('Shopping'),
             actions: [
+              IconButton(tooltip: 'Copy list', icon: const Icon(Icons.copy_outlined), onPressed: () => _copyList(open)),
               IconButton(
                 tooltip: 'Which shop for what',
                 icon: const Icon(Icons.tune_rounded),
@@ -392,15 +405,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                   if (v == 'claude') await _bestPrices(items);
                   if (v == 'paste') await _pasteAnswer(items);
                   if (v == 'clear' && context.mounted) await clearBasket(context);
-                  if (v == 'copy') {
-                    final text = keys
-                        .map(
-                          (k) =>
-                              '$k\n${groups[k]!.map((i) => '- ${i.name}${i.quantity.isEmpty ? '' : ' (${i.quantity})'}').join('\n')}',
-                        )
-                        .join('\n\n');
-                    await Clipboard.setData(ClipboardData(text: text));
-                  }
+                  if (v == 'copy') await _copyList(open);
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'sort', child: Text('Sort by cheapest shop')),
@@ -417,6 +422,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
           body: RefreshIndicator(
             onRefresh: () => _bestPrices(items, askAi: false),
             child: ListView(
+              primary: true,
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
               children: [
@@ -621,7 +627,7 @@ class _ItemTile extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
         color: p.danger,
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+        child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
       ),
       onDismissed: (_) async {
         await db.deleteShoppingItem(item.id);

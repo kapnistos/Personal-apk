@@ -187,6 +187,7 @@ class _ResearchPageState extends State<ResearchPage> {
               if (r.section == 'tests') r,
           ];
           return ListView(
+            primary: true,
             padding: EdgeInsets.fromLTRB(16, 4, 16, 40 + MediaQuery.paddingOf(context).bottom),
             children: [
               ContentWidth(

@@ -46,18 +46,22 @@ class _ProviderBadge extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(color: Color(preset.color), shape: BoxShape.circle),
-    child: preset.isOther
-        ? Icon(Icons.alternate_email_rounded, color: Colors.white, size: size * 0.5)
-        : Text(
-            preset.label.characters.first,
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * 0.42),
-          ),
-  );
+  Widget build(BuildContext context) {
+    final bg = Color(preset.color);
+    final fg = textOn(bg);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+      child: preset.isOther
+          ? Icon(Icons.alternate_email_rounded, color: fg, size: size * 0.5)
+          : Text(
+              preset.label.characters.first,
+              style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: size * 0.42),
+            ),
+    );
+  }
 }
 
 /// Step one: type the address (Hub finds the settings) or pick the provider.
@@ -1021,6 +1025,7 @@ class MailAccountsPage extends StatelessWidget {
         builder: (context, snap) {
           final list = snap.data ?? const <MailboxAccount>[];
           return ListView(
+            primary: true,
             padding: const EdgeInsets.all(16),
             children: [
               ContentWidth(

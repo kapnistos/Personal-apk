@@ -303,7 +303,7 @@ class _LinkTile extends StatelessWidget {
         backgroundColor: color,
         child: Text(
           initials,
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+          style: TextStyle(color: textOn(color), fontWeight: FontWeight.w600),
         ),
       ),
       title: Text(name, style: const TextStyle(fontWeight: FontWeight.w500)),
@@ -355,7 +355,7 @@ class _BankTile extends StatelessWidget {
         backgroundColor: Color(BankLinker.colorFor(bank.institution)),
         child: Text(
           bank.institution.isEmpty ? '?' : bank.institution[0],
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+          style: TextStyle(color: textOn(Color(BankLinker.colorFor(bank.institution))), fontWeight: FontWeight.w600),
         ),
       ),
       title: Text(bank.institution, style: const TextStyle(fontWeight: FontWeight.w500)),
@@ -390,7 +390,7 @@ Future<void> _checkBankSetup(BuildContext context, FinanceSecrets secrets) async
           future: checks,
           builder: (d, snap) {
             if (!snap.hasData) {
-              return const SizedBox(height: 64, child: Center(child: CircularProgressIndicator()));
+              return const Skeleton(lines: 3, leading: false, padding: EdgeInsets.symmetric(vertical: 4));
             }
             return SingleChildScrollView(
               child: Column(
@@ -541,7 +541,7 @@ class _BankPickerState extends State<_BankPicker> {
                     ),
                   );
                 }
-                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                if (!snap.hasData) return const Skeleton(lines: 5, leading: false);
                 final q = _search.text.trim().toLowerCase();
                 final list = snap.data!.where((b) => q.isEmpty || b.name.toLowerCase().contains(q)).toList();
                 if (list.isEmpty) {

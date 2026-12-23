@@ -13,6 +13,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/widgets.dart';
 import 'insights.dart' show WalletSection;
 import 'subscriptions_page.dart' show editRecurring;
 
@@ -132,7 +133,7 @@ class _PlannerPageState extends State<PlannerPage> {
         ],
       ),
       body: plan == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const ContentWidth(child: Skeleton(lines: 5, leading: false))
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [

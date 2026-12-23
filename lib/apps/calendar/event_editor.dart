@@ -527,6 +527,15 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
                           onDate: () => _pickDate(false),
                           onTime: () => _pickTime(false),
                         ),
+                        if (!_allDay)
+                          _DurationPresets(
+                            duration: _end.difference(_start),
+                            onSelect: (d) {
+                              _doneTyping();
+                              HapticFeedback.selectionClick();
+                              setState(() => _end = _start.add(d));
+                            },
+                          ),
                       ],
                     ),
                     if (!_allDay && _end.isAfter(_start))
@@ -808,6 +817,78 @@ class _DateTimeLine extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DurationPresets extends StatelessWidget {
+  const _DurationPresets({required this.duration, required this.onSelect});
+  final Duration duration;
+  final ValueChanged<Duration> onSelect;
+
+  static const _options = [
+    (Duration(minutes: 30), '30m'),
+    (Duration(hours: 1), '1h'),
+    (Duration(minutes: 90), '1.5h'),
+    (Duration(hours: 2), '2h'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (d, label) in _options)
+            _DurationChip(label: label, selected: duration == d, palette: p, onTap: () => onSelect(d)),
+        ],
+      ),
+    );
+  }
+}
+
+class _DurationChip extends StatelessWidget {
+  const _DurationChip({required this.label, required this.selected, required this.palette, required this.onTap});
+  final String label;
+  final bool selected;
+  final Palette palette;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final bg = selected ? Color.alphaBlend(p.accent.withValues(alpha: 0.14), p.surface) : p.surface;
+    final border = selected ? p.accent : p.line;
+    final fg = selected ? p.ink : p.muted;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Press(
+        child: Material(
+          color: bg,
+          shape: StadiumBorder(side: BorderSide(color: border)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: fg,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

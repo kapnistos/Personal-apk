@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart' hide Table;
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../apps/calendar/calendar_model.dart';
@@ -36,6 +37,7 @@ import 'customize.dart';
 import 'menu_editor_page.dart';
 import 'settings_page.dart';
 import 'privacy_page.dart';
+import 'quick_calc.dart';
 import 'recently_deleted_page.dart';
 
 import 'package:hub/core/snack.dart';
@@ -174,6 +176,7 @@ class SearchPage extends StatefulWidget {
 }
 
 class _SearchResults {
+  QuickAnswer? quick;
   List<GoTo> places = [];
   List<Note> notes = [];
   List<Todo> todos = [];
@@ -195,6 +198,7 @@ class _SearchResults {
   };
 
   bool get isEmpty =>
+      quick == null &&
       places.isEmpty &&
       notes.isEmpty &&
       todos.isEmpty &&
@@ -347,6 +351,7 @@ class _SearchPageState extends State<SearchPage> {
     final spacesF = db.watchSpaces().first;
     final made = madeMiniApps(await db.watchMadeApps().first);
     final r = _SearchResults()
+      ..quick = f == SearchFilter.all ? tryQuickAnswer(text) : null
       ..places = f == SearchFilter.all ? goToPlaces(made: made).where((g) => g.matches(text)).take(4).toList() : []
       ..notes = await notes
       ..todos = await todos
@@ -383,7 +388,12 @@ class _SearchPageState extends State<SearchPage> {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalendarPage(initialDay: start)));
     showEventDetails(
       context,
-      Occurrence(e, start, occurrenceEnd(e, start), Color(_cals[e.calendarId]?.color ?? 0xFF888888)),
+      Occurrence(
+        e,
+        start,
+        occurrenceEnd(e, start),
+        _cals[e.calendarId] != null ? Color(_cals[e.calendarId]!.color) : Palette.of(context).muted,
+      ),
     );
   }
 
@@ -484,6 +494,7 @@ class _SearchPageState extends State<SearchPage> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
               children: [
+                if (r.quick case final answer?) _quickAnswerCard(p, answer),
                 _chips(p),
                 if (r.isEmpty)
                   Padding(
@@ -542,7 +553,11 @@ class _SearchPageState extends State<SearchPage> {
                     for (final e in r.events)
                       Press(
                         child: ListTile(
-                          leading: Icon(Icons.circle, size: 14, color: Color(_cals[e.calendarId]?.color ?? 0xFF888888)),
+                          leading: Icon(
+                            Icons.circle,
+                            size: 14,
+                            color: _cals[e.calendarId] != null ? Color(_cals[e.calendarId]!.color) : p.muted,
+                          ),
                           title: Text(e.title),
                           subtitle: Text(
                             '${DateFormat('EEE d MMM y').format(e.start)}${e.allDay ? '' : ', ${DateFormat.Hm().format(e.start)}'}'
@@ -591,7 +606,7 @@ class _SearchPageState extends State<SearchPage> {
                             'link' => Icons.link_rounded,
                             'file' => Icons.insert_drive_file_outlined,
                             _ => Icons.notes_rounded,
-                          }, color: Color(_spaces[i.spaceId]?.color ?? 0xFF888888)),
+                          }, color: _spaces[i.spaceId] != null ? Color(_spaces[i.spaceId]!.color) : p.muted),
                           title: Text(i.title.isEmpty ? (i.url.isEmpty ? 'Untitled' : i.url) : i.title),
                           subtitle: Text(
                             _spaces[i.spaceId]?.name ?? 'Space',
@@ -715,6 +730,48 @@ class _SearchPageState extends State<SearchPage> {
         ),
     ]);
   }
+
+  Widget _quickAnswerCard(Palette p, QuickAnswer answer) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: ContentWidth(
+      child: Container(
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: p.line),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    answer.title,
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: p.ink, height: 1.2),
+                  ),
+                  if (answer.subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(answer.subtitle, style: TextStyle(fontSize: 13, color: p.muted)),
+                  ],
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Copy answer',
+              icon: Icon(Icons.copy_rounded, size: 20, color: p.muted),
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                await Clipboard.setData(ClipboardData(text: answer.copyValue));
+                messenger.showOnly(SnackBar(persist: false, content: Text('Copied ${answer.copyValue}')));
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _group(String title, List<Widget> children) => Padding(
     padding: const EdgeInsets.only(bottom: 14),

@@ -6,6 +6,7 @@ import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
+import '../../core/widgets.dart';
 import 'calendar_sheets.dart';
 import 'phone_calendars.dart';
 
@@ -67,10 +68,7 @@ class _PhoneCalendarSheetState extends State<_PhoneCalendarSheet> {
             title: 'Calendars on this phone',
             children: [
               if (snap.connectionState != ConnectionState.done)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 28),
-                  child: Center(child: CircularProgressIndicator(strokeWidth: 2.6)),
-                )
+                const Skeleton(lines: 3)
               else if (all == null) ...[
                 note(
                   'Ember needs your permission to show these calendars. If Android does not ask, allow Calendar for '

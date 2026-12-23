@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../core/db/database.dart';
 import '../../core/settings.dart';
 
 const shoppingColor = Color(0xFF2F8F5B);
@@ -483,3 +484,42 @@ Answer with one line per item, exactly like "item → Shop", and nothing else, s
 
 ${items.map((i) => '- $i').join('\n')}
 ''';
+
+/// Formats unchecked shopping items grouped by aisle/category for sharing or pasting.
+/// Returns `''` when nothing is left to buy.
+String formatShoppingList(List<ShoppingItem> items) {
+  final open = items.where((i) => !i.done).toList();
+  if (open.isEmpty) return '';
+
+  final groups = <String, List<ShoppingItem>>{};
+  for (final item in open) {
+    final category = item.category.trim().isNotEmpty ? item.category.trim() : categorize(item.name);
+    (groups[category] ??= []).add(item);
+  }
+
+  final order = [for (final c in shopCategories) c.name];
+  final keys = groups.keys.toList()
+    ..sort((a, b) {
+      if (a == otherCategory) return b == otherCategory ? 0 : 1;
+      if (b == otherCategory) return -1;
+      final ai = order.indexOf(a);
+      final bi = order.indexOf(b);
+      if (ai != -1 && bi != -1) return ai.compareTo(bi);
+      if (ai != -1) return -1;
+      if (bi != -1) return 1;
+      return a.compareTo(b);
+    });
+
+  return keys
+      .map((k) {
+        final lines = groups[k]!
+            .map((i) {
+              final name = i.name.trim();
+              final qty = i.quantity.trim();
+              return qty.isEmpty ? '- $name' : '- $name ($qty)';
+            })
+            .join('\n');
+        return '$k\n$lines';
+      })
+      .join('\n\n');
+}

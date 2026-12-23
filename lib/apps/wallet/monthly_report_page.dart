@@ -201,12 +201,7 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
       ),
     ];
     if (r == null || r.month != _month) {
-      children.add(
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 48),
-          child: Center(child: CircularProgressIndicator()),
-        ),
-      );
+      children.add(const ContentWidth(child: Skeleton(lines: 4, leading: false)));
     } else if (r.isEmpty) {
       children.add(
         ContentWidth(

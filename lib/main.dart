@@ -71,6 +71,21 @@ Future<void> main() async {
     if (!personalEdition) checkImportedApps(db).catchError((_) {}),
   ]);
   DeskWindow.instance.follow(settings);
+  DeskWindow.instance.onAction = (id) {
+    final action = switch (id) {
+      'task' => LaunchAction.newTask,
+      'note' => LaunchAction.newNote,
+      'expense' => LaunchAction.addExpense,
+      _ => null,
+    };
+    if (action == null) return;
+    unawaited(
+      untilUnlocked(AppLock.instance).then((_) async {
+        final ctx = navigatorKey.currentContext;
+        if (ctx != null && ctx.mounted) await openLaunchAction(ctx, action);
+      }),
+    );
+  };
   hideInRecents(AppLock.instance);
   runApp(HubApp(db: db, settings: settings));
   // How long until something is on screen, for Settings → About → Usage and errors.

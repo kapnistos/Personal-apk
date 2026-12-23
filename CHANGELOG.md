@@ -4,6 +4,13 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Design round 2, Search calculator, Quick Capture & everyday polish
+- **Wide Windows layouts & unified look** (#85): responsive 2-column desktop layouts for Wallet, News, Convert, and Clock; unified Wallet headings and flat hairline cards; calm `Skeleton` placeholders replacing ~20 spinners; removed leftover drop shadows in Chat, Spaces, and Calendar; back-to-top scrolling across mini-apps; consistent `Palette` theme colours everywhere.
+- **Instant calculator & unit converter in Search** (#86): type `42 * 1.19`, `15% of 240`, `5 km to mi`, `72 f to c`, or `2 gb to mb` in Search (`Ctrl+K`) for a copyable answer card.
+- **Desktop Quick Capture & Shortcuts guide** (#86): `Ctrl+Shift+T` (New task), `Ctrl+Shift+N` (New note), `Ctrl+Shift+E` (Add expense), `Ctrl+/` keyboard shortcuts sheet, plus **New task**, **New note**, and **Add expense** right in the Windows system tray menu.
+- **Today habits, Sync health, Weekly review & Event presets** (#87): one-tap **Habits today** strip below Today's timeline; Sync details health badge (`In sync`, `Clock off`, `Paused`, `Needs attention`) + privacy-safe **Copy sync report**; **Copy summary** on Weekly review (masking hidden amounts); one-tap `30m`, `1h`, `1.5h`, `2h` duration chips in Calendar Event Editor.
+- **Everyday insights & one-tap copy** (#88): Wallet Year-in-Review **Savings rate** highlight & Copy summary; Shopping **Copy list** grouped by aisle; Notes live word count, reading time & **Copy note**; Weather 1-line **Today's outlook** card; Habits **30-day consistency %** & **Best streak** summary strip.
+
 ### Themes, reliability, and polish across every app
 - **Themes per device** (Settings → Appearance): pick a ready-made theme with live previews (White & Blue, Warm Paper, and more), tune your own accent and background on top, or jump back to default without changing how another device looks.
 - **Sync, bank, lock, and backup**: moved bank references no longer break sync; edits survive device clock differences (with a clock-drift warning in Sync details); reconnecting a bank rewrites old references without duplicating recent payments; recurring payments match bank rows by name within ~4 days; failed PIN reads stay locked with a Retry button; encrypted backups never fall back to unencrypted; "Replace everything" always makes a safety copy first.
