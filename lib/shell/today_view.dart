@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../apps/calendar/calendar_model.dart';
 import '../apps/calendar/event_editor.dart' show showEventDetails;
+import '../apps/habits/habits_page.dart' show habitDueOn, habitIcons;
 import '../apps/todo/todo_page.dart' show editTodo, moveTodoTo, toggleTodoDone;
 import '../apps/wallet/pace.dart';
 import '../apps/wallet/insights.dart' show spendTargetKey;
@@ -121,6 +122,7 @@ class _TodayViewState extends State<TodayView> {
         if (plan.ideas.isNotEmpty) _ideas(context, plan),
         const SizedBox(height: 12),
         _card(context, plan),
+        _HabitsStrip(today: dateOnly(widget.now)),
         const SizedBox(height: 16),
       ],
     );
@@ -672,4 +674,128 @@ class _CardRow extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// One-tap strip of today's active habits. Hidden when there are none so empty days stay uncluttered.
+class _HabitsStrip extends StatelessWidget {
+  const _HabitsStrip({required this.today});
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final db = context.db;
+    final dayKey = AppDatabase.dayKey(today);
+    return WatchBuilder<List<Habit>>(
+      watch: db.watchHabits,
+      builder: (context, hSnap) {
+        final due = [
+          for (final h in hSnap.data ?? const <Habit>[])
+            if (habitDueOn(h, today)) h,
+        ];
+        if (due.isEmpty) return const SizedBox.shrink();
+        return WatchBuilder<List<HabitCheck>>(
+          watch: () => db.watchHabitChecks(today),
+          args: today,
+          builder: (context, cSnap) {
+            final doneIds = {
+              for (final c in cSnap.data ?? const <HabitCheck>[])
+                if (c.day == dayKey) c.habitId,
+            };
+            final doneCount = due.where((h) => doneIds.contains(h.id)).length;
+            final p = Palette.of(context);
+            final text = Theme.of(context).textTheme;
+            return Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Material(
+                color: p.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  side: BorderSide(color: p.line),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Habits · $doneCount of ${due.length}',
+                        style: text.labelMedium?.copyWith(color: p.muted, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final h in due)
+                            _HabitChip(
+                              habit: h,
+                              done: doneIds.contains(h.id),
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                db.setHabitDone(h.id, today, !doneIds.contains(h.id));
+                              },
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _HabitChip extends StatelessWidget {
+  const _HabitChip({required this.habit, required this.done, required this.onTap});
+  final Habit habit;
+  final bool done;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final accent = _accentText(context);
+    final bg = done ? Color.lerp(p.surface, p.accent, 0.12)! : p.surface;
+    final border = done ? Color.lerp(p.line, p.accent, 0.55)! : p.line;
+    final textStyle = Theme.of(context).textTheme.bodyMedium
+        ?.copyWith(color: done ? accent : p.ink, fontWeight: done ? FontWeight.w600 : FontWeight.w500);
+    return Semantics(
+      button: true,
+      checked: done,
+      label: done ? '${habit.name}: done today' : 'Mark ${habit.name} done today',
+      child: Material(
+        color: bg,
+        shape: StadiumBorder(side: BorderSide(color: border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 38),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    done ? Icons.check_rounded : (habitIcons[habit.icon] ?? Icons.check_rounded),
+                    size: 16,
+                    color: done ? accent : p.muted,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(habit.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: textStyle),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
