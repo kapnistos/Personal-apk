@@ -3,6 +3,9 @@
 
 #include <windows.h>
 
+#include <functional>
+#include <string>
+
 // What makes Ember at home on a desktop: its icon beside the clock, a window
 // that opens where it was left, and starting with Windows.
 namespace desk {
@@ -11,6 +14,9 @@ namespace desk {
 UINT CommandMessage();
 constexpr WPARAM kShow = 0;
 constexpr WPARAM kQuit = 1;
+constexpr WPARAM kNewTask = 2;
+constexpr WPARAM kNewNote = 3;
+constexpr WPARAM kAddExpense = 4;
 
 // The icon beside the clock.
 class TrayIcon {
@@ -28,12 +34,23 @@ class TrayIcon {
   // Says where the window went, the first time it is closed to the icon.
   void ExplainOnce();
 
-  // Shows the menu at the mouse. Returns kShow, kQuit, or -1 for neither.
+  // Called when a quick-capture item is picked from the tray menu
+  // ("task", "note", or "expense").
+  void SetActionHandler(std::function<void(const std::string&)> on_action);
+
+  // Shows the menu at the mouse. For quick-capture items, shows and foregrounds
+  // the window and invokes the action handler if set. Returns kShow, kQuit,
+  // kNewTask, kNewNote, kAddExpense, or -1 for none.
+  int ShowMenu(HWND window) const;
+
+  // Shows the menu at the mouse. Returns kShow, kQuit, kNewTask, kNewNote,
+  // kAddExpense, or -1 for none.
   static int Menu(HWND window);
 
  private:
   HWND window_ = nullptr;
   bool shown_ = false;
+  std::function<void(const std::string&)> on_action_;
 };
 
 // Remembers where the window is, unless it is hidden.

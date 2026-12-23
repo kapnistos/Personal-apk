@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 #include "resource.h"
 
@@ -110,12 +111,41 @@ void TrayIcon::ExplainOnce() {
   ::Shell_NotifyIcon(NIM_MODIFY, &data);
 }
 
+void TrayIcon::SetActionHandler(
+    std::function<void(const std::string&)> on_action) {
+  on_action_ = std::move(on_action);
+}
+
+int TrayIcon::ShowMenu(HWND window) const {
+  const int picked = Menu(window);
+  std::string action;
+  if (picked == static_cast<int>(kNewTask)) {
+    action = "task";
+  } else if (picked == static_cast<int>(kNewNote)) {
+    action = "note";
+  } else if (picked == static_cast<int>(kAddExpense)) {
+    action = "expense";
+  }
+  if (!action.empty()) {
+    ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+    ::SetForegroundWindow(window);
+    if (on_action_) {
+      on_action_(action);
+    }
+  }
+  return picked;
+}
+
 int TrayIcon::Menu(HWND window) {
   HMENU menu = ::CreatePopupMenu();
   if (!menu) {
     return -1;
   }
   ::AppendMenu(menu, MF_STRING, kShow + 1, L"Open Ember");
+  ::AppendMenu(menu, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenu(menu, MF_STRING, kNewTask + 1, L"New task");
+  ::AppendMenu(menu, MF_STRING, kNewNote + 1, L"New note");
+  ::AppendMenu(menu, MF_STRING, kAddExpense + 1, L"Add expense");
   ::AppendMenu(menu, MF_SEPARATOR, 0, nullptr);
   ::AppendMenu(menu, MF_STRING, kQuit + 1, L"Quit Ember");
   ::SetMenuDefaultItem(menu, kShow + 1, FALSE);
