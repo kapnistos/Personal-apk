@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -684,6 +685,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _db = context.db;
+    _watchRow();
   }
 
   /// Pressing Enter on a list line starts the next item; on an empty item it ends the list.
@@ -704,6 +706,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         prefix = '${bullet[1]}${bullet[2]} ';
         emptyItem = bullet[3]!.trim().isEmpty;
       }
+      // Enter right before the words of an item puts a new item above it: those words are not an empty item.
+      if (text.substring(sel.start).split('\n').first.trim().isNotEmpty) emptyItem = false;
       if (prefix != null) {
         if (emptyItem) {
           // Remove the empty item and the new line.
@@ -737,6 +741,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   late String _shownBody;
 
   void _changed() {
+    // Words that came in from another device are not typing.
+    if (_loading) return;
     // Controllers also report cursor and selection moves; only a change in the words needs a save.
     if (_title.text != _savedTitle || _body.text != _savedBody) {
       _dirty = true;
@@ -768,17 +774,106 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       if (_deleted) return;
       if (_id == null && title.trim().isEmpty && (body.trim().isEmpty || body == widget.startWith)) return;
       if (_id != null && title == _savedTitle && body == _savedBody) return;
-      _id = await _db.saveNote(id: _id, title: title, body: body);
-      _savedTitle = title;
-      _savedBody = body;
-      if (pinned) await _db.setNotePinned(_id!, true);
-      if (color != 0) await _db.setNoteColor(_id!, color);
+      _writing = true;
+      try {
+        await _write(title, body);
+        if (pinned) await _db.setNotePinned(_id!, true);
+        if (color != 0) await _db.setNoteColor(_id!, color);
+      } catch (e) {
+        // One failed save must not stop the next ones: the words are still here and are tried again.
+        debugPrint('Note: $e');
+        _dirty = true;
+        if (mounted) {
+          _debounce?.cancel();
+          _debounce = Timer(const Duration(seconds: 5), _save);
+          ScaffoldMessenger.of(context).showOnly(
+            const SnackBar(persist: false, content: Text('Could not save this note. Trying again in a moment.')),
+          );
+        }
+      } finally {
+        _writing = false;
+      }
+      if (!mounted) return;
+      _watchRow();
+      // A change from another device that came in during the save was passed over.
+      await _look();
     }();
+  }
+
+  /// Set while a save runs, so the row changing under it is not taken for a change from elsewhere.
+  bool _writing = false;
+
+  /// Set while the page takes over words from the database.
+  bool _loading = false;
+  StreamSubscription<Note?>? _row;
+  int? _watched;
+
+  Future<Note?> _read(int id) => (_db.select(_db.notes)..where((n) => n.id.equals(id))).getSingleOrNull();
+
+  /// Writes the note. When it was changed elsewhere since this page last read it, that version becomes a note of its
+  /// own; when it was deleted elsewhere, what is typed here comes back as a new note.
+  Future<void> _write(String title, String body) async {
+    var kept = false;
+    final id = await _db.transaction(() async {
+      final now = _id == null ? null : await _read(_id!);
+      if (now != null &&
+          (now.title != _savedTitle || now.body != _savedBody) &&
+          (now.title != title || now.body != body)) {
+        await _db.saveNote(title: now.title.isEmpty ? 'Other version' : '${now.title} (other version)', body: now.body);
+        kept = true;
+      }
+      final id = await _db.saveNote(id: now?.id, title: title, body: body);
+      if (now == null && _archived) await _db.setNoteArchived(id, true);
+      return id;
+    });
+    _id = id;
+    _savedTitle = title;
+    _savedBody = body;
+    if (kept && mounted) {
+      ScaffoldMessenger.of(context).showOnly(
+        const SnackBar(
+          persist: false,
+          content: Text('This note was also changed on another device. That version is now a note of its own.'),
+        ),
+      );
+    }
+  }
+
+  void _watchRow() {
+    final id = _id;
+    if (id == null || id == _watched) return;
+    _watched = id;
+    _row?.cancel();
+    _row = (_db.select(_db.notes)..where((n) => n.id.equals(id))).watchSingleOrNull().listen((_) => _look());
+  }
+
+  /// Shows a change made on another device, unless something is being typed here: then the save sorts it out.
+  Future<void> _look() async {
+    final id = _id;
+    if (id == null || _writing || _dirty || _deleted) return;
+    final now = await _read(id);
+    if (!mounted || now == null || id != _id || _writing || _dirty || _deleted) return;
+    if (now.title == _savedTitle && now.body == _savedBody) return;
+    _savedTitle = now.title;
+    _savedBody = now.body;
+    TextEditingValue moved(TextEditingController c, String text) => TextEditingValue(
+      text: text,
+      selection: c.selection.isValid
+          ? TextSelection.collapsed(offset: math.min(c.selection.extentOffset, text.length))
+          : const TextSelection.collapsed(offset: -1),
+    );
+    _loading = true;
+    _lastBody = now.body;
+    if (_title.text != now.title) _title.value = moved(_title, now.title);
+    if (_body.text != now.body) _body.value = moved(_body, now.body);
+    _loading = false;
+    _changed();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _row?.cancel();
     _debounce?.cancel();
     _save();
     _title.dispose();
