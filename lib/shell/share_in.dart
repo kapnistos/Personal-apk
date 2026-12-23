@@ -118,7 +118,7 @@ Future<int> saveSharedInSpace(AppDatabase db, SharedText s, int spaceId) async {
 }
 
 /// Asks which space; null when the sheet is closed.
-Future<Space?> _pickSpace(BuildContext context, List<Space> spaces) => showSheet<Space>(
+Future<Space?> pickSpace(BuildContext context, List<Space> spaces) => showSheet<Space>(
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
@@ -284,7 +284,7 @@ Future<void> showSharedSheet(BuildContext context, SharedText shared) {
                   messenger?.showOnly(const SnackBar(content: Text('Make a space first, under Apps & Spaces')));
                   return;
                 }
-                final space = spaces.length == 1 ? spaces.single : await _pickSpace(nav.context, spaces);
+                final space = spaces.length == 1 ? spaces.single : await pickSpace(nav.context, spaces);
                 if (space == null) return;
                 final int id;
                 try {
