@@ -251,25 +251,29 @@ class _ImportPreviewPageState extends State<ImportPreviewPage> {
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: ContentWidth(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_error case final error?)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(error, style: TextStyle(color: p.danger)),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_error case final error?)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(error, style: TextStyle(color: p.danger)),
+                          ),
+                        FilledButton(
+                          onPressed: picked == 0 || _saving ? null : _save,
+                          child: Text(
+                            picked == 0
+                                ? 'Nothing to add'
+                                : 'Add $picked ${picked == 1 ? 'transaction' : 'transactions'}',
+                          ),
                         ),
-                      FilledButton(
-                        onPressed: picked == 0 || _saving ? null : _save,
-                        child: Text(
-                          picked == 0
-                              ? 'Nothing to add'
-                              : 'Add $picked ${picked == 1 ? 'transaction' : 'transactions'}',
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
