@@ -97,7 +97,7 @@ Future<String> backupJson(
 /// Unwraps a backup string: returns [raw] as-is when unencrypted, or decrypts it with [password].
 Future<String> unwrapBackupJson(String raw, {String? password}) async {
   if (!isEncryptedBackup(raw)) return raw;
-  final effective = password ?? await BackupPasswordStore.instance.read() ?? '';
+  final effective = password ?? await BackupPasswordStore.forLocalCopy() ?? '';
   return decryptBackupJson(raw, effective);
 }
 
@@ -381,6 +381,17 @@ Future<int> mergeBackup(AppDatabase db, String json) async {
   return count;
 }
 
+/// Before something that can't be undone: no copy, no change.
+class NoSafetyCopy implements Exception {
+  const NoSafetyCopy();
+  @override
+  String toString() => 'Could not save a copy of how things are now, so nothing was changed. Is there space left?';
+}
+
+/// [safetyBackup], or [NoSafetyCopy] when it could not be written.
+Future<File> requireSafetyBackup(AppDatabase db, String why) async =>
+    await safetyBackup(db, why) ?? (throw const NoSafetyCopy());
+
 /// A copy of everything right now, kept beside the daily copies, before a merge,
 /// a replace, a schema upgrade, or a device's first sync. Always writes a new file. The last 10 are kept.
 Future<File?> safetyBackup(AppDatabase db, String why, {String? password}) async {
@@ -392,7 +403,7 @@ Future<File?> safetyBackup(AppDatabase db, String why, {String? password}) async
       '${dir.path}${Platform.pathSeparator}hub-${AppDatabase.dayKey(at)}-$why-${two(at.hour)}${two(at.minute)}${two(at.second)}.json',
     );
     final part = File('${file.path}.part');
-    final content = await backupJson(db, password: password, useStoredPassword: password == null);
+    final content = await backupJson(db, password: password ?? await BackupPasswordStore.forLocalCopy());
     await part.writeAsString(content, flush: true);
     await part.rename(file.path);
     final all = listBackupsSync(dir).where((f) => !_isDaily(f)).toList();
@@ -429,7 +440,7 @@ Future<File?> autoBackup(
     final today = AppDatabase.dayKey(DateTime.now());
     final file = File('${dir.path}${Platform.pathSeparator}hub-$today.json');
     if (!await file.exists()) {
-      final effectivePassword = password ?? await BackupPasswordStore.instance.read();
+      final effectivePassword = password ?? await BackupPasswordStore.forLocalCopy();
       final content = await backupJson(db, password: effectivePassword);
       // Written beside it first, so a crash mid-write never leaves a broken file that counts as today's backup.
       final part = File('${file.path}.part');

@@ -446,7 +446,7 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _refresh() async {
     try {
       final dir = await backupFolder();
-      final pw = await BackupPasswordStore.instance.read();
+      final pw = await BackupPasswordStore.forLocalCopy();
       final creds = await DriveBackupService.instance.credentials();
       if (mounted) {
         setState(() {
@@ -610,7 +610,7 @@ class _BackupPageState extends State<BackupPage> {
 
   Future<String?> _decryptIfNeeded(String raw) async {
     if (!isEncryptedBackup(raw)) return raw;
-    final stored = await BackupPasswordStore.instance.read();
+    final stored = await BackupPasswordStore.forLocalCopy();
     if (stored != null && stored.isNotEmpty) {
       try {
         return await decryptBackupJson(raw, stored);
@@ -678,7 +678,7 @@ class _BackupPageState extends State<BackupPage> {
     try {
       // Keep a copy of how things are now, in case the restore was a mistake.
       await autoBackup(db, settings: settings);
-      await safetyBackup(db, replace ? 'replace' : 'merge');
+      await requireSafetyBackup(db, replace ? 'replace' : 'merge');
       final n = replace ? await restoreBackup(db, json, replace: true) : await mergeBackup(db, json);
       // The import may have brought settings; the app must show them now, not after a restart.
       if (mounted) await context.settingsOnce.reload();
@@ -686,6 +686,8 @@ class _BackupPageState extends State<BackupPage> {
         SnackBar(persist: false, content: Text(replace ? 'Imported $n items' : 'Merged: $n items added or updated')),
       );
       await _refresh();
+    } on NoSafetyCopy catch (e) {
+      messenger.showOnly(SnackBar(persist: false, content: Text('$e')));
     } catch (e) {
       messenger.showOnly(const SnackBar(persist: false, content: Text('That file is not an Ember export')));
     } finally {

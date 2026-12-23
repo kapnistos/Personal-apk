@@ -93,12 +93,30 @@ Future<String> decryptBackupJson(String raw, String password) async {
   }
 }
 
+/// The device would not say whether there is a backup password. What leaves the device must then not go out readable.
+class BackupPasswordUnreadable implements Exception {
+  const BackupPasswordUnreadable();
+  @override
+  String toString() => 'The backup password could not be read on this device. Try again, or set it again.';
+}
+
 /// Abstracts secure storage for the local backup password so tests can inject an in-memory store.
 abstract class BackupPasswordStore {
+  /// Null when none is set. Throws [BackupPasswordUnreadable] when that can't be told.
   Future<String?> read();
   Future<void> write(String? password);
 
   static BackupPasswordStore instance = _SecureBackupPasswordStore();
+
+  /// The password for a copy that stays in the app's own folder, beside the database it was made from. There a copy
+  /// without a password is better than no copy.
+  static Future<String?> forLocalCopy() async {
+    try {
+      return await instance.read();
+    } on BackupPasswordUnreadable {
+      return null;
+    }
+  }
 }
 
 class _SecureBackupPasswordStore implements BackupPasswordStore {
@@ -111,7 +129,7 @@ class _SecureBackupPasswordStore implements BackupPasswordStore {
       final v = await _storage.read(key: _storageKey);
       return (v == null || v.isEmpty) ? null : v;
     } catch (_) {
-      return null;
+      throw const BackupPasswordUnreadable();
     }
   }
 

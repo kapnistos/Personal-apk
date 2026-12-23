@@ -37,10 +37,13 @@ class _MissingPageState extends State<MissingPage> {
     final nav = Navigator.of(context);
     setState(() => _busy = true);
     try {
-      await safetyBackup(db, 'merge');
+      await requireSafetyBackup(db, 'merge');
       final n = await widget.compare.bringBack(_picked);
       nav.pop();
       messenger.showOnly(SnackBar(persist: false, content: Text('$n ${n == 1 ? 'item is' : 'items are'} back')));
+    } on NoSafetyCopy catch (e) {
+      if (mounted) setState(() => _busy = false);
+      messenger.showOnly(SnackBar(persist: false, content: Text('$e')));
     } catch (_) {
       if (mounted) setState(() => _busy = false);
       messenger.showOnly(const SnackBar(persist: false, content: Text('That did not work. Nothing was changed.')));

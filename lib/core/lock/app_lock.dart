@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// Where the lock keeps its few values. The PIN is stored salted and hashed, never as typed, and only on this
 /// device: lock settings are not part of backups or sync, so each phone or PC has its own PIN.
@@ -13,21 +16,60 @@ abstract class LockStore {
   Future<void> write(String key, String? value);
 }
 
+/// The system's safe place could not be read, and there is a PIN in it. Not the same as having no PIN.
+class LockUnreadable implements Exception {
+  const LockUnreadable();
+}
+
 class SecureLockStore implements LockStore {
-  static const _storage = FlutterSecureStorage();
+  SecureLockStore({FlutterSecureStorage storage = const FlutterSecureStorage(), Future<File> Function()? marker})
+    : _storage = storage,
+      _marker = marker ?? _defaultMarker;
+
+  final FlutterSecureStorage _storage;
+
+  /// An empty file that is there while a PIN is set, so that a failed read isn't taken for "no PIN" (nor the other way
+  /// around, on a device where the safe place never works).
+  final Future<File> Function() _marker;
+
+  static Future<File> _defaultMarker() async =>
+      File('${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}lock.on');
 
   @override
   Future<String?> read(String key) async {
     try {
-      return await _storage.read(key: key);
+      final v = await _storage.read(key: key);
+      if (key == AppLock._pinKey) await _mark(v != null);
+      return v;
     } catch (_) {
+      if (key == AppLock._pinKey && await _marked()) throw const LockUnreadable();
       return null;
     }
   }
 
   @override
-  Future<void> write(String key, String? value) =>
-      value == null ? _storage.delete(key: key) : _storage.write(key: key, value: value);
+  Future<void> write(String key, String? value) async {
+    value == null ? await _storage.delete(key: key) : await _storage.write(key: key, value: value);
+    if (key == AppLock._pinKey) await _mark(value != null);
+  }
+
+  Future<bool> _marked() async {
+    try {
+      return await (await _marker()).exists();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _mark(bool on) async {
+    try {
+      final f = await _marker();
+      if (on == await f.exists()) return;
+      on ? await f.create(recursive: true) : await f.delete();
+    } catch (_) {
+      // Only a help for a later failed read.
+    }
+  }
 }
 
 /// For tests.
@@ -94,6 +136,7 @@ class AppLock extends ChangeNotifier {
   static const _pinKey = 'lock.pin';
   static const _bioKey = 'lock.bio';
   static const _afterKey = 'lock.after';
+  static const _triesKey = 'lock.tries';
 
   /// Wrong PINs allowed before the keypad pauses.
   static const freeTries = 5;
@@ -115,7 +158,18 @@ class AppLock extends ChangeNotifier {
   /// True while a system prompt is up, so the pause it causes doesn't count as leaving the app.
   bool _prompting = false;
 
-  bool get enabled => _pin != null;
+  /// There is a PIN, but it could not be read. The app stays locked, with [retry], [unlockWithDevice] and in the end
+  /// [openAnyway] as ways in.
+  bool get unreadable => _unreadable;
+  bool _unreadable = false;
+  int _retries = 0;
+
+  /// After this many failed [retry]s the app can be opened without the PIN: a broken safe place must not keep the
+  /// owner out for good.
+  static const retriesBeforeOpen = 3;
+  bool get canOpenAnyway => _unreadable && _retries >= retriesBeforeOpen;
+
+  bool get enabled => _pin != null || _unreadable;
   bool get locked => enabled && _locked;
   int get pinLength => _pin == null ? 0 : int.tryParse(_pin!.split(':').first) ?? 4;
 
@@ -126,14 +180,76 @@ class AppLock extends ChangeNotifier {
     if (_loaded) return;
     _loaded = true;
     // The app waits for this before it draws anything, so the reads and the device check run side by side.
-    final pin = _store.read(_pinKey), bio = _store.read(_bioKey), after = _store.read(_afterKey);
+    final pin = _readPin(), bio = _store.read(_bioKey), after = _store.read(_afterKey), tries = _store.read(_triesKey);
     final available = device.available();
-    _pin = await pin;
+    await pin;
+    _readTries(await tries);
     biometrics = await bio == 'on';
     lockAfterMinutes = int.tryParse(await after ?? '') ?? 1;
     _locked = enabled;
     biometricsAvailable = await available;
   }
+
+  /// Reads the PIN; a safe place that is not ready yet gets a moment.
+  Future<void> _readPin() async {
+    for (var i = 0; ; i++) {
+      try {
+        _pin = await _store.read(_pinKey);
+        _unreadable = false;
+        return;
+      } on LockUnreadable {
+        if (i == 2) {
+          _unreadable = true;
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+    }
+  }
+
+  /// Tries again to read a PIN that was [unreadable]. True when it worked.
+  Future<bool> retry() async {
+    await _readPin();
+    if (_unreadable) {
+      _retries++;
+    } else if (!enabled) {
+      _locked = false;
+    }
+    notifyListeners();
+    return !_unreadable;
+  }
+
+  /// The phone's own screen lock (or Windows Hello) opens the app while the PIN is [unreadable]. The PIN stays set.
+  Future<bool> unlockWithDevice() async {
+    if (!_unreadable) return false;
+    final ok = await _prompt(() => device.confirm('Unlock Ember', biometricOnly: false));
+    if (ok) unlock();
+    return ok;
+  }
+
+  void openAnyway() {
+    if (canOpenAnyway) unlock();
+  }
+
+  /// Wrong tries are kept, so closing the app doesn't end the pause.
+  void _saveTries() {
+    final value = _wrong == 0 ? null : '$_wrong|${_waitUntil?.millisecondsSinceEpoch ?? 0}';
+    unawaited(_store.write(_triesKey, value).catchError((_) {}));
+  }
+
+  void _readTries(String? raw) {
+    final parts = (raw ?? '').split('|');
+    if (parts.length != 2) return;
+    _wrong = int.tryParse(parts[0]) ?? 0;
+    final until = int.tryParse(parts[1]) ?? 0;
+    if (until == 0) return;
+    // Never longer than the longest pause, also when the clock was changed in between.
+    final most = _clock().add(const Duration(seconds: _longestPause));
+    final at = DateTime.fromMillisecondsSinceEpoch(until);
+    _waitUntil = at.isAfter(most) ? most : at;
+  }
+
+  static const _longestPause = 3600;
 
   static String _hash(String salt, String pin) => sha256.convert(utf8.encode('$salt:$pin')).toString();
 
@@ -144,7 +260,8 @@ class AppLock extends ChangeNotifier {
     final salt = base64Url.encode([for (var i = 0; i < 16; i++) rnd.nextInt(256)]);
     _pin = '${pin.length}:$salt:${_hash(salt, pin)}';
     _locked = false;
-    _wrong = 0;
+    _unreadable = false;
+    _tryAgainFree();
     await _store.write(_pinKey, _pin);
     notifyListeners();
   }
@@ -153,10 +270,19 @@ class AppLock extends ChangeNotifier {
   Future<void> remove() async {
     _pin = null;
     _locked = false;
+    _unreadable = false;
     biometrics = false;
+    _tryAgainFree();
     await _store.write(_pinKey, null);
     await _store.write(_bioKey, null);
     notifyListeners();
+  }
+
+  void _tryAgainFree() {
+    if (_wrong == 0 && _waitUntil == null) return;
+    _wrong = 0;
+    _waitUntil = null;
+    _saveTries();
   }
 
   Future<void> setBiometrics(bool on) async {
@@ -177,16 +303,16 @@ class AppLock extends ChangeNotifier {
     if (parts == null || parts.length != 3) return false;
     if (waitUntil != null) return false;
     if (_hash(parts[1], pin) == parts[2]) {
-      _wrong = 0;
-      _waitUntil = null;
+      _tryAgainFree();
       return true;
     }
     _wrong++;
     if (_wrong >= freeTries) {
       // 30 seconds, then a minute, two, and so on.
-      final seconds = 30 * pow(2, _wrong - freeTries).toInt();
-      _waitUntil = _clock().add(Duration(seconds: min(seconds, 3600)));
+      final seconds = 30 * pow(2, min(_wrong - freeTries, 10)).toInt();
+      _waitUntil = _clock().add(Duration(seconds: min(seconds, _longestPause)));
     }
+    _saveTries();
     notifyListeners();
     return false;
   }
@@ -216,8 +342,7 @@ class AppLock extends ChangeNotifier {
     if (!enabled || !biometrics || !biometricsAvailable) return false;
     final ok = await _prompt(() => device.confirm(reason));
     if (ok) {
-      _wrong = 0;
-      _waitUntil = null;
+      _tryAgainFree();
       unlock();
     }
     return ok;
@@ -261,6 +386,9 @@ class AppLock extends ChangeNotifier {
   /// Before something private (Finance, say): true right away when the lock is off; otherwise the owner confirms
   /// with biometrics, or the PIN through [askPin].
   Future<bool> confirm(Future<bool> Function() askPin, {String reason = 'Confirm it\'s you'}) async {
+    if (!enabled) return true;
+    // No PIN to compare with: only the device itself can tell.
+    if (_unreadable && !await retry()) return _prompt(() => device.confirm(reason, biometricOnly: false));
     if (!enabled) return true;
     if (biometrics && biometricsAvailable && await _prompt(() => device.confirm(reason))) return true;
     return askPin();

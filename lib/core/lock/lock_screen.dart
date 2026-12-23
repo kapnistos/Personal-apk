@@ -77,8 +77,14 @@ class _LockScreenState extends State<LockScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.lock,
+    builder: (context, _) => _content(context),
+  );
+
+  Widget _content(BuildContext context) {
     final lock = widget.lock;
+    if (lock.unreadable) return _Unreadable(lock: lock);
     return PinEntry(
       title: '$appName is locked',
       subtitle: 'Enter your PIN',
@@ -105,6 +111,74 @@ class _LockScreenState extends State<LockScreen> {
           'back afterwards.',
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
+      ),
+    );
+  }
+}
+
+/// Instead of the PIN pad when the device could not give the PIN to compare with.
+class _Unreadable extends StatefulWidget {
+  const _Unreadable({required this.lock});
+  final AppLock lock;
+
+  @override
+  State<_Unreadable> createState() => _UnreadableState();
+}
+
+class _UnreadableState extends State<_Unreadable> {
+  bool _busy = false;
+
+  Future<void> _run(Future<bool> Function() job) async {
+    setState(() => _busy = true);
+    await job();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final lock = widget.lock;
+    return Material(
+      color: p.background,
+      child: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 340),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.asset('assets/icon/mark.png', width: 52, height: 52),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    '$appName is locked',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontFamily: display, fontSize: 26, fontWeight: FontWeight.w500, color: p.ink),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'This device could not read your PIN just now. Nothing is lost.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.muted, fontSize: 14.5),
+                  ),
+                  const SizedBox(height: 26),
+                  FilledButton(onPressed: _busy ? null : () => _run(lock.retry), child: const Text('Try again')),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: _busy ? null : () => _run(lock.unlockWithDevice),
+                    child: const Text('Use this device\'s screen lock'),
+                  ),
+                  if (lock.canOpenAnyway)
+                    TextButton(onPressed: _busy ? null : lock.openAnyway, child: const Text('Open without the PIN')),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

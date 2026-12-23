@@ -367,6 +367,24 @@ class SyncService {
     return u.replace(port: u.hasPort ? u.port : syncPort, path: path);
   }
 
+  /// How far the computer's clock was ahead of this device's at the last sync; null when they agree or that is not
+  /// known. The newest change wins, so a clock that is far off makes the wrong one win.
+  final clockOff = ValueNotifier<Duration?>(null);
+
+  /// Compares the time the computer put on its answer ([date], every one has it) with when the question left and the
+  /// answer came. Null up to two minutes.
+  @visibleForTesting
+  static Duration? clockDifference(String? date, int sent, int back) {
+    if (date == null) return null;
+    try {
+      final there = HttpDate.parse(date).millisecondsSinceEpoch;
+      final off = there > back ? there - back : (there < sent ? there - sent : 0);
+      return off.abs() < 2 * 60 * 1000 ? null : Duration(milliseconds: off);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// One round trip: send local changes, receive everyone else's.
   Future<void> syncNow() async {
     final c = _client;
@@ -388,6 +406,7 @@ class SyncService {
       if (res.statusCode == 401) throw 'The server refused the sync key.';
       if (res.statusCode != 200) throw 'Server answered ${res.statusCode}.';
       final body = jsonDecode(res.body) as Map<String, dynamic>;
+      clockOff.value = clockDifference(res.headers['date'], pushStart, SyncEngine.now());
       // The first time this device meets the server, keep a copy of how it was. Only once there is something to merge
       // in: a server that can't be reached would otherwise leave a new copy at every try.
       if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
