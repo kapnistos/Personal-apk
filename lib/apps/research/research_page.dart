@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
@@ -558,7 +559,7 @@ class ResearchEditor extends StatefulWidget {
   State<ResearchEditor> createState() => _ResearchEditorState();
 }
 
-class _ResearchEditorState extends State<ResearchEditor> {
+class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObserver {
   late final Map<String, dynamic> _values;
   final _text = <String, TextEditingController>{};
   List<String> _types = const [];
@@ -587,7 +588,39 @@ class _ResearchEditorState extends State<ResearchEditor> {
         _text[f.key] = TextEditingController(text: '${_values[f.key] ?? ''}');
       }
     }
+    _opened = jsonEncode(_collect());
+    WidgetsBinding.instance.addObserver(this);
     _loadSuggestions();
+  }
+
+  late final _keeper = ResearchKeeper(s.id, widget.row?.id);
+  late AppDatabase _db;
+
+  /// The form as it was opened or last saved. Compared with the form, not the stored row: a form also holds the
+  /// empty fields, so it would always differ and only looking at an entry would save it.
+  late String _opened;
+
+  /// Keeps what was typed when the page is left with Back or the app goes to the background.
+  void _keep() {
+    final values = _collect();
+    final now = jsonEncode(values);
+    if (_saved || now == _opened) return;
+    _opened = now;
+    if ('${values['title'] ?? ''}'.trim().isEmpty) {
+      values['title'] = (widget.row?.title ?? '').isEmpty ? 'Untitled ${s.one}' : widget.row!.title;
+    }
+    unawaited(_keeper.save(_db, values));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _db = context.db;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) _keep();
   }
 
   Future<void> _loadSuggestions() async {
@@ -604,6 +637,7 @@ class _ResearchEditorState extends State<ResearchEditor> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final c in _text.values) {
       c.dispose();
     }
@@ -629,7 +663,7 @@ class _ResearchEditorState extends State<ResearchEditor> {
       return;
     }
     _saved = true;
-    await context.db.saveResearch(s.id, values, id: widget.row?.id);
+    await _keeper.save(_db, values);
     if (mounted) Navigator.pop(context);
   }
 
@@ -637,14 +671,9 @@ class _ResearchEditorState extends State<ResearchEditor> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return PopScope(
-      // Leaving with Back keeps what was typed, the way the task editor does, unless the title is empty.
+      // Leaving with Back keeps what was typed, the way the task editor does.
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop || _saved) return;
-        final values = _collect();
-        final changed = widget.row == null || jsonEncode(values) != jsonEncode(researchFields(widget.row!));
-        if (changed && '${values['title'] ?? ''}'.trim().isNotEmpty) {
-          context.db.saveResearch(s.id, values, id: widget.row?.id);
-        }
+        if (didPop) _keep();
       },
       child: Scaffold(
         appBar: HubBar(

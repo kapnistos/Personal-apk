@@ -143,7 +143,7 @@ void main() {
       final fields = researchFields(tests.single);
       expect(fields['code'], 'T-001');
       expect(fields['effectiveTemp'], 80);
-      expect((fields['attachments'] as List).single['relPath'], 't1/raw_curve.csv');
+      expect((fields['attachments'] as List).single['relPath'], matches(RegExp(r'^t1/raw_curve_[0-9a-z]{10}\.csv$')));
       expect((fields['attachments'] as List).single['b64'], isNull);
     });
 

@@ -6,15 +6,15 @@ import '../../core/db/database.dart';
 import 'research_schema.dart';
 
 const _fieldsCacheLimit = 512;
-final _fieldsCache = <String, Map<String, dynamic>>{};
+final _fieldsCache = <(int, String, String), Map<String, dynamic>>{};
 
 /// Clears the in-memory decoded fields cache (primarily for tests).
 void clearResearchFieldsCache() => _fieldsCache.clear();
 
 /// A research row as Research Organizer sees it: its fields plus title.
-/// Cached by row id, update timestamp, payload size, and title hash to avoid repeated JSON decoding.
+/// Cached by the row's id, title and whole payload, so two saves in the same second never show the older one.
 Map<String, dynamic> researchFields(ResearchItem r) {
-  final key = '${r.id}:${r.updatedAt.microsecondsSinceEpoch}:${r.data.length}:${r.title.hashCode}';
+  final key = (r.id, r.title, r.data);
   var cached = _fieldsCache[key];
   if (cached == null) {
     Map<String, dynamic> data;
@@ -28,6 +28,21 @@ Map<String, dynamic> researchFields(ResearchItem r) {
     _fieldsCache[key] = cached;
   }
   return Map<String, dynamic>.of(cached);
+}
+
+/// Saves one open form. Saves run one after another and a new row is added only once, also when the app goes to the
+/// background while the form is still open.
+class ResearchKeeper {
+  ResearchKeeper(this.section, this.id);
+  final String section;
+  int? id;
+  Future<void> _last = Future.value();
+
+  Future<int> save(AppDatabase db, Map<String, dynamic> values) {
+    final saved = _last.then((_) async => id = await db.saveResearch(section, values, id: id));
+    _last = saved.then((_) {}, onError: (_) {});
+    return saved;
+  }
 }
 
 /// Meta keys.

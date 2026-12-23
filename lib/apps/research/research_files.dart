@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -45,19 +46,19 @@ Future<Directory> researchPdfFilesDir({Directory? baseDir}) async {
   return dir;
 }
 
-/// Picks a non-colliding filename inside [dir], preserving the file extension.
-Future<String> _uniqueFileName(Directory dir, String desiredName) async {
-  final clean = sanitizeResearchName(desiredName);
-  if (!await File('${dir.path}${Platform.pathSeparator}$clean').exists()) return clean;
-  final dot = clean.lastIndexOf('.');
-  final stem = dot > 0 ? clean.substring(0, dot) : clean;
-  final ext = dot > 0 ? clean.substring(dot) : '';
-  for (var i = 1; i < 1000; i++) {
-    final cand = '${stem}_$i$ext';
-    if (!await File('${dir.path}${Platform.pathSeparator}$cand').exists()) return cand;
-  }
-  return '${stem}_${DateTime.now().millisecondsSinceEpoch}$ext';
+/// The name a new file gets on disk: its own, with a random mark. Files sync by their path, so two devices that each
+/// add "data.csv" must never end up with the same one. Paths written down earlier stay as they are.
+String _storedFileName(String desiredName) {
+  final dot = desiredName.lastIndexOf('.');
+  final hasExt = dot > 0 && desiredName.length - dot <= 12;
+  final stem = sanitizeResearchName(hasExt ? desiredName.substring(0, dot) : desiredName);
+  final ext = hasExt ? sanitizeResearchName(desiredName.substring(dot), fallback: '') : '';
+  const letters = '0123456789abcdefghijklmnopqrstuvwxyz';
+  final mark = [for (var i = 0; i < 10; i++) letters[_random.nextInt(letters.length)]].join();
+  return '${stem}_$mark$ext';
 }
+
+final _random = Random.secure();
 
 /// Writes an attachment to `<appDocs>/research_files/<testKey>/<filename>` and returns
 /// the metadata map `{id, name, mime, size, relPath}` for SQLite JSON storage.
@@ -71,7 +72,7 @@ Future<Map<String, dynamic>> saveTestAttachmentBytes({
 }) async {
   final safeKey = sanitizeResearchName(testKey, fallback: 'test');
   final dir = await researchTestFilesDir(safeKey, baseDir: baseDir);
-  final storedName = await _uniqueFileName(dir, fileName);
+  final storedName = _storedFileName(fileName);
   final file = File('${dir.path}${Platform.pathSeparator}$storedName');
   await file.writeAsBytes(bytes, flush: true);
   return {
@@ -92,7 +93,7 @@ Future<Map<String, dynamic>> savePdfFileBytes({
   Directory? baseDir,
 }) async {
   final dir = await researchPdfFilesDir(baseDir: baseDir);
-  final storedName = await _uniqueFileName(dir, fileName);
+  final storedName = _storedFileName(fileName);
   final file = File('${dir.path}${Platform.pathSeparator}$storedName');
   await file.writeAsBytes(bytes, flush: true);
   return {

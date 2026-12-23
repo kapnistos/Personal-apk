@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Variable;
@@ -180,6 +182,14 @@ Future<Map<int, String>> _loadPaperGids(AppDatabase db) async {
       .customSelect("SELECT id, gid FROM research_items WHERE section = 'papers' AND gid IS NOT NULL")
       .get();
   return {for (final r in rows) r.read<int>('id'): r.read<String>('gid')};
+}
+
+/// What a PDF writes down to point at paper [id]: the id it has on every device.
+Future<String> _paperRef(AppDatabase db, int id) async {
+  final row = await db
+      .customSelect('SELECT gid FROM research_items WHERE id = ?', variables: [Variable.withInt(id)])
+      .getSingleOrNull();
+  return row?.readNullable<String>('gid') ?? '$id';
 }
 
 bool pdfMatchesPaper(Map<String, dynamic> pdfFields, int paperId, String? paperGid) {
@@ -477,7 +487,7 @@ class _PdfEditorPage extends StatefulWidget {
   State<_PdfEditorPage> createState() => _PdfEditorPageState();
 }
 
-class _PdfEditorPageState extends State<_PdfEditorPage> {
+class _PdfEditorPageState extends State<_PdfEditorPage> with WidgetsBindingObserver {
   late final Map<String, dynamic> _fields;
   late final TextEditingController _title;
   late final TextEditingController _tags;
@@ -496,6 +506,8 @@ class _PdfEditorPageState extends State<_PdfEditorPage> {
     _category = pdfCategories.contains(rawCat) ? rawCat : 'Paper';
 
     final rawPaper = '${_fields['paperId'] ?? _fields['paper'] ?? ''}'.trim();
+    // A paper that is not on this device yet stays linked.
+    _paperId = rawPaper;
     if (rawPaper.isNotEmpty) {
       // Normalize to matching paper key in dropdown.
       for (final p in widget.papers) {
@@ -510,10 +522,54 @@ class _PdfEditorPageState extends State<_PdfEditorPage> {
         }
       }
     }
+    _opened = jsonEncode(_collect());
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  late final _keeper = ResearchKeeper('pdfs', widget.row.id);
+  late AppDatabase _db;
+
+  /// The form as it was opened or last saved.
+  late String _opened;
+
+  /// Set once Save, Delete or "Make paper entry" has dealt with the row, so leaving does nothing more.
+  bool _done = false;
+
+  Map<String, dynamic> _collect() {
+    final title = _title.text.trim();
+    return {
+      ..._fields,
+      'title': title.isEmpty ? '${_fields['name'] ?? 'Untitled'}' : title,
+      'category': _category,
+      'paperId': _paperId,
+      'tags': _tags.text.trim(),
+      'notes': _notes.text.trim(),
+    };
+  }
+
+  /// Keeps what was typed when the page is left with Back or the app goes to the background.
+  void _keep() {
+    final values = _collect();
+    final now = jsonEncode(values);
+    if (_done || now == _opened) return;
+    _opened = now;
+    unawaited(_keeper.save(_db, values));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _db = context.db;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) _keep();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _title.dispose();
     _tags.dispose();
     _notes.dispose();
@@ -521,20 +577,13 @@ class _PdfEditorPageState extends State<_PdfEditorPage> {
   }
 
   Future<void> _save() async {
-    final db = context.db;
-    final title = _title.text.trim();
-    await db.saveResearch('pdfs', {
-      ..._fields,
-      'title': title.isEmpty ? '${_fields['name'] ?? 'Untitled'}' : title,
-      'category': _category,
-      'paperId': _paperId,
-      'tags': _tags.text.trim(),
-      'notes': _notes.text.trim(),
-    }, id: widget.row.id);
+    _done = true;
+    await _keeper.save(_db, _collect());
     if (mounted) Navigator.pop(context);
   }
 
   Future<void> _createPaperFromPdf() async {
+    _done = true;
     final db = context.db;
     final title = _title.text.trim().isEmpty ? '${_fields['name'] ?? 'Untitled paper'}' : _title.text.trim();
     final newPaperId = await db.saveResearch('papers', {
@@ -544,14 +593,9 @@ class _PdfEditorPageState extends State<_PdfEditorPage> {
       'tags': _tags.text.trim(),
       'notes': _notes.text.trim(),
     });
-    await db.saveResearch('pdfs', {
-      ..._fields,
-      'title': title,
-      'category': _category,
-      'paperId': '$newPaperId',
-      'tags': _tags.text.trim(),
-      'notes': _notes.text.trim(),
-    }, id: widget.row.id);
+    // The id that is the same on every device. The row number is only this device's, and could be another paper's
+    // on the other one.
+    await _keeper.save(db, {..._collect(), 'title': title, 'paperId': await _paperRef(db, newPaperId)});
     if (mounted) {
       ScaffoldMessenger.of(context).showOnly(SnackBar(persist: false, content: Text('Created paper "$title"')));
       Navigator.pop(context);
@@ -572,7 +616,11 @@ class _PdfEditorPageState extends State<_PdfEditorPage> {
         ),
     ];
 
-    return Scaffold(
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _keep();
+      },
+      child: Scaffold(
       appBar: HubBar(
         title: const Text('PDF details'),
         actions: [
@@ -660,6 +708,7 @@ class _PdfEditorPageState extends State<_PdfEditorPage> {
                   ),
                 OutlinedButton.icon(
                   onPressed: () async {
+                    _done = true;
                     final db = context.db;
                     await db.deleteResearch(widget.row.id);
                     if (context.mounted) {
@@ -674,6 +723,7 @@ class _PdfEditorPageState extends State<_PdfEditorPage> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -709,7 +759,6 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
   Widget build(BuildContext context) {
     final db = context.db;
     final p = Palette.of(context);
-    final paperRef = _paperGid ?? '${widget.paper.id}';
     return StreamBuilder<List<ResearchItem>>(
       stream: db.watchResearch('pdfs'),
       builder: (context, snap) {
@@ -718,7 +767,7 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
         return GroupSection(
           title: 'Attached PDFs',
           trailing: TextButton.icon(
-            onPressed: () => addPdfsToLibrary(db, paperRef: paperRef),
+            onPressed: () async => addPdfsToLibrary(db, paperRef: await _paperRef(db, widget.paper.id)),
             icon: const Icon(Icons.attach_file_rounded, size: 18),
             label: const Text('Attach PDF'),
           ),
@@ -729,7 +778,7 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
                 trailing: all.isEmpty
                     ? null
                     : TextButton(
-                        onPressed: () => _pickExisting(context, db, all, paperRef),
+                        onPressed: () => _pickExisting(context, db, all),
                         child: const Text('Link existing'),
                       ),
               )
@@ -753,7 +802,7 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
     );
   }
 
-  Future<void> _pickExisting(BuildContext context, AppDatabase db, List<ResearchItem> all, String paperRef) async {
+  Future<void> _pickExisting(BuildContext context, AppDatabase db, List<ResearchItem> all) async {
     final picked = await showDialog<ResearchItem>(
       context: context,
       builder: (dialog) => SimpleDialog(
@@ -769,6 +818,6 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
     );
     if (picked == null) return;
     final fields = researchFields(picked);
-    await db.saveResearch('pdfs', {...fields, 'paperId': paperRef}, id: picked.id);
+    await db.saveResearch('pdfs', {...fields, 'paperId': await _paperRef(db, widget.paper.id)}, id: picked.id);
   }
 }

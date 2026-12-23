@@ -182,11 +182,18 @@ class _WorkLogCardState extends State<WorkLogCard> {
   void _cycle(DateTime day, WorkDay? entry) {
     final i = entry == null ? -1 : workStatuses.indexOf(entry.status);
     final next = i + 1 >= workStatuses.length ? null : workStatuses[i + 1];
-    context.db.setWorkDay(
-      day,
-      next,
-      hours: isWorkStatus(next) ? entry?.hours : null,
-      note: next == null ? '' : entry?.note ?? '',
+    final db = context.db;
+    final hours = isWorkStatus(next) ? entry?.hours : null;
+    final note = next == null ? '' : entry?.note ?? '';
+    db.setWorkDay(day, next, hours: hours, note: note);
+    if (entry == null) return;
+    // A day that is only coloured is one more tap away; hours and a note would have to be typed again.
+    final lost = [if (entry.hours != null && hours == null) 'hours', if (entry.note.isNotEmpty && note.isEmpty) 'note'];
+    if (lost.isEmpty) return;
+    showUndo(
+      context,
+      'Removed the ${lost.join(' and ')} of ${DateFormat('d MMMM').format(day)}',
+      () => db.setWorkDay(day, entry.status, hours: entry.hours, note: entry.note),
     );
   }
 
