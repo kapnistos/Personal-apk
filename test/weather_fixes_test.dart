@@ -59,7 +59,7 @@ void main() {
       final down = Forecast.fromJson(
         answer(
           sunrise: List.filled(3, '1970-01-01T00:00'),
-          sunset: List.filled(3, '1970-01-01T00:00'),
+          sunset: List.filled(3, '1970-01-01T01:00'),
           lit: (_) => false,
         ),
       );
@@ -117,6 +117,8 @@ void main() {
         }),
       );
       final both = [s.forecast(1, 2), s.forecast(1, 2)];
+      // Both have read what was saved and want a request, before the first answer is in.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       gate.complete();
       await Future.wait(both);
       expect(asked, 1);
@@ -164,6 +166,61 @@ void main() {
       expect(await WeatherStore(dir: dir).read(now: DateTime.now().add(const Duration(days: 4))), isEmpty);
     });
 
+    test('whatever is in the file, starting goes on and only believable weather comes back', () async {
+      final file = File('${dir.path}/weather.json');
+      final good = Forecast.fromJson(answer()).toStored();
+      Map<String, Object?> but(Map<String, Object?> change) => {...good, ...change};
+      String at(Duration d) => DateTime.now().toUtc().add(d).toIso8601String();
+      final odd = <String, Object?>{
+        'nothing': null, 'text': 'x', 'list': <int>[], 'empty': <String, int>{}, //
+        'text for a number': but({'t': '12'}),
+        'no hours': but({'hours': null}),
+        'odd hours': but({
+          'hours': [1, 2],
+        }),
+        'short days': but({
+          'days': [
+            ['2026-12-01'],
+          ],
+        }),
+        'no date': but({'at': 'yesterday'}),
+        'from later': but({'at': at(const Duration(days: 400))}),
+        'too old': but({'at': at(const Duration(days: -4))}),
+        'nothing about now': but({'hours': <Object>[], 'at': at(const Duration(hours: -20))}),
+      };
+      file.writeAsStringSync(jsonEncode({...odd, 'good': good}));
+      expect((await WeatherStore(dir: dir).read()).keys, ['good']);
+
+      for (final bytes in [
+        <int>[],
+        [0xff, 0xfe, 0x00, 0x80],
+        utf8.encode('[]'),
+        utf8.encode('null'),
+        utf8.encode('{"1.000,2.000":'),
+      ]) {
+        file.writeAsBytesSync(bytes);
+        final s = WeatherService(
+          store: WeatherStore(dir: dir),
+          client: MockClient((_) async => http.Response(jsonEncode(answer()), 200)),
+        );
+        await s.restore();
+        expect(s.lastKnown(1, 2), isNull);
+        // And the next forecast repairs it.
+        await s.forecast(1, 2);
+        await s.saved;
+        expect(await WeatherStore(dir: dir).read(), hasLength(1));
+      }
+
+      // Not a file at all, or a folder that is gone.
+      file.deleteSync();
+      Directory(file.path).createSync();
+      expect(await WeatherStore(dir: dir).read(), isEmpty);
+      await WeatherStore(dir: dir).write({'a': Forecast.fromJson(answer())});
+      final gone = WeatherStore(dir: Directory('${dir.path}/gone'));
+      await gone.write({'a': Forecast.fromJson(answer())});
+      expect(await gone.read(), isEmpty);
+    });
+
     test('a new source loads again, and keeps the old forecast until it has', () async {
       final s = WeatherService(
         store: WeatherStore(dir: dir),
@@ -209,10 +266,21 @@ void main() {
           }
           if (r.url.path.contains('days')) return http.Response('{}', 200);
           if (!r.url.queryParameters.containsKey('pageToken')) {
-            return http.Response(jsonEncode({'forecastHours': [hour(15, 9)], 'nextPageToken': 'x'}), 200);
+            return http.Response(
+              jsonEncode({
+                'forecastHours': [hour(15, 9)],
+                'nextPageToken': 'x',
+              }),
+              200,
+            );
           }
           return second
-              ? http.Response(jsonEncode({'forecastHours': [hour(16, 9)]}), 200)
+              ? http.Response(
+                  jsonEncode({
+                    'forecastHours': [hour(16, 9)],
+                  }),
+                  200,
+                )
               : http.Response('', 500);
         }),
         'key',

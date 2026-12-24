@@ -487,7 +487,7 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
     if (at.isBefore(now) || at.isAfter(horizon)) continue;
     out.add(
       PlannedReminder(
-        todoIds + t.id,
+        todoIds + t.id % rowIds,
         at,
         t.title,
         t.due == null ? 'To-do' : 'Due ${friendlyDay(t.due!, now: now)}',
@@ -503,7 +503,7 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
     if (a.remindAt != null && a.remindAt!.isAfter(now) && a.remindAt!.isBefore(horizon)) {
       out.add(
         PlannedReminder(
-          applicationIds + a.id,
+          applicationIds + a.id % rowIds,
           a.remindAt!,
           'Internship: $name',
           a.deadline == null ? 'Time to work on this application' : 'Deadline ${friendlyDay(a.deadline!, now: now)}',
@@ -518,7 +518,7 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
       if (warn.isAfter(now) && warn.isBefore(horizon)) {
         out.add(
           PlannedReminder(
-            deadlineIds + a.id,
+            deadlineIds + a.id % rowIds,
             warn,
             'Apply soon: $name',
             'Deadline ${friendlyDay(d, now: now)}',
@@ -558,7 +558,7 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
         final when = e.allDay ? friendlyDay(start, now: now) : '${friendlyDay(start, now: now)} ${_hm(start)}';
         var id = eventNotificationId(e, start, minutes);
         while (!used.add(id)) {
-          id = id + 1 < eventIds + 100000 ? id + 1 : eventIds;
+          id = id + 1 < eventIds + rowIds ? id + 1 : eventIds;
         }
         events.add(
           PlannedReminder(id, at, e.title, [when, if (e.location.isNotEmpty) e.location].join(' · '), payload),
@@ -588,7 +588,7 @@ DateTime eventAlertAt(Event e, DateTime start, int minutes, ((int, int), (int, i
 /// The same alert keeps its id however often the schedule is made, so a new one never takes the place of another
 /// that still shows. A subscribed event gets a new row with every refresh, so its own uid counts there.
 int eventNotificationId(Event e, DateTime start, int minutes) =>
-    eventIds + stableHash('${e.fixed ? e.uid : e.id}|${start.millisecondsSinceEpoch}|$minutes') % 100000;
+    eventIds + stableHash('${e.fixed ? e.uid : e.id}|${start.millisecondsSinceEpoch}|$minutes') % rowIds;
 
 /// Every event that rings: the event, how many minutes before, what a tap opens, and how far ahead to plan.
 Future<List<(Event, Set<int>, String, DateTime)>> _ringingEvents(
@@ -619,7 +619,7 @@ Future<List<int>> finishedNotifications(AppDatabase db, Set<int> shown, DateTime
   bool within(int id, int base, int size) => id >= base && id < base + size;
   final out = <int>[];
 
-  final todos = {for (final t in await db.todosWithReminders()) t.id: t};
+  final todos = {for (final t in await db.todosWithReminders()) t.id % rowIds: t};
   final alarms = {for (final a in readAlarms(settings[alarmsKey])) a.id: a};
   final snoozed = {for (final z in readSnoozes(settings[snoozeKey])) z.alarm};
   Set<int>? events;
@@ -627,10 +627,10 @@ Future<List<int>> finishedNotifications(AppDatabase db, Set<int> shown, DateTime
   Set<int>? habits;
   for (final id in shown) {
     var gone = false;
-    if (within(id, todoIds, 100000)) {
+    if (within(id, todoIds, rowIds)) {
       final t = todos[id - todoIds];
       gone = t == null || ringsAt(t, settings)!.isAfter(now);
-    } else if (within(id, eventIds, 100000)) {
+    } else if (within(id, eventIds, rowIds)) {
       events ??= {
         for (final (e, before, _, until) in await _ringingEvents(db, settings, now))
           for (final start in occurrences(e, addDays(now, -2), addDays(until, 8)))
@@ -638,9 +638,9 @@ Future<List<int>> finishedNotifications(AppDatabase db, Set<int> shown, DateTime
       };
       // Two that fell on the same number sit next to each other.
       gone = !events.contains(id) && !events.contains(id - 1);
-    } else if (within(id, applicationIds, 200000)) {
-      applications ??= {for (final a in await db.applicationsWithReminders()) a.id: a};
-      final a = applications[(id - applicationIds) % 100000];
+    } else if (within(id, applicationIds, 2 * rowIds)) {
+      applications ??= {for (final a in await db.applicationsWithReminders()) a.id % rowIds: a};
+      final a = applications[(id - applicationIds) % rowIds];
       gone = a == null || a.status == 'rejected' || a.status == 'offer';
     } else if (within(id, habitIds, 10000)) {
       if (habits == null) {
@@ -660,7 +660,7 @@ Future<List<int>> finishedNotifications(AppDatabase db, Set<int> shown, DateTime
       gone = !snoozed.contains(id - snoozeIds);
     } else if (id == timerNotificationId) {
       gone = ClockTimer.parse(settings[timerKey]) == null;
-    } else if (id == overdueId) {
+    } else if (within(id, overdueId, overdueDays)) {
       final today = dateOnly(now);
       gone = !(await db.watchTodos().first).any((t) => !t.done && t.due != null && t.due!.isBefore(today));
     }

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/weather/weather_page.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/format.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/shell/quick_money.dart';
 import 'package:hub/shell/search_index.dart';
@@ -102,6 +103,59 @@ void main() {
       await settle(tester);
       expect(find.text('CARD 0011'), findsOneWidget);
       expect(find.text('Shop hours of the corner bakery'), findsNothing);
+    });
+  });
+
+  testWidgets('a recurring payment keeps the capital of its month', (tester) async {
+    await run(tester, (db) async {
+      final next = DateTime(DateTime.now().year + 1, 1, 1 + 14);
+      await tester.runAsync(
+        () => db
+            .into(db.subscriptions)
+            .insert(
+              SubscriptionsCompanion.insert(
+                name: 'Quokka club',
+                amountCents: 500,
+                kind: EntryKind.subscription,
+                category: 'Other',
+                nextDate: next,
+              ),
+            ),
+      );
+      await search(tester, 'quokka');
+      expect(find.textContaining('Next ${dayInSentence(next)} ·'), findsOneWidget);
+    });
+  });
+
+  testWidgets('money moved to an own account is not spent, also when only one half holds the words', (tester) async {
+    await run(tester, (db) async {
+      final now = DateTime.now().subtract(const Duration(hours: 1));
+      Future<void> pay(EntryKind kind, String account, int cents, String note) => db
+          .into(db.entries)
+          .insert(
+            EntriesCompanion.insert(
+              amountCents: cents,
+              kind: kind,
+              category: 'Other',
+              account: Value(account),
+              note: Value(note),
+              date: now,
+            ),
+          );
+      await tester.runAsync(() async {
+        await pay(EntryKind.expense, 'Daily', 5000, 'Quokka holiday pot');
+        await pay(EntryKind.income, 'Pot', 5000, 'Received');
+        await pay(EntryKind.expense, 'Daily', 700, 'Quokka coffee');
+      });
+      await search(tester, 'quokka');
+      expect(find.textContaining('7.00 spent in the last 12 months, in 1 payment'), findsOneWidget);
+
+      // Another payment while the page is open counts at once.
+      await tester.runAsync(() => pay(EntryKind.expense, 'Daily', 300, 'Quokka tea'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await settle(tester);
+      await settle(tester);
+      expect(find.textContaining('10.00 spent in the last 12 months, in 2 payments'), findsOneWidget);
     });
   });
 
