@@ -3,6 +3,8 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <string>
+#include <vector>
 
 #include "desk.h"
 #include "flutter_window.h"
@@ -19,7 +21,8 @@ constexpr wchar_t kTitle[] = L"Ember";
 //
 // Started out of sight, it leaves the first as it is. With --quit it closes the
 // first and waits until that is done, so an update can replace the files.
-bool IsOnlyEmber(HANDLE mutex, bool hidden, bool quit) {
+// |command| is what the first one does when it comes forward.
+bool IsOnlyEmber(HANDLE mutex, bool hidden, bool quit, WPARAM command) {
   if (!mutex) {
     return true;
   }
@@ -37,7 +40,7 @@ bool IsOnlyEmber(HANDLE mutex, bool hidden, bool quit) {
         DWORD process = 0;
         ::GetWindowThreadProcessId(first, &process);
         ::AllowSetForegroundWindow(process);
-        ::PostMessage(first, desk::CommandMessage(), desk::kShow, 0);
+        ::PostMessage(first, desk::CommandMessage(), command, 0);
       }
       return false;
     }
@@ -64,10 +67,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   };
   const bool hidden = has("--hidden");
   const bool quit = has("--quit");
+  // From the menu of the taskbar button.
+  WPARAM command = desk::kShow;
+  for (const std::string& argument : command_line_arguments) {
+    if (desk::CommandOf(argument) != desk::kShow) {
+      command = desk::CommandOf(argument);
+    }
+  }
 
   // Held until this process ends.
   HANDLE mutex = ::CreateMutex(nullptr, FALSE, L"Local\\app.hub.personal.Ember");
-  if (!IsOnlyEmber(mutex, hidden, quit) || quit) {
+  if (!IsOnlyEmber(mutex, hidden, quit, command) || quit) {
     return EXIT_SUCCESS;
   }
 
@@ -79,7 +89,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project, hidden);
+  FlutterWindow window(project, hidden, desk::ActionOf(command));
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1200, 820);
   if (!window.Create(kTitle, origin, size)) {

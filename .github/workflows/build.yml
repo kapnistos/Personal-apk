@@ -18,8 +18,27 @@ env:
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
-  test:
+  analyze:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+
+  # The tests, spread over four machines by file size. Whole files, as every machine has to compile what it runs.
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      # A failure elsewhere still shows everything that is wrong in one run.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -28,8 +47,32 @@ jobs:
           cache: true
       - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
+      - name: Tests, part ${{ matrix.shard }} of ${{ strategy.job-total }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          # Biggest first, each to the part with the least so far. The 8000 stands for starting a file.
+          find test -name '*_test.dart' -printf '%s %p\n' | LC_ALL=C sort -k1,1nr -k2 |
+            awk -v n="$SHARDS" -v me="$SHARD" '{ b = 1; for (i = 2; i <= n; i++) if (t[i] + 0 < t[b] + 0) b = i; t[b] += $1 + 8000; if (b == me) print $2 }' \
+            > "$RUNNER_TEMP/tests.txt"
+          # Without files flutter would run everything, or nothing.
+          test -s "$RUNNER_TEMP/tests.txt"
+          wc -l < "$RUNNER_TEMP/tests.txt"
+          xargs flutter test < "$RUNNER_TEMP/tests.txt"
+
+  # What the builds wait for: green only when the analysis and every part of the tests are.
+  test:
+    needs: [analyze, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          ANALYZE: ${{ needs.analyze.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "analyze: $ANALYZE, tests: $TESTS"
+          test "$ANALYZE" = success && test "$TESTS" = success
 
   android:
     needs: test

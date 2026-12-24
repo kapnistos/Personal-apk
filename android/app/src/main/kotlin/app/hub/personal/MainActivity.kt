@@ -52,7 +52,7 @@ class MainActivity : FlutterFragmentActivity() {
         val fresh = !restored && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         widget = WidgetPlugin(this, flutterEngine)
         files = FilesPlugin(this, flutterEngine)
-        share = ShareInPlugin(flutterEngine)
+        share = ShareInPlugin(this, flutterEngine)
         if (fresh && (share?.handle(intent) == true || widget?.handleOpen(intent) == true)) {
             setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
         }

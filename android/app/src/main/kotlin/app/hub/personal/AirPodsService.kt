@@ -1,5 +1,6 @@
 package app.hub.personal
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -11,6 +12,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -32,7 +34,11 @@ class AirPodsService : Service(), AirPodsLink.Listener {
 
         fun sync(c: Context) {
             val p = prefs(c)
-            val want = p.getBoolean("background", false) && p.getString("address", null) != null
+            // Android 14 refuses this kind of service without the Bluetooth permission, which can be taken back in its
+            // settings, and may end the app over a service that was started but could not show its notification.
+            val allowed = Build.VERSION.SDK_INT < 31 ||
+                c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            val want = allowed && p.getBoolean("background", false) && p.getString("address", null) != null
             val i = Intent(c, AirPodsService::class.java)
             if (want) {
                 try {
