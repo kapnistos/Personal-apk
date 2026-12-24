@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Expression, RawValuesInsertable, Value;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -20,6 +22,7 @@ import '../../core/widgets.dart';
 import '../research/research_steps.dart';
 import '../research/research_store.dart';
 import '../spaces/space_model.dart';
+import 'todo_steps.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -51,6 +54,10 @@ class TodoPage extends StatefulWidget {
 class _TodoPageState extends State<TodoPage> {
   TodoFilter _filter = TodoFilter.open;
   TodoSort? _sort;
+
+  /// Finished tasks pile up for years and every row on this page is built, so the Done list starts with the newest.
+  static const _donePage = 60;
+  int _doneShown = _donePage;
 
   TodoSort get sort => _sort ?? TodoSort.values.asNameMap()[context.settings.raw('todo.sort')] ?? TodoSort.smart;
 
@@ -129,12 +136,16 @@ class _TodoPageState extends State<TodoPage> {
                   if (!snap.hasData) return const SizedBox.shrink();
                   final all = snap.data!;
                   final research = researchStepsFor(researchSnap.data ?? const [], _filter);
+                  // Done shows no number, so it is not counted (that would sort every finished task on each redraw).
                   final counts = {
                     for (final f in TodoFilter.values)
-                      f: applyTodoFilter(all, f).length + researchStepsFor(researchSnap.data ?? const [], f).length,
+                      if (f != TodoFilter.done)
+                        f: applyTodoFilter(all, f).length + researchStepsFor(researchSnap.data ?? const [], f).length,
                   };
+                  final matching = applyTodoFilter(all, _filter);
+                  final older = _filter == TodoFilter.done ? math.max(0, matching.length - _doneShown) : 0;
                   final groups = groupTodos(
-                    applyTodoFilter(all, _filter),
+                    older > 0 ? matching.sublist(0, _doneShown) : matching,
                     byDate: _filter != TodoFilter.done,
                     sort: sort,
                   );
@@ -151,11 +162,14 @@ class _TodoPageState extends State<TodoPage> {
                                 TodoFilter.today => 'Today',
                                 TodoFilter.important => 'Important',
                                 TodoFilter.done => 'Done',
-                              }}${counts[f]! > 0 && f != TodoFilter.done ? '  ${counts[f]}' : ''}',
+                              }}${(counts[f] ?? 0) > 0 ? '  ${counts[f]}' : ''}',
                             ),
                         ],
                         value: _filter,
-                        onChanged: (f) => setState(() => _filter = f),
+                        onChanged: (f) => setState(() {
+                          _filter = f;
+                          _doneShown = _donePage;
+                        }),
                       ),
                       Expanded(
                         // Isolate the task list layer so typing/cursor blinks in _QuickAdd never repaint it.
@@ -206,7 +220,7 @@ class _TodoPageState extends State<TodoPage> {
                                                           SectionLabel(label),
                                                           const SizedBox(width: 6),
                                                           Text(
-                                                            '${items.length}',
+                                                            '${items.length + older}',
                                                             style: TextStyle(
                                                               fontSize: 13,
                                                               color: Palette.of(context).muted,
@@ -263,6 +277,14 @@ class _TodoPageState extends State<TodoPage> {
                                                 ),
                                             ],
                                           ),
+                                          if (older > 0)
+                                            Padding(
+                                              padding: const EdgeInsets.only(top: 8),
+                                              child: TextButton(
+                                                onPressed: () => setState(() => _doneShown += _donePage),
+                                                child: Text('Show older ($older)'),
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -376,7 +398,7 @@ Future<void> toggleTodoDone(BuildContext context, Todo todo) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final done = !todo.done;
   if (done) HapticFeedback.lightImpact();
-  await db.setTodoDone(todo.id, done);
+  await setTodoDoneFresh(db, todo.id, done);
   if (!done || messenger == null) return;
   messenger
     ..removeCurrentSnackBar()
@@ -531,6 +553,7 @@ class TodoTile extends StatelessWidget {
     final now = DateTime.now();
     final overdue = !todo.done && todo.due != null && daysBetween(now, todo.due!) < 0;
     final remind = todo.remindAt;
+    final (text, steps) = splitSteps(todo.details);
     final parts = <List<InlineSpan>>[
       if (space != null)
         [
@@ -572,7 +595,21 @@ class TodoTile extends StatelessWidget {
             child: Icon(Icons.repeat_rounded, size: 13, color: p.muted),
           ),
         ],
-      if (todo.details.isNotEmpty) [TextSpan(text: todo.details.split('\n').first)],
+      if (steps.isNotEmpty)
+        [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 3),
+              child: Icon(Icons.checklist_rounded, size: 13, color: p.muted),
+            ),
+          ),
+          TextSpan(
+            text: '${steps.where((s) => s.done).length}/${steps.length}',
+            semanticsLabel: '${steps.where((s) => s.done).length} of ${steps.length} steps done',
+          ),
+        ],
+      if (text.isNotEmpty) [TextSpan(text: text.split('\n').first)],
     ];
     final spans = <InlineSpan>[
       for (var i = 0; i < parts.length; i++) ...[if (i > 0) const TextSpan(text: '  ·  '), ...parts[i]],
@@ -790,9 +827,8 @@ int? _weekday(String w) {
 /// The minutes in "in 30 minutes", "in 2 hours", "in an hour" and "in half an hour" at the end of [words], and how
 /// many words that takes.
 (int, int)? _minutesAtEnd(List<String> words) {
-  final m = RegExp(
-    r' in (?:(half an)|an?|(\d{1,3})) (?:(min|mins|minutes?)|(?:h|hrs?|hours?))$',
-  ).firstMatch(words.join(' ').toLowerCase());
+  final m = RegExp(r' in (?:(half an)|an?|(\d{1,3})) (?:(min|mins|minutes?)|(?:h|hrs?|hours?))$')
+      .firstMatch(words.join(' ').toLowerCase());
   if (m == null) return null;
   final n = int.parse(m[2] ?? '1');
   if (m[1] != null && m[3] != null) return null;
@@ -1182,7 +1218,10 @@ class _TodoEditor extends StatefulWidget {
 
 class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
   late final _title = TextEditingController(text: widget.todo.title);
-  late final _details = TextEditingController(text: widget.todo.details);
+  late final _details = TextEditingController(text: splitSteps(widget.todo.details).$1);
+  late List<TaskStep> _steps = splitSteps(widget.todo.details).$2;
+  final _newStep = TextEditingController();
+  final _newStepFocus = FocusNode();
   late DateTime? _due = widget.todo.due;
   late bool _important = widget.todo.important;
   late DateTime? _remind = widget.todo.remindAt;
@@ -1218,8 +1257,36 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
   void _keep() {
     final edited = _closed ? null : _edited();
     if (edited == null || edited == _stored) return;
+    unawaited(_write(edited));
+  }
+
+  /// Writes only what was changed here. The task may have been ticked off from its notification, or starred on another
+  /// device, while this sheet was open, and that must not be turned back.
+  Future<void> _write(Todo edited) async {
+    final before = _stored.toColumns(false);
     _stored = edited;
-    _db.updateTodo(edited);
+    final changed = <String, Expression>{
+      for (final MapEntry(:key, :value) in edited.toColumns(false).entries)
+        if (before[key] != value) key: value,
+    };
+    if (changed.isEmpty) return;
+    await (_db.update(_db.todos)..where((t) => t.id.equals(edited.id))).write(RawValuesInsertable(changed));
+  }
+
+  void _addStep() {
+    final text = _newStep.text.trim();
+    if (text.isEmpty) return;
+    setState(() => _steps = [..._steps, TaskStep(text)]);
+    _newStep.clear();
+    _newStepFocus.requestFocus();
+  }
+
+  /// The text and the steps as one. Untouched details stay letter for letter what they were.
+  String _allDetails() {
+    final steps = [..._steps, if (_newStep.text.trim().isNotEmpty) TaskStep(_newStep.text.trim())];
+    final (text, before) = splitSteps(widget.todo.details);
+    if (_details.text.trim() == text.trim() && listEquals(steps, before)) return widget.todo.details;
+    return joinSteps(_details.text, steps);
   }
 
   Todo? _edited() {
@@ -1227,7 +1294,7 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
     if (title.isEmpty) return null;
     return widget.todo.copyWith(
       title: title,
-      details: _details.text.trim(),
+      details: _allDetails(),
       due: Value(_due),
       remindAt: Value(_remind),
       important: _important,
@@ -1245,6 +1312,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
     _keep();
     _title.dispose();
     _details.dispose();
+    _newStep.dispose();
+    _newStepFocus.dispose();
     super.dispose();
   }
 
@@ -1283,9 +1352,97 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
     final edited = _edited();
     if (edited == null) return;
     _closed = true;
-    await _db.updateTodo(edited);
+    await _write(edited);
     if (_remind != null && _remind != widget.todo.remindAt) await Reminders.instance.ensurePermission();
     if (mounted) Navigator.of(context).pop();
+  }
+
+  Widget _stepList(Palette p) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ReorderableListView(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        buildDefaultDragHandles: false,
+        proxyDecorator: (child, _, _) =>
+            Material(color: p.raised, borderRadius: BorderRadius.circular(8), child: child),
+        onReorderItem: (from, to) {
+          HapticFeedback.selectionClick();
+          setState(() {
+            final list = [..._steps];
+            list.insert(to, list.removeAt(from));
+            _steps = list;
+          });
+        },
+        children: [
+          for (final (i, s) in _steps.indexed)
+            Row(
+              key: ValueKey((s.text, _steps.take(i).where((x) => x.text == s.text).length)),
+              children: [
+                Expanded(
+                  child: MergeSemantics(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => _tickStep(i),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: s.done,
+                            shape: const CircleBorder(),
+                            activeColor: TileColors.todo,
+                            onChanged: (_) => _tickStep(i),
+                          ),
+                          Expanded(
+                            child: Text(
+                              s.text,
+                              style: TextStyle(
+                                fontSize: 15,
+                                color: s.done ? p.muted : p.ink,
+                                decoration: s.done ? TextDecoration.lineThrough : null,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Remove step',
+                  icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
+                  onPressed: () => setState(() => _steps = [..._steps]..removeAt(i)),
+                ),
+                if (_steps.length > 1)
+                  ReorderableDragStartListener(
+                    index: i,
+                    child: Semantics(
+                      label: 'Drag to move',
+                      child: SizedBox(width: 40, height: 44, child: Icon(Icons.drag_indicator_rounded, color: p.muted)),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      TextField(
+        controller: _newStep,
+        focusNode: _newStepFocus,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.next,
+        // Next adds the step and stays here for the one after it.
+        onEditingComplete: _addStep,
+        decoration: InputDecoration(
+          hintText: 'Add a step',
+          prefixIcon: Icon(Icons.checklist_rounded, size: 20, color: p.muted),
+          suffixIcon: IconButton(tooltip: 'Add step', icon: const Icon(Icons.add_rounded), onPressed: _addStep),
+        ),
+      ),
+    ],
+  );
+
+  void _tickStep(int i) {
+    HapticFeedback.selectionClick();
+    setState(() => _steps = [..._steps]..[i] = TaskStep(_steps[i].text, done: !_steps[i].done));
   }
 
   @override
@@ -1321,6 +1478,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(hintText: 'Details'),
             ),
+            const SizedBox(height: 6),
+            _stepList(p),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
@@ -1384,8 +1543,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: StreamBuilder<List<Space>>(
-                    stream: context.db.watchSpaces(),
+                  child: WatchBuilder<List<Space>>(
+                    watch: () => _db.watchSpaces(),
                     builder: (context, snap) {
                       final spaces = snap.data ?? const <Space>[];
                       return DropdownButtonFormField<int?>(
@@ -1409,7 +1568,10 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
               ],
             ),
             const SizedBox(height: 18),
-            Row(
+            // One below the other when large text leaves no room side by side.
+            OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
               children: [
                 TextButton.icon(
                   style: TextButton.styleFrom(foregroundColor: p.danger),
@@ -1417,6 +1579,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
                     final db = context.db;
                     final messenger = ScaffoldMessenger.of(context);
                     _closed = true;
+                    // As last saved, which can be newer than what the sheet opened with.
+                    final last = _stored;
                     db.deleteTodo(widget.todo.id);
                     Navigator.of(context).pop();
                     messenger
@@ -1425,14 +1589,13 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
                         SnackBar(
                           persist: false,
                           content: const Text('Task deleted'),
-                          action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreTodo(widget.todo)),
+                          action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreTodo(last)),
                         ),
                       );
                   },
                   icon: const Icon(Icons.delete_outline_rounded),
                   label: const Text('Delete'),
                 ),
-                const Spacer(),
                 FilledButton(onPressed: _save, child: const Text('Save')),
               ],
             ),
