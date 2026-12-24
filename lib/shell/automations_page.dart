@@ -46,6 +46,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 
   Future<void> _load() async {
+    // The page may be closed while the phone still asks for permission.
+    if (!mounted) return;
     final list = await planAutomations(context.db);
     list.sort((a, b) => a.at.compareTo(b.at));
     if (mounted) setState(() => _upcoming = list);
