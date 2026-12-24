@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:enough_mail/enough_mail.dart';
@@ -61,15 +62,27 @@ String cleanFileName(String name) {
   final s = name
       .split(RegExp(r'[/\\]'))
       .last
-      .replaceAll(RegExp('[\u200E\u200F\u202A-\u202E\u2066-\u2069]'), '')
-      .replaceAll(RegExp(r'[<>:"|?*\x00-\x1f]'), '_')
+      .replaceAll(RegExp('[\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]'), '')
+      .replaceAll(RegExp(r'[<>:"|?*\x00-\x1f\x7f-\x9f]'), '_')
       .replaceAll(RegExp(r'[ .]+$'), '')
       .trim();
   if (s.isEmpty) return 'file';
-  if (s.length <= 120) return s;
-  final dot = s.lastIndexOf('.');
-  final end = dot > 0 && s.length - dot <= 12 ? s.substring(dot) : '';
-  return s.substring(0, 120 - end.length) + end;
+  // Windows sends these to a device instead of a file, whatever comes after the dot.
+  final safe = RegExp(r'^(con|prn|aux|nul|com\d|lpt\d)\s*(\.|$)', caseSensitive: false).hasMatch(s) ? '_$s' : s;
+  // Phones count a name in bytes, 255 at most, and a letter outside a-z takes two to four of them.
+  if (safe.length <= 120 && utf8.encode(safe).length <= 240) return safe;
+  final dot = safe.lastIndexOf('.');
+  final end = dot > 0 && safe.length - dot <= 12 ? safe.substring(dot) : '';
+  final room = 240 - utf8.encode(end).length;
+  final kept = StringBuffer();
+  var bytes = 0;
+  for (final rune in safe.substring(0, safe.length - end.length).runes) {
+    final c = String.fromCharCode(rune);
+    bytes += utf8.encode(c).length;
+    if (bytes > room || kept.length + c.length + end.length > 120) break;
+    kept.write(c);
+  }
+  return '$kept$end';
 }
 
 const _programs = {
