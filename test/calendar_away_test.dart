@@ -33,8 +33,12 @@ void main() {
   const cals = {1: Calendar(id: 1, name: 'Personal', color: 0xFF3A78C9, visible: true)};
 
   group('an all-day event in another time zone', () {
-    // Midnight where it was made is 23:00 the evening before, or 08:00, on this clock.
-    for (final (name, start) in [('west', DateTime(2026, 12, 11, 23)), ('east', DateTime(2026, 12, 12, 8))]) {
+    // Midnight where it was made is 23:00 the evening before, 08:00, or noon in New Zealand, on this clock.
+    for (final (name, start) in [
+      ('west', DateTime(2026, 12, 11, 23)),
+      ('east', DateTime(2026, 12, 12, 8)),
+      ('east, half the world away', DateTime(2026, 12, 12, 12)),
+    ]) {
       test('stays on its own day, further $name', () {
         final e = event(start, addDays(start, 1), allDay: true);
         List<Occurrence> on(int day) => expand([e], cals, DateTime(2026, 12, day), DateTime(2026, 12, day + 1));
