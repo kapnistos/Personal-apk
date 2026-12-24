@@ -11,6 +11,12 @@ class Categorizer {
 
   final List<CategoryRule> rules;
 
+  /// Each rule with its pattern made comparable once: learning a rule goes over every transaction there is.
+  late final _patterns = [
+    for (final r in rules)
+      if (normalizeText(r.pattern.trim()) case final p when p.isNotEmpty) (r, p),
+  ];
+
   static Future<Categorizer> load(AppDatabase db) async => Categorizer(await db.select(db.categoryRules).get());
 
   CategoryRule? match({required String description, required String counterparty, String iban = ''}) {
@@ -18,9 +24,7 @@ class Categorizer {
     final c = normalizeText(counterparty);
     final i = iban.replaceAll(' ', '').toUpperCase();
     CategoryRule? best;
-    for (final r in rules) {
-      final p = normalizeText(r.pattern.trim());
-      if (p.isEmpty) continue;
+    for (final (r, p) in _patterns) {
       final hit = switch (r.field) {
         'counterparty' => c.contains(p),
         'iban' => i.isNotEmpty && i == r.pattern.trim().replaceAll(' ', '').toUpperCase(),

@@ -97,9 +97,16 @@ Future<bool> refreshYourShare(AppDatabase db) async {
         if (s.incoming && s.entryGid == null) s.cents,
     };
     final gids = <int, String>{};
-    for (final r in await db.customSelect('SELECT id, gid FROM entries WHERE gid IS NOT NULL').get()) {
-      final gid = r.read<String>('gid');
-      if (linked.contains(gid)) gids[r.read<int>('id')] = gid;
+    if (linked.isNotEmpty) {
+      final found = await db
+          .customSelect(
+            'SELECT id, gid FROM entries WHERE gid IN (${List.filled(linked.length, '?').join(',')})',
+            variables: [for (final g in linked) Variable<String>(g)],
+          )
+          .get();
+      for (final r in found) {
+        gids[r.read<int>('id')] = r.read<String>('gid');
+      }
     }
     final rows =
         await (db.select(db.entries)..where(
