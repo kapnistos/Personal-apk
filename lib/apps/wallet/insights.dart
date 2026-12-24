@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:drift/drift.dart' show ComparableExpr;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 

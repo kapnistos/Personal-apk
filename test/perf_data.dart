@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:drift/drift.dart';
 import 'package:hub/core/db/database.dart';
 
 /// Years of made-up data for the speed tests, the same on every run.
