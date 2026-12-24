@@ -218,6 +218,8 @@ class MadeBuilds extends ChangeNotifier {
         notifyListeners();
       }
       final before = _draftOf(app);
+      final data = j.change ? await db.madeValues(j.uid) : const <String, Object?>{};
+      final known = <String>{};
       final String first;
       if (!j.change) {
         first = madeNewRequest(named ? app.name : '', j.ask);
@@ -225,7 +227,7 @@ class MadeBuilds extends ChangeNotifier {
         first = madeChangeRequest(
           before,
           problems.isEmpty ? 'Change it like this:\n\n${j.ask}' : madeRepairAsk(problems),
-          data: await db.madeValues(j.uid),
+          data: data,
         );
       }
       var draft = await _ask(j, settings, first, now: j.change ? before : null);
@@ -233,6 +235,19 @@ class MadeBuilds extends ChangeNotifier {
       for (var round = 0; ; round++) {
         _stage(j, MadeStage.checking);
         left = await _try(db, settings, j, draft);
+        // A change can work on an empty app and still trip over what is already saved in it.
+        if (left.isEmpty && data.isNotEmpty && !j._stopped) {
+          left = await _try(db, settings, j, draft, data: data);
+          // What the page did wrong before as well is no reason to throw the change away.
+          if (left.isNotEmpty && known.isEmpty) {
+            known.addAll((await _try(db, settings, j, before, data: data)).map(_noLine));
+          }
+          left = [
+            for (final p in left)
+              if (!known.contains(_noLine(p)))
+                'With what the user already saved in it: ${madeWithoutData(p, draft.html, data)}',
+          ];
+        }
         if (left.isEmpty || round >= maxRepairs || j._stopped) break;
         _stage(j, MadeStage.fixing);
         draft = await _ask(j, settings, madeChangeRequest(draft, madeRepairAsk(left)), now: draft);
@@ -247,7 +262,7 @@ class MadeBuilds extends ChangeNotifier {
         );
       }
       final now = await db.madeApp(j.uid);
-      if (now == null) return;
+      if (now == null || j._stopped) return;
       await db.saveMadePage(
         j.uid,
         html: draft.html,
@@ -292,9 +307,17 @@ class MadeBuilds extends ChangeNotifier {
     refreshMinutes: a.refreshMinutes,
   );
 
-  Future<List<String>> _try(AppDatabase db, AppSettings settings, MadeJob j, MadeDraft d) async {
+  static String _noLine(String problem) => problem.replaceFirst(RegExp(r' \(line \d+\)$'), '');
+
+  Future<List<String>> _try(
+    AppDatabase db,
+    AppSettings settings,
+    MadeJob j,
+    MadeDraft d, {
+    Map<String, Object?> data = const {},
+  }) async {
     try {
-      return await MadeRunner.instance.tryOut(db: db, settings: settings, uid: j.uid, html: d.html);
+      return await MadeRunner.instance.tryOut(db: db, settings: settings, uid: j.uid, html: d.html, data: data);
     } catch (e, st) {
       // No way to run pages here: save it unchecked; problems still show when it opens.
       Diagnostics.instance.record(e, st, where: 'made app check');
