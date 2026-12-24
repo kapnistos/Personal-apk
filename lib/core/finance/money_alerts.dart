@@ -205,10 +205,11 @@ List<MoneyAlert> evaluateMoneyAlerts({
   final today = dateOnly(now);
   String m(int c) => money(c, currency);
   final out = <MoneyAlert>[];
+  // A look over the whole year, so only once and only when a rule needs it.
+  late final own = ownTransferIds(entries);
 
   if (settings.large && settings.largeCents > 0) {
     final from = addDays(today, -2);
-    final own = ownTransferIds(entries);
     for (final e in entries) {
       if (e.kind == EntryKind.transfer || own.contains(e.id) || e.amountCents < settings.largeCents) continue;
       if (e.date.isBefore(from) || e.date.isAfter(now)) continue;
@@ -307,7 +308,6 @@ List<MoneyAlert> evaluateMoneyAlerts({
     final month = DateTime(today.year, today.month);
     final monthKey = '${month.year}-${month.month.toString().padLeft(2, '0')}';
     final spent = <String, int>{};
-    final own = ownTransferIds(entries);
     for (final e in entries) {
       if (_isOut(e.kind) && !own.contains(e.id) && !e.date.isBefore(month) && !e.date.isAfter(now)) {
         spent[e.category] = (spent[e.category] ?? 0) + countedCents(e);
@@ -346,14 +346,17 @@ List<MoneyAlert> evaluateMoneyAlerts({
 
   if (settings.changes) {
     final from = addDays(today, -45);
+    final recent = [
+      for (final e in entries)
+        if (e.subscriptionId == null && _isOut(e.kind) && !e.date.isBefore(from) && !e.date.isAfter(now))
+          (e, normalizeEntryDescription(e.counterparty.trim().isNotEmpty ? e.counterparty : e.note)),
+    ];
     for (final s in subs) {
       if (!s.active || s.kind == EntryKind.income || s.kind == EntryKind.transfer) continue;
       final name = normalizeEntryDescription(s.name);
       if (name.length < 3) continue;
       Entry? last;
-      for (final e in entries) {
-        if (e.subscriptionId != null || !_isOut(e.kind) || e.date.isBefore(from) || e.date.isAfter(now)) continue;
-        final who = normalizeEntryDescription(e.counterparty.trim().isNotEmpty ? e.counterparty : e.note);
+      for (final (e, who) in recent) {
         if (who.isEmpty || !(who == name || who.contains(name))) continue;
         if (last == null || e.date.isAfter(last.date)) last = e;
       }

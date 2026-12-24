@@ -190,8 +190,8 @@ class PriceRise {
   double get percent => oldCents <= 0 ? 0 : diffCents * 100 / oldCents;
 }
 
-bool _sameName(String a, String b) {
-  final x = normalizeEntryDescription(a), y = normalizeEntryDescription(b);
+/// Both already through [normalizeEntryDescription].
+bool _sameName(String x, String y) {
   if (x.isEmpty || y.isEmpty) return false;
   if (x == y) return true;
   return (x.length >= 4 && y.contains(x)) || (y.length >= 4 && x.contains(y));
@@ -199,20 +199,33 @@ bool _sameName(String a, String b) {
 
 /// Bank or hand-entered payments that look like item [s] by name or counterparty. Payments Ember
 /// booked itself from the item are not included.
-List<Entry> matchingPayments(Subscription s, List<Entry> entries) {
-  final out = <Entry>[];
-  for (final e in entries) {
-    if (e.subscriptionId != null || !isOutgoingKind(e.kind) || e.amountCents <= 0) continue;
-    if (_sameName(s.name, e.counterparty) || _sameName(s.name, e.note)) out.add(e);
-  }
-  out.sort((a, b) => a.date.compareTo(b.date));
-  return out;
+List<Entry> matchingPayments(Subscription s, List<Entry> entries) => _matching(s, _named(entries));
+
+typedef _Named = ({Entry entry, String who, String note});
+
+/// The payments that could belong to an item, oldest first, with their names made comparable once: a year of
+/// payments is held against every item.
+List<_Named> _named(List<Entry> entries) => [
+  for (final e in entries)
+    if (e.subscriptionId == null && isOutgoingKind(e.kind) && e.amountCents > 0)
+      (entry: e, who: normalizeEntryDescription(e.counterparty), note: normalizeEntryDescription(e.note)),
+]..sort((a, b) => a.entry.date.compareTo(b.entry.date));
+
+List<Entry> _matching(Subscription s, List<_Named> payments) {
+  final name = normalizeEntryDescription(s.name);
+  return [
+    for (final p in payments)
+      if (_sameName(name, p.who) || _sameName(name, p.note)) p.entry,
+  ];
 }
 
 /// What item [s] was charged over time, oldest first. Real payments are used when there are any;
 /// otherwise the payments booked from the item.
-List<PricePoint> priceHistory(Subscription s, List<Entry> entries) {
-  var list = matchingPayments(s, entries);
+List<PricePoint> priceHistory(Subscription s, List<Entry> entries) =>
+    _priceHistory(s, entries, matchingPayments(s, entries));
+
+List<PricePoint> _priceHistory(Subscription s, List<Entry> entries, List<Entry> seen) {
+  var list = seen;
   if (list.isEmpty) {
     list = [
       for (final e in entries)
@@ -326,10 +339,12 @@ SubscriptionInsights buildSubscriptionInsights({
   final quiet = <QuietSubscription>[];
   final history = <int, List<PricePoint>>{};
   final yearAgo = addMonths(today, -12);
+  final payments = _named(entries);
 
   for (final s in subs) {
     if (!isOutgoingKind(s.kind)) continue;
-    final points = priceHistory(s, entries);
+    final seen = _matching(s, payments);
+    final points = _priceHistory(s, entries, seen);
     if (points.isNotEmpty) history[s.id] = points;
     if (!s.active) continue;
 
@@ -337,9 +352,10 @@ SubscriptionInsights buildSubscriptionInsights({
     if (trialEnd != null && !trialEnd.isBefore(today) && trialEnd.isBefore(end)) {
       renewals.add(Renewal(s, trialEnd, trialEnds: true));
     } else {
-      var d = dateOnly(s.nextDate);
-      for (var i = 0; i < 400 && d.isBefore(today); i++) {
-        d = addMonths(d, _period(s));
+      final next = dateOnly(s.nextDate);
+      var d = next;
+      for (var i = 1; i < 400 && d.isBefore(today); i++) {
+        d = addMonths(next, _period(s) * i);
       }
       if (d.isBefore(end)) renewals.add(Renewal(s, d));
     }
@@ -348,7 +364,6 @@ SubscriptionInsights buildSubscriptionInsights({
     if (rises.isNotEmpty && !rises.last.date.isBefore(yearAgo)) raised.add(RaisedPrice(s, rises.last));
 
     // Only items seen in real payments before can go quiet; hand-kept ones never had any.
-    final seen = matchingPayments(s, entries);
     if (seen.isNotEmpty && trialEnd == null) {
       final last = dateOnly(seen.last.date);
       final since = daysBetween(last, today);
