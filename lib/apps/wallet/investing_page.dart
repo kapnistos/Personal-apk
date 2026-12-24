@@ -405,6 +405,7 @@ class _HoldingEditorState extends State<_HoldingEditor> {
   late final _account = TextEditingController(text: widget.holding?.account ?? '');
   late String _kind = widget.holding?.kind ?? 'etf';
   String? _status;
+  bool _saving = false;
 
   /// What the units and price fields open with. Left as they are, the saved numbers stay untouched.
   late final _unitsWas = widget.holding == null ? '' : exactNumber(widget.holding!.units);
@@ -437,6 +438,7 @@ class _HoldingEditorState extends State<_HoldingEditor> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     final was = widget.holding;
     final units = was != null && _units.text == _unitsWas ? was.units : _num(_units.text);
     final invested = parseMoney(_invested.text);
@@ -446,6 +448,8 @@ class _HoldingEditorState extends State<_HoldingEditor> {
       setState(() => _status = 'Fill in name, units and amount put in');
       return;
     }
+    // A second tap while the sheet closes would add the holding twice.
+    _saving = true;
     await context.db.saveHolding(
       HoldingsCompanion(
         id: widget.holding == null ? const Value.absent() : Value(widget.holding!.id),

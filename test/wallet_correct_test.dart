@@ -2,17 +2,22 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/wallet/accounts_page.dart';
 import 'package:hub/apps/wallet/balance_chart.dart';
 import 'package:hub/apps/wallet/bank_import.dart';
 import 'package:hub/apps/wallet/entry_undo.dart';
 import 'package:hub/apps/wallet/insights.dart';
 import 'package:hub/apps/wallet/investing_page.dart';
+import 'package:hub/apps/wallet/merchant_page.dart';
 import 'package:hub/apps/wallet/planner_page.dart';
 import 'package:hub/apps/wallet/split_follow.dart';
+import 'package:hub/apps/wallet/splits_page.dart';
 import 'package:hub/apps/wallet/transactions_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
+import 'package:hub/apps/wallet/year_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/finance/money_alerts.dart';
+import 'package:hub/core/finance/spending_insights.dart';
 import 'package:hub/core/finance/splits.dart';
 import 'package:hub/core/finance/splits_store.dart';
 import 'package:hub/core/finance/your_share.dart';
@@ -314,7 +319,8 @@ void main() {
       await t.scrollUntilVisible(find.text('Dinner'), 200, scrollable: _page());
       // The row keeps what the bank moved; the day says what it cost.
       expect(find.text('-€60.00'), findsOneWidget);
-      expect(find.text('-€20.00'), findsOneWidget);
+      // Once on the month card and once over the day: they agree.
+      expect(find.text('-€20.00'), findsNWidgets(2));
     }, seed: (db) async => _split(db, await _add(db, 6000), 6000, ['Ann', 'Bob']));
   });
 
@@ -389,5 +395,152 @@ void main() {
     );
     final tx = parseBankExport(transactionsToCsv([e])).rows.single;
     expect((tx.amountCents, tx.currency), (-1120, 'EUR'));
+  });
+
+  testWidgets('an account cannot take the name of another one', (t) async {
+    await _show(
+      t,
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              final a = (await context.db.watchAccounts().first).firstWhere((a) => a.name == 'Mine');
+              if (context.mounted) editAccount(context, account: a);
+            },
+            child: const Text('edit'),
+          ),
+        ),
+      ),
+      (db, _) async {
+        await t.tap(find.text('edit'));
+        await _settle(t);
+        // A bank sync moves the balance while the dialog is open.
+        await t.runAsync(
+          () => (db.update(
+            db.accounts,
+          )..where((a) => a.name.equals('Mine'))).write(const AccountsCompanion(balanceCents: Value(777))),
+        );
+        await t.enterText(find.byType(TextField).first, 'theirs');
+        await t.tap(find.text('Save'));
+        await _settle(t);
+        expect(find.text('You already have an account called theirs'), findsOneWidget);
+        expect((await t.runAsync(() => db.select(db.entries).getSingle()))!.account, 'Mine');
+
+        await t.tap(find.text('edit'));
+        await _settle(t);
+        await t.runAsync(
+          () => (db.update(
+            db.accounts,
+          )..where((a) => a.name.equals('Mine'))).write(const AccountsCompanion(balanceCents: Value(888))),
+        );
+        await t.enterText(find.byType(TextField).first, 'Daily');
+        await t.tap(find.text('Save'));
+        await _settle(t);
+        final a = (await t.runAsync(() => (db.select(db.accounts)..where((a) => a.name.equals('Daily'))).getSingle()))!;
+        expect(a.balanceCents, 888);
+        expect((await t.runAsync(() => db.select(db.entries).getSingle()))!.account, 'Daily');
+      },
+      seed: (db) async {
+        await db.saveAccount(AccountsCompanion.insert(name: 'Mine', color: 0));
+        await db.saveAccount(AccountsCompanion.insert(name: 'Theirs', color: 0));
+        await _add(db, 100, account: 'Mine');
+      },
+    );
+  });
+
+  testWidgets('taxes per kind add up to the taxes total', (t) async {
+    await _show(
+      t,
+      const YearPage(),
+      (db, _) async {
+        expect(find.text('€20.00'), findsWidgets);
+        expect(find.text('€60.00'), findsNothing);
+      },
+      seed: (db) async => _split(
+        db,
+        await _add(db, 6000, kind: EntryKind.tax, category: 'Municipal tax', date: dateOnly(DateTime.now())),
+        6000,
+        ['Ann', 'Bob'],
+      ),
+    );
+  });
+
+  test('money at a broker is invested, not on a card', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await db.saveAccount(
+      AccountsCompanion.insert(
+        name: 'Broker',
+        color: 0,
+        kind: const Value('broker'),
+        balanceCents: const Value(5000),
+        balanceAt: Value(DateTime.now()),
+      ),
+    );
+    final w = await computeNetWorth(db);
+    expect((w.cards, w.investments, w.total), (0, 5000, 5000));
+    await db.close();
+  });
+
+  testWidgets('removing a payment takes its wallet entry along, and Undo brings both back', (t) async {
+    late SplitSettlement payment;
+    await _show(
+      t,
+      Scaffold(
+        body: Builder(
+          builder: (context) =>
+              TextButton(onPressed: () => removePayment(context, payment), child: const Text('remove')),
+        ),
+      ),
+      (db, _) async {
+        final store = SplitsStore.of(db);
+        await t.tap(find.text('remove'));
+        await _settle(t);
+        expect(await t.runAsync(() => db.select(db.entries).get()), isEmpty);
+        expect((await t.runAsync(store.read))!.settlements, isEmpty);
+        await t.tap(find.text('Undo'));
+        await _settle(t);
+        final e = (await t.runAsync(() => db.select(db.entries).getSingle()))!;
+        final back = (await t.runAsync(store.read))!.settlements.single;
+        expect(back.entryGid, await t.runAsync(() => store.entryGid(e.id)));
+      },
+      seed: (db) async {
+        final store = SplitsStore.of(db);
+        final gid = await store.entryGid(
+          await _add(db, 500, kind: EntryKind.income, category: 'Refund', note: 'Ann paid back'),
+        );
+        payment = SplitSettlement(
+          id: 's',
+          person: 'a',
+          cents: 500,
+          date: DateTime(2026, 12),
+          incoming: true,
+          entryGid: gid,
+        );
+        await store.update((b) => b.copyWith(people: [const SplitPerson('a', 'Ann')], settlements: [payment]));
+      },
+    );
+  });
+
+  test('a file that writes the month first is read that way, and days that do not exist are not made up', () {
+    final r = parseBankExport('Date,Description,Amount\n03/04/2026,Shop,-1.00\n12/25/2026,Shop,-2.00');
+    expect([for (final x in r.rows) x.date], [DateTime(2026, 3, 4), DateTime(2026, 12, 25)]);
+    expect(parseDate('03/04/2026'), DateTime(2026, 4, 3));
+    expect(parseDate('31-02-2026'), isNull);
+  });
+
+  test('a category for a whole merchant can be undone, rule and all', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final id = await _add(db, 100, category: 'Other', note: 'Cafe Blue');
+    await (db.update(db.entries)..where((e) => e.id.equals(id))).write(
+      const EntriesCompanion(source: Value('csv'), counterparty: Value('Cafe Blue')),
+    );
+    final e = await db.select(db.entries).getSingle();
+    final done = await moveMerchant(db, name: 'Cafe Blue', key: merchantKey(e), category: 'Eating out');
+    expect(done.changed, 1);
+    expect((await db.select(db.entries).getSingle()).category, 'Eating out');
+    await done.edit!.undo(db);
+    expect((await db.select(db.entries).getSingle()).category, 'Other');
+    expect(await db.select(db.categoryRules).get(), isEmpty);
+    await db.close();
   });
 }

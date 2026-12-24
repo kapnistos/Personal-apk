@@ -2143,8 +2143,7 @@ void showBankHelp(BuildContext context) {
             ),
             const SizedBox(height: 4),
             Text(
-              'Automatic sync is planned through Enable Banking, an EU open-banking service with a free mode for your own accounts. '
-              'It needs a small always-on server for the bank login redirect, which your laptop server will provide.',
+              'Or let your bank send them by itself: More, Connections and sync links your accounts read-only.',
               style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.45),
             ),
           ],
