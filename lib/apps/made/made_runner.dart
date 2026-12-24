@@ -24,12 +24,13 @@ abstract class MadeRunner {
 
   Widget view({Key? key, required MadeApp app, required MadeBridge bridge});
 
-  /// Opens [html] with no data, presses its buttons, and returns what went wrong.
+  /// Opens [html] with [data], presses its buttons, and returns what went wrong. Nothing is saved.
   Future<List<String>> tryOut({
     required AppDatabase db,
     required AppSettings settings,
     required String uid,
     required String html,
+    Map<String, Object?> data = const {},
   });
 
   /// Runs the app's own update. Returns whether it went through.
@@ -222,9 +223,10 @@ class WebMadeRunner implements MadeRunner {
     required AppSettings settings,
     required String uid,
     required String html,
+    Map<String, Object?> data = const {},
   }) {
     final bridge = MadeBridge(db: db, settings: settings, uid: uid, trial: true);
-    final start = boot(null, settings, madeTheme(Palette.light, dark: false), const {});
+    final start = boot(null, settings, madeTheme(Palette.light, dark: false), data);
     return _hidden(
       bridge,
       (shell) async =>

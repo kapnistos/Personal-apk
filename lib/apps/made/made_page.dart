@@ -178,8 +178,8 @@ Future<bool> deleteMade(BuildContext context, MadeApp a) async {
   final messenger = ScaffoldMessenger.of(context), settings = context.settingsOnce, db = context.db;
   MadeBuilds.instance.stop(a.uid);
   final undo = await db.deleteMadeApp(a.uid);
-  final menu = sideMenuIds(settings);
-  if (menu.contains(madeMenuId(a.uid))) {
+  final menu = sideMenuIds(settings), inMenu = menu.contains(madeMenuId(a.uid));
+  if (inMenu) {
     await setSideMenuIds(settings, [
       for (final id in menu)
         if (id != madeMenuId(a.uid)) id,
@@ -189,16 +189,31 @@ Future<bool> deleteMade(BuildContext context, MadeApp a) async {
     SnackBar(
       persist: false,
       content: Text('${a.name} deleted'),
-      action: SnackBarAction(label: 'Undo', onPressed: undo),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          await undo();
+          if (inMenu) await setSideMenuIds(settings, menu);
+        },
+      ),
     ),
   );
   return true;
 }
 
-Future<bool> _confirm(BuildContext context, String text, {required String yes, required bool danger}) async =>
+/// [from] is the made app that asks, named on top so its words are not taken for Ember's own.
+Future<bool> _confirm(
+  BuildContext context,
+  String text, {
+  required String yes,
+  required bool danger,
+  String? from,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
+        scrollable: true,
+        title: from == null ? null : _From(from),
         content: Text(text),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
@@ -278,6 +293,19 @@ Future<String?> _askText(
   );
 }
 
+class _From extends StatelessWidget {
+  const _From(this.name);
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    'From $name',
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(color: Palette.of(context).muted, fontSize: 13),
+  );
+}
+
 /// One made app: the page itself, or how its build is going.
 class MadeAppPage extends StatefulWidget {
   const MadeAppPage({super.key, required this.uid, this.title = '', this.icon, this.color});
@@ -299,7 +327,9 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
   MadeBridge? _bridge;
   String _bridgeFor = '';
   final _problems = <String>[];
-  bool _asked = false;
+
+  /// What it was last asked about. A change can want something new while the page stays open.
+  String _askedFor = '';
   bool _hideFailure = false;
 
   MadeBuilds get _builds => MadeBuilds.instance;
@@ -343,8 +373,9 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
   }
 
   Future<void> _ask(MadeApp a) async {
-    if (_asked || a.unasked.isEmpty) return;
-    _asked = true;
+    final wants = joinNeeds([for (final n in a.unasked) n.id]);
+    if (wants.isEmpty || wants == _askedFor) return;
+    _askedFor = wants;
     await showMadeNeeds(context, a);
   }
 
@@ -372,10 +403,11 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
                     ),
             );
           }
+          _name = app.name;
           final running = job?.running ?? false;
           // Before anything below looks at the problems: a new page starts without the old one's.
           final bridge = app.built ? _bridgeOf(app) : null;
-          if (app.built && !running && !_asked && app.unasked.isNotEmpty) {
+          if (app.built && !running && app.unasked.isNotEmpty) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) _ask(app);
             });
@@ -480,6 +512,13 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
 
   // What the page asks of the screen
 
+  String _name = '';
+
+  /// Questions only show over the app that asks them. Over another page of Ember they would look like Ember's own.
+  BuildContext get _here => mounted && (ModalRoute.of(context)?.isCurrent ?? true)
+      ? context
+      : throw const MadeRefused('Ember is not showing this app right now.');
+
   @override
   void toast(String text) {
     if (!mounted || text.trim().isEmpty) return;
@@ -494,15 +533,17 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
 
   @override
   Future<bool> confirm(String text, {required String yes, required bool danger}) async =>
-      mounted && await _confirm(context, text, yes: yes, danger: danger);
+      await _confirm(_here, text, yes: yes, danger: danger, from: _name);
 
   @override
   Future<String?> prompt(String text, {required String value, required bool number}) async {
-    if (!mounted) return null;
+    final context = _here;
     final c = TextEditingController(text: value);
     return showDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
+        scrollable: true,
+        title: _From(_name),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -535,8 +576,7 @@ class _MadeAppPageState extends State<MadeAppPage> implements MadeScreen {
 
   @override
   Future<bool> propose(AgentAction action) async {
-    if (!mounted) return false;
-    final db = context.db, settings = context.settingsOnce;
+    final db = _here.db, settings = context.settingsOnce;
     final app = await db.madeApp(widget.uid);
     if (!mounted || app == null) return false;
     final detail = action.detailIn(settings.currency);
@@ -864,6 +904,7 @@ Future<void> editMadeApp(BuildContext context, MadeApp app) async {
                 children: [
                   for (final e in madeIcons.entries)
                     ChoiceChip(
+                      tooltip: '${e.key[0].toUpperCase()}${e.key.substring(1)} icon',
                       label: Icon(e.value, size: 20, color: icon == e.key ? p.background : p.ink),
                       selected: icon == e.key,
                       onSelected: (_) => setSheet(() => icon = e.key),
@@ -875,16 +916,21 @@ Future<void> editMadeApp(BuildContext context, MadeApp app) async {
                 spacing: 10,
                 runSpacing: 10,
                 children: [
-                  for (final c in colors)
-                    GestureDetector(
-                      onTap: () => setSheet(() => color = c),
-                      child: Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: Color(c),
-                          shape: BoxShape.circle,
-                          border: color == c ? Border.all(color: p.ink, width: 3) : null,
+                  for (final (i, c) in colors.indexed)
+                    Semantics(
+                      button: true,
+                      selected: color == c,
+                      label: 'Colour ${i + 1}',
+                      child: GestureDetector(
+                        onTap: () => setSheet(() => color = c),
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: Color(c),
+                            shape: BoxShape.circle,
+                            border: color == c ? Border.all(color: p.ink, width: 3) : null,
+                          ),
                         ),
                       ),
                     ),

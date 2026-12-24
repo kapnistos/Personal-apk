@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:flutter/widgets.dart' hide Page;
+import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -55,6 +55,9 @@ class FakeMadeRunner implements MadeRunner {
   final tried = <String>[];
   final refreshed = <String>[];
   bool online = true;
+
+  /// What goes wrong when a page is tried with what the app saved.
+  List<String> Function(String html, Map<String, Object?> data)? withData;
   MadeBridge? bridge;
 
   @override
@@ -69,8 +72,10 @@ class FakeMadeRunner implements MadeRunner {
     required AppSettings settings,
     required String uid,
     required String html,
+    Map<String, Object?> data = const {},
   }) async {
     tried.add(html);
+    if (data.isNotEmpty) return withData?.call(html, data) ?? const [];
     return problems.isEmpty ? const [] : problems.removeAt(0);
   }
 
@@ -618,6 +623,23 @@ void main() {
       expect(screen.asked, isEmpty);
       expect(screen.proposed, isEmpty);
     });
+  });
+
+  testWidgets('a card that missed its updates says how old it is', (tester) async {
+    Future<void> show(Duration age) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CardPreview(
+            card: const MadeCard(big: '12°').dated(DateTime.now().subtract(age), 60),
+            color: const Color(0xFF1F9D6B),
+          ),
+        ),
+      ),
+    );
+    await show(const Duration(minutes: 50));
+    expect(find.textContaining('Last updated'), findsNothing);
+    await show(const Duration(days: 3));
+    expect(find.textContaining('Last updated'), findsOneWidget);
   });
 
   group('reading the answer', () {

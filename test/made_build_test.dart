@@ -112,6 +112,27 @@ void main() {
       expect((await db.madeApp('gym'))!.version, 2);
     });
 
+    test('a change is tried with what the app saved, and the model never sees it', () async {
+      await addMade(db, html: '');
+      await db.saveMadePage('gym', html: madePage, needs: '', note: 'first');
+      await db.setMadeValue('gym', 'sets/1', {'id': '1', 'name': 'Secret squat', 'kg': 60});
+      runner.withData = (html, _) => [
+        'Old flaw (line ${html.contains('new') ? 9 : 3})',
+        if (html.contains('goal = 7')) 'Error: "Secret squat" has no reps, Secret squat (line 7)',
+      ];
+      answers.addAll([
+        madeAnswer(page: '${madePage.replaceFirst('goal = 5', 'goal = 7')}<!-- new -->'),
+        '<<<<<<< FIND\nconst goal = 7;\n=======\nconst goal = 8;\n>>>>>>> REPLACE',
+      ]);
+      MadeBuilds.instance.change(db, settings, 'gym', 'Count reps');
+      await done('gym');
+      expect(sent, hasLength(2));
+      expect(asked(1), contains('already saved in it: Error: "…" has no reps, … (line 7)'));
+      expect(asked(1), isNot(contains('Old flaw')));
+      expect(jsonEncode(sent), isNot(contains('Secret')));
+      expect((await db.madeApp('gym'))!.html, contains('goal = 8'));
+    });
+
     test('goes on when the answer was cut off, and asks again when it was no app', () async {
       final whole = madeAnswer();
       final cut = <String, dynamic>{
@@ -305,6 +326,41 @@ void main() {
       await undoBuild();
       expect(await db.madeApp(uid), isNull);
     });
+  });
+
+  testWidgets('asks again when a change wants more, and never over another page', (tester) async {
+    await tester.runAsync(ready);
+    await tester.runAsync(() => addMade(db, needs: 'tasks'));
+    await tester.pumpWidget(HubApp(db: db, settings: settings));
+    await settle(tester, 10);
+    unawaited(openMadeApp(navigatorKey.currentContext!, 'gym'));
+    await settle(tester, 30);
+    expect(find.text('Gym log would like to use'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+    await settle(tester, 20);
+    await tester.runAsync(() => db.changeMadeApp('gym', const MadeAppsCompanion(needs: Value('tasks,notes'))));
+    await settle(tester, 30);
+    expect(find.text('Gym log would like to use'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+    await settle(tester, 20);
+
+    final yes = runner.bridge!.handle('confirm', {'text': 'Clear the list?'});
+    await settle(tester, 10);
+    expect(find.text('From Gym log'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'OK'));
+    await settle(tester, 10);
+    expect(await tester.runAsync(() => yes), {'value': true});
+
+    unawaited(
+      navigatorKey.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Elsewhere')))),
+    );
+    await settle(tester, 20);
+    final late = runner.bridge!.handle('prompt', {'text': 'Your PIN?'});
+    await settle(tester, 10);
+    expect(find.text('Your PIN?'), findsNothing);
+    expect((await tester.runAsync(() => late))!['error'], contains('not showing'));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('make one, allow what it needs, fix it, save its card and delete it', (tester) async {
