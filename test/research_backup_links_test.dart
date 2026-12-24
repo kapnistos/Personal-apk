@@ -13,6 +13,7 @@ import 'package:hub/apps/research/research_store.dart';
 import 'package:hub/apps/research/ro_export.dart';
 import 'package:hub/apps/research/ro_import.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/sync/sync_engine.dart';
 
 import 'flows_test.dart' show done, pumpPage, settle;
 
@@ -44,6 +45,57 @@ void main() {
     final row = (await db.watchResearch('pdfs').first).single;
     expect(row.title, 'Scan, renamed');
     expect(pdfMatchesPaper(researchFields(row), paper, gid), isTrue);
+  });
+
+  test('a backup from another device and that device itself bring the same rows, not two of each', () async {
+    final a = AppDatabase(NativeDatabase.memory()), b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+    final dir = Directory.systemTemp.createTempSync('ro_second');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    Future<List<String>> ids(AppDatabase db) async =>
+        [for (final r in await db.customSelect('SELECT gid FROM research_items ORDER BY gid').get()) r.read<String>('gid')];
+
+    final paper = await a.saveResearch('papers', {'title': 'Paper'});
+    final gid = (await a.customSelect('SELECT gid FROM research_items WHERE id = $paper').getSingle()).read<String>('gid');
+    final pdf = await savePdfFileBytes(fileName: 'a.pdf', bytes: Uint8List.fromList([1, 2]), baseDir: dir);
+    await a.saveResearch('pdfs', {'title': 'Scan', ...pdf, 'paperId': gid});
+    await a.saveResearch('tests', {'title': 'Test'});
+
+    // First the file, then sync.
+    await importRoBackup(b, await openRoBackup(await exportRoBackup(a, filesBaseDir: dir)), filesDir: dir);
+    expect(await ids(b), await ids(a));
+    final scan = researchFields((await b.watchResearch('pdfs').first).single);
+    expect(scan['paperId'], gid);
+    await SyncEngine(b).apply({
+      'rows': {
+        'research_items': [
+          for (final r in await a.customSelect('SELECT * FROM research_items').get()) Map.of(r.data)..remove('id')..remove('srv'),
+        ],
+      },
+      'tombstones': const <Object>[],
+    });
+    expect(await ids(b), await ids(a));
+  });
+
+  test('rows an earlier version imported with a prefix are found again', () async {
+    final a = AppDatabase(NativeDatabase.memory()), b = AppDatabase(NativeDatabase.memory());
+    addTearDown(a.close);
+    addTearDown(b.close);
+    final dir = Directory.systemTemp.createTempSync('ro_prefix');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final pdf = await savePdfFileBytes(fileName: 'a.pdf', bytes: Uint8List.fromList([1, 2]), baseDir: dir);
+    await a.saveResearch('pdfs', {'title': 'Scan', ...pdf});
+    final backup = await openRoBackup(await exportRoBackup(a, filesBaseDir: dir));
+    await importRoBackup(b, backup, filesDir: dir);
+    await b.customStatement("UPDATE research_items SET gid = 'ro-' || gid");
+    (backup['docs'] as List).cast<Map<String, dynamic>>().single
+      ..['title'] = 'Scan, renamed'
+      ..['updated'] = DateTime.now().millisecondsSinceEpoch + 60000;
+    await importRoBackup(b, backup, filesDir: dir);
+    final row = (await b.watchResearch('pdfs').first).single;
+    expect(row.title, 'Scan, renamed');
+    expect(researchFields(row)['relPath'], startsWith('pdfs/'));
   });
 
   test('a DOI opens as well as a link', () {
