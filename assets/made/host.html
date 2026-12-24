@@ -18,6 +18,13 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 (function () {
   'use strict';
   var frame = null;
+  // What Ember said while the app was still loading, the last of each: an app that is not listening yet would miss it.
+  var waiting = {};
+  function loaded() {
+    var all = waiting;
+    waiting = null;
+    if (all) Object.keys(all).forEach(function (event) { window.emberTell(event, all[event]); });
+  }
   function native(method, args) {
     return window.flutter_inappwebview.callHandler('ember', method, args);
   }
@@ -25,6 +32,9 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
   window.addEventListener('message', function (e) {
     var m = e.data;
     if (!frame || e.source !== frame.contentWindow || !m || m.ember !== 1) return;
+    // That one is this page's own to say.
+    if (m.method === 'hostReady') return;
+    if (m.method === 'ready') loaded();
     var source = e.source;
     native(String(m.method), m.args === undefined ? null : m.args).then(function (r) {
       r = r || {};
@@ -37,6 +47,7 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
   // [size] is for a page nobody sees: the system gives those no width, so every page would look too wide.
   window.emberOpen = function (doc, size) {
     if (frame) frame.remove();
+    waiting = waiting || {};
     frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('allow', '');
@@ -45,6 +56,7 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
     document.body.appendChild(frame);
   };
   window.emberTell = function (event, value) {
+    if (waiting) { waiting[event] = value; return; }
     if (frame && frame.contentWindow) frame.contentWindow.postMessage({ ember: 1, event: event, value: value }, '*');
   };
   function ready() { native('hostReady', null); }

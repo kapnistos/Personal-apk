@@ -1,6 +1,8 @@
 /// Turns what mail servers and sockets say into something a person can act on.
 library;
 
+import 'package:enough_mail/enough_mail.dart' show MailException, SmtpResponse;
+
 enum MailProblemKind {
   appPasswordNeeded,
   microsoftSignInNeeded,
@@ -27,6 +29,13 @@ class MailProblem implements Exception {
   /// The whole thing as one line, for places with room for a single message.
   String get text => '$title. $message';
 
+  /// The connection or the server, not the account: trying again later may be all it takes.
+  bool get passing => const {
+    MailProblemKind.serverNotFound,
+    MailProblemKind.unreachable,
+    MailProblemKind.bridgeNotRunning,
+  }.contains(kind);
+
   @override
   String toString() => text;
 }
@@ -44,11 +53,26 @@ MailProblem describeMailError(
   bool oauth = false,
 }) {
   if (error is MailProblem) return error;
-  final r = '$error'.toLowerCase();
+  // Mail errors carry their stack trace, and its lines name functions such as "authenticate", which would turn a
+  // server that is slow into a wrong password.
+  final text = switch (error) {
+    MailException(details: final SmtpResponse r) => '${r.code} ${error.message}',
+    _ => '$error',
+  };
+  final said = text.split(RegExp(r'#0 {2,}')).first.trim();
+  final r = said.toLowerCase();
   final where = outgoing ? 'the sending server' : 'the mail server';
   MailProblem p(MailProblemKind k, String title, String message) => MailProblem(k, title, message, outgoing: outgoing);
 
-  if (_any(r, ['unable to refresh token', 'invalid_grant', 'aadsts70008', 'aadsts50173'])) {
+  final renewing = r.contains('unable to refresh token');
+  if (renewing && _any(r, ['host lookup', 'socketexception', 'clientexception', 'not answering', 'answered 5'])) {
+    return p(
+      MailProblemKind.unreachable,
+      'Can\'t reach Microsoft',
+      'Your sign-in could not be renewed just now. Check that you\'re online and try again.',
+    );
+  }
+  if (renewing || _any(r, ['invalid_grant', 'aadsts70008', 'aadsts50173'])) {
     return p(
       MailProblemKind.signInExpired,
       'Microsoft sign-in expired',
@@ -195,6 +219,7 @@ MailProblem describeMailError(
         'timeout',
         'errno = 10060',
         'connection closed',
+        'connection lost',
         'socketexception',
         'before server greeting',
       ]);
@@ -221,8 +246,21 @@ MailProblem describeMailError(
     );
   }
 
-  var raw = '$error'.replaceFirst(RegExp(r'^(MailException|Exception):\s*'), '').trim();
-  raw = raw.split('\n').first;
+  if (r.contains('unable to download message')) {
+    return p(
+      MailProblemKind.unknown,
+      'This email isn\'t in your inbox any more',
+      'It was moved or deleted somewhere else. Pull down in Mail to load the list again.',
+    );
+  }
+
+  var raw = said.replaceFirst(RegExp(r'^(MailException|Exception):\s*'), '').trim();
+  // The library puts its own name for the connection in front, which is "null".
+  raw = raw.split('\n').first.replaceFirst(RegExp(r'(SMTP-)?null:\s*'), '');
   if (raw.length > 160) raw = '${raw.substring(0, 160)}…';
+  // The server's own words, for example about an address that doesn't exist.
+  if (outgoing && RegExp(r'^[45]\d\d[ -]').hasMatch(said)) {
+    return p(MailProblemKind.unknown, 'The mail server refused it', raw);
+  }
   return p(MailProblemKind.unknown, 'Couldn\'t connect', raw.isEmpty ? 'Something went wrong. Try again.' : raw);
 }

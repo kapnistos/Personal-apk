@@ -168,6 +168,10 @@ class BrokerSection extends StatelessWidget {
     );
   }
 
-  static String _qty(double q) =>
-      q == q.roundToDouble() ? q.toStringAsFixed(0) : q.toStringAsFixed(4).replaceFirst(RegExp(r'0+$'), '');
+  // Prices are public: how many there are would give the hidden value away.
+  static String _qty(double q) => hideMoneyAmounts
+      ? '••••'
+      : q == q.roundToDouble()
+      ? q.toStringAsFixed(0)
+      : q.toStringAsFixed(4).replaceFirst(RegExp(r'0+$'), '');
 }

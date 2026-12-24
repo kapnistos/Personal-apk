@@ -764,6 +764,9 @@ class HubTools {
     };
   }
 
+  /// Longest stretch of calendar read at once.
+  static const maxCalendarDays = 800;
+
   /// Runs one tool and returns JSON for the model.
   Future<String> run(String name, Map<String, dynamic> args) async {
     try {
@@ -780,11 +783,20 @@ class HubTools {
       return v == null || v.isEmpty ? null : v;
     }
 
+    // Models also send numbers as text ("20") or with a fraction.
+    int n(String k, int usual, int most) {
+      final v = a[k] is num ? a[k] as num : num.tryParse('${a[k] ?? ''}'.trim());
+      return v == null || !v.isFinite ? usual : v.toInt().clamp(1, most);
+    }
+
     final today = dateOnly(clock());
     switch (name) {
       case 'get_calendar':
         final from = _parseDay(s('from')) ?? today;
-        final to = _parseDay(s('to')) ?? addDays(from, 14);
+        var to = _parseDay(s('to')) ?? addDays(from, 14);
+        // Every repeating event is written out for every date, so "all of it" is cut to what a question can need.
+        final last = addDays(from, maxCalendarDays);
+        if (to.isAfter(last)) to = last;
         return events(from, addDays(to, 1), query: s('query'));
       case 'get_tasks':
         return tasks(
@@ -794,7 +806,7 @@ class HubTools {
           query: s('query'),
         );
       case 'get_recently_deleted':
-        return recentlyDeleted(query: s('query'), kind: s('kind'), limit: (a['limit'] as num?)?.toInt() ?? 60);
+        return recentlyDeleted(query: s('query'), kind: s('kind'), limit: n('limit', 60, 300));
       case 'get_transactions':
         final from = _parseDay(s('from')) ?? DateTime(today.year, today.month);
         final to = _parseDay(s('to')) ?? today;
@@ -805,7 +817,7 @@ class HubTools {
           kind: s('kind'),
           account: s('account'),
           query: s('query'),
-          limit: (a['limit'] as num?)?.toInt() ?? 80,
+          limit: n('limit', 80, 500),
         );
       case 'get_money_summary':
         final m = RegExp(r'^(\d{4})-(\d{1,2})').firstMatch(s('month') ?? '');
@@ -821,9 +833,9 @@ class HubTools {
       case 'get_investments':
         return investments();
       case 'search_notes':
-        return notes(id: int.tryParse(s('id') ?? ''), query: s('query'), limit: (a['limit'] as num?)?.toInt() ?? 15);
+        return notes(id: int.tryParse(s('id') ?? ''), query: s('query'), limit: n('limit', 15, 60));
       case 'get_habits':
-        return habits(days: ((a['days'] as num?)?.toInt() ?? 14).clamp(1, 120));
+        return habits(days: n('days', 14, 120));
       case 'get_shopping_list':
         return shopping();
       case 'get_spaces':
@@ -831,7 +843,7 @@ class HubTools {
       case 'get_apps':
         return apps();
       case 'get_app_data':
-        return appData(s('app') ?? '', list: s('list'), limit: ((a['limit'] as num?)?.toInt() ?? 50).clamp(1, 300));
+        return appData(s('app') ?? '', list: s('list'), limit: n('limit', 50, 300));
       case 'get_work_log':
         final from = _parseDay(s('from')) ?? DateTime(today.year, today.month);
         final to = _parseDay(s('to')) ?? DateTime(today.year, today.month + 1, 0);
@@ -846,7 +858,8 @@ class HubTools {
         return airPods();
     }
     if (_apps.isNotEmpty && (name == McpForAgent.look || name == McpForAgent.use)) return await _connected(name, a);
-    if (name.startsWith('propose_') && writes) return await _propose(name.substring(8), a);
+    // Only the tools on offer: a card for a connected app is made in [_connected], where its name and words are real.
+    if (writes && writeTools.any((t) => t.name == name)) return await _propose(name.substring(8), a);
     return {'error': 'There is no tool called $name.'};
   }
 
@@ -1626,7 +1639,11 @@ class HubTools {
       'Apps Ember made for the user': apps(),
     };
     final out = StringBuffer();
-    final left = <String>[];
+    final left = <String>[], failed = <String>[];
+    // They all run at once; one that fails before its turn below must not count as an error nobody caught.
+    for (final f in parts.values) {
+      f.ignore();
+    }
     for (final e in parts.entries) {
       try {
         final text = '## ${e.key}\n${jsonEncode(await e.value)}';
@@ -1635,10 +1652,15 @@ class HubTools {
         } else {
           out.writeln(text);
         }
-      } catch (_) {}
+      } catch (_) {
+        failed.add(e.key);
+      }
     }
     if (left.isNotEmpty) {
       out.writeln('## Left out because there is too much of it (say so when asked about it)\n${left.join(', ')}');
+    }
+    if (failed.isNotEmpty) {
+      out.writeln('## Could not be read just now (say so when asked, never that there is nothing)\n${failed.join(', ')}');
     }
     final cities = await db.watchCities().first;
     if (cities.isNotEmpty) {

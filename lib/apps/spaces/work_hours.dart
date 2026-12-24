@@ -21,9 +21,10 @@ class WorkSchedule {
     return WorkSchedule([for (final h in parts) h!]);
   }
 
-  /// [weekly] hours spread evenly over [weekdays] (1 = Monday … 7 = Sunday).
+  /// [weekly] hours spread evenly over [weekdays] (1 = Monday … 7 = Sunday), at most a whole day each: [parse] takes
+  /// anything longer for a broken setting and would quietly go back to 40 hours.
   factory WorkSchedule.spread(double weekly, Set<int> weekdays) {
-    final each = weekdays.isEmpty ? 0.0 : weekly / weekdays.length;
+    final each = weekdays.isEmpty ? 0.0 : (weekly / weekdays.length).clamp(0.0, 24.0);
     return WorkSchedule([for (var d = 1; d <= 7; d++) weekdays.contains(d) ? each : 0]);
   }
 

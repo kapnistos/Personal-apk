@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:flutter/widgets.dart' hide Page;
+import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -12,6 +12,7 @@ import 'package:hub/apps/ai/ai_service.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/made/made_bridge.dart';
 import 'package:hub/apps/made/made_card.dart';
+import 'package:hub/apps/made/made_follow.dart';
 import 'package:hub/apps/made/made_model.dart';
 import 'package:hub/apps/made/made_prompt.dart';
 import 'package:hub/apps/made/made_runner.dart';
@@ -53,6 +54,10 @@ class FakeMadeRunner implements MadeRunner {
   final problems = <List<String>>[];
   final tried = <String>[];
   final refreshed = <String>[];
+  bool online = true;
+
+  /// What goes wrong when a page is tried with what the app saved.
+  List<String> Function(String html, Map<String, Object?> data)? withData;
   MadeBridge? bridge;
 
   @override
@@ -67,15 +72,17 @@ class FakeMadeRunner implements MadeRunner {
     required AppSettings settings,
     required String uid,
     required String html,
+    Map<String, Object?> data = const {},
   }) async {
     tried.add(html);
+    if (data.isNotEmpty) return withData?.call(html, data) ?? const [];
     return problems.isEmpty ? const [] : problems.removeAt(0);
   }
 
   @override
   Future<bool> refresh({required AppDatabase db, required AppSettings settings, required MadeApp app}) async {
     refreshed.add(app.uid);
-    return true;
+    return online;
   }
 }
 
@@ -225,6 +232,48 @@ void main() {
       await pc.close();
     });
 
+    test('a running page hears what changed outside it, and never gets its own older data back', () async {
+      await addMade(db);
+      await db.setMadeValue('gym', 'goal', 1);
+      final b = MadeBridge(db: db, settings: settings, uid: 'gym');
+      final told = <Map<String, Object?>>[];
+      final f = MadeFollower(b, told.add, settle: Duration.zero);
+      await f.start();
+      expect(f.data, {'goal': 1});
+      Future<void> settled() => Future<void>.delayed(const Duration(milliseconds: 40));
+
+      await b.handle('set', {'key': 'goal', 'value': 2});
+      await settled();
+      expect(told, isEmpty); // its own
+      await db.setMadeValue('gym', 'sets/1', {'kg': 60});
+      await settled();
+      const all = {
+        'goal': 2,
+        'sets/1': {'kg': 60},
+      };
+      expect(told, [all]);
+      expect(f.data, all);
+
+      // Saved by the page while the rest was being read.
+      await db.setMadeValue('gym', 'sets/2', {'kg': 70});
+      final reading = f.check();
+      b.own['goal'] = '3';
+      await reading;
+      expect(told.last['goal'], 3);
+      f.stop();
+      final n = told.length;
+      await db.setMadeValue('gym', 'goal', 9);
+      await settled();
+      expect(told.length, n);
+    });
+
+    test('a page that keeps going down is not opened forever', () {
+      final c = MadeCrashes(), at = DateTime(2026, 12, 10, 12);
+      expect(c.again(at), isFalse);
+      expect(c.again(at.add(const Duration(minutes: 5))), isFalse);
+      expect(c.again(at.add(const Duration(minutes: 5, seconds: 20))), isTrue);
+    });
+
     test('nothing an app saved can end the script it is handed over in', () {
       const shell = MadeShell(host: '', runtime: 'run(/*BOOT*/)', css: '');
       final doc = shell.wrap(madePage, {
@@ -262,6 +311,101 @@ void main() {
       expect(await db.watchMadeStatus().first, {'gym': '3 sets today'});
       expect(await db.madeValues('gym'), {'goal': 5});
       expect((await b.handle('drop', null))['error'], contains('no ember.drop'));
+    });
+
+    test('does what the page asks in the order it asked', () async {
+      await addMade(db);
+      final b = bridge();
+      await Future.wait([
+        b.handle('set', {'key': 'sets/1', 'value': 1}),
+        b.handle('remove', {'key': 'sets/1'}),
+        b.handle('remove', {'key': 'goal'}),
+        b.handle('set', {'key': 'goal', 'value': 5}),
+      ]);
+      expect(await db.madeValues('gym'), {'goal': 5});
+    });
+
+    test('many saves at once do not get past the room an app has', () async {
+      await addMade(db);
+      final b = bridge();
+      final big = 'x' * (madeMaxValue - 10);
+      final out = await Future.wait([
+        for (var i = 0; i < 30; i++) b.handle('set', {'key': 'k$i', 'value': big}),
+      ]);
+      expect(out.where((r) => r.containsKey('error')).length, 10);
+      expect((await db.madeRoom('gym')).$2, lessThanOrEqualTo(madeMaxTotal));
+      // Making one smaller gives room again.
+      await b.handle('set', {'key': 'k0', 'value': 1});
+      await b.handle('remove', {'key': 'k1'});
+      expect(await b.handle('set', {'key': 'k29', 'value': big}), {'value': null});
+    });
+
+    test('saving the same again writes nothing, so nothing has to sync', () async {
+      await addMade(db);
+      Future<List<Object?>> stamps() async => [
+        for (final r in await db.customSelect('SELECT "key", modified FROM made_data ORDER BY 1').get())
+          (r.read<String>('key'), r.read<int>('modified')),
+      ];
+      Future<void> open() async {
+        final b = bridge();
+        await b.handle('set', {'key': 'goal', 'value': 5});
+        await b.handle('status', '3 sets');
+        await b.handle('card', {'big': '3', 'label': 'sets'});
+      }
+
+      await open();
+      final before = await stamps();
+      expect(before, hasLength(3));
+      await tick();
+      await open();
+      expect(await stamps(), before);
+    });
+
+    test('a page cannot start itself again or keep asking', () async {
+      await addMade(db);
+      final b = bridge();
+      var opened = 0;
+      b.onHostReady = () => opened++;
+      await b.handle('hostReady', null);
+      await b.handle('hostReady', null);
+      expect(opened, 1);
+      for (var i = 0; i < 50; i++) {
+        await b.handle('toast', 'x$i');
+      }
+      expect(screen.asked.length, lessThan(10));
+      screen.asked.clear();
+      screen.answer = false;
+      for (var i = 0; i < 10; i++) {
+        await b.handle('confirm', {'text': 'Really?'});
+      }
+      expect(screen.asked, hasLength(3));
+      expect(await b.handle('openLink', 'https://x.org/${'a' * 3000}'), _refused);
+    });
+
+    test('the card of an app with outside information knows how old that is', () async {
+      await addMade(db, needs: 'web:api.site.com', granted: 'web:api.site.com');
+      await db.changeMadeApp('gym', const MadeAppsCompanion(refreshMinutes: Value(60)));
+      var up = true;
+      MadeBridge.newClient = () => MockClient((_) async => up ? http.Response('1', 200) : http.Response('', 500));
+      var now = DateTime(2026, 12, 10, 12);
+      Future<MadeCard> open() async {
+        final b = MadeBridge(db: db, settings: settings, uid: 'gym', clock: () => now);
+        await b.handle('fetch', {'url': 'https://api.site.com/'});
+        // What the page says about the time does not count.
+        await b.handle('card', {'big': '12°', 'at': 1, 'every': 9999});
+        return MadeCard.read(jsonDecode((await db.madeValueJson('gym', madeCardKey))!))!;
+      }
+
+      expect((await open()).at, now);
+      final first = now;
+      now = now.add(const Duration(hours: 3));
+      up = false;
+      final old = await open();
+      expect(old.at, first);
+      expect(old.staleAt(first.add(const Duration(minutes: 90))), isFalse);
+      expect(old.staleAt(now), isTrue);
+      up = true;
+      expect((await open()).at, now);
     });
 
     test('keeps what its card shows, cut to size, apart from its data', () async {
@@ -479,6 +623,23 @@ void main() {
       expect(screen.asked, isEmpty);
       expect(screen.proposed, isEmpty);
     });
+  });
+
+  testWidgets('a card that missed its updates says how old it is', (tester) async {
+    Future<void> show(Duration age) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CardPreview(
+            card: const MadeCard(big: '12°').dated(DateTime.now().subtract(age), 60),
+            color: const Color(0xFF1F9D6B),
+          ),
+        ),
+      ),
+    );
+    await show(const Duration(minutes: 50));
+    expect(find.textContaining('Last updated'), findsNothing);
+    await show(const Duration(days: 3));
+    expect(find.textContaining('Last updated'), findsOneWidget);
   });
 
   group('reading the answer', () {

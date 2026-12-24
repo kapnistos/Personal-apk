@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
@@ -32,7 +33,8 @@ List<int> _randomBytes(int length) {
   return List<int>.generate(length, (_) => rng.nextInt(256));
 }
 
-/// Encrypts a plain Ember backup JSON string using PBKDF2-HMAC-SHA256 + AES-256-GCM.
+/// Encrypts a plain Ember backup JSON string using PBKDF2-HMAC-SHA256 + AES-256-GCM. Beside the app, not in it: this is
+/// seconds of work for a big backup, and the daily one is made while someone is using Ember.
 Future<String> encryptBackupJson(
   String plainJson,
   String password, {
@@ -41,6 +43,10 @@ Future<String> encryptBackupJson(
   if (password.isEmpty) {
     throw ArgumentError.value(password, 'password', 'Backup password cannot be empty');
   }
+  return Isolate.run(() => _encrypt(plainJson, password, iterations));
+}
+
+Future<String> _encrypt(String plainJson, String password, int iterations) async {
   final salt = _randomBytes(16);
   final nonce = _randomBytes(12);
   final kdf = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: iterations, bits: 256);
@@ -64,7 +70,9 @@ Future<String> encryptBackupJson(
 /// Decrypts an encrypted Ember backup JSON envelope with [password].
 /// Throws [FormatException] if the file is not a valid envelope, or
 /// [BackupWrongPasswordException] if authentication fails.
-Future<String> decryptBackupJson(String raw, String password) async {
+Future<String> decryptBackupJson(String raw, String password) => Isolate.run(() => _decrypt(raw, password));
+
+Future<String> _decrypt(String raw, String password) async {
   final decoded = jsonDecode(raw);
   if (decoded is! Map || decoded['app'] != 'Hub' || decoded['encrypted'] != true) {
     throw const FormatException('Not an encrypted Ember backup');

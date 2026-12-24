@@ -14,6 +14,9 @@ class EcbRates {
   final AppDatabase db;
   final http.Client _client;
 
+  /// A connection that hangs would otherwise hold up every bank after it.
+  static const _patience = Duration(seconds: 20);
+
   static const dailyUrl = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
   static const last90Url = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml';
   static const historyUrl = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip';
@@ -74,14 +77,14 @@ class EcbRates {
   Future<int> refresh({bool daily = false}) async {
     Map<String, Map<String, double>> days;
     try {
-      final res = await _client.get(Uri.parse(daily ? dailyUrl : last90Url));
+      final res = await _client.get(Uri.parse(daily ? dailyUrl : last90Url)).timeout(_patience);
       if (res.statusCode != 200) throw Exception('ECB rates: HTTP ${res.statusCode}');
       days = parse(res.body);
     } catch (_) {
       final fallbackUri = daily
           ? Uri.parse(frankfurterLatestUrl)
           : Uri.parse(frankfurterRangeUrl(DateTime.now().subtract(const Duration(days: 90))));
-      final res = await _client.get(fallbackUri);
+      final res = await _client.get(fallbackUri).timeout(_patience);
       if (res.statusCode != 200) throw Exception('ECB rates fallback: HTTP ${res.statusCode}');
       days = parseFrankfurter(res.body);
     }

@@ -186,6 +186,12 @@ int freeAlarmId(List<Alarm> alarms) {
   throw StateError('Too many alarms');
 }
 
+/// [alarms] with [gone] back in it, after Undo. A new alarm may have taken its number meanwhile; then it gets another.
+List<Alarm> withAlarmBack(List<Alarm> alarms, Alarm gone) => [
+  ...alarms,
+  if (alarms.any((a) => a.id == gone.id)) Alarm.fromJson({...gone.toJson(), 'id': freeAlarmId(alarms)})! else gone,
+];
+
 /// A new or edited alarm, switched on, with its one-off time worked out from [now].
 Alarm armed(Alarm a, DateTime now) {
   final once = a.repeats ? null : nextClock(a.minutes, now);

@@ -7,7 +7,6 @@ import '../../core/db/database.dart';
 import '../../core/diagnostics.dart';
 import '../../core/settings.dart';
 import 'made_model.dart';
-import 'made_page.dart';
 import 'made_runner.dart';
 
 /// Keeps apps that show outside information up to date while Ember is open: their own onRefresh runs out of sight
@@ -44,7 +43,7 @@ class MadeRefresh {
     }
   }
 
-  /// Updates every app that is due. An app on screen is left alone: it updates itself.
+  /// Updates every app that is due. One on screen does it right there.
   Future<void> run() async {
     final state = WidgetsBinding.instance.lifecycleState;
     if (_busy || state == AppLifecycleState.paused || state == AppLifecycleState.detached) return;
@@ -53,16 +52,24 @@ class MadeRefresh {
       final apps = await db.watchMadeApps().first;
       final last = _last()..removeWhere((uid, _) => !apps.any((a) => a.uid == uid));
       for (final a in apps) {
-        if (a.refreshMinutes <= 0 || !a.built || a.unasked.isNotEmpty || MadeAppPage.open.contains(a.uid)) continue;
+        if (a.refreshMinutes <= 0 || !a.built || a.unasked.isNotEmpty) continue;
         final at = last[a.uid], now = clock().millisecondsSinceEpoch;
-        if (at != null && now - at < a.refreshMinutes * 60000) continue;
+        // One from the future was noted before the clock was set back.
+        if (at != null && now >= at && now - at < a.refreshMinutes * 60000) continue;
         // Noted first: an app that fails waits its turn again instead of being tried every few minutes.
         last[a.uid] = now;
         await settings.setRaw(lastKey, jsonEncode(last), quiet: true);
+        var ok = false;
         try {
-          await MadeRunner.instance.refresh(db: db, settings: settings, app: a);
+          ok = await MadeRunner.instance.refresh(db: db, settings: settings, app: a);
         } catch (e, st) {
           Diagnostics.instance.record(e, st, where: 'made app update');
+        }
+        // Without a connection once, an app that updates daily would otherwise show old information for another day.
+        const soon = 30;
+        if (!ok && a.refreshMinutes > soon) {
+          last[a.uid] = now - (a.refreshMinutes - soon) * 60000;
+          await settings.setRaw(lastKey, jsonEncode(last), quiet: true);
         }
       }
     } finally {

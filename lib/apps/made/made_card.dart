@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../core/format.dart';
 import '../../core/theme.dart';
 
 /// What an app wants on its card in the grid. A page says what to show, never how: Ember draws it, so every card
@@ -17,6 +18,8 @@ class MadeCard {
     this.cells = const [],
     this.rows = const [],
     this.photo,
+    this.at,
+    this.every = 0,
   });
   final String big;
   final String label;
@@ -27,6 +30,26 @@ class MadeCard {
 
   /// A PNG, JPEG or WebP file.
   final Uint8List? photo;
+
+  /// For an app that shows outside information: when it last got some, and how many minutes it goes between updates.
+  /// Set by Ember, whatever the page says.
+  final DateTime? at;
+  final int every;
+
+  MadeCard dated(DateTime? at, int every) => MadeCard(
+    big: big,
+    label: label,
+    progress: progress,
+    bars: bars,
+    cells: cells,
+    rows: rows,
+    photo: photo,
+    at: at,
+    every: every,
+  );
+
+  /// It missed an update or more, so what it shows may no longer be true.
+  bool staleAt(DateTime now) => at != null && every > 0 && now.difference(at!).inMinutes > 2 * every;
 
   static const maxPhoto = 150 * 1024;
 
@@ -75,6 +98,8 @@ class MadeCard {
             ),
       ],
       photo: _photo(raw['image']),
+      at: raw['at'] is int ? DateTime.fromMillisecondsSinceEpoch(raw['at']! as int) : null,
+      every: raw['every'] is int ? raw['every']! as int : 0,
     );
   }
 
@@ -103,6 +128,8 @@ class MadeCard {
         for (final r in rows) {'text': r.text, if (r.value.isNotEmpty) 'value': r.value, 'done': ?r.done},
       ],
     if (photo != null) 'image': 'data:image/png;base64,${base64Encode(photo!)}',
+    'at': ?at?.millisecondsSinceEpoch,
+    if (every > 0) 'every': every,
   };
 }
 
@@ -243,6 +270,13 @@ class CardPreview extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      if (card.staleAt(DateTime.now()))
+        Text(
+          'Last updated: ${relativeTime(card.at!)}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, color: p.muted, height: 1.25),
         ),
     ];
     return Column(

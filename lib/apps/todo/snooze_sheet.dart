@@ -13,27 +13,30 @@ Future<void> showSnoozeSheet(BuildContext context, AppDatabase db, int todoId) a
   final at = await showSheet<DateTime>(
     context: context,
     showDragHandle: true,
+    // Scrolls: with large text the choices are taller than the sheet may be.
     builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(
-              todo.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(sheet).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(
+                todo.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(sheet).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
             ),
-          ),
-          for (final (label, time) in snoozeChoices(DateTime.now()))
-            ListTile(
-              leading: const Icon(Icons.snooze_rounded),
-              title: Text(label),
-              trailing: Text(DateFormat.Hm().format(time)),
-              onTap: () => Navigator.pop(sheet, time),
-            ),
-        ],
+            for (final (label, time) in snoozeChoices(DateTime.now()))
+              ListTile(
+                leading: const Icon(Icons.snooze_rounded),
+                title: Text(label),
+                trailing: Text(DateFormat.Hm().format(time)),
+                onTap: () => Navigator.pop(sheet, time),
+              ),
+          ],
+        ),
       ),
     ),
   );

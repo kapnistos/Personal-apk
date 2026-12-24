@@ -634,6 +634,7 @@ class _WaitForBankState extends State<_WaitForBank> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text('Approve at ${widget.bank}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,

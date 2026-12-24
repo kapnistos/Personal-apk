@@ -103,6 +103,24 @@ void main() {
     await tester.runAsync(db.close);
   });
 
+  testWidgets('the hours shown are the hours the chosen days can hold', (tester) async {
+    final (db, _) = await pump(tester);
+    await tester.tap(find.byTooltip('Hours and holidays'));
+    await tester.pumpAndSettle();
+    for (final day in ['Tuesday', 'Wednesday', 'Thursday', 'Friday']) {
+      await tester.tap(find.byTooltip(day));
+      await tester.pump();
+    }
+    expect(find.text('24 h', findRichText: true), findsOneWidget);
+    expect(find.text('40 h', findRichText: true), findsNothing);
+    await tester.tap(find.byTooltip('Friday'));
+    await tester.pump();
+    expect(find.text('40 h', findRichText: true), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 15));
+    await tester.runAsync(db.close);
+  });
+
   testWidgets('large text: card and both sheets fit at 360 wide', (tester) async {
     final (db, _) = await pump(tester, scale: 1.6);
     await tester.longPress(find.bySemanticsLabel(RegExp('^${DateFormat('d MMMM').format(DateTime.now())}')));

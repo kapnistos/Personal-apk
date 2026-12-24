@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -255,11 +256,7 @@ class _AlarmTile extends StatelessWidget {
         child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
       ),
       onDismissed: (_) {
-        saveAlarms(s, [
-          for (final x in all)
-            if (x.id != alarm.id) x,
-        ]);
-        showUndo(context, 'Alarm deleted', () => saveAlarms(s, all));
+        deleteAlarm(context, s, alarm);
       },
       child: Press(
         child: Material(
@@ -324,13 +321,22 @@ class _AlarmTile extends StatelessWidget {
   }
 }
 
+/// Takes [alarm] away, with an Undo that puts back only this one: what was changed since stays changed.
+void deleteAlarm(BuildContext context, AppSettings s, Alarm alarm) {
+  removeAlarm(s, alarm.id);
+  showUndo(context, 'Alarm deleted', () {
+    final now = readAlarms(s.raw(alarmsKey));
+    saveAlarms(s, withAlarmBack(now, alarm));
+  });
+}
+
 /// Adds or edits an alarm in a sheet.
 Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
   final s = context.settings;
   var minutes = alarm?.minutes ?? 7 * 60;
   var days = alarm?.days ?? 0;
   final label = TextEditingController(text: alarm?.label ?? '');
-  final saved = await showSheet<bool>(
+  final answer = await showSheet<String>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
@@ -407,7 +413,13 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
                     decoration: const InputDecoration(labelText: 'Label (optional)', hintText: 'Gym, lecture, pills…'),
                   ),
                   const SizedBox(height: 18),
-                  FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+                  FilledButton(onPressed: () => Navigator.pop(ctx, 'save'), child: const Text('Save')),
+                  if (alarm != null)
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: p.danger),
+                      onPressed: () => Navigator.pop(ctx, 'delete'),
+                      child: const Text('Delete alarm'),
+                    ),
                 ],
               ),
             ),
@@ -418,7 +430,11 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
   );
   final text = label.text.trim();
   label.dispose();
-  if (saved != true) return;
+  if (answer == 'delete' && alarm != null) {
+    if (context.mounted) deleteAlarm(context, s, alarm);
+    return;
+  }
+  if (answer != 'save') return;
   final all = readAlarms(s.raw(alarmsKey));
   final base = alarm ?? Alarm(id: freeAlarmId(all), minutes: minutes);
   final next = armed(base.copyWith(minutes: minutes, days: days, label: text), DateTime.now());
@@ -432,7 +448,7 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
     if (at != null) {
       ScaffoldMessenger.of(context)
         ..removeCurrentSnackBar()
-        ..showOnly(SnackBar(persist: false, content: Text('Alarm set for ${ringsIn(at, DateTime.now())}')));
+        ..showOnly(SnackBar(persist: false, content: Text('Alarm rings ${ringsIn(at, DateTime.now())}')));
     }
   }
 }
@@ -520,6 +536,9 @@ class _TimerView extends StatefulWidget {
 
 class _TimerViewState extends State<_TimerView> {
   Timer? _tick;
+
+  /// Whether the last build showed a timer.
+  var _shown = false;
   var _pick = const Duration(minutes: 5);
   static const _presets = [
     (Duration(minutes: 1), '1 min', ''),
@@ -534,7 +553,10 @@ class _TimerViewState extends State<_TimerView> {
   void initState() {
     super.initState();
     _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
-      if (mounted && _running != null) setState(() {});
+      if (!mounted) return;
+      final now = _running != null;
+      // Once more when it ends, or "Done" would stay up for good.
+      if (now || _shown) setState(() {});
     });
   }
 
@@ -562,6 +584,7 @@ class _TimerViewState extends State<_TimerView> {
     final p = Palette.of(context);
     final s = context.settings;
     final t = _running;
+    _shown = t != null;
     final now = DateTime.now();
     if (t == null) {
       return ListView(
@@ -574,7 +597,7 @@ class _TimerViewState extends State<_TimerView> {
                 borderRadius: BorderRadius.circular(16),
                 onTap: () async {
                   final d = await _pickDuration(context, _pick);
-                  if (d != null && d > Duration.zero) setState(() => _pick = d);
+                  if (d != null && d > Duration.zero && mounted) setState(() => _pick = d);
                 },
                 child: Padding(
                   padding: const EdgeInsets.all(8),
@@ -662,7 +685,20 @@ class _TimerViewState extends State<_TimerView> {
           spacing: 12,
           runSpacing: 10,
           children: [
-            OutlinedButton(onPressed: () => _save(null), child: Text(done ? 'Clear' : 'Cancel')),
+            OutlinedButton(
+              onPressed: () {
+                final settings = context.settingsOnce;
+                _save(null);
+                if (done) return;
+                // It counts on from where it was: a running timer by the clock, a paused one where it stood.
+                showUndo(context, 'Timer cancelled', () {
+                  // Works after leaving the page too, but never takes the place of a timer started since.
+                  if (ClockTimer.parse(settings.raw(timerKey)) != null) return;
+                  settings.setRaw(timerKey, jsonEncode(t.toJson())).then((_) => _reschedule(settings));
+                });
+              },
+              child: Text(done ? 'Clear' : 'Cancel'),
+            ),
             if (!done)
               FilledButton.icon(
                 onPressed: () {
@@ -798,7 +834,9 @@ class _StopwatchViewState extends State<_StopwatchView> {
     super.dispose();
   }
 
-  int get _elapsed => _before + (_startedAt == null ? 0 : DateTime.now().millisecondsSinceEpoch - _startedAt!);
+  // Never below what was counted before, also when the phone's clock is set back.
+  int get _elapsed =>
+      _before + (_startedAt == null ? 0 : math.max(0, DateTime.now().millisecondsSinceEpoch - _startedAt!));
 
   void _persist() => context.settingsOnce.setRaw(
     stopwatchKey,
@@ -816,7 +854,10 @@ class _StopwatchViewState extends State<_StopwatchView> {
       padding: const EdgeInsets.fromLTRB(20, 36, 20, 140),
       children: [
         Center(
-          child: Text(clockText(Duration(milliseconds: elapsed), tenths: true), style: numeralStyle(60)),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(clockText(Duration(milliseconds: elapsed), tenths: true), style: numeralStyle(60)),
+          ),
         ),
         const SizedBox(height: 28),
         Row(
@@ -846,7 +887,8 @@ class _StopwatchViewState extends State<_StopwatchView> {
                 HapticFeedback.selectionClick();
                 setState(() {
                   if (running) {
-                    _before = elapsed;
+                    // Now, not as last drawn: a lap just before must never be longer than the total.
+                    _before = _elapsed;
                     _startedAt = null;
                     _ticker?.cancel();
                   } else {

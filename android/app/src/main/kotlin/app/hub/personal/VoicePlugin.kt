@@ -221,9 +221,12 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
             result.success(null)
             return
         }
-        try {
+        // Stopped before any sound was written, Android throws and leaves a file that no one can play.
+        val whole = try {
             rec.stop()
+            true
         } catch (_: Throwable) {
+            false
         }
         try {
             rec.release()
@@ -231,7 +234,7 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
         }
         val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(0L)
         val file = File(path)
-        if (!file.exists() || file.length() == 0L) {
+        if (!whole || !file.exists() || file.length() == 0L) {
             file.delete()
             result.error("empty_audio", "No audio was recorded", null)
             return

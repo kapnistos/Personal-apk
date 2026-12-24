@@ -5,7 +5,7 @@ import '../../core/finance/categorize.dart';
 
 /// What [changeCategory] did, so one tap can put it back.
 class CategoryEdit {
-  const CategoryEdit._(this._before, this._ruleId, this._ruleBefore);
+  const CategoryEdit(this._before, this._ruleId, this._ruleBefore);
 
   /// The entries as they were, the picked one first.
   final List<Entry> _before;
@@ -52,7 +52,7 @@ Future<CategoryEdit> changeCategory(
     ruleId = (await learnCategoryRule(db, merchant: learnAs, category: category, kind: kind.name)).ruleId;
   }
   final now = await db.select(db.entries).get();
-  return CategoryEdit._(
+  return CategoryEdit(
     [
       entries[entry.id] ?? entry,
       for (final e in now)

@@ -61,15 +61,12 @@ String cleanFileName(String name) {
   final s = name
       .split(RegExp(r'[/\\]'))
       .last
-      .replaceAll(RegExp('[\u200E\u200F\u202A-\u202E\u2066-\u2069]'), '')
-      .replaceAll(RegExp(r'[<>:"|?*\x00-\x1f]'), '_')
+      .replaceAll(RegExp('[\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]'), '')
+      .replaceAll(RegExp(r'[<>:"|?*\x00-\x1f\x7f-\x9f]'), '_')
       .replaceAll(RegExp(r'[ .]+$'), '')
       .trim();
   if (s.isEmpty) return 'file';
-  if (s.length <= 120) return s;
-  final dot = s.lastIndexOf('.');
-  final end = dot > 0 && s.length - dot <= 12 ? s.substring(dot) : '';
-  return s.substring(0, 120 - end.length) + end;
+  return KeptFiles.fitName(s);
 }
 
 const _programs = {

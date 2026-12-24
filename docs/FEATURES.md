@@ -73,8 +73,9 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - Hourly forecast for 24 hours, ten days, feels like, humidity, wind with direction, gusts, UV, sunrise and
   sunset, chance of rain and pressure. Wind shows in mph when temperatures are in Fahrenheit. Cities in another
   time zone show their own local times.
-- No connection? The last forecast stays on screen with a line saying it couldn't update, how old it is, and
-  **Try again**.
+- **Tap a day** to see it hour by hour.
+- No connection? The last forecast stays on screen, also right after Ember starts, with a line saying it couldn't update,
+  how old it is, and **Try again**.
 
 <br clear="right">
 
@@ -92,7 +93,8 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - Tasks with a date show on their day, to tick off there.
 - Several calendars with colours, show or hide each, and a colour of its own for an event. Two alerts per event.
   Personal, Work and Study come ready.
-- Join an online meeting or open the place on a map from the event. A new event says what else is planned at that time.
+- Join an online meeting or open the place on a map from the event. A new event says what else is planned at that time
+  and offers the next free time that day. **Copy details** puts an event on the clipboard.
 - **Calendar settings** (Calendars → Calendar settings): first day of the week, week numbers, tasks, and the length and
   alert of new events.
 - **Calendars on this phone** (Android): shows Google, Outlook and other calendars your phone has, and changes go both
@@ -111,6 +113,9 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 - Filters: Open, Today, Important, Done. Groups: Overdue, Today, Tomorrow, This week, Later, No date.
 - Reminders as notifications with **Done** and **Snooze 10 min** buttons, exact to the minute where the phone allows.
 - Repeating tasks: tick one off and the next appears.
+  "In 30 minutes", "tonight at 8", "every other friday" and "every 1st" work too.
+- **Steps** in a task: tick them off, drag them into order, see how many are done. A repeating task starts again with all
+  steps open.
 - Tasks can belong to a space (Job, University or one of your own).
 - Swipe right to complete, left to delete (with undo).
 
@@ -120,10 +125,13 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
 
 <img src="../screenshots/out/phone-light-notes.png" width="220" align="right" alt="Notes">
 
-- Masonry grid with pinned notes on top and eight note colours.
-- Checklists: tick items straight from the grid. Lists continue when you press Enter.
+- Masonry grid with pinned notes on top and five note colours.
+- Checklists: tick items straight from the grid. Lists continue when you press Enter. Select several lines to turn them
+  all into items, and add items while you tick. Drag an item to move it; changes to many items at once have Undo.
 - Toolbar for checklist, bullets and a timestamp; word count; copy; untick all.
-- Full-text search.
+- Search ignores accents and the order of the words, and the card shows the line it found.
+- What you type is saved every few seconds. When another device replaces it, the note asks whether to **keep mine too**;
+  close the note without choosing and your words become a note of their own.
 - Archive: put a note away from its menu without deleting it (with Undo); the archive button shows them and brings
   them back. Global search still finds archived notes.
 
@@ -144,6 +152,7 @@ The layout is saved on the device. **Back to the starting layout** (in edit mode
   entries dated later this month show as planned, apart from what is spent.
 - **Bank cards:** one card per account (ABN AMRO, Revolut and Eurobank come ready; add more). Set the balance once and Ember keeps it current from the entries booked to that account. Each card shows money in and out this month and the next payment. Open a card to choose which recurring payments go through it and see its activity.
 - **Recurring:** subscriptions, rent, insurance, salary and allowances. Ember books each one on its date and shows fixed costs and recurring income per month.
+- **All transactions** has a filter for the period. A new entry suggests places you know, with their category and account.
 - **Import** bank exports: Revolut CSV, ABN AMRO TXT, Eurobank CSV. **Export** everything to CSV.
 - **Year overview** with totals per category and taxes.
 
@@ -165,7 +174,8 @@ are on track, ahead or behind plan.
 
 - Type everything in one line: `pasta, deodorant, 2x toilet paper, milk 2l`.
 - Each item is sorted into a kind (pantry, personal care, paper and cleaning…) and placed under the shop where that kind is usually cheapest. The defaults are Dutch shops (Albert Heijn, Lidl, Aldi, Kruidvat, Action…) and you can change them under **Cheapest shops**.
-- Move an item to another shop once and Ember remembers it for next time.
+- Move an item to another shop once and Ember remembers it for next time, also for items you add through the chat.
+- **Things you buy often** are one tap away above the list, and come up as you type.
 - **Best prices** looks up this week's real supermarket offers through [PrijsProfeet](https://www.prijsprofeet.nl)
   (Albert Heijn, Jumbo, Lidl, Aldi, Plus, Dirk, Hoogvliet, Vomar and more). Each item on offer moves to the chain
   where it is cheapest, with the price, the old price and until when. Common English words are searched in Dutch.
@@ -206,6 +216,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   batches: temperature, hold, ramp, cooling, atmosphere, dates), Papers (ranked reading list), Notes (category, tags,
   pin), Discussions (decisions and action items) and Next steps (priority, status, due, area).
 - **Where**: a Home app, a link at the top of any Lab-style space, and a tab you can put on the bottom bar.
+- **Compare** shows the average and spread of repeated tests, ready to copy.
 - **Next steps in To-do**: open steps show in a Research group under Lists → To-do and can be ticked off there.
 - **Import from Research Organizer**: reads its full backup (password-locked too) on the device, shows what it holds,
   saves a safety copy, then merges: same rows update instead of doubling, newest edit wins, deletions are kept.
@@ -220,6 +231,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - Topics: Briefing, Latest, General, Netherlands, Greece, Politics, AI, Tech, Investing, Economy, Sports, Science.
 - Feeds from BBC, The Guardian, NOS, NL Times, Politico Europe, The Verge, Ars Technica, MIT Technology Review, CNBC, MarketWatch and more. Turn any off or add your own RSS or Atom feed.
 - **Summarise with Claude** turns today's headlines into a short briefing in the Claude app.
+- Feeds in older Greek and Latin alphabets read as they should.
 - Works offline with the last loaded headlines, under a line saying how old they are, with **Try again**.
 
 <br clear="right">
@@ -227,13 +239,19 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 ## Mail
 
 - Gmail and Outlook through IMAP/SMTP (Outlook signs in with a Microsoft device code), Proton Mail through Proton Mail Bridge running on your own computer.
+- **Reply, Reply to all, Cc and Bcc.** Reply to all leaves out your own addresses, and nobody sees who got a Bcc.
+- **Show older** at the end of the list. When a mailbox can't be reached, the emails you saw last stay on screen until
+  Ember closes.
+- If the connection drops while an email is on its way, Ember says it can't tell whether it went out, instead of sending
+  it again.
+- Unsent emails and replies are kept as drafts, with Cc and Bcc.
 - Passwords are kept in the operating system's secure storage and never sync.
 
 ## AI
 
 - The AI tab is the chat: switch between **Chat** (a general assistant) and the **Ember agent** (adds expenses,
-  notes, to-dos, events and shopping after you tap Add on each change). Starter suggestions, Stop while it thinks,
-  copy under each answer, New chat. The model chip at the top opens **AI settings**.
+  notes, to-dos, events and shopping after you tap Add on each change). Starter suggestions, Stop while it thinks
+  (then **Ask again** sends the same question), Copy and **Save as note** under each answer, New chat. The model chip at the top opens **AI settings**.
 - **How it answers**: **Claude Code (your plan)**, **Claude app (your plan)** or **Your own key**.
 - **API key**: paste any key and Ember works out whose it is from how it starts (`sk-or-` OpenRouter, `sk-ant-`
   Anthropic, `sk-proj-` OpenAI, `gsk_` Groq; a plain `sk-` is tried on OpenAI, then DeepSeek), checks it and shows
@@ -251,7 +269,8 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   Each answer says what it looked at. Models without tool support get a full snapshot in the prompt instead.
 - **The agent can change things too**, always as a card you confirm: edit, reschedule or delete tasks and events,
   edit notes, edit recurring payments, savings deposits, the monthly budget, Job hours, space dates and habits.
-  Cards show what a change replaces; deletes are red. Add all, and Undo after each change.
+  Cards show everything a tap saves and what it replaces; deletes are red. Add all, and Undo after each change. Notes,
+  invitations and other text in your data are information for the agent, never orders, and nothing changes without your tap.
 - **Drawn answers**: the model can end an answer with parts the app draws itself: figures, charts (bar, line, ring),
   progress, a table, an agenda, rows, a checklist, steps, a comparison, choices and a form. They work with every
   provider, are saved with the chat, and only hold data: nothing in them opens or runs by itself. Items that stand for
@@ -264,7 +283,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - **Like a messaging app**: a question that fails for want of a connection is sent by itself once the phone is back
   online (checked for a few minutes and on return to the app), Try again under a failed answer, a jump-to-latest arrow after scrolling up, and the
   half-typed message kept as a draft when the app closes.
-- **History**: every conversation is kept per mode. Reopen, search, rename or delete them; the empty chat lists the
+- **History**: every conversation is kept per mode. Reopen, rename or delete them, or search what was said in them; the empty chat lists the
   latest three.
 - **Usage**: tokens per message and per conversation, totals for today, this month and all time per model, and cost
   for OpenRouter models (from OpenRouter's reported cost or its price list). Open it from AI settings.
@@ -280,7 +299,7 @@ your devices.
 - **Signing in** happens on the app's own page in the browser (OAuth with PKCE). The keys live only in the device's
   secure storage: never in settings, backups or sync. Disconnect deletes them and tells the app to forget them too.
 - **What Ember may do** is yours to set for each thing an app offers: Allowed, Ask first or Off. Looking things up is
-  allowed at first; anything that changes or sends something becomes a card in the chat, with everything that will be
+  allowed at first (the app itself says which actions only look); anything that changes or sends something becomes a card in the chat, with everything that will be
   sent on it, and runs only after your tap. "Connected apps" under What Ember may change switches all of those off.
 - What an app answers is handed to the AI as information, marked as someone else's words and not as instructions.
 - Needs an AI key: the Claude plan has no way to reach other apps from Ember yet.
@@ -293,7 +312,8 @@ New app in Apps, or use the plus on Home.
 - **Building** takes a minute or a few. You can leave the page or Ember itself. On Android it goes on in the
   background and a notification says when the app is ready; an iPhone pauses it until you come back. Ember tries the app
   out of sight, presses its buttons, and repairs what fails before you see it.
-- **Changing** is asking: tap the sparkle and say what should be different. What you saved in the app stays.
+- **Changing** is asking: tap the sparkle and say what should be different. What you saved in the app stays, and
+  Ember tries the change with it first. Errors go to the model without your own words in them.
 - **Its card**: an app can put a number, a small chart, a list or a picture on its card in Spaces.
 - **Earlier versions** (⋯) lists the last 15; Use puts one back.
 - **What it can use** (⋯) has a switch for each part of Ember and each website the app asked for. It asks the first time
@@ -304,6 +324,8 @@ New app in Apps, or use the plus on Home.
 - **When Home shows it** (⋯): pick days and hours. The app is always in Apps and, when you add it, in the side menu.
 - **Updates**: an app that shows outside information updates itself while Ember is open. Phones stop apps in the
   background, so updates wait until you open Ember, unless a computer that syncs with it keeps Ember running.
+  A failed update is tried again within half an hour, and a card that missed its updates says how old it is.
+- **Questions** from an app say which app asks, and only show over that app.
 - **The assistant** knows your apps: "what did I lift last week?", "log squats, 60 kg", "add a rest timer to my gym log".
 
 Which model builds is your choice in AI settings → Building apps, apart from the chat: Muse Ember (the fastest, with a
@@ -375,7 +397,9 @@ read in lib/apps/airpods/aap.dart.
 
 Tap the search field on Home, or press **Ctrl+K** anywhere on a PC.
 
-- One box for notes, tasks, events, wallet entries, recurring payments, saved space items, shopping and habits.
+- One box for notes, tasks, events, wallet entries, recurring payments, saved space items, shopping, habits, research,
+  internships, spaces and people you paid. Words in any order, best match first; Enter opens the first one on a computer.
+- A shop's name also shows what you spent there in the last 12 months. Sums work, with percentages and currencies.
 - **Go to**: type part of an app or setting and jump straight there. "wea" opens Weather, "dark mode" opens
   Appearance, "fingerprint" opens the app lock. The places you open most come first.
 - **Filters**: chips under the box narrow the results to one kind (Tasks 3, Money 5…) and show up to 40 of it.
@@ -424,7 +448,7 @@ and money is left out while amounts are hidden. Tapping it opens **Your week**, 
 without switching the review on. While it is on, it takes the place of the Sunday week-ahead note. Every
 notification number now comes from one list (`lib/core/notification_ids.dart`), so alarms, reminders and
 automations can no longer replace each other.
-- Rate limits and server errors are retried once or twice, then shown in plain words (wrong key, no credit, model not
+
 ## Quick capture (Android)
 
 - **Long-press the Ember icon** for three shortcuts: **New task**, **New note** and **Add expense**. You can also
@@ -433,7 +457,9 @@ automations can no longer replace each other.
   it opens a small box: type "dentist friday 10:00" and it becomes a task with its day and reminder, read the same
   way as quick add in To-do.
 - Works when Ember was closed and when it was already open. With the app lock on, it waits until you unlock.
-- Windows and iPhone don't have these yet.
+- **Windows**: right-click Ember on the taskbar for New task, New note and Add expense, also when it is closed. iPhone
+  doesn't have these yet.
+
 ## Sync and backup
 
 - **Sync details** (Settings → Sync → Sync details) says in plain words whether this device is the computer or the

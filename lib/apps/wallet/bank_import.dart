@@ -207,11 +207,16 @@ List<ImportedTx> _generic(List<List<String>> rows, String fileName) {
   if (iDate < 0 || (iAmount < 0 && iDebit < 0 && iCredit < 0)) {
     throw ImportException('Could not find date and amount columns in this file.');
   }
+  // "03/04" can be read both ways; one "03/25" anywhere in the file says it writes the month first.
+  final monthFirst = rows.skip(1).any((r) {
+    final m = r.length <= iDate ? null : _dayMonth.firstMatch(r[iDate].trim().split(' ').first);
+    return m != null && int.parse(m.group(2)!) > 12 && int.parse(m.group(1)!) <= 12;
+  });
   final account = fileName.toLowerCase().contains('eurobank') || _looksGreek(h) ? 'Eurobank' : 'Bank';
   final out = <ImportedTx>[];
   for (final r in rows.skip(1)) {
     if (r.length <= iDate) continue;
-    final date = parseDate(r[iDate]);
+    final date = parseDate(r[iDate], monthFirst: monthFirst);
     int? amount;
     if (iAmount >= 0 && iAmount < r.length) {
       amount = parseAmount(r[iAmount]);
@@ -258,19 +263,25 @@ int? parseAmount(String raw) {
   return negative ? -cents : cents;
 }
 
-/// "2026-10-29", "29-10-2026", "29/10/2026", "29.10.2026", "20261029".
-DateTime? parseDate(String raw) {
+final _dayMonth = RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$');
+
+/// "2026-10-29", "29-10-2026", "29/10/2026", "29.10.2026", "20261029", and with [monthFirst] "10/29/2026".
+/// Null for a day that does not exist, which would otherwise roll over into another month.
+DateTime? parseDate(String raw, {bool monthFirst = false}) {
   final s = raw.trim().split(' ').first;
   if (RegExp(r'^\d{8}$').hasMatch(s)) {
     return DateTime.tryParse('${s.substring(0, 4)}-${s.substring(4, 6)}-${s.substring(6)}');
   }
   final iso = DateTime.tryParse(s);
   if (iso != null) return iso;
-  final m = RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$').firstMatch(s);
+  final m = _dayMonth.firstMatch(s);
   if (m == null) return null;
   var y = int.parse(m.group(3)!);
   if (y < 100) y += 2000;
-  return DateTime(y, int.parse(m.group(2)!), int.parse(m.group(1)!));
+  final a = int.parse(m.group(1)!), b = int.parse(m.group(2)!);
+  final (day, month) = monthFirst ? (b, a) : (a, b);
+  final date = DateTime(y, month, day);
+  return date.month == month && date.day == day ? date : null;
 }
 
 const _rules = <(String, EntryKind, String)>[

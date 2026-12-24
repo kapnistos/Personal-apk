@@ -1,5 +1,6 @@
 package app.hub.personal
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -25,6 +26,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
         const val KEY_TODAY = "today"
         const val ACTION_OPEN = "app.hub.personal.OPEN_FROM_WIDGET"
         const val EXTRA_PAGE = "app.hub.personal.page"
+        private const val ACTION_REDRAW = "app.hub.personal.REDRAW_WIDGET"
 
         /// Opens Ember on [page] ("event", "wallet" or "todo", as a notification would), or on Home when null.
         private fun openIntent(context: Context, page: String?, code: Int): PendingIntent {
@@ -50,20 +52,59 @@ class TodayWidgetProvider : AppWidgetProvider() {
         }
 
         fun render(context: Context, mgr: AppWidgetManager, ids: IntArray) {
+            if (ids.isEmpty()) return
+            val now = System.currentTimeMillis()
             // Each one by itself: they can have different heights.
             for (id in ids) {
                 val height = mgr.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
-                mgr.updateAppWidget(id, build(context, height))
+                mgr.updateAppWidget(id, build(context, height, now))
+            }
+            redrawAt(context, nextChange(context, now))
+        }
+
+        /// When the lines stop being right by themselves: the next event starts, Undo runs out, or the day ends.
+        private fun nextChange(context: Context, now: Long): Long {
+            var next = Calendar.getInstance().apply {
+                timeInMillis = startOfDay(now)
+                add(Calendar.DAY_OF_MONTH, 1)
+            }.timeInMillis
+            WidgetTicks.undoUntil(context)?.let { if (it > now) next = minOf(next, it) }
+            try {
+                val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TODAY, null)
+                val events = raw?.let { JSONObject(it).optJSONArray("events") }
+                for (i in 0 until (events?.length() ?: 0)) {
+                    val at = events!!.getJSONObject(i).optLong("at")
+                    if (at > now) next = minOf(next, at)
+                }
+            } catch (_: Throwable) {
+            }
+            return next
+        }
+
+        /// Draws again just after [at]. It does not wake the phone (nobody sees the widget while it sleeps), so Android
+        /// needs to redraw on its own only now and then, see updatePeriodMillis in res/xml/today_widget_info.xml.
+        private fun redrawAt(context: Context, at: Long) {
+            try {
+                context.getSystemService(AlarmManager::class.java)
+                    ?.setWindow(AlarmManager.RTC, at + 1000, 10 * 60 * 1000L, redrawIntent(context))
+            } catch (_: Exception) {
+                // The regular redraw is still there.
             }
         }
+
+        private fun redrawIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, TodayWidgetProvider::class.java).setAction(ACTION_REDRAW),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         /// Rows beside the first task that fit in [height] dp.
         private fun moreRows(height: Int) = ((height - 190) / 34).coerceIn(0, 3)
 
-        private fun build(context: Context, height: Int): RemoteViews {
+        private fun build(context: Context, height: Int, now: Long): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.today_widget)
             val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TODAY, null)
-            val now = System.currentTimeMillis()
             views.setTextViewText(R.id.widget_day, SimpleDateFormat("EEE d MMM", Locale.UK).format(Date(now)))
 
             var event = Pair("Calendar", "Open Ember to load your day")
@@ -157,6 +198,15 @@ class TodayWidgetProvider : AppWidgetProvider() {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_REDRAW) updateAll(context) else super.onReceive(context, intent)
+    }
+
+    /// The last widget was taken off the home screen.
+    override fun onDisabled(context: Context) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(redrawIntent(context))
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {

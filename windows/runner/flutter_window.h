@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <string>
 
 #include "desk.h"
 #include "win32_window.h"
@@ -15,8 +16,10 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|. When
-  // |hidden|, it starts as only an icon beside the clock.
-  FlutterWindow(const flutter::DartProject& project, bool hidden);
+  // |hidden|, it starts as only an icon beside the clock. |action| is what to
+  // open first ("task", "note" or "expense"), or nullptr.
+  FlutterWindow(const flutter::DartProject& project, bool hidden,
+                const char* action);
   virtual ~FlutterWindow();
 
  protected:
@@ -35,6 +38,9 @@ class FlutterWindow : public Win32Window {
 
   // Shows the window and brings it forward.
   void ComeForward();
+
+  // Asks the app to open a quick-capture item, as soon as it can.
+  void SendAction(const std::string& action);
 
   // Really closes Ember, whatever closing the window does.
   void Quit();
@@ -55,6 +61,10 @@ class FlutterWindow : public Win32Window {
   bool maximize_ = false;
   bool close_to_tray_ = false;
   bool quitting_ = false;
+
+  // Picked before the app was ready for it.
+  std::string waiting_action_;
+  bool takes_actions_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

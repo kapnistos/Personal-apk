@@ -1,12 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart' show mapEquals, visibleForTesting;
 
 import '../db/database.dart';
 import '../format.dart';
 import 'splits.dart';
-import 'splits_store.dart' show splitsKey;
 import 'transfers.dart' show normalizeEntryDescription;
 
 /// What an entry really cost, or brought in, once shared bills are taken into account.
@@ -17,6 +15,8 @@ import 'transfers.dart' show normalizeEntryDescription;
 ///
 /// The figures come from the split book, read into memory by [refreshYourShare] (the same way
 /// own_transfers.dart keeps its scan), so a total can be worked out while drawing.
+///
+/// The MCP server runs this file without Flutter, so nothing here may import it.
 
 /// Entry id -> cents of it that are other people's.
 Map<int, int> _others = const {};
@@ -24,7 +24,7 @@ Map<int, int> _others = const {};
 /// The part of [e] that counts as the person's own spending or income.
 int countedCents(Entry e) => math.max(0, e.amountCents - (_others[e.id] ?? 0));
 
-@visibleForTesting
+/// For tests.
 void setOthersShares(Map<int, int> value) => _others = value;
 
 /// Works out, for each of [entries], how much belongs to others. [gidOf] gives an entry's sync id,
@@ -97,9 +97,16 @@ Future<bool> refreshYourShare(AppDatabase db) async {
         if (s.incoming && s.entryGid == null) s.cents,
     };
     final gids = <int, String>{};
-    for (final r in await db.customSelect('SELECT id, gid FROM entries WHERE gid IS NOT NULL').get()) {
-      final gid = r.read<String>('gid');
-      if (linked.contains(gid)) gids[r.read<int>('id')] = gid;
+    if (linked.isNotEmpty) {
+      final found = await db
+          .customSelect(
+            'SELECT id, gid FROM entries WHERE gid IN (${List.filled(linked.length, '?').join(',')})',
+            variables: [for (final g in linked) Variable<String>(g)],
+          )
+          .get();
+      for (final r in found) {
+        gids[r.read<int>('id')] = r.read<String>('gid');
+      }
     }
     final rows =
         await (db.select(db.entries)..where(
@@ -111,7 +118,7 @@ Future<bool> refreshYourShare(AppDatabase db) async {
             .get();
     next = othersShares(book, rows, gids);
   }
-  final changed = !mapEquals(next, _others);
+  final changed = next.length != _others.length || next.entries.any((e) => _others[e.key] != e.value);
   _others = next;
   return changed;
 }

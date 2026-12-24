@@ -13,6 +13,7 @@ import 'home_page.dart' show groupApps, orderedApps;
 import 'settings_page.dart';
 import 'search_page.dart';
 import 'shell.dart' show aboveBar;
+import 'today_model.dart' show watchOpenTodos;
 
 const _viewKey = 'apps.view';
 
@@ -115,7 +116,7 @@ class _Launcher extends StatelessWidget {
       final perRow = (box.maxWidth / cell).floor().clamp(2, box.maxWidth < 600 ? 4 : 8);
       final w = box.maxWidth / perRow;
       return WatchBuilder<List<Todo>>(
-        watch: () => context.db.watchTodos(),
+        watch: () => watchOpenTodos(context.db),
         builder: (context, snap) {
           final now = DateTime.now();
           final due = (snap.data ?? const <Todo>[]).where((t) => isTodayTask(t, now: now)).length;

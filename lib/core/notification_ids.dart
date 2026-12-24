@@ -12,6 +12,10 @@
 /// (500000-560006); they moved to [alarmIds].
 library;
 
+/// How many ids each of the four kinds below has. A row's number is folded into it, so even a database that has counted
+/// past a hundred thousand never reaches into the next kind.
+const rowIds = 100000;
+
 /// A to-do's own reminder: base + to-do id.
 const todoIds = 100000;
 
@@ -36,8 +40,9 @@ const lowBalanceIds = 520000;
 /// Sunday's week ahead.
 const weekAheadId = 530000;
 
-/// The 20:00 nudge about overdue tasks.
+/// The 20:00 nudge about overdue tasks for the next [overdueDays] days: base + day.
 const overdueId = 540000;
+const overdueDays = 7;
 
 /// Habit reminders: base + habit × 7 + the day of the week.
 const habitIds = 550000;
@@ -78,15 +83,15 @@ const wakeAlarmId = maxAlarmId;
 
 /// Every range as (name, first id, end): the end is not part of the range.
 const notificationRanges = <(String, int, int)>[
-  ('to-dos', todoIds, todoIds + 100000),
-  ('events', eventIds, eventIds + 100000),
-  ('applications', applicationIds, applicationIds + 100000),
-  ('deadlines', deadlineIds, deadlineIds + 100000),
+  ('to-dos', todoIds, todoIds + rowIds),
+  ('events', eventIds, eventIds + rowIds),
+  ('applications', applicationIds, applicationIds + rowIds),
+  ('deadlines', deadlineIds, deadlineIds + rowIds),
   ('briefing', briefingIds, briefingIds + 7),
   ('bills', billIds, billIds + 10000),
   ('low balance', lowBalanceIds, lowBalanceIds + 10000),
   ('week ahead', weekAheadId, weekAheadId + 1),
-  ('overdue', overdueId, overdueId + 7),
+  ('overdue', overdueId, overdueId + overdueDays),
   ('habits', habitIds, habitIds + 10000),
   ('end of day', eveningIds, eveningIds + 7),
   ('timer', timerNotificationId, timerNotificationId + 1),
