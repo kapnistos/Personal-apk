@@ -421,15 +421,15 @@ void main() {
     });
 
     test('the prompt has the time, zone, currency, name, the guide and phone formatting', () {
-      final p = agentToolPrompt(now, currency: 'USD', name: 'Georgios');
+      final p = agentToolPrompt(now, currency: 'USD', name: 'Alex');
       expect(p, contains('Friday 30 October 2026, 09:00'));
       expect(p, contains('time zone'));
       expect(p, contains('USD'));
-      expect(p, contains('Georgios'));
+      expect(p, contains('Alex'));
       expect(p, contains('Job also has a work log'));
       expect(p, contains('read on a phone'));
-      final s = agentSystemPrompt(now, name: 'Georgios');
-      expect(s, allOf(contains('"type": "work_day"'), contains('"type": "delete_event"'), contains('Georgios')));
+      final s = agentSystemPrompt(now, name: 'Alex');
+      expect(s, allOf(contains('"type": "work_day"'), contains('"type": "delete_event"'), contains('Alex')));
       final parsed = parseAgentReply(
         '{"reply":"ok","actions":[{"type":"delete_task","id":3},{"type":"habit","name":"Read"},'
         '{"type":"budget_target","amount":900},{"type":"work_day","date":"2026-10-29","status":"sick"}]}',

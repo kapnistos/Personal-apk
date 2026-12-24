@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
+import '../../core/first_start.dart' show startCountryKey;
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -65,7 +66,12 @@ class _ClaudePageState extends State<ClaudePage> {
     final quick = <(IconData, String, Future<String> Function())>[
       (Icons.wb_sunny_outlined, 'Plan my day', _planMyDay),
       (Icons.mail_outline_rounded, 'Draft an email', () async => 'Help me write a short, friendly email about: '),
-      (Icons.translate_rounded, 'Translate', () async => 'Translate this into Dutch and Greek:\n\n'),
+      (
+        Icons.translate_rounded,
+        'Translate',
+        () async =>
+            'Translate this into ${context.settingsOnce.raw(startCountryKey) == null ? 'Dutch and Greek' : 'English'}:\n\n',
+      ),
       (Icons.lightbulb_outline_rounded, 'Explain simply', () async => 'Explain this simply, with an example:\n\n'),
     ];
     return Scaffold(

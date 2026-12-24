@@ -194,8 +194,7 @@ class _YearPageState extends State<YearPage> {
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                         child: Text(
                           taxByCategory.isEmpty
-                              ? 'Add taxes as "Tax" entries to see them here. Handy for the yearly '
-                                    'aangifte in the Netherlands and the Greek E1.'
+                              ? 'Add taxes as "Tax" entries to see them here. Handy for your yearly tax return.'
                               : 'Useful for your yearly tax return. Export the year as CSV from the Wallet menu.',
                           style: TextStyle(color: p.muted, fontSize: 14),
                         ),

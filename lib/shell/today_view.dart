@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../apps/calendar/calendar_model.dart';
+import '../apps/ai/ai_chat_page.dart' show showQuickAdd;
 import '../apps/calendar/event_editor.dart' show showEventDetails;
 import '../apps/habits/habits_page.dart' show habitDueOn, habitIcons;
 import '../apps/todo/todo_page.dart' show editTodo, moveTodoTo, toggleTodoDone;
@@ -10,6 +11,7 @@ import '../apps/wallet/pace.dart';
 import '../apps/wallet/insights.dart' show spendTargetKey;
 import '../core/db/database.dart';
 import '../core/ember_mascot.dart';
+import '../core/first_start.dart' show startedNew;
 import '../core/format.dart';
 import '../core/motion.dart';
 import '../core/settings.dart';
@@ -82,14 +84,15 @@ class _TodayViewState extends State<TodayView> {
               occurrences: ready ? expand(events.data!, {for (final c in cals.data!) c.id: c}, today, week) : const [],
               todos: ready ? todos.data! : const [],
             );
-            return _page(context, plan, ready);
+            final empty = ready && todos.data!.isEmpty && events.data!.isEmpty;
+            return _page(context, plan, ready, empty: empty);
           },
         ),
       ),
     );
   }
 
-  Widget _page(BuildContext context, DayPlan plan, bool ready) {
+  Widget _page(BuildContext context, DayPlan plan, bool ready, {required bool empty}) {
     final p = Palette.of(context);
     final text = Theme.of(context).textTheme;
     return Column(
@@ -121,7 +124,7 @@ class _TodayViewState extends State<TodayView> {
         _timeline(context, plan, ready),
         if (plan.ideas.isNotEmpty) _ideas(context, plan),
         const SizedBox(height: 12),
-        _card(context, plan),
+        _card(context, plan, invite: empty && startedNew(context.settingsOnce)),
         _HabitsStrip(today: dateOnly(widget.now)),
         const SizedBox(height: 16),
       ],
@@ -313,8 +316,9 @@ class _TodayViewState extends State<TodayView> {
     );
   }
 
-  /// All-day events, tasks without a time, and the money line.
-  Widget _card(BuildContext context, DayPlan plan) {
+  /// All-day events, tasks without a time, and the money line. [invite] puts a way to begin on top, for someone new
+  /// with nothing in their week.
+  Widget _card(BuildContext context, DayPlan plan, {bool invite = false}) {
     final p = Palette.of(context);
     final text = Theme.of(context).textTheme;
     final today = dateOnly(widget.now);
@@ -329,6 +333,13 @@ class _TodayViewState extends State<TodayView> {
     }
 
     final rows = <Widget>[
+      if (invite)
+        _CardRow(
+          leading: Icon(Icons.add_rounded, size: 24, color: p.ink),
+          title: 'Add your first event or task',
+          trailing: _chevron(p),
+          onTap: () => showQuickAdd(context),
+        ),
       for (final o in plan.allDay)
         _CardRow(
           leading: _Dot(color: o.color),

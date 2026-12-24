@@ -39,7 +39,10 @@ class ShoppingPage extends StatefulWidget {
 class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver, ClaudeAnswerWatcher {
   final _input = TextEditingController();
   final _focus = FocusNode();
-  late bool _byShop = context.settings.raw('shopping.view') != 'aisle';
+
+  /// False where Ember knows no shops: then there is only the list by aisle.
+  late final bool _shops = shopsKnown(context.settingsOnce);
+  late bool _byShop = _shops && context.settings.raw('shopping.view') != 'aisle';
   bool _checking = false;
   List<ShoppingItem> _items = const [];
 
@@ -218,7 +221,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     final settings = context.settings;
     final messenger = ScaffoldMessenger.of(context);
     if (!await mayHandOver(context, 'shopping', 'this list') || !mounted) return;
-    final city = settings.raw('shopping.city') ?? 'Eindhoven';
+    final city = shoppingCity(settings);
     final prompt = shoppingPrompt(open.toList(), city);
     final ai = AiSetup(settings);
     if (!await ai.apiReady()) {
@@ -340,28 +343,30 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              const SectionLabel('Buy at'),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final s in knownStores.keys)
-                    ChoiceChip(
-                      showCheckmark: false,
-                      avatar: CircleAvatar(radius: 5, backgroundColor: storeColor(s)),
-                      label: Text(s),
-                      selected: store == s,
-                      onSelected: (v) => setSheet(() => store = v ? s : ''),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Ember remembers this shop for "${item.name}" next time.',
-                style: TextStyle(color: Palette.of(context).muted, fontSize: 13),
-              ),
+              if (_shops) ...[
+                const SizedBox(height: 16),
+                const SectionLabel('Buy at'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final s in knownStores.keys)
+                      ChoiceChip(
+                        showCheckmark: false,
+                        avatar: CircleAvatar(radius: 5, backgroundColor: storeColor(s)),
+                        label: Text(s),
+                        selected: store == s,
+                        onSelected: (v) => setSheet(() => store = v ? s : ''),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Ember remembers this shop for "${item.name}" next time.',
+                  style: TextStyle(color: Palette.of(context).muted, fontSize: 13),
+                ),
+              ],
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -448,11 +453,12 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
             title: widget.title ?? const Text('Shopping'),
             actions: [
               IconButton(tooltip: 'Copy list', icon: const Icon(Icons.copy_outlined), onPressed: () => _copyList(open)),
-              IconButton(
-                tooltip: 'Which shop for what',
-                icon: const Icon(Icons.tune_rounded),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopRulesPage())),
-              ),
+              if (_shops)
+                IconButton(
+                  tooltip: 'Which shop for what',
+                  icon: const Icon(Icons.tune_rounded),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShopRulesPage())),
+                ),
               PopupMenuButton<String>(
                 onSelected: (v) async {
                   if (v == 'sort') await _sortAll(items);
@@ -461,12 +467,14 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                   if (v == 'clear' && context.mounted) await clearBasket(context);
                   if (v == 'copy') await _copyList(open);
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'sort', child: Text('Sort by cheapest shop')),
-                  PopupMenuItem(value: 'claude', child: Text('Check prices')),
-                  PopupMenuItem(value: 'paste', child: Text("Use Claude's answer")),
-                  PopupMenuItem(value: 'copy', child: Text('Copy list')),
-                  PopupMenuItem(value: 'clear', child: Text('Clear bought items')),
+                itemBuilder: (_) => [
+                  if (_shops) ...const [
+                    PopupMenuItem(value: 'sort', child: Text('Sort by cheapest shop')),
+                    PopupMenuItem(value: 'claude', child: Text('Check prices')),
+                    PopupMenuItem(value: 'paste', child: Text("Use Claude's answer")),
+                  ],
+                  const PopupMenuItem(value: 'copy', child: Text('Copy list')),
+                  const PopupMenuItem(value: 'clear', child: Text('Clear bought items')),
                 ],
               ),
               const SizedBox(width: 4),
@@ -475,6 +483,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
           // Pull down to check this week's offers and prices again, the same as Best prices without the AI.
           body: RefreshIndicator(
             onRefresh: () => _bestPrices(items, askAi: false),
+            notificationPredicate: (n) => _shops && defaultScrollNotificationPredicate(n),
             child: ListView(
               primary: true,
               physics: const AlwaysScrollableScrollPhysics(),
@@ -542,33 +551,37 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                   ),
                 ),
                 const SizedBox(height: 10),
-                ContentWidth(
-                  // Full width, so the toggle lines up with the list's left edge and Best prices sits on the right
-                  // (ContentWidth centres whatever is narrower than the page).
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        PillToggle<bool>(
-                          dense: true,
-                          options: const [(true, 'By shop'), (false, 'By aisle')],
-                          value: _byShop,
-                          onChanged: _show,
-                        ),
-                        if (open.isNotEmpty)
-                          TextButton.icon(
-                            onPressed: _checking ? null : () => _bestPrices(items, askAi: false),
-                            icon: _checking
-                                ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                                : const Icon(Icons.sell_outlined, size: 18),
-                            label: const Text('Check prices'),
+                if (_shops)
+                  ContentWidth(
+                    // Full width, so the toggle lines up with the list's left edge and Best prices sits on the right
+                    // (ContentWidth centres whatever is narrower than the page).
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          PillToggle<bool>(
+                            dense: true,
+                            options: const [(true, 'By shop'), (false, 'By aisle')],
+                            value: _byShop,
+                            onChanged: _show,
                           ),
-                      ],
+                          if (open.isNotEmpty)
+                            TextButton.icon(
+                              onPressed: _checking ? null : () => _bestPrices(items, askAi: false),
+                              icon: _checking
+                                  ? const SizedBox.square(
+                                      dimension: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.sell_outlined, size: 18),
+                              label: const Text('Check prices'),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
                 const SizedBox(height: 6),
                 if (_priceError != null && open.isNotEmpty)
                   StaleBanner(
@@ -583,13 +596,16 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                   key: ValueKey((_byShop, snap.hasData)),
                   children: [
                     if (items.isEmpty)
-                      const EmptyState(
-                        key: ValueKey('empty'),
+                      EmptyState(
+                        key: const ValueKey('empty'),
                         icon: Icons.shopping_basket_outlined,
                         title: 'Nothing to buy',
-                        message:
-                            'Type everything in one go, separated by commas. Ember puts each item under the shop '
-                            'where it is usually cheapest, and you can ask Claude to check.',
+                        message: _shops
+                            ? 'Type everything in one go, separated by commas. Ember puts each item under the shop '
+                                  'where it is usually cheapest, and you can ask Claude to check.'
+                            : 'Type everything in one go, separated by commas. Ember sorts it the way you walk '
+                                  'through the shop.',
+                        action: OutlinedButton(onPressed: _focus.requestFocus, child: const Text('Add something')),
                       ),
                     for (final k in keys)
                       ContentWidth(
@@ -774,7 +790,7 @@ class ShopRulesPage extends StatefulWidget {
 
 class _ShopRulesPageState extends State<ShopRulesPage> {
   late Map<String, String> _map = cheapestMap(context.settings);
-  late final _city = TextEditingController(text: context.settings.raw('shopping.city') ?? 'Eindhoven');
+  late final _city = TextEditingController(text: shoppingCity(context.settings));
 
   @override
   void dispose() {
