@@ -64,6 +64,9 @@ const madeIds = 591000;
 const wakeIds = 597000;
 const wakeSlots = 20;
 
+/// Asks to open Ember before the alarms it has set run out.
+const keepAlarmsId = 570000;
+
 /// The morning brief for the next seven days: base + day.
 const briefIds = 600000;
 
@@ -98,6 +101,7 @@ const notificationRanges = <(String, int, int)>[
   ('made apps', madeIds, madeIds + 1000),
   ('snoozes', snoozeIds, snoozeIds + maxAlarmId + 1),
   ('first event', wakeIds, wakeIds + wakeSlots),
+  ('keep alarms', keepAlarmsId, keepAlarmsId + 1),
   ('morning brief', briefIds, briefIds + 7),
   ('weekly review', weeklyReviewId, weeklyReviewId + 1),
   ('money alerts', moneyAlertIds, moneyAlertIds + 90000),

@@ -272,6 +272,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
         TableUpdateQuery.onAllTables([
           db.todos,
           db.events,
+          // Hiding one changes which event is the first to wake up for.
+          db.calendars,
           db.applications,
           db.subscriptions,
           db.accounts,

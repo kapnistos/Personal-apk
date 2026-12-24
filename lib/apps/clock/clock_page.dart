@@ -102,7 +102,6 @@ class _AlarmsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.settings;
-    final p = Palette.of(context);
     final alarms = readAlarms(s.raw(alarmsKey));
     return ClockBuilder(
       builder: (context, now) {
@@ -112,7 +111,9 @@ class _AlarmsView extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    NextRing(now: now),
                     _Snoozed(now),
                     WakeCard(now: now),
                   ],
@@ -128,12 +129,6 @@ class _AlarmsView extends StatelessWidget {
             ],
           );
         }
-        DateTime? next;
-        for (final a in alarms) {
-          if (!a.on) continue;
-          final t = a.nextAfter(now);
-          if (t != null && (next == null || t.isBefore(next))) next = t;
-        }
         return LayoutBuilder(
           builder: (context, box) {
             final wide = box.maxWidth >= 760;
@@ -141,15 +136,10 @@ class _AlarmsView extends StatelessWidget {
               primary: true,
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 140),
               children: [
+                NextRing(now: now),
                 _Snoozed(now),
                 WakeCard(now: now),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 14, 4, 14),
-                  child: Text(
-                    next == null ? 'None of your own alarms is on' : 'Next of your own alarms ${ringsIn(next, now)}',
-                    style: TextStyle(color: p.muted, fontSize: 14.5),
-                  ),
-                ),
+                const SizedBox(height: 14),
                 if (wide)
                   for (var i = 0; i < alarms.length; i += 2)
                     Padding(
@@ -694,7 +684,7 @@ class _TimerViewState extends State<_TimerView> {
                 showUndo(context, 'Timer cancelled', () {
                   // Works after leaving the page too, but never takes the place of a timer started since.
                   if (ClockTimer.parse(settings.raw(timerKey)) != null) return;
-                  settings.setRaw(timerKey, jsonEncode(t.toJson())).then((_) => _reschedule(settings));
+                  settings.setRaw(timerKey, jsonEncode(t.toJson())).then((_) => rescheduleRings(settings));
                 });
               },
               child: Text(done ? 'Clear' : 'Cancel'),

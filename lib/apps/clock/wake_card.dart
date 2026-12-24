@@ -12,7 +12,40 @@ import 'first_event.dart';
 
 Future<void> saveWake(AppSettings s, WakeSettings w) async {
   await s.setRaw(wakeKey, w.write());
+  if (!w.on) {
+    // Off is off: nor does it ring again after a snooze. From the database, where the notification wrote it.
+    final db = s.database;
+    final all = readSnoozes((await db.readSettings())[snoozeKey]);
+    final left = [
+      for (final z in all)
+        if (z.alarm != wakeAlarmId) z,
+    ];
+    if (left.length < all.length) await db.writeSetting(snoozeKey, writeSnoozes(left));
+  }
   await rescheduleRings(s);
+}
+
+/// Says when the next alarm rings, whatever kind it is, or that none will.
+class NextRing extends StatelessWidget {
+  const NextRing({super.key, required this.now});
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final db = context.db;
+    return WatchBuilder<PlannedRing?>(
+      watch: () => watchNextRing(db),
+      // Again every minute, or the one that just rang would stay.
+      args: (now.day, now.hour, now.minute),
+      builder: (context, snap) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+        child: Text(
+          snap.connectionState == ConnectionState.waiting && !snap.hasData ? '' : describeRing(snap.data, now),
+          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
 }
 
 /// The alarm that follows the first event of the day: when it rings and why. A tap changes it.

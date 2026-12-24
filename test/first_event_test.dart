@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -5,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/clock/alarms.dart';
 import 'package:hub/apps/clock/clock_page.dart';
 import 'package:hub/apps/clock/first_event.dart';
+import 'package:hub/apps/clock/wake_card.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/notification_ids.dart' show keepAlarmsId;
 import 'package:hub/core/reminders.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/core/theme.dart';
@@ -114,6 +118,86 @@ void main() {
     expect(planAlarms(z, now), hasLength(1));
   });
 
+  test('around midnight and in the autumn hour that comes twice', () async {
+    final any = WakeSettings(on: true, lead: 90, earliest: 0, latest: 23 * 60 + 59);
+    // Just past midnight belongs to its own day, and an event going on since last night is nothing to get up for.
+    await event('Night shift', DateTime(2026, 12, 10, 23, 30));
+    await event('Early flight', DateTime(2026, 12, 11, 0, 45));
+    final midnight = (await plan(any)).single;
+    expect(
+      midnight.at,
+      DateTime(2026, 12, 11),
+      reason: 'not the evening before: it says it rings at the earliest time',
+    );
+    expect((await says(any)).why, contains('Early flight at 00:45'));
+    expect(await plan(any, DateTime(2026, 12, 11, 0, 1)), isEmpty);
+    // On the night of the clock change it is an hour and a half of sleep less, whatever the clock says.
+    final start = DateTime(2027, 10, 31, 4);
+    await event('Market', start);
+    final ring = (await plan(any, DateTime(2027, 10, 30, 20))).single;
+    expect(start.difference(ring.at), const Duration(minutes: 90));
+    // The day itself is there, although it lasts 25 hours, and so is the last day of the two weeks.
+    await event('Exam', DateTime(2027, 11, 12, 9));
+    expect((await plan(any, DateTime(2027, 10, 30, 20))).last.at, DateTime(2027, 11, 12, 7, 30));
+  });
+
+  test('an event moved after its alarm rang gets a new one, and one moved too close says that it will not', () async {
+    final id = await event('Algebra', DateTime(2026, 12, 11, 9));
+    final rang = DateTime(2026, 12, 11, 7, 31);
+    expect(await plan(w, rang), isEmpty);
+    expect((await says(w, rang)).why, startsWith('The time for Algebra at 09:00 today, 07:30, has passed.'));
+    await db.updateEvent((await db.eventById(id))!.copyWith(start: DateTime(2026, 12, 11, 11)));
+    expect((await plan(w, rang)).single.at, DateTime(2026, 12, 11, 9, 30));
+  });
+
+  test('the next alarm of any kind is said, and that there is none', () async {
+    expect(describeRing(await nextRing(db, now), now), 'No alarm will ring');
+    await db.writeSetting(alarmsKey, writeAlarms([armed(const Alarm(id: 1, minutes: 8 * 60, days: 0x7f), now)]));
+    expect(describeRing(await nextRing(db, now), now), 'Next alarm tomorrow at 08:00, in 10 h');
+    await event('Algebra', DateTime(2026, 12, 11, 9));
+    await db.writeSetting(wakeKey, w.write());
+    expect(describeRing(await nextRing(db, now), now), 'Next alarm tomorrow at 07:30, in 9 h 30 min');
+    // A timer is not an alarm.
+    final soon = now.add(const Duration(minutes: 5)).millisecondsSinceEpoch;
+    await db.writeSetting(timerKey, jsonEncode(ClockTimer(endsAt: soon, total: 300000).toJson()));
+    expect((await nextRing(db, now))!.at, DateTime(2026, 12, 11, 7, 30));
+  });
+
+  test('who does not open Ember is told before the last alarm that is set', () async {
+    Future<List<PlannedReminder>> all() => planReminders(db, now);
+    expect((await all()).where((r) => r.id == keepAlarmsId), isEmpty);
+    // One that rings once needs nothing.
+    await db.writeSetting(alarmsKey, writeAlarms([armed(const Alarm(id: 1, minutes: 480), now)]));
+    expect((await all()).where((r) => r.id == keepAlarmsId), isEmpty);
+    await db.writeSetting(alarmsKey, writeAlarms([armed(const Alarm(id: 1, minutes: 480, days: 0x7f), now)]));
+    final plan = await all();
+    final ask = plan.singleWhere((r) => r.id == keepAlarmsId);
+    expect(ask.at, DateTime(2026, 12, 22, 18));
+    expect(ask.alarm, isFalse);
+    expect(plan.where((r) => r.alarm).map((r) => r.at).last.isAfter(ask.at), isTrue);
+    // The same all day, so the schedule is not made again for nothing. Gone once Ember is open.
+    final later = (await planReminders(db, DateTime(2026, 12, 10, 23))).singleWhere((r) => r.id == keepAlarmsId);
+    expect('$later', '$ask');
+    expect(await finishedNotifications(db, {keepAlarmsId}, now), [keepAlarmsId]);
+  });
+
+  test('switched off, it stops ringing and its snooze goes with it', () async {
+    final settings = AppSettings(db);
+    await settings.load();
+    await saveWake(settings, w);
+    await db.writeSetting(
+      snoozeKey,
+      writeSnoozes([
+        Snooze(now.add(const Duration(days: 900)), 'Alarm', alarm: wakeAlarmId),
+        Snooze(now.add(const Duration(days: 900)), 'Timer'),
+      ]),
+    );
+    expect(await finishedNotifications(db, {wakeIds + 3}, now), isEmpty);
+    await saveWake(settings, const WakeSettings());
+    expect(await finishedNotifications(db, {wakeIds + 3}, now), [wakeIds + 3]);
+    expect(readSnoozes((await db.readSettings())[snoozeKey]).map((z) => z.label), ['Timer']);
+  });
+
   testWidgets('the Clock page says when and why, and can be set up from the switch', (t) async {
     final settings = AppSettings(db);
     final tomorrow = DateTime.now().add(const Duration(days: 1));
@@ -138,12 +222,14 @@ void main() {
 
     await settle();
     expect(find.textContaining('Off. An alarm'), findsOneWidget);
+    expect(find.text('No alarm will ring'), findsOneWidget);
     await t.tap(find.byType(Switch));
     await settle();
     await t.ensureVisible(find.text('Switch on'));
     await t.tap(find.text('Switch on'));
     await settle();
     expect(find.text('Tomorrow at 07:30'), findsOneWidget);
+    expect(find.textContaining('Next alarm tomorrow at 07:30, in '), findsOneWidget);
     expect(find.textContaining('before Algebra at 09:00'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 1));

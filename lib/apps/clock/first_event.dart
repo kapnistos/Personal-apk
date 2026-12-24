@@ -208,10 +208,19 @@ String wakeLeadLabel(int m) => m < 60 ? '$m min' : (m % 60 == 0 ? '${m ~/ 60} h'
   final silent = quiet == null || quiet.at != null
       ? ''
       : 'Nothing rings ${on(quiet.day)}: no event to get up for.${missed(quiet)} ';
+  // An event put in, or moved, too late to be woken for; or simply the alarm that rang this morning.
+  final gone = days
+      .where((d) => d.at != null && !d.at!.isAfter(now) && d.start!.isAfter(now))
+      .map((d) => 'The time for ${d.event!.title} at ${hm(d.start!)} today, ${hm(d.at!)}, has passed. ')
+      .join();
   if (next == null) {
     return (
       title: 'Nothing to ring for',
-      why: silent.isEmpty ? 'No event with a time in the coming two weeks.' : silent.trim(),
+      why: gone.isNotEmpty
+          ? '$gone$silent'.trim()
+          : silent.isEmpty
+          ? 'No event with a time in the coming two weeks.'
+          : silent.trim(),
     );
   }
   final event = '${next.event!.title} at ${hm(next.start!)}';
@@ -220,5 +229,23 @@ String wakeLeadLabel(int m) => m < 60 ? '$m min' : (m % 60 == 0 ? '${m ~/ 60} h'
     > 0 => 'Your latest time. The first event, $event, would allow longer.',
     _ => '${wakeLeadLabel(w.lead)} before $event.',
   };
-  return (title: '${friendlyDay(next.day, now: now)} at ${hm(next.at!)}', why: '$silent$why${missed(next)}');
+  return (title: '${friendlyDay(next.day, now: now)} at ${hm(next.at!)}', why: '$gone$silent$why${missed(next)}');
 }
+
+/// The alarm of any kind that rings next: your own, a snoozed one or the one before your first event.
+Future<PlannedRing?> nextRing(AppDatabase db, DateTime now) async {
+  final settings = await db.readSettings();
+  final all = [...planAlarms(settings, now).where((r) => r.payload != 'timer'), ...await planWake(db, settings, now)];
+  return all.isEmpty ? null : all.reduce((a, b) => b.at.isBefore(a.at) ? b : a);
+}
+
+/// [nextRing] again whenever an alarm, event or calendar changes.
+Stream<PlannedRing?> watchNextRing(AppDatabase db) => db
+    .customSelect('SELECT 1', readsFrom: {db.events, db.calendars, db.settings})
+    .watch()
+    .asyncMap((_) => nextRing(db, DateTime.now()));
+
+/// "Next alarm tomorrow at 07:30, in 9 h 30 min".
+String describeRing(PlannedRing? r, DateTime now) => r == null
+    ? 'No alarm will ring'
+    : 'Next alarm ${dayInSentence(r.at, now: now)} at ${DateFormat.Hm().format(r.at)}, ${ringsIn(r.at, now)}';

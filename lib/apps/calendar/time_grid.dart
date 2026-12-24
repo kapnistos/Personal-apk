@@ -86,6 +86,7 @@ class _Held {
 
   /// Whether it has been well inside the hours. Before that the upper edge does not scroll.
   bool entered = true;
+
   /// The day it was picked up on: for an event that goes on past midnight that can be the one after it starts.
   final DateTime day;
 }
@@ -196,7 +197,7 @@ class _TimeGridState extends State<TimeGrid> {
     final at = dateOnly(task.due!);
     setState(() {
       _finger = global;
-      _held = _Held(_Grab.move, TaskOccurrence(task, at, Palette.of(context).muted), at, at, 0)
+      _held = _Held(_Grab.move, TaskOccurrence(task, at, Palette.of(context).muted), at, at, 0, at)
         ..out = true
         ..entered = false;
     });
