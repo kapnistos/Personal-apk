@@ -543,4 +543,36 @@ void main() {
     expect(await db.select(db.categoryRules).get(), isEmpty);
     await db.close();
   });
+
+  testWidgets('typing a known name offers it, and a tap fills in category and account', (t) async {
+    await _show(
+      t,
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(onPressed: () => editEntry(context), child: const Text('add')),
+        ),
+      ),
+      (db, _) async {
+        await t.tap(find.text('add'));
+        await _settle(t);
+        await t.enterText(find.byType(TextField).at(0), '4.50');
+        await t.enterText(find.byType(TextField).at(1), 'blu');
+        await t.pump();
+        await t.tap(find.widgetWithText(ActionChip, 'Cafe Blue'));
+        await t.pump();
+        expect(find.byType(ActionChip), findsNothing);
+        await t.tap(find.widgetWithText(FilledButton, 'Add'));
+        await _settle(t);
+        final all = (await t.runAsync(() => db.watchAllEntries().first))!;
+        final e = all.firstWhere((e) => e.amountCents == 450);
+        expect((e.note, e.category, e.account), ('Cafe Blue', 'Eating out', 'Card'));
+      },
+      seed: (db) async {
+        // Filed differently the first time: the latest one counts.
+        await _add(db, 300, note: 'cafe blue', category: 'Other', date: addDays(DateTime.now(), -9));
+        await _add(db, 300, note: 'Cafe Blue', account: 'Card', date: addDays(DateTime.now(), -2));
+        await _add(db, 300, note: 'Train');
+      },
+    );
+  });
 }

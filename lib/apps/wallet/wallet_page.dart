@@ -28,6 +28,7 @@ import 'analysis_page.dart';
 import 'bank_import.dart';
 import 'connections_page.dart';
 import 'duplicates_page.dart';
+import 'entry_suggest.dart';
 import 'entry_undo.dart';
 import 'goals_page.dart';
 import 'import_preview.dart';
@@ -1886,6 +1887,26 @@ class _EntryEditorState extends State<_EntryEditor> {
   bool _saving = false;
   String? _amountError;
 
+  /// Names used before, to fill in the category and account along with the note. Only for a new entry.
+  List<KnownNote> _known = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.entry != null) return;
+    knownNotes(context.db).then((v) {
+      if (mounted) setState(() => _known = v);
+    }, onError: (_) {});
+  }
+
+  void _fill(KnownNote k) => setState(() {
+    _note.text = k.note;
+    _note.selection = TextSelection.collapsed(offset: k.note.length);
+    _kind = k.kind;
+    _category = k.category;
+    if (_account.text.trim().isEmpty) _account.text = k.account;
+  });
+
   @override
   void dispose() {
     _amount.dispose();
@@ -1995,6 +2016,35 @@ class _EntryEditorState extends State<_EntryEditor> {
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(hintText: 'Note (shop, who, what)'),
             ),
+            if (_known.isNotEmpty)
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _note,
+                builder: (context, value, _) {
+                  final found = suggestNotes(_known, value.text);
+                  if (found.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final k in found)
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: Icon(
+                              categoryInfo(k.category).icon,
+                              size: 16,
+                              color: categoryInfo(k.category).color,
+                            ),
+                            label: Text(k.note, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            tooltip: '${k.note}, ${k.category}',
+                            onPressed: () => _fill(k),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             AccountChips(controller: _account),
             const SizedBox(height: 10),
             Row(
