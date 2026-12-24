@@ -10,6 +10,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'broker_section.dart';
 import 'performance_section.dart';
@@ -93,7 +94,6 @@ class InvestingTab extends StatefulWidget {
 
 class _InvestingTabState extends State<InvestingTab> {
   bool _refreshing = false;
-  Stream<BrokerData>? _broker;
 
   Future<void> _refresh() async {
     setState(() => _refreshing = true);
@@ -110,8 +110,8 @@ class _InvestingTabState extends State<InvestingTab> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<BrokerData>(
-    stream: _broker ??= BrokerData.watch(context.db),
+  Widget build(BuildContext context) => WatchBuilder<BrokerData>(
+    watch: () => BrokerData.watch(context.db),
     builder: (context, snap) => _build(context, snap.data),
   );
 
@@ -119,8 +119,8 @@ class _InvestingTabState extends State<InvestingTab> {
     final p = Palette.of(context);
     final currency = context.settings.currency;
     final hasBroker = broker != null && !broker.isEmpty;
-    return StreamBuilder<List<Holding>>(
-      stream: context.db.watchHoldings(),
+    return WatchBuilder<List<Holding>>(
+      watch: () => context.db.watchHoldings(),
       builder: (context, snap) {
         final holdings = snap.data ?? const <Holding>[];
         final value = holdings.fold<int>(0, (a, h) => a + holdingValueCents(h)) + (hasBroker ? broker.valueCents : 0);

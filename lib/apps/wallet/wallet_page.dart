@@ -221,7 +221,11 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
         controller: _tabs,
         // Sideways swipes inside Spending change the month, so tabs change by tapping.
         physics: const NeverScrollableScrollPhysics(),
-        children: const [_SpendingTab(), SavingsTab(), InvestingTab(), GoalsTab()],
+        children: [
+          for (final (i, tab) in const [_SpendingTab(), SavingsTab(), InvestingTab(), GoalsTab()].indexed)
+            // Spending is kept while another tab is open: it rests then.
+            TickerMode(enabled: i == _tabs.index || (_tabs.indexIsChanging && i == _tabs.previousIndex), child: tab),
+        ],
       ),
     );
   }
@@ -607,16 +611,15 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
           ),
         );
 
-        Widget transactionsFeed({double horizontalPadding = 16}) => RepaintBoundary(
-          child: _TransactionsFeed(
-            monthEntries: all,
-            allTime: _allTime,
-            filter: _filter,
-            search: _search,
-            currency: currency,
-            hasAnyInMonth: all.isNotEmpty,
-            horizontalPadding: horizontalPadding,
-          ),
+        Widget transactionsFeed({double horizontalPadding = 16, double? sliverWidth}) => _TransactionsFeed(
+          monthEntries: all,
+          allTime: _allTime,
+          filter: _filter,
+          search: _search,
+          currency: currency,
+          hasAnyInMonth: all.isNotEmpty,
+          horizontalPadding: horizontalPadding,
+          sliverWidth: sliverWidth,
         );
 
         final paceCard = PaceCard(month: _month, monthEntries: all, currency: currency);
@@ -685,7 +688,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                             if (_searching) _searchField(p, horizontalPadding: 0),
                             filterStrip(horizontalPadding: 0),
                             if (showOwnTransfers) ownTransfersBanner(horizontalPadding: 0),
-                            transactionsFeed(horizontalPadding: 0),
+                            RepaintBoundary(child: transactionsFeed(horizontalPadding: 0)),
                           ],
                         ),
                       ),
@@ -719,9 +722,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                   SliverToBoxAdapter(
                     child: ContentWidth(maxWidth: maxWidth, child: ownTransfersBanner()),
                   ),
-                SliverToBoxAdapter(
-                  child: ContentWidth(maxWidth: maxWidth, child: transactionsFeed()),
-                ),
+                transactionsFeed(sliverWidth: maxWidth),
                 block(paceCard, bottom: 14),
                 block(moreInsights, bottom: 24),
               ],
@@ -786,6 +787,7 @@ class _TransactionsFeed extends StatelessWidget {
     required this.currency,
     required this.hasAnyInMonth,
     this.horizontalPadding = 16,
+    this.sliverWidth,
   });
 
   final List<Entry> monthEntries;
@@ -795,6 +797,9 @@ class _TransactionsFeed extends StatelessWidget {
   final String currency;
   final bool hasAnyInMonth;
   final double horizontalPadding;
+
+  /// Makes it a sliver this wide at most, whose days are built when they scroll into view.
+  final double? sliverWidth;
 
   static const _allTimePreviewCap = 80;
 
@@ -815,8 +820,9 @@ class _TransactionsFeed extends StatelessWidget {
       valueListenable: search,
       builder: (context, searchVal, _) {
         final query = searchVal.text;
-        final filtered = source.where((e) => (filter == null || e.kind == filter) && entryMatches(e, query)).toList();
-        final capped = isCombined && query.trim().isEmpty && filtered.length > _allTimePreviewCap;
+        final words = EntryQuery(query);
+        final filtered = source.where((e) => (filter == null || e.kind == filter) && words.matches(e)).toList();
+        final capped = isCombined && filtered.length > _allTimePreviewCap;
         final shown = capped ? filtered.take(_allTimePreviewCap).toList() : filtered;
 
         final byDay = <DateTime, List<Entry>>{};
@@ -826,7 +832,7 @@ class _TransactionsFeed extends StatelessWidget {
         final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
 
         if (days.isEmpty) {
-          return Padding(
+          final empty = Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: EmptyState(
               icon: Icons.receipt_long_rounded,
@@ -838,79 +844,99 @@ class _TransactionsFeed extends StatelessWidget {
                   : 'Nothing of this type yet',
             ),
           );
+          return sliverWidth == null
+              ? empty
+              : SliverToBoxAdapter(
+                  child: ContentWidth(maxWidth: sliverWidth!, child: empty),
+                );
         }
 
+        Widget day(DateTime d) => Padding(
+          padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        friendlyDay(d),
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
+                      ),
+                    ),
+                    Text(
+                      money(byDay[d]!.fold<int>(0, (s, e) => s + e.kind.sign * e.amountCents), currency, signed: true),
+                      style: TextStyle(fontSize: 13, color: p.muted),
+                    ),
+                  ],
+                ),
+              ),
+              RepaintBoundary(
+                child: Material(
+                  color: p.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(color: p.line),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (final (j, e) in byDay[d]!.indexed)
+                        Column(
+                          key: ValueKey(e.id),
+                          children: [
+                            if (j > 0) const Divider(indent: 68, height: 1),
+                            _SwipeToDelete(
+                              key: const ValueKey('entry'),
+                              entry: e,
+                              child: EntryTile(entry: e, currency: currency),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+        final all = !capped
+            ? null
+            : Padding(
+                padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 0),
+                child: OutlinedButton(
+                  onPressed: () =>
+                      Navigator.of(context)
+                          .push(MaterialPageRoute(builder: (_) => TransactionsPage(initialQuery: query.trim()))),
+                  child: Text('View all ${filtered.length} transactions'),
+                ),
+              );
+        final width = sliverWidth;
+        if (width != null) {
+          final places = {for (final (i, d) in days.indexed) ValueKey(d): i};
+          return SliverPadding(
+            padding: const EdgeInsets.only(bottom: 14),
+            sliver: SliverList.builder(
+              itemCount: days.length + (all == null ? 0 : 1),
+              // A day that moves down because of a new one above it keeps its rows.
+              findChildIndexCallback: (key) => places[key],
+              itemBuilder: (context, i) => ContentWidth(
+                key: i < days.length ? ValueKey(days[i]) : null,
+                maxWidth: width,
+                child: i < days.length ? day(days[i]) : SizedBox(width: double.infinity, child: all),
+              ),
+            ),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.only(bottom: 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final d in days)
-                Padding(
-                  key: ValueKey(d),
-                  padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                friendlyDay(d),
-                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
-                              ),
-                            ),
-                            Text(
-                              money(
-                                byDay[d]!.fold<int>(0, (s, e) => s + e.kind.sign * e.amountCents),
-                                currency,
-                                signed: true,
-                              ),
-                              style: TextStyle(fontSize: 13, color: p.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                      RepaintBoundary(
-                        child: Material(
-                          color: p.surface,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(color: p.line),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            children: [
-                              for (final (j, e) in byDay[d]!.indexed)
-                                Column(
-                                  key: ValueKey(e.id),
-                                  children: [
-                                    if (j > 0) const Divider(indent: 68, height: 1),
-                                    _SwipeToDelete(
-                                      key: const ValueKey('entry'),
-                                      entry: e,
-                                      child: EntryTile(entry: e, currency: currency),
-                                    ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (capped)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 0),
-                  child: OutlinedButton(
-                    onPressed: () =>
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
-                    child: Text('View all ${filtered.length} transactions'),
-                  ),
-                ),
+              for (final d in days) KeyedSubtree(key: ValueKey(d), child: day(d)),
+              ?all,
             ],
           ),
         );
@@ -1696,12 +1722,13 @@ class _ForecastCard extends StatelessWidget {
     final now = DateTime.now();
     final since = addMonths(dateOnly(now), -4);
     final until = addDays(dateOnly(now), 2);
-    return StreamBuilder<List<Entry>>(
-      stream: db.watchEntries(since, until),
-      builder: (context, entrySnap) => StreamBuilder<List<Subscription>>(
-        stream: db.watchSubscriptions(),
-        builder: (context, subSnap) => StreamBuilder<List<Account>>(
-          stream: db.watchAccounts(),
+    return WatchBuilder<List<Entry>>(
+      watch: () => db.watchEntries(since, until),
+      args: (since, until),
+      builder: (context, entrySnap) => WatchBuilder<List<Subscription>>(
+        watch: () => db.watchSubscriptions(),
+        builder: (context, subSnap) => WatchBuilder<List<Account>>(
+          watch: () => db.watchAccounts(),
           builder: (context, accSnap) {
             final entries = entrySnap.data ?? const <Entry>[];
             final subs = subSnap.data ?? const <Subscription>[];

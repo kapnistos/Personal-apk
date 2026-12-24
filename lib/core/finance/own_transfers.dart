@@ -205,14 +205,16 @@ TransferHints get currentTransferHints => _hints;
 
 /// The ids in [entries] to leave out of income and spending: none when the person switched this
 /// off, otherwise what [findOwnTransfers] finds in [entries] plus what the last full scan found.
-Set<int> ownTransferIds(List<Entry> entries, {bool? enabled}) {
+///
+/// Pass [found] when [findOwnTransfers] was just asked about the same [entries] with [currentTransferHints].
+Set<int> ownTransferIds(List<Entry> entries, {bool? enabled, Set<int>? found}) {
   if (!(enabled ?? excludeOwnTransfers)) {
     return {
       for (final e in entries)
         if (e.kind == EntryKind.transfer) e.id,
     };
   }
-  final ids = findOwnTransfers(entries, hints: _hints);
+  final ids = found == null ? findOwnTransfers(entries, hints: _hints) : {...found};
   for (final e in entries) {
     if (e.transferMark != TransferMark.not && _known.contains(e.id)) ids.add(e.id);
   }

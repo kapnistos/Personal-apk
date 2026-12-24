@@ -9,6 +9,7 @@ import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'broker_section.dart';
 import 'holding_page.dart';
@@ -877,13 +878,11 @@ class DividendsPage extends StatefulWidget {
 }
 
 class _DividendsPageState extends State<DividendsPage> {
-  Stream<BrokerData>? _stream;
-
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Dividends')),
-    body: StreamBuilder<BrokerData>(
-      stream: _stream ??= BrokerData.watch(context.db),
+    body: WatchBuilder<BrokerData>(
+      watch: () => BrokerData.watch(context.db),
       builder: (context, snap) {
         final data = snap.data;
         if (data == null) return const SizedBox.shrink();

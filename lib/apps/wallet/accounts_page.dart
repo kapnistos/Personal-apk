@@ -7,6 +7,7 @@ import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'savings_page.dart' show confirmDelete;
 import 'wallet_model.dart';
@@ -74,12 +75,12 @@ class AccountsStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final db = context.db;
     final p = Palette.of(context);
-    return StreamBuilder<List<Account>>(
-      stream: db.watchAccounts(),
+    return WatchBuilder<List<Account>>(
+      watch: () => db.watchAccounts(),
       builder: (context, snap) {
         final accounts = snap.data ?? const <Account>[];
-        return StreamBuilder<List<Subscription>>(
-          stream: db.watchSubscriptions(),
+        return WatchBuilder<List<Subscription>>(
+          watch: () => db.watchSubscriptions(),
           builder: (context, subSnap) {
             final subs = subSnap.data ?? const <Subscription>[];
             return Column(
@@ -144,8 +145,9 @@ class _AccountEntries extends StatelessWidget {
   final Widget Function(List<Entry>) builder;
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<List<Entry>>(
-    stream: context.db.watchAccountEntries(account.name, from: AccountState.needsFrom(account)),
+  Widget build(BuildContext context) => WatchBuilder<List<Entry>>(
+    watch: () => context.db.watchAccountEntries(account.name, from: AccountState.needsFrom(account)),
+    args: (account.name, AccountState.needsFrom(account)),
     builder: (context, snap) => builder(snap.data ?? const <Entry>[]),
   );
 }
@@ -454,8 +456,8 @@ class AccountChips extends StatelessWidget {
   final VoidCallback? onChanged;
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<List<Account>>(
-    stream: context.db.watchAccounts(),
+  Widget build(BuildContext context) => WatchBuilder<List<Account>>(
+    watch: () => context.db.watchAccounts(),
     builder: (context, snap) {
       final list = snap.data ?? const <Account>[];
       if (list.isEmpty) return const SizedBox.shrink();

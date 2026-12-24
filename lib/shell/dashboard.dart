@@ -20,12 +20,14 @@ import '../apps/spaces/work_hours.dart';
 import '../apps/spaces/work_log.dart';
 import '../apps/todo/todo_page.dart';
 import '../apps/wallet/accounts_page.dart';
-import '../apps/wallet/insights.dart' show isPurchase, monthSpendPlan, planFor, sortPurchaseGoals, spendTargetKey;
+import '../apps/wallet/insights.dart'
+    show balancesSince, isPurchase, monthSpendPlan, planFor, sortPurchaseGoals, spendTargetKey, watchSinceBalances;
 import '../apps/wallet/investing_page.dart';
 import '../apps/wallet/wallet_model.dart';
 import '../apps/wallet/wallet_page.dart';
 import '../core/edition.dart';
 import '../core/db/database.dart';
+import '../core/open_todos.dart';
 import '../core/format.dart';
 import '../core/live_column.dart';
 import '../core/motion.dart';
@@ -1516,7 +1518,7 @@ class _Tasks extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return WatchBuilder<List<Todo>>(
-      watch: () => context.db.watchTodos(),
+      watch: () => context.db.watchOpenTodos(),
       builder: (context, snap) {
         final now = DateTime.now();
         final open = (snap.data ?? const <Todo>[]).where((t) => !t.done).toList()
@@ -1663,18 +1665,16 @@ class _AccountsSmall extends StatelessWidget {
     return WatchBuilder<List<Account>>(
       watch: () => db.watchAccounts(),
       builder: (context, aSnap) => WatchBuilder<List<Entry>>(
-        watch: () => db.watchEntries(DateTime(2000), DateTime(2100)),
-        args: (DateTime(2000), DateTime(2100)),
+        watch: () => watchSinceBalances(db, aSnap.data),
+        args: (aSnap.hasData, balancesSince(aSnap.data)),
         builder: (context, eSnap) {
           final accounts = aSnap.data ?? const <Account>[];
-          final entries = eSnap.data ?? const <Entry>[];
+          final byAccount = <String, List<Entry>>{};
+          for (final e in eSnap.data ?? const <Entry>[]) {
+            (byAccount[e.account.trim().toLowerCase()] ??= []).add(e);
+          }
           final states = [
-            for (final a in accounts)
-              AccountState(
-                a,
-                entries.where((e) => e.account.trim().toLowerCase() == a.name.trim().toLowerCase()).toList(),
-                const [],
-              ),
+            for (final a in accounts) AccountState(a, byAccount[a.name.trim().toLowerCase()] ?? const [], const []),
           ];
           final set = states.where((s) => s.hasBalance).toList();
           return StatTile(
@@ -2114,7 +2114,7 @@ class _TodaySmall extends StatelessWidget {
           watch: () => db.watchEventsBetween(today, tomorrow),
           args: (today, tomorrow),
           builder: (context, eSnap) => WatchBuilder<List<Todo>>(
-            watch: () => db.watchTodos(),
+            watch: () => db.watchOpenTodos(),
             builder: (context, tSnap) {
               final events = expand(eSnap.data ?? const [], cals, today, tomorrow);
               final left = events.where((o) => o.allDay || o.end.isAfter(now)).toList();

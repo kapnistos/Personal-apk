@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'account_page.dart';
 import 'balance_chart.dart';
@@ -170,8 +171,8 @@ class _NetWorthPageState extends State<NetWorthPage> {
     final currency = context.settings.currency;
     return Scaffold(
       appBar: HubBar(title: const Text('Net worth')),
-      body: StreamBuilder<NetWorthView>(
-        stream: _stream,
+      body: WatchBuilder<NetWorthView>(
+        watch: () => _stream!,
         builder: (context, snap) {
           final v = snap.data;
           if (v == null) return const SizedBox.shrink();
@@ -563,8 +564,8 @@ class _NetWorthRowState extends State<NetWorthRow> {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return StreamBuilder<int>(
-      stream: _stream,
+    return WatchBuilder<int>(
+      watch: () => _stream!,
       builder: (context, snap) {
         final total = snap.data;
         return InkWell(

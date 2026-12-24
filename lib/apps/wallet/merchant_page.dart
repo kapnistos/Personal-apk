@@ -12,6 +12,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'category_page.dart';
 import 'wallet_model.dart';
@@ -69,7 +70,7 @@ class _MerchantPageState extends State<MerchantPage> {
     if (_sub != null) return;
     final m = DateTime(widget.month.year, widget.month.month);
     // All of it, so "first seen" is true; the filter runs once per change, not per frame.
-    _sub = context.db.watchEntries(DateTime(1970), DateTime(m.year, m.month + 1)).listen((all) {
+    _sub = whileShown(context, context.db.watchEntries(DateTime(1970), DateTime(m.year, m.month + 1))).listen((all) {
       if (!mounted) return;
       final skip = ownTransferIds(all);
       final h = spendHistory(all, m, (e) => merchantKey(e) == widget.merchantKey, excludeIds: skip);

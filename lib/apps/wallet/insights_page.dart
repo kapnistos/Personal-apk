@@ -13,6 +13,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'category_page.dart';
 import 'merchant_page.dart';
@@ -65,12 +66,13 @@ class _InsightsPageState extends State<InsightsPage> {
     final m = _month;
     final currency = _currency;
     // Thirteen months back: last month for the pace line, three more for "usual", the rest for merchants.
-    _sub = context.db.watchEntries(DateTime(m.year, m.month - 13), DateTime(m.year, m.month + 1)).listen((all) {
-      if (!mounted || m != _month) return;
-      _all = all;
-      final data = SpendingInsights.compute(all, m, excludeIds: ownTransferIds(all), currency: currency);
-      setState(() => _data = data);
-    });
+    _sub = whileShown(context, context.db.watchEntries(DateTime(m.year, m.month - 13), DateTime(m.year, m.month + 1)))
+        .listen((all) {
+          if (!mounted || m != _month) return;
+          _all = all;
+          final data = SpendingInsights.compute(all, m, excludeIds: ownTransferIds(all), currency: currency);
+          setState(() => _data = data);
+        });
   }
 
   void _go(DateTime m) {

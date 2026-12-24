@@ -4,6 +4,7 @@ import '../apps/registry.dart';
 import '../apps/spaces/spaces_grid.dart';
 import '../apps/todo/todo_page.dart' show isTodayTask;
 import '../core/db/database.dart';
+import '../core/open_todos.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/theme.dart';
@@ -115,7 +116,7 @@ class _Launcher extends StatelessWidget {
       final perRow = (box.maxWidth / cell).floor().clamp(2, box.maxWidth < 600 ? 4 : 8);
       final w = box.maxWidth / perRow;
       return WatchBuilder<List<Todo>>(
-        watch: () => context.db.watchTodos(),
+        watch: () => context.db.watchOpenTodos(),
         builder: (context, snap) {
           final now = DateTime.now();
           final due = (snap.data ?? const <Todo>[]).where((t) => isTodayTask(t, now: now)).length;

@@ -10,11 +10,12 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'accounts_page.dart';
 import 'balance_chart.dart';
 import 'connections_page.dart';
-import 'wallet_logic.dart' show entryMatches;
+import 'wallet_logic.dart' show EntryQuery;
 import 'wallet_model.dart';
 import 'wallet_page.dart' show EntryTile, WalletPage, editEntry;
 
@@ -171,8 +172,9 @@ class _AccountPageState extends State<AccountPage> {
   @override
   Widget build(BuildContext context) {
     final currency = context.settings.currency;
-    return StreamBuilder<AccountView?>(
-      stream: _stream,
+    return WatchBuilder<AccountView?>(
+      watch: () => _stream!,
+      args: _stream,
       builder: (context, snap) {
         final v = snap.data;
         if (v == null) {
@@ -634,8 +636,9 @@ class _TransactionsState extends State<_Transactions> {
   List<(DateTime, List<Entry>)> _group(List<Entry> entries, String query) {
     if (identical(entries, _for) && query == _query) return _days;
     final out = <(DateTime, List<Entry>)>[];
+    final words = EntryQuery(query), whole = query.trim().toLowerCase();
     for (final e in entries) {
-      if (!entryMatches(e, query) && !e.counterparty.toLowerCase().contains(query.trim().toLowerCase())) continue;
+      if (!words.matches(e) && !e.counterparty.toLowerCase().contains(whole)) continue;
       final d = dateOnly(e.date);
       if (out.isNotEmpty && out.last.$1 == d) {
         out.last.$2.add(e);

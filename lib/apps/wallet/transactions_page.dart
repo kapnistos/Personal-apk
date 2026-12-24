@@ -55,17 +55,20 @@ String transactionsToCsv(List<Entry> entries) {
 /// Unified searchable and filterable transaction list across all accounts,
 /// with inline category override (rule learning), dedup/transfer awareness, and CSV export.
 class TransactionsPage extends StatefulWidget {
-  const TransactionsPage({super.key, this.initialAccount, this.initialCategory});
+  const TransactionsPage({super.key, this.initialAccount, this.initialCategory, this.initialQuery = ''});
 
   final String? initialAccount;
   final String? initialCategory;
+
+  /// Starts with this already typed.
+  final String initialQuery;
 
   @override
   State<TransactionsPage> createState() => _TransactionsPageState();
 }
 
 class _TransactionsPageState extends State<TransactionsPage> {
-  final _search = TextEditingController();
+  late final _search = TextEditingController(text: widget.initialQuery);
   late String? _account = widget.initialAccount;
   late String? _category = widget.initialCategory;
   TxDirectionFilter _direction = TxDirectionFilter.all;
@@ -82,14 +85,18 @@ class _TransactionsPageState extends State<TransactionsPage> {
   late List<String> _entryAccounts;
   late List<String> _categoryNames;
 
+  /// What the search looks through, by entry id, made on the first letter typed.
+  Map<int, String>? _texts;
+
   void _workOut(List<Entry> all, bool leaveOut) {
     final was = _workedOutFrom;
     if (was != null && identical(was.$1, all) && was.$2 == ownTransfersRevision && was.$3 == leaveOut) return;
+    if (was == null || !identical(was.$1, all)) _texts = null;
     _workedOutFrom = (all, ownTransfersRevision, leaveOut);
     _dedup = dedupEntries(all);
     _duplicateIds = _dedup.duplicateIds;
     _ownIds = findOwnTransfers(all, hints: currentTransferHints);
-    _skipIds = ownTransferIds(all, enabled: leaveOut);
+    _skipIds = ownTransferIds(all, enabled: leaveOut, found: _ownIds);
     _entryAccounts = {
       for (final e in all)
         if (e.account.trim().isNotEmpty) e.account.trim(),
@@ -104,17 +111,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
   void dispose() {
     _search.dispose();
     super.dispose();
-  }
-
-  bool _matchesQuery(Entry e, String q) {
-    final words = q.toLowerCase().trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    for (final w in words) {
-      if (entryMatches(e, w)) continue;
-      if (e.counterparty.toLowerCase().contains(w)) continue;
-      if (e.source.toLowerCase().contains(w)) continue;
-      return false;
-    }
-    return true;
   }
 
   Future<void> _exportFiltered(List<Entry> rows) async {
@@ -166,6 +162,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
             final baseList = _hideDuplicates ? dedup.unique : all;
             final filtered = <Entry>[];
+            final query = EntryQuery(_search.text);
+            final texts = query.isEmpty
+                ? const <int, String>{}
+                : _texts ??= {for (final e in all) e.id: EntryQuery.fullTextOf(e)};
             for (final e in baseList) {
               if (_account != null && e.account.trim().toLowerCase() != _account!.toLowerCase()) continue;
               if (_category != null && e.category.trim().toLowerCase() != _category!.toLowerCase()) continue;
@@ -184,7 +184,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 TxSourceFilter.manual => e.source == 'manual',
               };
               if (!srcOk) continue;
-              if (!_matchesQuery(e, _search.text)) continue;
+              if (!query.isEmpty && !query.matchesText(texts[e.id]!, e.amountCents)) continue;
               filtered.add(e);
             }
 

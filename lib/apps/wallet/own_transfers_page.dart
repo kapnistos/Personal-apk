@@ -8,6 +8,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import 'wallet_model.dart';
 
 /// Wallet > Own transfers: the on/off switch, the person's name as banks show it, and every
@@ -42,10 +43,8 @@ class _OwnTransfersPageState extends State<OwnTransfersPage> {
       onPopInvokedWithResult: (_, _) => _saveNames(),
       child: Scaffold(
         appBar: HubBar(title: const Text('Own transfers')),
-        body: StreamBuilder<List<Entry>>(
-          stream: (db.select(
-            db.entries,
-          )..orderBy([(e) => OrderingTerm.desc(e.date), (e) => OrderingTerm.desc(e.id)])).watch(),
+        body: WatchBuilder<List<Entry>>(
+          watch: () => db.watchAllEntries(),
           builder: (context, snap) {
             final all = snap.data ?? const <Entry>[];
             final found = findOwnTransfers(all, hints: currentTransferHints);
