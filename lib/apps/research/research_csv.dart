@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 /// Parses a numeric value from a CSV cell or research field, supporting both dot
 /// and comma decimals (e.g. `12,34` or `1,234.56`).
@@ -7,7 +9,8 @@ double? parseResearchNum(Object? v) {
   if (v is num) return v.isFinite ? v.toDouble() : null;
   var s = '$v'.trim();
   if (s.isEmpty) return null;
-  s = s.replaceAll(' ', '');
+  // Ordinary, non-breaking and thin spaces group digits; a typographic minus comes from pasted tables.
+  s = s.replaceAll(RegExp(r'\s'), '').replaceAll('\u2212', '-');
   final hasComma = s.contains(',');
   final hasDot = s.contains('.');
   if (hasComma && hasDot) {
@@ -19,10 +22,38 @@ double? parseResearchNum(Object? v) {
       s = s.replaceAll(',', '');
     }
   } else if (hasComma) {
-    s = s.replaceAll(',', '.');
+    // One comma is a decimal; more can only be thousands (1,234,567).
+    s = s.replaceAll(',', s.indexOf(',') == s.lastIndexOf(',') ? '.' : '');
+  } else if (hasDot && s.indexOf('.') != s.lastIndexOf('.')) {
+    s = s.replaceAll('.', '');
   }
   final parsed = double.tryParse(s);
   return parsed != null && parsed.isFinite ? parsed : null;
+}
+
+/// The text of a machine export. Most are UTF-8, but Windows software also writes UTF-16 and Latin-1 ("°C"), which
+/// read as UTF-8 would lose the column names or every number.
+String decodeResearchText(Uint8List bytes) {
+  if (bytes.length >= 2) {
+    final little = bytes[0] == 0xFF && bytes[1] == 0xFE, big = bytes[0] == 0xFE && bytes[1] == 0xFF;
+    if (little || big) {
+      final data = ByteData.sublistView(bytes);
+      return String.fromCharCodes([
+        for (var i = 2; i + 1 < bytes.length; i += 2) data.getUint16(i, little ? Endian.little : Endian.big),
+      ]);
+    }
+  }
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    return latin1.decode(bytes);
+  }
+}
+
+/// Reads and parses in one go, so a large file can do both away from the screen.
+(String, ParsedCsv) readResearchCsv(Uint8List bytes) {
+  final text = decodeResearchText(bytes);
+  return (text, parseResearchCsv(text));
 }
 
 /// A parsed numeric table extracted from a machine CSV/TXT export.
@@ -43,11 +74,16 @@ class ParsedCsv {
     return _guessCol(RegExp(r'time', caseSensitive: false), 0);
   }
 
-  /// Best-guess Y axis column (stress, load, force, modulus, or temperature).
-  int guessYColumn() => _guessCol(
-    RegExp(r'stress|σ|mpa|true|load|force|modulus|temp', caseSensitive: false),
-    columnCount > 1 ? 1 : 0,
-  );
+  /// Best-guess Y axis column (stress, load, force, modulus, or temperature), never the X column: "True strain" next
+  /// to "True stress" would otherwise be plotted against itself.
+  int guessYColumn() {
+    final x = guessXColumn();
+    final pattern = RegExp(r'stress|σ|mpa|true|load|force|modulus|temp', caseSensitive: false);
+    for (var i = 0; i < columnCount; i++) {
+      if (i != x && pattern.hasMatch(names[i])) return i;
+    }
+    return columnCount < 2 ? 0 : (x == 1 ? 0 : 1);
+  }
 
   int _guessCol(RegExp pattern, int fallback) {
     final i = names.indexWhere(pattern.hasMatch);
@@ -94,6 +130,24 @@ final _numCellRe = RegExp(r'^[-+]?[\d.,]+(e[-+]?\d+)?$', caseSensitive: false);
 
 bool _isNumericCell(String s) => s.isNotEmpty && _numCellRe.hasMatch(s) && parseResearchNum(s) != null;
 
+/// The delimiter that cuts the middle of the file into the same number of (nearly) all numeric cells on every line.
+String? _delimiterOfData(List<String> lines) {
+  final from = lines.length ~/ 2;
+  final sample = lines.sublist(from, math.min(lines.length, from + 10));
+  for (final cand in const [';', '\t', ',']) {
+    final rows = [for (final l in sample) _splitCsvLine(l, cand)];
+    final width = rows.first.length;
+    // "0,5 12,3" cut at its commas leaves "5 12", so there every cell has to be a number.
+    final numeric = cand == ',' ? width : math.max(2, width - 1);
+    if (width >= 2 && rows.every((r) => r.length == width && r.where(_isNumericCell).length >= numeric)) {
+      return cand;
+    }
+  }
+  return null;
+}
+
+final _unitCellRe = RegExp(r'^[(\[].{1,12}[)\]]$');
+
 /// Parses a CSV, semicolon-delimited, TSV, or space-delimited numeric export,
 /// skipping machine metadata preamble lines before the column header.
 ParsedCsv parseResearchCsv(String raw) {
@@ -113,6 +167,9 @@ ParsedCsv parseResearchCsv(String raw) {
     }
   }
 
+  // A long preamble fills the sample above. Without this, "0,5;12,3" was cut at its decimal commas into wrong numbers.
+  if (delimiter == ',' || delimiter == ' ') delimiter = _delimiterOfData(lines) ?? delimiter;
+
   final rows = [for (final l in lines) _splitCsvLine(l, delimiter)];
   final ds = rows.indexWhere((r) {
     if (r.length < 2) return false;
@@ -124,7 +181,12 @@ ParsedCsv parseResearchCsv(String raw) {
   }
 
   final width = rows[ds].length;
-  final head = ds > 0 ? rows[ds - 1] : const <String>[];
+  var head = ds > 0 ? rows[ds - 1] : const <String>[];
+  // Some machines write the units on a line of their own: "Strain,Stress" and then "(mm/mm),(MPa)".
+  if (ds > 1 && rows[ds - 2].length == head.length && head.every((c) => c.isEmpty || _unitCellRe.hasMatch(c))) {
+    final above = rows[ds - 2];
+    head = [for (var i = 0; i < head.length; i++) '${above[i]} ${head[i]}'.trim()];
+  }
   final names = [
     for (var i = 0; i < width; i++) (i < head.length && head[i].isNotEmpty) ? head[i] : 'Column ${i + 1}',
   ];
@@ -299,12 +361,14 @@ CurveAnalysis? analyzeResearchCurve(ResearchCurve curve) {
     sm[i] = sum / count;
   }
 
+  // Noise around zero before the load picks up also rises and falls by 1.5%, but is no yield point.
+  final floor = sm.reduce(math.max) * 0.05;
   var pk = 0;
   var found = false;
   for (var i = 1; i < n; i++) {
     if (sm[i] > sm[pk]) {
       pk = i;
-    } else if (sm[i] < sm[pk] * 0.985 && sm[pk] > 0) {
+    } else if (sm[i] < sm[pk] * 0.985 && sm[pk] > 0 && sm[pk] >= floor) {
       found = true;
       break;
     }
@@ -391,10 +455,81 @@ double? computeEffectiveTemp({
   return testTempC + (shiftC ?? 0.0);
 }
 
+final _percentRe = RegExp(r'%|percent', caseSensitive: false);
+final _strainRe = RegExp(r'strain|ε|\beps', caseSensitive: false);
+
+/// Whether the X axis of [curve] is strain in percent. Its name decides; without a unit, values above 2 do.
+bool _strainInPercent(ResearchCurve curve, CurveAnalysis a) {
+  if (_percentRe.hasMatch(curve.xName)) return true;
+  if (RegExp(r'\b(mm/mm|m/m|in/in)\b|\[-\]|\(-\)', caseSensitive: false).hasMatch(curve.xName)) return false;
+  return !a.fractionalStrain;
+}
+
+/// Pascals in the pressure unit named in [text], or null.
+double? _pascals(String text) => switch (RegExp(r'\b([kmg]?)pa\b', caseSensitive: false).firstMatch(text)?.group(1)) {
+  null => null,
+  final p => switch (p.toLowerCase()) {
+    'k' => 1e3,
+    'm' => 1e6,
+    'g' => 1e9,
+    _ => 1.0,
+  },
+};
+
+/// What [curve] says for the result row called [name], in that row's [unit]; null when it says nothing about it.
+double? curveResultFor(String name, String unit, ResearchCurve curve, CurveAnalysis a) {
+  final n = name.toLowerCase();
+  final from = _pascals(curve.yName), to = _pascals(unit);
+  final scale = from != null && to != null ? from / to : 1.0;
+  final isStrain = _strainRe.hasMatch(curve.xName);
+  // Slope over a length or a time is no modulus.
+  final isOther = !isStrain && RegExp(r'displ|extens|deflect|time|\bmm\b', caseSensitive: false).hasMatch(curve.xName);
+
+  if (RegExp(r'strain at (yield|peak)|(yield|peak) strain|peak x').hasMatch(n)) {
+    if (isOther && !n.contains('peak x')) return null;
+    if (isOther) return a.peakX;
+    final percent = _strainInPercent(curve, a);
+    if (_percentRe.hasMatch(unit)) return percent ? a.peakX : a.peakX * 100;
+    return percent && unit.trim().isNotEmpty ? a.peakX / 100 : a.peakX;
+  }
+  if (RegExp(r'soften|stress drop').hasMatch(n)) return a.softening > 0 ? a.softening * scale : null;
+  if (n.contains('modulus')) {
+    if (a.modulus == null || isOther) return null;
+    return a.modulus! * (_strainInPercent(curve, a) ? 100 : 1) * scale;
+  }
+  if (n.contains('stiffness')) return a.modulus;
+  if (RegExp(r'yield stress|upper yield|peak').hasMatch(n)) return a.peak * scale;
+  return null;
+}
+
+/// Mean and sample standard deviation of repeated tests, for one result.
+class RepeatStats {
+  const RepeatStats(this.count, this.mean, this.sd);
+  final int count;
+  final double mean;
+
+  /// Null for a single test, which has no spread.
+  final double? sd;
+
+  static RepeatStats? of(Iterable<double> values) {
+    final v = values.toList();
+    if (v.isEmpty) return null;
+    final mean = v.reduce((a, b) => a + b) / v.length;
+    if (v.length < 2) return RepeatStats(1, mean, null);
+    final squares = v.fold(0.0, (a, x) => a + (x - mean) * (x - mean));
+    return RepeatStats(v.length, mean, math.sqrt(squares / (v.length - 1)));
+  }
+
+  /// "62.4 ± 1.3"
+  @override
+  String toString() => sd == null ? formatCsvNum(mean, 4) : '${formatCsvNum(mean, 4)} ± ${formatCsvNum(sd!, 2)}';
+}
+
 /// Formats a numeric value cleanly without unnecessary trailing zeros.
 String formatCsvNum(double v, [int sigFigs = 5]) {
   final rounded = double.parse(v.toStringAsPrecision(sigFigs));
   final s = rounded.toString();
-  if (!s.contains('.')) return s;
+  // "1.5e-10" ends in a zero that belongs to the exponent.
+  if (!s.contains('.') || s.contains('e')) return s;
   return s.replaceFirst(RegExp(r'\.?0+$'), '');
 }
