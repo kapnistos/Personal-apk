@@ -610,16 +610,15 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
           ),
         );
 
-        Widget transactionsFeed({double horizontalPadding = 16}) => RepaintBoundary(
-          child: _TransactionsFeed(
-            monthEntries: all,
-            allTime: _allTime,
-            filter: _filter,
-            search: _search,
-            currency: currency,
-            hasAnyInMonth: all.isNotEmpty,
-            horizontalPadding: horizontalPadding,
-          ),
+        Widget transactionsFeed({required bool sliver}) => _TransactionsFeed(
+          month: _month,
+          monthEntries: all,
+          allTime: _allTime,
+          filter: _filter,
+          search: _search,
+          currency: currency,
+          maxWidth: maxWidth,
+          sliver: sliver,
         );
 
         final paceCard = PaceCard(month: _month, monthEntries: all, currency: currency);
@@ -688,7 +687,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                             if (_searching) _searchField(p, horizontalPadding: 0),
                             filterStrip(horizontalPadding: 0),
                             if (showOwnTransfers) ownTransfersBanner(horizontalPadding: 0),
-                            transactionsFeed(horizontalPadding: 0),
+                            RepaintBoundary(child: transactionsFeed(sliver: false)),
                           ],
                         ),
                       ),
@@ -722,9 +721,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                   SliverToBoxAdapter(
                     child: ContentWidth(maxWidth: maxWidth, child: ownTransfersBanner()),
                   ),
-                SliverToBoxAdapter(
-                  child: ContentWidth(maxWidth: maxWidth, child: transactionsFeed()),
-                ),
+                transactionsFeed(sliver: true),
                 block(paceCard, bottom: 14),
                 block(moreInsights, bottom: 24),
               ],
@@ -780,144 +777,166 @@ class _ScopeSwitch extends StatelessWidget {
   }
 }
 
+/// The transactions under the month, one card per day. On a phone it is a lazy sliver, so a search through
+/// years builds only the days on screen; beside the insights on a wide window it is a plain column, cut at
+/// [_columnCap] rows.
 class _TransactionsFeed extends StatelessWidget {
   const _TransactionsFeed({
+    required this.month,
     required this.monthEntries,
     required this.allTime,
     required this.filter,
     required this.search,
     required this.currency,
-    required this.hasAnyInMonth,
-    this.horizontalPadding = 16,
+    required this.maxWidth,
+    required this.sliver,
   });
 
+  final DateTime month;
   final List<Entry> monthEntries;
   final bool allTime;
   final EntryKind? filter;
   final TextEditingController search;
   final String currency;
-  final bool hasAnyInMonth;
-  final double horizontalPadding;
+  final double maxWidth;
+  final bool sliver;
 
   static const _allTimePreviewCap = 80;
+  static const _columnCap = 200;
 
   @override
   Widget build(BuildContext context) {
-    if (!allTime) {
-      return _buildList(context, monthEntries, isCombined: false);
-    }
+    if (!allTime) return _feed(monthEntries);
     return WatchBuilder<List<Entry>>(
       watch: () => context.db.watchAllEntries(),
-      builder: (context, snap) => _buildList(context, snap.data ?? monthEntries, isCombined: true),
+      builder: (context, snap) => _feed(snap.data ?? monthEntries),
     );
   }
 
-  Widget _buildList(BuildContext context, List<Entry> source, {required bool isCombined}) {
-    final p = Palette.of(context);
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: search,
-      builder: (context, searchVal, _) {
-        final query = searchVal.text;
-        final filtered = source.where((e) => (filter == null || e.kind == filter) && entryMatches(e, query)).toList();
-        final capped = isCombined && query.trim().isEmpty && filtered.length > _allTimePreviewCap;
-        final shown = capped ? filtered.take(_allTimePreviewCap).toList() : filtered;
+  Widget _feed(List<Entry> source) => ValueListenableBuilder<TextEditingValue>(
+    valueListenable: search,
+    builder: (context, value, _) {
+      final query = value.text.trim();
+      final wanted = EntrySearch(query);
+      final filtered = [
+        for (final e in source)
+          if ((filter == null || e.kind == filter) && wanted.matches(e)) e,
+      ];
+      // All time without a search is a preview above the insights; the full list has its own page.
+      final cap = allTime && query.isEmpty
+          ? _allTimePreviewCap
+          : sliver
+          ? filtered.length
+          : _columnCap;
+      final byDay = <DateTime, List<Entry>>{};
+      for (final e in filtered.take(cap)) {
+        (byDay[dateOnly(e.date)] ??= []).add(e);
+      }
+      final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
 
-        final byDay = <DateTime, List<Entry>>{};
-        for (final e in shown) {
-          (byDay[dateOnly(e.date)] ??= []).add(e);
-        }
-        final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
-
-        if (days.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: EmptyState(
-              icon: Icons.receipt_long_rounded,
-              title: query.trim().isNotEmpty ? 'No matches' : 'No entries',
-              message: !hasAnyInMonth && !isCombined
-                  ? 'Add an expense, or import a CSV from Revolut, ABN AMRO or Eurobank.'
-                  : query.trim().isNotEmpty
-                  ? 'Nothing matches "${query.trim()}". Try another word or switch to All.'
-                  : 'Nothing of this type yet',
+      Widget wrap(Widget child, {double bottom = 0}) =>
+          Padding(padding: EdgeInsets.fromLTRB(sliver ? 16 : 0, 4, sliver ? 16 : 0, bottom), child: child);
+      final rows = <Widget Function()>[
+        if (days.isEmpty)
+          () => EmptyState(
+            icon: Icons.receipt_long_rounded,
+            title: query.isNotEmpty ? 'No matches' : 'No entries',
+            message: monthEntries.isEmpty && !allTime
+                ? 'Add an expense, or import a CSV from Revolut, ABN AMRO or Eurobank.'
+                : query.isNotEmpty
+                ? 'Nothing matches "$query".${allTime ? '' : ' Try another word or switch to All time.'}'
+                : 'Nothing of this type yet',
+          ),
+        for (final d in days)
+          () => wrap(_DayGroup(key: ValueKey(d), day: d, entries: byDay[d]!, currency: currency), bottom: 8),
+        if (filtered.length > cap)
+          () => wrap(
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => TransactionsPage(initialMonth: allTime ? null : month, initialQuery: query),
+                ),
+              ),
+              child: Text('View all ${filtered.length} transactions'),
             ),
-          );
-        }
+          ),
+        () => const SizedBox(height: 14),
+      ];
+      Widget column() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final r in rows) r()]);
+      if (!sliver) return column();
+      // A usual month is built in one go and scrolls smoothest; longer lists come in day by day.
+      if (filtered.length <= _allTimePreviewCap || cap == _allTimePreviewCap) {
+        return SliverToBoxAdapter(
+          child: ContentWidth(maxWidth: maxWidth, child: column()),
+        );
+      }
+      return SliverList.builder(
+        itemCount: rows.length,
+        itemBuilder: (context, i) => ContentWidth(maxWidth: maxWidth, child: rows[i]()),
+      );
+    },
+  );
+}
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+/// What a day came to: only the person's share of a split bill, and nothing for money moved between their own
+/// accounts, the same as the month's totals above the list.
+int dayTotal(Iterable<Entry> entries, {required bool leaveOutOwn}) =>
+    entries.fold(0, (t, e) => leaveOutOwn && isOwnTransfer(e) ? t : t + e.kind.sign * countedCents(e));
+
+class _DayGroup extends StatelessWidget {
+  const _DayGroup({super.key, required this.day, required this.entries, required this.currency});
+  final DateTime day;
+  final List<Entry> entries;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final total = dayTotal(entries, leaveOutOwn: context.settings.leaveOutOwnTransfers);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+          child: Row(
             children: [
-              for (final d in days)
-                Padding(
-                  key: ValueKey(d),
-                  padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+              Expanded(
+                child: Text(
+                  friendlyDay(day),
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
+                ),
+              ),
+              Text(money(total, currency, signed: true), style: TextStyle(fontSize: 13, color: p.muted)),
+            ],
+          ),
+        ),
+        RepaintBoundary(
+          child: Material(
+            color: p.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: p.line),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (j, e) in entries.indexed)
+                  Column(
+                    key: ValueKey(e.id),
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                friendlyDay(d),
-                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
-                              ),
-                            ),
-                            Text(
-                              money(
-                                byDay[d]!.fold<int>(0, (s, e) => s + e.kind.sign * e.amountCents),
-                                currency,
-                                signed: true,
-                              ),
-                              style: TextStyle(fontSize: 13, color: p.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                      RepaintBoundary(
-                        child: Material(
-                          color: p.surface,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(color: p.line),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            children: [
-                              for (final (j, e) in byDay[d]!.indexed)
-                                Column(
-                                  key: ValueKey(e.id),
-                                  children: [
-                                    if (j > 0) const Divider(indent: 68, height: 1),
-                                    _SwipeToDelete(
-                                      key: const ValueKey('entry'),
-                                      entry: e,
-                                      child: EntryTile(entry: e, currency: currency),
-                                    ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                        ),
+                      if (j > 0) const Divider(indent: 68, height: 1),
+                      _SwipeToDelete(
+                        key: const ValueKey('entry'),
+                        entry: e,
+                        child: EntryTile(entry: e, currency: currency),
                       ),
                     ],
                   ),
-                ),
-              if (capped)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 0),
-                  child: OutlinedButton(
-                    onPressed: () =>
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
-                    child: Text('View all ${filtered.length} transactions'),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }

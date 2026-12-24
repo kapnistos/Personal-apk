@@ -3,11 +3,13 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/wallet/balance_chart.dart';
+import 'package:hub/apps/wallet/bank_import.dart';
 import 'package:hub/apps/wallet/entry_undo.dart';
 import 'package:hub/apps/wallet/insights.dart';
 import 'package:hub/apps/wallet/investing_page.dart';
 import 'package:hub/apps/wallet/planner_page.dart';
 import 'package:hub/apps/wallet/split_follow.dart';
+import 'package:hub/apps/wallet/transactions_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/finance/money_alerts.dart';
@@ -305,5 +307,87 @@ void main() {
       expect(resplit(rec(SplitMode.amount), 2000), isNull);
       expect(resplit(rec(SplitMode.equal, settled: true), 20000), isNull);
     });
+  });
+
+  testWidgets('a day adds up your share of a split bill, not the whole bill', (t) async {
+    await _show(t, const WalletPage(), (db, _) async {
+      await t.scrollUntilVisible(find.text('Dinner'), 200, scrollable: _page());
+      // The row keeps what the bank moved; the day says what it cost.
+      expect(find.text('-€60.00'), findsOneWidget);
+      expect(find.text('-€20.00'), findsOneWidget);
+    }, seed: (db) async => _split(db, await _add(db, 6000), 6000, ['Ann', 'Bob']));
+  });
+
+  testWidgets('searching years of transactions builds only the days on screen', (t) async {
+    await _show(
+      t,
+      const WalletPage(),
+      (db, _) async {
+        await t.scrollUntilVisible(find.byTooltip('Search transactions'), 200, scrollable: _page());
+        await t.tap(find.byTooltip('Search transactions'));
+        await t.pump();
+        await t.tap(find.text('All time'));
+        await _settle(t);
+        await t.enterText(find.byType(TextField), 'shop');
+        await _settle(t);
+        expect(find.byType(EntryTile), findsWidgets);
+        expect(t.widgetList(find.byType(EntryTile, skipOffstage: false)).length, lessThan(40));
+      },
+      seed: (db) => db.insertEntries([
+        for (var i = 0; i < 600; i++)
+          EntriesCompanion.insert(
+            amountCents: 100 + i,
+            kind: EntryKind.expense,
+            category: 'Groceries',
+            note: const Value('Shop'),
+            date: addDays(DateTime.now(), -i),
+          ),
+      ]),
+    );
+  });
+
+  testWidgets('All transactions can be narrowed to a period', (t) async {
+    final now = DateTime.now();
+    await _show(
+      t,
+      const TransactionsPage(),
+      (db, _) async {
+        expect(find.text('2 entries'), findsOneWidget);
+        await t.tap(find.byTooltip('Choose a period'));
+        await _settle(t);
+        await t.tap(find.text('Last month'));
+        await _settle(t);
+        expect(find.text('1 entry'), findsOneWidget);
+        expect(find.text('Old one'), findsOneWidget);
+        await t.tap(find.byTooltip('Choose a period'));
+        await _settle(t);
+        await t.tap(find.text('All time').last);
+        await _settle(t);
+        expect(find.text('2 entries'), findsOneWidget);
+      },
+      seed: (db) async {
+        await _add(db, 100);
+        await _add(db, 200, note: 'Old one', date: DateTime(now.year, now.month - 1, 15));
+      },
+    );
+  });
+
+  test('an exported foreign payment comes back in with the same euros', () {
+    final e = Entry(
+      id: 1,
+      amountCents: 1120,
+      kind: EntryKind.expense,
+      category: 'Shopping',
+      note: 'Book store',
+      account: 'Card',
+      date: DateTime(2026, 12, 3),
+      currency: 'USD',
+      originalCents: 1200,
+      counterparty: '',
+      source: 'enablebanking',
+      categoryLocked: false,
+    );
+    final tx = parseBankExport(transactionsToCsv([e])).rows.single;
+    expect((tx.amountCents, tx.currency), (-1120, 'EUR'));
   });
 }
