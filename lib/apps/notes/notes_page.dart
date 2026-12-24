@@ -1254,6 +1254,43 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) navigator.pop();
   }
 
+  /// The box for a new item. It stays in view under the list, also when the list is long or the keyboard is open.
+  Widget _addBox(BuildContext context) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+      child: Row(
+        children: [
+          Icon(Icons.add_rounded, size: 22, color: p.muted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: _newItem,
+              focusNode: _newItemFocus,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
+              style: const TextStyle(fontSize: 16, height: 1.35),
+              decoration: InputDecoration(
+                hintText: 'Add an item',
+                hintStyle: TextStyle(color: p.muted),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              onSubmitted: (_) {
+                _addItem();
+                // Ready for the next one.
+                _newItemFocus.requestFocus();
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// The note's checklist items as rows: tap one to tick it, drag its handle to move it. The body text is
   /// rewritten on each change, so switching back to text shows the new order.
   Widget _checklist(BuildContext context, List<Widget> head) {
@@ -1283,35 +1320,6 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               ),
           ],
         ),
-      ),
-      footer: Row(
-        children: [
-          Icon(Icons.add_rounded, size: 22, color: p.muted),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              controller: _newItem,
-              focusNode: _newItemFocus,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.done,
-              style: const TextStyle(fontSize: 16, height: 1.35),
-              decoration: InputDecoration(
-                hintText: 'Add an item',
-                hintStyle: TextStyle(color: p.muted),
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              onSubmitted: (_) {
-                _addItem();
-                // Ready for the next one.
-                _newItemFocus.requestFocus();
-              },
-            ),
-          ),
-        ],
       ),
       proxyDecorator: (child, _, _) => Material(
         color: p.surface,
@@ -1505,7 +1513,12 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           Expanded(
             child: ContentWidth(
               child: checklist
-                  ? _checklist(context, head)
+                  ? Column(
+                      children: [
+                        Expanded(child: _checklist(context, head)),
+                        _addBox(context),
+                      ],
+                    )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 48),
                       children: [
