@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -64,29 +64,78 @@ String _formatTestMarkdown(Map<String, dynamic> fields) {
 
   final obs = '${fields['obs'] ?? ''}'.trim();
   if (obs.isNotEmpty) {
-    lines..add('')..add('## Observations')..add(obs);
+    lines
+      ..add('')
+      ..add('## Observations')
+      ..add(obs);
   }
   final concl = '${fields['concl'] ?? ''}'.trim();
   if (concl.isNotEmpty) {
-    lines..add('')..add('## Conclusion')..add(concl);
+    lines
+      ..add('')
+      ..add('## Conclusion')
+      ..add(concl);
   }
   return lines.join('\n');
+}
+
+/// The folder of this test: named after its title, with a number when another test already has that one. The test.json
+/// inside says whose it is. Folders from before it did are recognised by the test's code, or without one by its date.
+Future<Directory> _folderOf(Directory root, Map<String, dynamic> fields, String? testId) async {
+  final name = _testFolderTitle(fields);
+  String of(Map<dynamic, dynamic> m, String key) => '${m[key] ?? ''}'.trim();
+  for (var n = 1; ; n++) {
+    final dir = Directory('${root.path}${Platform.pathSeparator}$name${n == 1 ? '' : ' ($n)'}');
+    final json = File('${dir.path}${Platform.pathSeparator}test.json');
+    if (!await json.exists()) return dir;
+    try {
+      final there = jsonDecode(await json.readAsString()) as Map;
+      final owner = there[_testIdKey];
+      if (owner != null && testId != null) {
+        if (owner == testId) return dir;
+      } else if (of(there, 'code') == of(fields, 'code') &&
+          (of(fields, 'code').isNotEmpty || of(there, 'date') == of(fields, 'date'))) {
+        return dir;
+      }
+    } catch (_) {
+      // Not readable, so not known to be this test's.
+    }
+  }
+}
+
+const _testIdKey = 'emberId';
+
+/// Where to copy [src] to: [name], or with a number when a different file has that name. Null when it is there already.
+Future<File?> _copyTo(Directory dir, String name, File src) async {
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : '';
+  final size = await src.length();
+  for (var n = 1; ; n++) {
+    final dest = File('${dir.path}${Platform.pathSeparator}$stem${n == 1 ? '' : ' ($n)'}$ext');
+    if (!await dest.exists()) return dest;
+    if (await dest.length() != size) continue;
+    // Above this it counts as the same file: reading both in full would hold up the folder.
+    if (size > 20 * 1024 * 1024 || listEquals(await dest.readAsBytes(), await src.readAsBytes())) return null;
+  }
 }
 
 /// Creates `Documents/Research Tests/<sanitized-test-title>` with `test.json`,
 /// `summary.md`, and copies of any attachment files on disk.
 Future<Directory> ensureTestFolder(
   Map<String, dynamic> testFields, {
+  String? testId,
   Directory? rootDir,
   Directory? filesBaseDir,
 }) async {
   final root = rootDir ?? await defaultWindowsResearchRoot();
-  final folderName = _testFolderTitle(testFields);
-  final dir = Directory('${root.path}${Platform.pathSeparator}$folderName');
+  final dir = await _folderOf(root, testFields, testId);
   if (!await dir.exists()) await dir.create(recursive: true);
 
   final jsonFile = File('${dir.path}${Platform.pathSeparator}test.json');
-  await jsonFile.writeAsString(const JsonEncoder.withIndent('  ').convert(testFields), flush: true);
+  await jsonFile.writeAsString(
+    const JsonEncoder.withIndent('  ').convert({...testFields, _testIdKey: ?testId}),
+    flush: true,
+  );
 
   final mdFile = File('${dir.path}${Platform.pathSeparator}summary.md');
   await mdFile.writeAsString(_formatTestMarkdown(testFields), flush: true);
@@ -100,12 +149,8 @@ Future<Directory> ensureTestFolder(
       final src = await resolveResearchFile(relPath, baseDir: filesBaseDir);
       if (src == null) continue;
       if (!await filesDir.exists()) await filesDir.create(recursive: true);
-      final dest = File(
-        '${filesDir.path}${Platform.pathSeparator}${sanitizeResearchName('${raw['name'] ?? 'file'}')}',
-      );
-      if (!await dest.exists()) {
-        await src.copy(dest.path);
-      }
+      final dest = await _copyTo(filesDir, sanitizeResearchName('${raw['name'] ?? 'file'}'), src);
+      if (dest != null) await src.copy(dest.path);
     }
   }
   return dir;
@@ -114,10 +159,11 @@ Future<Directory> ensureTestFolder(
 /// Ensures the test folder exists on Windows and opens it in File Explorer.
 Future<Directory> openTestFolderWindows(
   Map<String, dynamic> testFields, {
+  String? testId,
   Directory? rootDir,
   Directory? filesBaseDir,
 }) async {
-  final dir = await ensureTestFolder(testFields, rootDir: rootDir, filesBaseDir: filesBaseDir);
+  final dir = await ensureTestFolder(testFields, testId: testId, rootDir: rootDir, filesBaseDir: filesBaseDir);
   if (isWindowsResearchHost) {
     try {
       await Process.run('explorer.exe', [dir.path]);
@@ -152,10 +198,7 @@ Future<File> writeRollingResearchBackup(
   if (await file.exists()) await file.delete();
   await part.rename(file.path);
 
-  final all = (await dir.list().toList())
-      .whereType<File>()
-      .where((f) => _dailyBackupRe.hasMatch(f.path))
-      .toList()
+  final all = (await dir.list().toList()).whereType<File>().where((f) => _dailyBackupRe.hasMatch(f.path)).toList()
     ..sort((a, b) => b.path.compareTo(a.path));
   for (final old in all.skip(keep)) {
     await old.delete();
@@ -168,9 +211,6 @@ Future<List<File>> listRollingResearchBackups({Directory? rootDir}) async {
   final root = rootDir ?? await defaultWindowsResearchRoot();
   final dir = Directory('${root.path}${Platform.pathSeparator}_backups');
   if (!await dir.exists()) return const [];
-  return (await dir.list().toList())
-      .whereType<File>()
-      .where((f) => _dailyBackupRe.hasMatch(f.path))
-      .toList()
+  return (await dir.list().toList()).whereType<File>().where((f) => _dailyBackupRe.hasMatch(f.path)).toList()
     ..sort((a, b) => b.path.compareTo(a.path));
 }
