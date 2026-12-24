@@ -223,6 +223,28 @@ void main() {
       expect(runner.refreshed, ['due', 'due']);
     });
 
+    test('an update that failed is tried again within the hour, also after the clock was set back', () async {
+      await addMade(db, uid: 'daily');
+      await db.changeMadeApp('daily', const MadeAppsCompanion(refreshMinutes: Value(24 * 60)));
+      var now = DateTime(2026, 12, 10, 12);
+      final r = MadeRefresh(db, settings, clock: () => now);
+      runner.online = false;
+      await r.run();
+      now = now.add(const Duration(minutes: 5));
+      await r.run();
+      expect(runner.refreshed, hasLength(1));
+      runner.online = true;
+      now = now.add(const Duration(minutes: 30));
+      await r.run();
+      expect(runner.refreshed, hasLength(2));
+      now = now.add(const Duration(hours: 2));
+      await r.run();
+      expect(runner.refreshed, hasLength(2));
+      now = DateTime(2026, 12, 1);
+      await r.run();
+      expect(runner.refreshed, hasLength(3));
+    });
+
     test('the assistant proposes, builds, changes, adds a record and takes each back', () async {
       final tools = HubTools(db);
       Future<Map<String, dynamic>> run(String name, Map<String, dynamic> a) async =>

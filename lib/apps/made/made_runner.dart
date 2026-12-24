@@ -14,6 +14,7 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import 'made_background.dart';
 import 'made_bridge.dart';
+import 'made_follow.dart';
 import 'made_model.dart';
 
 /// Runs pages: on screen, out of sight to try them, and out of sight to update them. Swapped in tests, which have
@@ -42,7 +43,13 @@ class WebMadeRunner implements MadeRunner {
 
   /// Windows needs a folder of its own for the web engine: the default is next to the program, which may be
   /// read-only. Null elsewhere.
-  static Future<WebViewEnvironment?> environment() => _environment ??= () async {
+  static Future<WebViewEnvironment?> environment() => _environment ??= _makeEnvironment().onError((e, st) {
+    // Tried again next time: the web engine may be installed by then.
+    _environment = null;
+    Error.throwWithStackTrace(e!, st);
+  });
+
+  static Future<WebViewEnvironment?> _makeEnvironment() async {
     if (!Platform.isWindows) return null;
     if (await WebViewEnvironment.getAvailableVersion() == null) {
       throw StateError('Microsoft Edge WebView2 is not installed on this computer.');
@@ -51,7 +58,7 @@ class WebMadeRunner implements MadeRunner {
     return WebViewEnvironment.create(
       settings: WebViewEnvironmentSettings(userDataFolder: '${dir.path}${Platform.pathSeparator}made_apps_web'),
     );
-  }();
+  }
 
   /// Gets a page ready for the next app that opens, in a quiet moment. Phones only: a computer starts one fast enough.
   static void warmUp() {
@@ -153,23 +160,28 @@ class WebMadeRunner implements MadeRunner {
 
   static Future<T> _hidden<T>(
     MadeBridge bridge,
-    Map<String, Object?> Function() bootOf,
-    String html,
-    Future<T> Function(InAppWebViewController) use,
-  ) {
+    Future<String Function()> Function(MadeShell shell) prepare,
+    Future<T> Function(InAppWebViewController) use, {
+    void Function(InAppWebViewController)? onWeb,
+  }) {
     final result = Completer<T>();
     _queue = _queue.then((_) async {
       HeadlessInAppWebView? web;
       final gone = Completer<void>();
       try {
         final shell = await MadeShell.load();
+        // Only now: waiting for another page can take minutes, and what the app saved may have changed by then.
+        final document = await prepare(shell);
         const size = Size(390, 780);
         web = HeadlessInAppWebView(
           webViewEnvironment: await environment(),
           initialSize: size,
           initialData: InAppWebViewInitialData(data: shell.host),
           initialSettings: settings(),
-          onWebViewCreated: (c) => connect(c, bridge, document: () => shell.wrap(html, bootOf()), size: size),
+          onWebViewCreated: (c) {
+            onWeb?.call(c);
+            connect(c, bridge, document: document, size: size);
+          },
           shouldOverrideUrlLoading: stay,
           onPermissionRequest: deny,
           onRenderProcessUnresponsive: (_, _) async => WebViewRenderProcessAction.TERMINATE,
@@ -177,7 +189,8 @@ class WebMadeRunner implements MadeRunner {
             if (!gone.isCompleted) gone.complete();
           },
         );
-        await web.run();
+        // An engine that never starts must not hold up every build and update after it.
+        await web.run().timeout(const Duration(seconds: 40));
         result.complete(await use(web.webViewController!));
       } catch (e, st) {
         result.completeError(e, st);
@@ -211,42 +224,73 @@ class WebMadeRunner implements MadeRunner {
     required String html,
   }) {
     final bridge = MadeBridge(db: db, settings: settings, uid: uid, trial: true);
-    return _hidden(bridge, () => boot(null, settings, madeTheme(Palette.light, dark: false), const {}), html, (
-      c,
-    ) async {
-      try {
-        await _patient(bridge.ready.future, const Duration(seconds: 15));
-      } on TimeoutException {
-        bridge.froze = true;
-        return [...bridge.problems, madeNeverLoaded];
-      }
-      await tell(c, 'try');
-      try {
-        await _patient(bridge.tried.future, const Duration(seconds: 25));
-      } on TimeoutException {
-        bridge.froze = true;
-        return [...bridge.problems, 'The page stopped responding while its buttons were pressed.'];
-      }
-      return [...bridge.problems];
-    });
+    final start = boot(null, settings, madeTheme(Palette.light, dark: false), const {});
+    return _hidden(
+      bridge,
+      (shell) async =>
+          () => shell.wrap(html, start),
+      (c) async {
+        try {
+          await _patient(bridge.ready.future, const Duration(seconds: 15));
+        } on TimeoutException {
+          bridge.froze = true;
+          return [...bridge.problems, madeNeverLoaded];
+        }
+        await tell(c, 'try');
+        try {
+          await _patient(bridge.tried.future, const Duration(seconds: 25));
+        } on TimeoutException {
+          bridge.froze = true;
+          return [...bridge.problems, 'The page stopped responding while its buttons were pressed.'];
+        }
+        return [...bridge.problems];
+      },
+    );
   }
 
   @override
   Future<bool> refresh({required AppDatabase db, required AppSettings settings, required MadeApp app}) async {
+    final live = _live[app.uid];
+    if (live != null) return live();
     final bridge = MadeBridge(db: db, settings: settings, uid: app.uid);
-    final data = await db.madeValues(app.uid);
-    return _hidden(bridge, () => boot(app, settings, madeTheme(Palette.light, dark: false), data), app.html, (c) async {
-      try {
-        await bridge.ready.future.timeout(const Duration(seconds: 15));
-        final done = bridge.refreshed = Completer<bool>();
-        await tell(c, 'refresh');
-        return await done.future.timeout(const Duration(seconds: 60));
-      } on TimeoutException {
-        // A slow website is no reason to end the engine; a page that never started is.
-        bridge.froze = !bridge.ready.isCompleted;
-        return false;
-      }
+    InAppWebViewController? web;
+    final follow = MadeFollower(bridge, (data) {
+      final c = web;
+      if (c != null) unawaited(tell(c, 'data', data).catchError((_) {}));
     });
+    try {
+      return await _hidden(
+        bridge,
+        (shell) async {
+          final now = await db.madeApp(app.uid) ?? app;
+          await follow.start();
+          return () => shell.wrap(now.html, boot(now, settings, madeTheme(Palette.light, dark: false), follow.data));
+        },
+        (c) async {
+          try {
+            await bridge.ready.future.timeout(const Duration(seconds: 15));
+            return await _update(c, bridge);
+          } on TimeoutException {
+            // A slow website is no reason to end the engine; a page that never started is.
+            bridge.froze = !bridge.ready.isCompleted;
+            return false;
+          }
+        },
+        onWeb: (c) => web = c,
+      );
+    } finally {
+      web = null;
+      follow.stop();
+    }
+  }
+
+  /// Apps on screen, which update themselves right there.
+  static final _live = <String, Future<bool> Function()>{};
+
+  static Future<bool> _update(InAppWebViewController c, MadeBridge bridge) async {
+    final done = bridge.refreshed = Completer<bool>();
+    await tell(c, 'refresh');
+    return done.future.timeout(const Duration(seconds: 60));
   }
 }
 
@@ -298,15 +342,17 @@ class _Warm {
     );
     if (_spare != null || _making || !MadeBackground.inFront) return;
     _making = true;
+    _Warm? w;
     try {
       final view = WidgetsBinding.instance.platformDispatcher.views.first;
       final screen = view.physicalSize / view.devicePixelRatio;
-      final w = _Warm._(Size(screen.width, screen.height - 100), (await MadeShell.load()).host);
+      w = _Warm._(Size(screen.width, screen.height - 100), (await MadeShell.load()).host);
       await w.web.run();
       await w._ready.future.timeout(const Duration(seconds: 15));
       MadeBackground.inFront && _spare == null ? _spare = w : w.close();
     } catch (_) {
       // Apps still open, only without the head start.
+      w?.close();
     } finally {
       _making = false;
     }
@@ -360,10 +406,9 @@ class _MadeWebViewState extends State<_MadeWebView> {
   MadeShell? _shell;
   WebViewEnvironment? _env;
   Object? _failed;
-  Map<String, Object?> _data = const {};
   Map<String, Object?> _theme = const {};
-  StreamSubscription<List<MadeDataData>>? _rows;
-  Timer? _settle;
+  MadeFollower? _follow;
+  final _crashes = MadeCrashes();
   Timer? _slow;
 
   /// The page that was waiting for an app to open, if there was one.
@@ -372,7 +417,7 @@ class _MadeWebViewState extends State<_MadeWebView> {
   /// Counts the engine's restarts: each needs a new web view.
   int _run = 0;
 
-  /// The page blocked the engine and was stopped.
+  /// The page blocked the engine, or used up its memory, and was stopped.
   bool _froze = false;
 
   /// Starting the web engine would make a page that is still opening stutter. With a [_Warm] page that was done
@@ -381,16 +426,28 @@ class _MadeWebViewState extends State<_MadeWebView> {
   bool _drawn = false;
   Animation<double>? _opening;
 
-  /// What the page has, by key, as JSON.
-  final _known = <String, String>{};
-
   @override
   void initState() {
     super.initState();
     _warm = _Warm.take(widget.bridge);
     _landed = _warm != null;
     _start();
-    unawaited(widget.bridge.ready.future.then((_) => _show()));
+    unawaited(
+      widget.bridge.ready.future.then((_) {
+        _show();
+        if (mounted) WebMadeRunner._live[widget.app.uid] = _update;
+      }),
+    );
+  }
+
+  Future<bool> _update() async {
+    final web = _web;
+    if (web == null || _froze) return false;
+    try {
+      return await WebMadeRunner._update(web, widget.bridge);
+    } on TimeoutException {
+      return false;
+    }
   }
 
   void _show() {
@@ -424,17 +481,17 @@ class _MadeWebViewState extends State<_MadeWebView> {
   }
 
   Future<void> _start() async {
+    final run = _run;
+    final follow = _follow = MadeFollower(widget.bridge, (data) {
+      final web = _web ?? _warm?.web.webViewController;
+      if (web != null) unawaited(WebMadeRunner.tell(web, 'data', data).catchError((_) {}));
+    });
     try {
-      final rows = await widget.bridge.db.madeRows(widget.app.uid);
+      await follow.start();
       final shell = await MadeShell.load();
       final env = await WebMadeRunner.environment();
-      if (!mounted) return;
-      _known.clear();
-      for (final r in rows) {
-        if (!r.key.startsWith('~')) _known[r.key] = r.value;
-      }
+      if (!mounted || run != _run) return;
       setState(() {
-        _data = decodeMadeRows(rows);
         _env = env;
         _shell = shell;
       });
@@ -444,26 +501,39 @@ class _MadeWebViewState extends State<_MadeWebView> {
         widget.bridge.handle('problem', madeNeverLoaded);
         setState(() => _drawn = true);
       });
-      _rows = widget.bridge.db.watchMadeRows(widget.app.uid).listen((_) {
-        _settle?.cancel();
-        _settle = Timer(const Duration(milliseconds: 400), _outside);
-      });
     } catch (e, st) {
       Diagnostics.instance.record(e, st, where: 'made app view');
-      if (mounted) setState(() => _failed = e);
+      if (mounted && run == _run) setState(() => _failed = e);
     }
   }
 
-  String _document(MadeShell shell) =>
-      shell.wrap(widget.app.html, WebMadeRunner.boot(widget.app, widget.bridge.settings, _theme, _data));
+  String _document(MadeShell shell) => shell.wrap(
+    widget.app.html,
+    WebMadeRunner.boot(widget.app, widget.bridge.settings, _theme, _follow?.data ?? const {}),
+  );
+
+  /// The engine went away under the page.
+  void _down() {
+    if (!mounted) return;
+    if (MadeBackground.inFront && _crashes.again(DateTime.now())) {
+      return _stop('The page kept going down: it probably uses far too much memory.');
+    }
+    _again();
+  }
+
+  void _stop(String problem) {
+    widget.bridge.handle('problem', problem);
+    setState(() => _froze = true);
+  }
 
   /// Opens the page again in a new web view. Phones end the engine of an app in the background to save memory, and
   /// another page may have taken it down.
   void _again() {
     if (!mounted) return;
-    _rows?.cancel();
+    _follow?.stop();
     _slow?.cancel();
     setState(() {
+      _failed = null;
       _web = null;
       _warm = null;
       _shell = null;
@@ -471,26 +541,6 @@ class _MadeWebViewState extends State<_MadeWebView> {
       _run++;
     });
     _start();
-  }
-
-  /// Tells the page about data that changed outside it: a sync, or something the assistant added.
-  Future<void> _outside() async {
-    final rows = await widget.bridge.db.madeRows(widget.app.uid);
-    if (!mounted) return;
-    for (final MapEntry(:key, :value) in widget.bridge.own.entries) {
-      value == null ? _known.remove(key) : _known[key] = value;
-    }
-    widget.bridge.own.clear();
-    final now = {
-      for (final r in rows)
-        if (!r.key.startsWith('~')) r.key: r.value,
-    };
-    if (mapEquals(now, _known)) return;
-    _known
-      ..clear()
-      ..addAll(now);
-    final web = _web;
-    if (web != null) await WebMadeRunner.tell(web, 'data', decodeMadeRows(rows));
   }
 
   @override
@@ -507,8 +557,8 @@ class _MadeWebViewState extends State<_MadeWebView> {
   @override
   void dispose() {
     _opening?.removeStatusListener(_onOpening);
-    _rows?.cancel();
-    _settle?.cancel();
+    _follow?.stop();
+    if (WebMadeRunner._live[widget.app.uid] == _update) WebMadeRunner._live.remove(widget.app.uid);
     _slow?.cancel();
     if (_web == null) _warm?.close();
     // Ready for the next one, once this one is out of the way.
@@ -523,10 +573,17 @@ class _MadeWebViewState extends State<_MadeWebView> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
-          child: Text(
-            _failed is StateError ? (_failed! as StateError).message : 'This app could not be opened on this device.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: p.muted, height: 1.4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _failed is StateError ? (_failed! as StateError).message : 'This app could not be opened.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: p.muted, height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: _again, child: const Text('Try again')),
+            ],
           ),
         ),
       );
@@ -586,12 +643,12 @@ class _MadeWebViewState extends State<_MadeWebView> {
       },
       onRenderProcessGone: (_, _) {
         if (!mounted) return;
-        if (!widget.bridge.froze) return _again();
+        final froze = widget.bridge.froze;
+        if (!froze) return _down();
         widget.bridge.froze = false;
-        widget.bridge.handle('problem', 'The page froze: a loop that never ends, or far too much work at once.');
-        setState(() => _froze = true);
+        _stop('The page froze: a loop that never ends, or far too much work at once.');
       },
-      onWebContentProcessDidTerminate: (_) => _again(),
+      onWebContentProcessDidTerminate: (_) => _down(),
     );
   }
 }

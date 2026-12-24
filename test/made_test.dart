@@ -12,6 +12,7 @@ import 'package:hub/apps/ai/ai_service.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/made/made_bridge.dart';
 import 'package:hub/apps/made/made_card.dart';
+import 'package:hub/apps/made/made_follow.dart';
 import 'package:hub/apps/made/made_model.dart';
 import 'package:hub/apps/made/made_prompt.dart';
 import 'package:hub/apps/made/made_runner.dart';
@@ -53,6 +54,7 @@ class FakeMadeRunner implements MadeRunner {
   final problems = <List<String>>[];
   final tried = <String>[];
   final refreshed = <String>[];
+  bool online = true;
   MadeBridge? bridge;
 
   @override
@@ -75,7 +77,7 @@ class FakeMadeRunner implements MadeRunner {
   @override
   Future<bool> refresh({required AppDatabase db, required AppSettings settings, required MadeApp app}) async {
     refreshed.add(app.uid);
-    return true;
+    return online;
   }
 }
 
@@ -223,6 +225,48 @@ void main() {
       expect((await db.madeValues('gym')).containsKey('sets/1'), isFalse);
       await server.close();
       await pc.close();
+    });
+
+    test('a running page hears what changed outside it, and never gets its own older data back', () async {
+      await addMade(db);
+      await db.setMadeValue('gym', 'goal', 1);
+      final b = MadeBridge(db: db, settings: settings, uid: 'gym');
+      final told = <Map<String, Object?>>[];
+      final f = MadeFollower(b, told.add, settle: Duration.zero);
+      await f.start();
+      expect(f.data, {'goal': 1});
+      Future<void> settled() => Future<void>.delayed(const Duration(milliseconds: 40));
+
+      await b.handle('set', {'key': 'goal', 'value': 2});
+      await settled();
+      expect(told, isEmpty); // its own
+      await db.setMadeValue('gym', 'sets/1', {'kg': 60});
+      await settled();
+      const all = {
+        'goal': 2,
+        'sets/1': {'kg': 60},
+      };
+      expect(told, [all]);
+      expect(f.data, all);
+
+      // Saved by the page while the rest was being read.
+      await db.setMadeValue('gym', 'sets/2', {'kg': 70});
+      final reading = f.check();
+      b.own['goal'] = '3';
+      await reading;
+      expect(told.last['goal'], 3);
+      f.stop();
+      final n = told.length;
+      await db.setMadeValue('gym', 'goal', 9);
+      await settled();
+      expect(told.length, n);
+    });
+
+    test('a page that keeps going down is not opened forever', () {
+      final c = MadeCrashes(), at = DateTime(2026, 12, 10, 12);
+      expect(c.again(at), isFalse);
+      expect(c.again(at.add(const Duration(minutes: 5))), isFalse);
+      expect(c.again(at.add(const Duration(minutes: 5, seconds: 20))), isTrue);
     });
 
     test('nothing an app saved can end the script it is handed over in', () {

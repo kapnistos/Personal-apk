@@ -298,6 +298,10 @@ Map<String, Object?> decodeMadeRows(List<MadeDataData> rows) => {
     if (!r.key.startsWith('~')) r.key: _decode(r.value),
 };
 
+Map<String, Object?> decodeMadeJson(Map<String, String> rows) => {
+  for (final MapEntry(:key, :value) in rows.entries) key: _decode(value),
+};
+
 /// The lists an app keeps (its collections), with their records, oldest first.
 Map<String, List<Map<String, Object?>>> madeLists(Map<String, Object?> data) {
   final out = <String, List<Map<String, Object?>>>{};
