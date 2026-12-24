@@ -11,6 +11,7 @@ import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../convert/units.dart' show parseAmount;
 import 'broker_section.dart';
 import 'performance_section.dart';
 import 'savings_page.dart' show confirmDelete;
@@ -419,7 +420,8 @@ class _HoldingEditorState extends State<_HoldingEditor> {
     super.dispose();
   }
 
-  double? _num(String s) => double.tryParse(s.trim().replaceAll(',', '.'));
+  /// Units and prices, not money: "1.500" is one and a half here. "1.234,50" works too.
+  double? _num(String s) => parseAmount(s);
 
   Future<void> _lookup() async {
     final sym = _symbol.text.trim();
@@ -444,6 +446,11 @@ class _HoldingEditorState extends State<_HoldingEditor> {
     final invested = parseMoney(_invested.text);
     final typed = was != null && _price.text == _priceWas ? was.price : _num(_price.text);
     final price = typed ?? (units != null && units > 0 && invested != null ? invested / 100 / units : null);
+    // Worked out from what was paid only when left empty: a price that can't be read must not turn into another one.
+    if (typed == null && _price.text.trim().isNotEmpty) {
+      setState(() => _status = 'The price is not a number');
+      return;
+    }
     if (_name.text.trim().isEmpty || units == null || invested == null || price == null) {
       setState(() => _status = 'Fill in name, units and amount put in');
       return;
@@ -473,6 +480,7 @@ class _HoldingEditorState extends State<_HoldingEditor> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Bought more'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -500,9 +508,16 @@ class _HoldingEditorState extends State<_HoldingEditor> {
     final u = _num(units.text), c = parseMoney(cost.text);
     // Not disposed here: the dialog still rebuilds with them while it fades out, which crashed.
     if (!mounted || ok != true || u == null || c == null) return;
+    // Empty counts as nothing yet; something that can't be read must not be dropped.
+    final had = _units.text.trim().isEmpty ? 0.0 : _num(_units.text);
+    final paid = _invested.text.trim().isEmpty ? 0 : parseMoney(_invested.text);
     setState(() {
-      _units.text = exactNumber((_num(_units.text) ?? 0) + u);
-      _invested.text = (((parseMoney(_invested.text) ?? 0) + c) / 100).toStringAsFixed(2);
+      if (had == null || paid == null) {
+        _status = 'First correct the units and the amount put in';
+        return;
+      }
+      _units.text = exactNumber(had + u);
+      _invested.text = ((paid + c) / 100).toStringAsFixed(2);
     });
   }
 
