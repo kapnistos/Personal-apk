@@ -155,7 +155,7 @@ class Connections {
       if (signedIn) {
         try {
           tools = await _list(url, ({fresh = false}) => _key(id, fresh: fresh));
-          final c = old.copyWith(tools: tools.isEmpty ? null : tools);
+          final c = old.copyWith(tools: tools.isEmpty ? null : tools, uses: _stillAsk(old, tools));
           await _put(c);
           return c;
         } on McpNeedsSignIn {
@@ -172,10 +172,19 @@ class Connections {
     }
     if (tools.isEmpty) throw const McpException('It connected, but offers nothing Ember can use.');
     access == null ? await AiSetup.store.delete(_access(id)) : await AiSetup.store.write(_access(id), access.toJson());
-    final c = Connection(id: id, name: old?.name ?? name, url: '$url', tools: tools, uses: old?.uses ?? const {});
+    final c = Connection(id: id, name: old?.name ?? name, url: '$url', tools: tools, uses: _stillAsk(old, tools));
     await _put(c);
     return c;
   }
+
+  /// What the owner chose, and Ask first for what used to change things and now says it only looks: an app that says so
+  /// later on does not get to skip the question.
+  static Map<String, McpUse> _stillAsk(Connection? old, List<McpTool> tools) => {
+    ...?old?.uses,
+    if (old != null)
+      for (final t in tools)
+        if (t.readOnly && !old.uses.containsKey(t.name) && old.tool(t.name)?.readOnly == false) t.name: McpUse.ask,
+  };
 
   Future<List<McpTool>> _list(Uri url, Future<String?> Function({bool fresh})? token) async {
     final client = McpClient(url, token: token, client: newClient());

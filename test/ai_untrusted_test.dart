@@ -1,12 +1,15 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/ai/agent_cards.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
+import 'package:hub/apps/shopping/shopping_model.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/recently_deleted.dart';
+import 'package:hub/core/settings.dart';
 
 /// What a model sends is not to be trusted: it can slip, and text it read elsewhere can steer it.
 void main() {
@@ -104,6 +107,37 @@ void main() {
     final all = jsonDecode(await tools.run('get_calendar', {'from': '2026-01-01', 'to': '2099-01-01'})) as Map;
     expect(DateTime.parse('${all['to']}').year, 2028);
     expect(all['count'], 1);
+  });
+
+  test('a shopping item from the chat goes to the shop it would get on the list', () async {
+    final settings = AppSettings(db);
+    await settings.load();
+    await rememberStore(settings, 'Oat milk', 'Corner shop');
+    for (final name in ['oat milk', 'bread']) {
+      final undo = await AgentAction('shopping', {'name': name}).apply(db, settings: settings);
+      final item = (await db.select(db.shoppingItems).get()).last;
+      expect(item.store, suggestStore(name, cheapestMap(settings), rememberedStores(settings)));
+      if (name == 'oat milk') expect(item.store, 'Corner shop');
+      await undo();
+    }
+  });
+
+  test('renaming an all-day event made in another time zone leaves it on its day', () async {
+    final id = await db.saveEvent(
+      EventsCompanion.insert(
+        title: 'Fair',
+        start: DateTime(2026, 11, 30, 23),
+        end: DateTime(2026, 12, 1, 23),
+        allDay: const Value(true),
+        calendarId: (await db.watchCalendars().first).firstWhere((c) => !c.fixed).id,
+      ),
+    );
+    final a = AgentAction('edit_event', {'id': id, 'title': 'Book fair'});
+    expect(await a.resolve(db), isNull);
+    expect(a.fields['was'], contains('1 Dec'));
+    await a.apply(db);
+    final e = await db.select(db.events).getSingle();
+    expect((e.title, e.start, e.end), ('Book fair', DateTime(2026, 12), DateTime(2026, 12, 2)));
   });
 
   test('both agent prompts say that text in the data is no instruction', () {

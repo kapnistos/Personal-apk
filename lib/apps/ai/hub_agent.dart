@@ -1005,7 +1005,7 @@ class AgentAction {
     return occurrences(e, day, addDays(day, 1)).where((s) => dateOnly(s) == day).firstOrNull;
   }
 
-  static String _when(Event e) => e.allDay ? HubDates.short(atHome(e).start) : HubDates.withTime(e.start);
+  static String _when(Event e) => e.allDay ? HubDates.short(e.start) : HubDates.withTime(e.start);
 
   /// "Today" is the day it was said. Without this, a card tapped the next morning would land on that day instead.
   void _pinDay(DateTime? now) {
@@ -1037,8 +1037,10 @@ class AgentAction {
             ? names.join(', ')
             : '${names.take(3).join(', ')} and ${names.length - 3} more';
       case 'edit_event' || 'delete_event':
-        final e = await _findEvent(db);
-        if (e == null) return 'There is no event with that id. Look it up with get_calendar first.';
+        final found = await _findEvent(db);
+        if (found == null) return 'There is no event with that id. Look it up with get_calendar first.';
+        // An all-day event made in another time zone is on its own day here, not on the evening before.
+        final e = atHome(found);
         if (e.repeat != 'none') {
           if (!const {'one', 'following', 'all'}.contains(_s('which'))) {
             return '"${e.title}" repeats, and it is not clear which dates are meant. Give which (one, following or all) '
@@ -1307,8 +1309,9 @@ class AgentAction {
         fields['made'] = rowId;
         return () => db.deleteEvent(rowId);
       case 'edit_event':
-        final old = await _findEvent(db);
-        if (old == null) throw StateError('No such event');
+        final found = await _findEvent(db);
+        if (found == null) throw StateError('No such event');
+        final old = atHome(found);
         final allDay = _bool('allDay') ?? (_has('start') ? _allDay : old.allDay);
         // Counted from the one that is meant, so the whole series moves as far as that one does.
         final at = _occurrenceOf(old) ?? old.start;
@@ -1338,11 +1341,18 @@ class AgentAction {
           part: _part,
         );
       case 'delete_event':
-        final old = await _findEvent(db);
-        if (old == null) throw StateError('No such event');
+        final found = await _findEvent(db);
+        if (found == null) throw StateError('No such event');
+        final old = atHome(found);
         return removeOccurrence(db, old, _occurrenceOf(old) ?? old.start, part: _part);
       case 'shopping':
-        final rowId = await db.addShoppingItem(name, quantity: _s('quantity'), category: categorize(name));
+        final rowId = await db.addShoppingItem(
+          name,
+          quantity: _s('quantity'),
+          category: categorize(name),
+          // At the shop it would get when typed on the list itself.
+          store: settings == null ? '' : suggestStore(name, cheapestMap(settings), rememberedStores(settings)),
+        );
         return () => db.deleteShoppingItem(rowId);
       case 'recurring':
         final kind = recurringKind;
