@@ -14,8 +14,37 @@ import 'automations.dart';
 import 'db/database.dart';
 import 'format.dart';
 import 'notification_ids.dart';
+import 'reminder_queue.dart';
 import 'repeat.dart';
 import 'snoozes.dart';
+
+/// Why reminders or alarms would not come, or not on time.
+enum ReminderTrouble {
+  off('Notifications are off', 'No alarm or reminder from Ember can ring or show on this device.', 'Allow'),
+  alarmsOff('Alarms are switched off', 'Alarms and timers of Ember are off in the settings of your phone.', 'Settings'),
+  remindersOff('Reminders are switched off', 'They are off for Ember in the settings of your phone.', 'Settings'),
+  late('Alarms can be late', 'Your phone does not let Ember ring at an exact time.', 'Allow'),
+  failed('Not every reminder is set', 'Your phone refused one or more alarms or reminders.', 'Try again');
+
+  const ReminderTrouble(this.title, this.text, this.action);
+  final String title;
+  final String text;
+  final String action;
+
+  /// The worst first. [silenced]: the kinds of notification that are switched off in the phone's settings.
+  static ReminderTrouble? of({
+    required bool? allowed,
+    Set<String> silenced = const {},
+    bool exact = true,
+    bool failed = false,
+  }) {
+    if (allowed == false) return off;
+    if (silenced.contains('alarms')) return alarmsOff;
+    if (silenced.contains('reminders')) return remindersOff;
+    if (!exact) return late;
+    return failed ? ReminderTrouble.failed : null;
+  }
+}
 
 /// Schedules local notifications for to-do, calendar and internship reminders.
 ///
@@ -27,7 +56,7 @@ class Reminders {
 
   /// A copy that hands its schedule to [plugin], for tests.
   @visibleForTesting
-  Reminders.test(this._plugin, {this._db, this._windows = false}) {
+  Reminders.test(this._plugin, {this._db, this._windows = false, this._quietActions = false}) {
     _ready = true;
   }
 
@@ -35,32 +64,41 @@ class Reminders {
   final bool _windows;
   bool _ready = false;
   bool _exact = false;
+
+  /// Whether the last schedule could not be handed over whole, or notifications did not start at all.
+  bool _failed = false;
+  @visibleForTesting
+  bool get failed => _failed;
+
+  /// Whether Done and Snooze are answered without opening Ember (see reminder_queue.dart).
+  bool _quietActions = false;
   AppDatabase? _db;
 
   /// Called when a notification is tapped, with its payload (for example "todo:12").
   void Function(String payload)? onOpen;
 
-  static const _todoActions = [
-    AndroidNotificationAction('done', 'Done', showsUserInterface: true),
-    AndroidNotificationAction('snooze', 'Snooze 10 min', showsUserInterface: true),
-    AndroidNotificationAction('later', 'Later', showsUserInterface: true),
+  List<AndroidNotificationAction> _actions({bool later = false}) => [
+    AndroidNotificationAction('done', 'Done', showsUserInterface: !_quietActions),
+    AndroidNotificationAction('snooze', 'Snooze 10 min', showsUserInterface: !_quietActions),
+    // Asks until when, so it opens Ember.
+    if (later) const AndroidNotificationAction('later', 'Later', showsUserInterface: true),
   ];
 
   /// Windows hands back only a button's own text, so that says which notification it was on: "done|todo:12".
   static WindowsAction _button(String label, String action, String? payload) =>
       WindowsAction(content: label, arguments: '$action|${payload ?? ''}');
 
-  static NotificationDetails _details({bool todo = false, String? payload}) => NotificationDetails(
+  NotificationDetails _details({bool todo = false, String? payload}) => NotificationDetails(
     android: AndroidNotificationDetails(
       'reminders',
       'Reminders',
-      channelDescription: 'To-do, calendar and internship reminders',
+      channelDescription: _remindersText,
       importance: Importance.high,
       priority: Priority.high,
       category: AndroidNotificationCategory.reminder,
       icon: 'ic_stat_hub',
       color: const Color(0xFF1F6F54),
-      actions: todo ? _todoActions : null,
+      actions: todo ? _actions(later: true) : null,
     ),
     iOS: const DarwinNotificationDetails(),
     windows: WindowsNotificationDetails(
@@ -74,18 +112,30 @@ class Reminders {
     ),
   );
 
-  static const _automationDetails = NotificationDetails(
+  static final _automationDetails = _quietDetails();
+
+  /// A habit's reminder, which can be answered on the notification itself.
+  NotificationDetails _habitDetails(String payload) => _quietDetails(
+    actions: _actions(),
+    buttons: [_button('Done', 'done', payload), _button('Snooze 10 min', 'snooze', payload)],
+  );
+
+  static NotificationDetails _quietDetails({
+    List<AndroidNotificationAction>? actions,
+    List<WindowsAction> buttons = const [],
+  }) => NotificationDetails(
     android: AndroidNotificationDetails(
       'automations',
       'Briefings and alerts',
       channelDescription: 'Morning briefing, bill reminders, low-balance alerts, weekly review and habits',
       importance: Importance.defaultImportance,
       icon: 'ic_stat_hub',
-      color: Color(0xFF1F6F54),
-      styleInformation: BigTextStyleInformation(''),
+      color: const Color(0xFF1F6F54),
+      styleInformation: const BigTextStyleInformation(''),
+      actions: actions,
     ),
-    iOS: DarwinNotificationDetails(presentSound: false),
-    windows: WindowsNotificationDetails(),
+    iOS: const DarwinNotificationDetails(presentSound: false),
+    windows: WindowsNotificationDetails(actions: buttons),
   );
 
   static const _alarmActions = [
@@ -103,7 +153,7 @@ class Reminders {
     android: AndroidNotificationDetails(
       'alarms',
       'Alarms and timers',
-      channelDescription: 'Your alarms and the timer. They ring on the alarm volume until you stop them.',
+      channelDescription: _alarmsText,
       importance: Importance.max,
       priority: Priority.max,
       category: AndroidNotificationCategory.alarm,
@@ -155,6 +205,8 @@ class Reminders {
         ),
         onDidReceiveNotificationResponse: _handle,
       );
+      await _makeChannels();
+      _quietActions = await answersWhileClosed();
       _ready = true;
       await _refreshExact();
       final launch = await _plugin.getNotificationAppLaunchDetails();
@@ -163,7 +215,74 @@ class Reminders {
         if (r != null) await _handle(r);
       }
     } catch (e) {
+      _failed = true;
       debugPrint('Notifications unavailable: $e');
+    }
+  }
+
+  AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+
+  /// The kinds of notification the phone may have to show by itself (PlanKeeper.kt), before Ember showed one: Android
+  /// drops what belongs to a kind it does not know. The same as [_details] and [_alarmDetails] would make.
+  Future<void> _makeChannels() async {
+    if (!Platform.isAndroid) return;
+    for (final c in const [
+      AndroidNotificationChannel('reminders', 'Reminders', description: _remindersText, importance: Importance.high),
+      AndroidNotificationChannel(
+        'alarms',
+        'Alarms and timers',
+        description: _alarmsText,
+        importance: Importance.max,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+      ),
+    ]) {
+      await _android?.createNotificationChannel(c);
+    }
+  }
+
+  static const _remindersText = 'To-do, calendar and internship reminders';
+  static const _alarmsText = 'Your alarms and the timer. They ring on the alarm volume until you stop them.';
+
+  /// What keeps reminders or alarms from coming, or null when all is well (or not known).
+  Future<ReminderTrouble?> trouble() async {
+    if (!supported) return null;
+    if (!_ready) return _failed ? ReminderTrouble.failed : null;
+    var silenced = <String>{};
+    if (Platform.isAndroid) {
+      await _refreshExact();
+      silenced = {
+        for (final c in await _android?.getNotificationChannels() ?? const <AndroidNotificationChannel>[])
+          if (c.importance == Importance.none) c.id,
+      };
+    }
+    return ReminderTrouble.of(allowed: await allowed(), silenced: silenced, exact: _exact, failed: _failed);
+  }
+
+  /// Asks the phone to put [t] right, in its settings where it no longer asks. Then the schedule is made again.
+  Future<void> fix(ReminderTrouble t, AppDatabase db) async {
+    if (!_ready) await init(db);
+    switch (t) {
+      case ReminderTrouble.off:
+        await askToNotify();
+        if (await allowed() == false) await _openSettings();
+      case ReminderTrouble.alarmsOff || ReminderTrouble.remindersOff:
+        await _openSettings();
+      case ReminderTrouble.late:
+        await _android?.requestExactAlarmsPermission();
+      case ReminderTrouble.failed:
+        _lastPlan = null;
+    }
+    await resync(db);
+  }
+
+  Future<void> _openSettings() async {
+    if (Platform.isAndroid) {
+      await _android?.openAppNotificationSettings();
+    } else if (Platform.isIOS) {
+      await _plugin
+          .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()
+          ?.openAppNotificationSettings();
     }
   }
 
@@ -179,13 +298,13 @@ class Reminders {
     }
     final db = _db;
     final todoId = payload.startsWith('todo:') ? int.tryParse(payload.substring(5)) : null;
-    if (db != null && todoId != null && action == 'done') {
-      await db.setTodoDone(todoId, true);
-      await resync(db);
-      return;
-    }
-    if (db != null && todoId != null && action == 'snooze') {
-      await snoozeTodo(db, todoId, DateTime.now().add(const Duration(minutes: 10)));
+    final habit = readHabitPayload(payload);
+    if (db != null && (todoId != null || habit != null) && (action == 'done' || action == 'snooze')) {
+      await doTick(db, {
+        'todo': ?todoId,
+        if (habit != null) ...{'habit': habit.habit, 'day': AppDatabase.dayKey(habit.day)},
+        if (action == 'done') 'done': true else 'snooze': DateTime.now().add(reminderSnooze).millisecondsSinceEpoch,
+      });
       await resync(db);
       return;
     }
@@ -297,14 +416,19 @@ class Reminders {
 
   Future<void>? _running;
   bool _again = false;
+  bool _gentle = false;
   String? _lastPlan;
 
   /// Rebuilds all pending reminders for the next 30 days.
   ///
   /// Calls that arrive while one is running are folded into a single rerun,
   /// and nothing is touched when the plan is the same as last time.
-  Future<void> resync(AppDatabase db) async {
+  ///
+  /// With [gentle] nothing that still has to ring is ever taken off, not even for the moment it takes to put it back:
+  /// for the background sync, which the phone can stop at any point with nobody there to open Ember again.
+  Future<void> resync(AppDatabase db, {bool gentle = false}) async {
     if (!_ready) return;
+    _gentle = gentle;
     if (_running != null) {
       _again = true;
       return _running;
@@ -322,6 +446,8 @@ class Reminders {
     do {
       _again = false;
       try {
+        // It can be given or taken back in the phone's settings at any time.
+        if (Platform.isAndroid) await _refreshExact();
         var plan = await planReminders(db, DateTime.now());
         // iOS keeps at most 64 pending notifications, so it gets the soonest ones.
         if (!kIsWeb && Platform.isIOS && plan.length > 60) {
@@ -329,13 +455,25 @@ class Reminders {
         }
         await _clearFinished(db);
         // The offset is part of it: after a trip "07:00" is another moment, though the plan reads the same.
-        final key = '$_exact ${DateTime.now().timeZoneOffset}\n${plan.join('\n')}';
-        if (key == _lastPlan) continue;
+        final clock = DateTime.now();
+        final key = '$_exact ${clock.timeZoneOffset} ${clock.timeZoneName}\n${plan.join('\n')}';
+        if (key == _lastPlan) {
+          await planMade();
+          continue;
+        }
         _lastPlan = null;
+        await planStarts();
         // Everything that waits goes, not only what the plan replaces: the first run after an update also clears ids
         // an older version used (alarms moved out of the automation range in December 2026). What is on screen
         // stays, and an alarm that rings keeps ringing.
-        await _cancelWaiting();
+        if (_gentle) {
+          final keep = {for (final r in plan) r.id};
+          for (final p in await _plugin.pendingNotificationRequests()) {
+            if (!keep.contains(p.id)) await _plugin.cancel(id: p.id);
+          }
+        } else {
+          await _cancelWaiting();
+        }
         final cleared = DateTime.now();
         _raised.removeWhere((r) => r.$2.isAfter(cleared));
         var all = true;
@@ -350,9 +488,14 @@ class Reminders {
           }
         }
         // One that failed is tried again next time.
-        if (all) _lastPlan = key;
+        _failed = !all;
+        if (all) {
+          _lastPlan = key;
+          await planMade();
+        }
       } catch (e) {
         _lastPlan = null;
+        _failed = true;
         debugPrint('Could not schedule reminders: $e');
       }
     } while (_again);
@@ -426,7 +569,9 @@ class Reminders {
   Future<void> _schedule(PlannedReminder r) async {
     final details = r.alarm
         ? _alarmDetails(r.payload)
-        : (r.quiet ? _automationDetails : _details(todo: r.todo, payload: r.payload));
+        : r.quiet
+        ? (readHabitPayload(r.payload) == null ? _automationDetails : _habitDetails(r.payload))
+        : _details(todo: r.todo, payload: r.payload);
     if (_windows) _raised.add((r.id, r.at));
     // It came due while the schedule was being made: the plugin takes no time that has passed.
     if (!r.at.isAfter(DateTime.now().add(const Duration(seconds: 1)))) {
@@ -537,12 +682,15 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
     out.add(PlannedReminder(r.id, r.at, r.title, r.body, r.payload, alarm: true));
   }
   for (final p in await planAutomations(db, now: now)) {
-    final own = p.payload == 'today' || p.payload == 'habit';
+    final own = p.payload == 'today' || p.payload.startsWith('habit');
     out.add(PlannedReminder(p.id, own ? p.at : afterQuietHours(p.at, quiet), p.title, p.body, p.payload, quiet: true));
   }
 
-  // Alerts that came up in quiet hours.
+  // Alerts that came up in quiet hours, and snoozed habits that are not done yet.
+  final checks = {for (final c in await db.habitChecksSince(addDays(now, -2))) (c.habitId, c.day)};
   for (final a in readHeldAlerts(settings[heldAlertsKey])) {
+    final h = readHabitPayload(a.payload);
+    if (h != null && checks.contains((h.habit, AppDatabase.dayKey(h.day)))) continue;
     if (a.at.isAfter(now)) out.add(PlannedReminder(a.id, a.at, a.title, a.body, a.payload, quiet: true));
   }
 

@@ -10,6 +10,11 @@ import 'package:drift_flutter/drift_flutter.dart';
 QueryExecutor openDefaultDb(String name) => driftDatabase(
   name: name,
   native: Platform.isAndroid || Platform.isIOS
-      ? DriftNativeOptions(setup: (db) => db.execute('PRAGMA journal_mode = WAL'))
+      ? DriftNativeOptions(
+          setup: (db) {
+            db.execute('PRAGMA busy_timeout = 5000');
+            db.execute('PRAGMA journal_mode = WAL');
+          },
+        )
       : null,
 );

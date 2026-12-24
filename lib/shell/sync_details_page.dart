@@ -10,6 +10,7 @@ import '../core/sync/sync_log.dart';
 import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
+import 'background_sync.dart';
 
 /// High-level health summary shown at the top of Sync details and in the copied report.
 enum SyncHealth {
@@ -133,6 +134,7 @@ class SyncDetailsPage extends StatefulWidget {
 
 class _SyncDetailsPageState extends State<SyncDetailsPage> {
   bool _loaded = false;
+  DateTime? _background;
 
   SyncLog get _log => widget.log ?? SyncService.instance.log;
 
@@ -142,6 +144,10 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
     if (_loaded) return;
     _loaded = true;
     _log.load(context.db);
+    // From the database: a sync while Ember was closed wrote it there.
+    BackgroundSync.last(context.db).then((at) {
+      if (mounted) setState(() => _background = at);
+    });
   }
 
   Future<void> _copyReport(String report) async {
@@ -271,6 +277,15 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
                         leading: const RowIcon(Icons.lan_outlined),
                         title: Text(lastOk!.server ? 'Last device came from' : 'Worked over'),
                         subtitle: Text(via, style: TextStyle(color: p.muted)),
+                      ),
+                    if (mode == 'client' && BackgroundSync.on(s))
+                      ListTile(
+                        leading: const RowIcon(Icons.cloud_sync_outlined),
+                        title: const Text('Last synced in the background'),
+                        subtitle: Text(
+                          _background == null ? 'Not yet' : _when(_background!),
+                          style: TextStyle(color: p.muted),
+                        ),
                       ),
                   ],
                 ),
