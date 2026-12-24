@@ -8,6 +8,7 @@ import '../../shell/shell.dart' show aboveBar;
 import 'package:flutter/services.dart';
 
 import '../../core/db/database.dart';
+import '../../core/fold.dart';
 import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/press.dart';
@@ -163,6 +164,22 @@ List<Note> sortNotes(List<Note> notes, NoteSort sort) {
   return out;
 }
 
+/// The words of a note as Search compares them ([foldText]): title on the first line, then the body.
+String foldNote(Note n) => foldText('${n.title.replaceAll('\n', ' ')}\n${n.body}');
+
+/// Where [words] are in a [folded] note: null when one of them is nowhere, otherwise the body line that has most of
+/// them, or 0 when they are in the title.
+int? findInNote(String folded, List<String> words) {
+  if (!words.every(folded.contains)) return null;
+  var best = 0, most = 0;
+  for (final (i, l) in folded.split('\n').indexed) {
+    final n = words.where(l.contains).length;
+    // The first line is the title, so body line 0 is number 1.
+    if (n > most) (best, most) = (math.max(0, i - 1), n);
+  }
+  return best;
+}
+
 class NotesPage extends StatefulWidget {
   const NotesPage({super.key, this.title, this.archived = false});
 
@@ -182,6 +199,17 @@ class _NotesPageState extends State<NotesPage> {
   final _search = TextEditingController();
   NoteSort? _sort;
   bool? _list;
+
+  /// Folding a long note takes a moment, so each version of a note is folded once and not on every letter.
+  final _folded = <int, (String, String, String)>{};
+
+  String _foldedNote(Note n) {
+    final had = _folded[n.id];
+    if (had != null && had.$1 == n.title && had.$2 == n.body) return had.$3;
+    final text = foldNote(n);
+    _folded[n.id] = (n.title, n.body, text);
+    return text;
+  }
 
   NoteSort get sort => _sort ?? NoteSort.values.asNameMap()[context.settings.raw('notes.sort')] ?? NoteSort.edited;
   bool get listView => _list ?? context.settings.raw('notes.view') == 'list';
@@ -290,12 +318,15 @@ class _NotesPageState extends State<NotesPage> {
                   return ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _search,
                     builder: (context, searchVal, _) {
-                      final q = searchVal.text.trim().toLowerCase();
-                      final filtered = q.isEmpty
-                          ? allNotes
-                          : allNotes
-                                .where((n) => n.title.toLowerCase().contains(q) || n.body.toLowerCase().contains(q))
-                                .toList();
+                      final q = foldText(searchVal.text.trim());
+                      // Every word has to be there, in any order. Only signs, such as "€", are looked for as typed.
+                      final split = foldWords(q);
+                      final words = split.isEmpty ? [q] : split;
+                      final at = <int, int>{
+                        if (q.isNotEmpty)
+                          for (final n in allNotes) n.id: ?findInNote(_foldedNote(n), words),
+                      };
+                      final filtered = q.isEmpty ? allNotes : allNotes.where((n) => at.containsKey(n.id)).toList();
                       final notes = sortNotes(filtered, sort);
                       if (notes.isEmpty) {
                         return q.isEmpty
@@ -330,7 +361,7 @@ class _NotesPageState extends State<NotesPage> {
                                     maxWidth: 960,
                                     child: Padding(
                                       padding: const EdgeInsets.only(bottom: 10),
-                                      child: NoteCard(note: list[i]),
+                                      child: NoteCard(note: list[i], foundAt: at[list[i].id]),
                                     ),
                                   ),
                                 )
@@ -346,7 +377,7 @@ class _NotesPageState extends State<NotesPage> {
                                         for (final n in list)
                                           RepaintBoundary(
                                             key: ValueKey(n.id),
-                                            child: NoteCard(note: n),
+                                            child: NoteCard(note: n, foundAt: at[n.id]),
                                           ),
                                       ],
                                     ),
@@ -415,19 +446,52 @@ class _GroupLabel extends StatelessWidget {
   );
 }
 
-class NoteCard extends StatelessWidget {
-  const NoteCard({super.key, required this.note});
+class NoteCard extends StatefulWidget {
+  const NoteCard({super.key, required this.note, this.foundAt});
   final Note note;
+
+  /// The body line a search found. Further down than the card shows, the card starts there instead of at the top.
+  final int? foundAt;
+
+  @override
+  State<NoteCard> createState() => _NoteCardState();
+}
+
+class _NoteCardState extends State<NoteCard> {
+  /// Read from the body once per version of the note: a save in the editor redraws every card behind it.
+  late List<(int, String)> _lines;
+  late (int, int) _checks;
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+  }
+
+  @override
+  void didUpdateWidget(NoteCard old) {
+    super.didUpdateWidget(old);
+    if (old.note.body != widget.note.body || old.foundAt != widget.foundAt) _read();
+  }
+
+  void _read() {
+    const most = 8;
+    final all = [
+      for (final (i, l) in widget.note.body.split('\n').indexed)
+        if (l.trim().isNotEmpty) (i, l),
+    ];
+    final found = widget.foundAt == null ? -1 : all.indexWhere((l) => l.$1 == widget.foundAt);
+    _lines = all.skip(found < most ? 0 : found).take(most).toList();
+    _checks = checklistCount(widget.note.body);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final note = widget.note;
     final p = Palette.of(context);
     final title = note.title.trim();
-    final lines = [
-      for (final (i, l) in note.body.split('\n').indexed)
-        if (l.trim().isNotEmpty) (i, l),
-    ].take(8).toList();
-    final (done, total) = checklistCount(note.body);
+    final lines = _lines;
+    final (done, total) = _checks;
     // Cards stay neutral; a note's colour shows as a small circle.
     return Press(
       child: Card(
@@ -776,6 +840,24 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   late String _shownTitle;
   late String _shownBody;
 
+  /// Word and checklist counts under the title.
+  late final _stats = ValueNotifier(computeNoteStats(_title.text, _body.text));
+  Timer? _countSoon;
+  late DateTime? _editedAt = widget.note?.updatedAt;
+
+  /// From this length on, counting on every letter is slow enough to feel on a phone.
+  static const _longNote = 4000;
+
+  void _count() {
+    _countSoon?.cancel();
+    final old = _stats.value;
+    final now = _stats.value = computeNoteStats(_title.text, _body.text);
+    // The buttons for ticking come and go with the first item.
+    if ((old.checksTotal > 0) != (now.checksTotal > 0) || (old.checksDone > 0) != (now.checksDone > 0)) {
+      setState(() {});
+    }
+  }
+
   void _changed() {
     // Words that came in from another device are not typing.
     if (_loading) return;
@@ -788,12 +870,20 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _debounce = Timer(const Duration(milliseconds: 600), _save);
       _atLatest ??= Timer(const Duration(seconds: 4), _save);
     }
-    // Redraw (word and checklist counts) only when the words changed. Every tap in a note moves the cursor, and
-    // redrawing the whole page for each one made long notes feel slow.
+    // Count again only when the words changed: every tap in a note moves the cursor. Only the line with the counts is
+    // drawn again, as redrawing the whole page for each letter made long notes feel slow.
     if (_title.text == _shownTitle && _body.text == _shownBody) return;
     _shownTitle = _title.text;
     _shownBody = _body.text;
-    setState(() {});
+    if (_checklistView) {
+      setState(() {});
+      _count();
+    } else if (_shownBody.length < _longNote) {
+      _count();
+    } else {
+      _countSoon?.cancel();
+      _countSoon = Timer(const Duration(milliseconds: 400), _count);
+    }
   }
 
   Future<void>? _saving;
@@ -890,6 +980,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (_mineBody == null) _before = _savedBody.split('\n').toSet();
     _savedTitle = _mineTitle = title;
     _savedBody = _mineBody = body;
+    if (_editedAt != null) _editedAt = DateTime.now();
     if (kept && mounted) {
       ScaffoldMessenger.of(context).showOnly(
         const SnackBar(
@@ -970,7 +1061,9 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _row?.cancel();
     _debounce?.cancel();
+    _countSoon?.cancel();
     _save();
+    _stats.dispose();
     _title.dispose();
     _body.dispose();
     super.dispose();
@@ -1211,15 +1304,9 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       contentPadding: EdgeInsets.zero,
       hintStyle: TextStyle(color: p.muted),
     );
-    final stats = computeNoteStats(_title.text, _body.text);
-    final statsText = formatNoteStats(stats);
-    final done = stats.checksDone;
-    final total = stats.checksTotal;
+    final done = _stats.value.checksDone;
+    final total = _stats.value.checksTotal;
     final checklist = _checklistView && total > 0;
-    final meta = [
-      if (widget.note != null) 'Edited ${relativeTime(widget.note!.updatedAt)}',
-      if (statsText.isNotEmpty) statsText,
-    ].join(' · ');
     final head = <Widget>[
       TextField(
         controller: _title,
@@ -1228,17 +1315,27 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         style: Theme.of(context).textTheme.headlineSmall,
         decoration: plain.copyWith(hintText: 'Title'),
       ),
-      Visibility(
-        visible: meta.isNotEmpty,
-        child: Padding(
-          padding: const EdgeInsets.only(top: 6, bottom: 4),
-          child: Text(
-            meta,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: p.muted, fontSize: 13),
-          ),
-        ),
+      ValueListenableBuilder(
+        valueListenable: _stats,
+        builder: (context, stats, _) {
+          final counts = formatNoteStats(stats);
+          final meta = [
+            if (_editedAt case final at?) 'Edited ${relativeTime(at)}',
+            if (counts.isNotEmpty) counts,
+          ].join(' · ');
+          return Visibility(
+            visible: meta.isNotEmpty,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 4),
+              child: Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.muted, fontSize: 13),
+              ),
+            ),
+          );
+        },
       ),
       const SizedBox(height: 12),
     ];
@@ -1251,6 +1348,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               icon: Icon(checklist ? Icons.notes_rounded : Icons.checklist_rtl_rounded),
               onPressed: () {
                 FocusScope.of(context).unfocus();
+                _count();
                 setState(() => _checklistView = !checklist);
               },
             ),
