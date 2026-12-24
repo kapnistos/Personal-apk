@@ -8,6 +8,11 @@ import 'sync_schema.dart';
 /// Set once this device compared everything with the server (see [SyncEngine.recheckOnce]).
 const syncRecheckedKey = 'device.sync.rechecked';
 
+/// The name a computer gives its own database, and on a client, the computer its sync state belongs to
+/// (see [SyncEngine.meet]).
+const syncIdKey = 'device.sync.id';
+const syncWithKey = 'device.sync.with';
+
 /// Something that went away with the [parent] it belongs to, as it was.
 typedef _Part = ({String table, String gid, String column, String parent, String parentGid, Map<String, Object?> row});
 
@@ -37,10 +42,40 @@ class SyncEngine {
   /// Returns whether it was still to do.
   Future<bool> recheckOnce() async {
     if ((await db.readSettings())[syncRecheckedKey] != null) return false;
-    await db.writeSetting(syncRecheckedKey, '1');
-    await saveState(lastPull: 0, lastPush: 0);
+    // Together, or a phone that closes the app in between would never do it.
+    await db.transaction(() async {
+      await db.writeSetting(syncRecheckedKey, '1');
+      await saveState(lastPull: 0, lastPush: 0);
+    });
     return true;
   }
+
+  /// What this database is called when it is the server. Made once; a reinstalled computer gets another one.
+  Future<String> serverId() => db.transaction(() async {
+    final have = (await db.readSettings())[syncIdKey];
+    if (have != null) return have;
+    final id = (await db.customSelect('SELECT lower(hex(randomblob(16))) AS id').getSingle()).read<String>('id');
+    await db.writeSetting(syncIdKey, id);
+    return id;
+  });
+
+  /// Remembers which computer answered: its [id] (null from an older version) and a [mark] of the sync key. "Sent up
+  /// to here" only means something with the same computer: another one, or the same after a reinstall, would never
+  /// hear of anything older. So true when it is another one, and the next sync then sends and asks for everything,
+  /// also what came from the old computer.
+  Future<bool> meet({required String? id, required String mark}) => db.transaction(() async {
+    final [knownId, knownMark] = ((await db.readSettings())[syncWithKey] ?? '|').split('|');
+    // An answer without a name says nothing about which computer it is, so the name it had stays known.
+    final now = '${id ?? (mark == knownMark ? knownId : '')}|$mark';
+    if (now == '$knownId|$knownMark') return false;
+    await db.writeSetting(syncWithKey, now);
+    final other = id != null && knownId.isNotEmpty ? id != knownId : knownMark.isNotEmpty && mark != knownMark;
+    if (other) await saveState(lastPull: 0, lastPush: _everything);
+    return other;
+  });
+
+  /// Before every row, also the ones that came by sync on a client (they have `srv` 0).
+  static const _everything = -1;
 
   /// The time to give a device with an answer: it asks for what changed after it the next time. Never earlier than the
   /// one before, and what is written here from now on comes after it (see [syncSrvNow]), whatever the clock does.
@@ -57,6 +92,8 @@ class SyncEngine {
 
   /// Everything this database changed after [since] (its own clock).
   Future<Map<String, dynamic>> collect(int since) async {
+    // Many rows share a few parents (a calendar, a space).
+    final gids = <(String, int), String?>{};
     final tables = <String, List<Map<String, Object?>>>{};
     // Most syncs carry one or two tables. One question finds which, instead of one per table.
     final news = {
@@ -81,7 +118,6 @@ class SyncEngine {
       final rows = await db.customSelect('SELECT * FROM $t WHERE $where', variables: [Variable.withInt(since)]).get();
       if (rows.isEmpty) continue;
       final fks = syncForeignKeys[t] ?? const {};
-      final parents = <(String, int), String?>{};
       final out = <Map<String, Object?>>[];
       for (final r in rows) {
         final m = Map<String, Object?>.of(r.data)
@@ -89,13 +125,9 @@ class SyncEngine {
           ..remove('srv');
         for (final MapEntry(key: col, value: parent) in fks.entries) {
           final localId = m.remove(col);
-          if (localId is! int) {
-            m['${col}_gid'] = null;
-            continue;
-          }
-          final link = (parent, localId);
-          if (!parents.containsKey(link)) parents[link] = await _gidOf(parent, localId);
-          m['${col}_gid'] = parents[link];
+          m['${col}_gid'] = localId == null
+              ? null
+              : gids[(parent, localId as int)] ??= await _gidOf(parent, localId);
         }
         out.add(m);
       }
@@ -274,6 +306,7 @@ class SyncEngine {
           );
         }
         touched.addAll(await _bringAlong(returning, client: client));
+        if (madeTables.any(rows.containsKey) || touched.contains('made_apps')) touched.addAll(await _leaveNoMadeData());
       } finally {
         _ahead.clear();
         await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
@@ -309,6 +342,32 @@ class SyncEngine {
         if (n > 0) changed.add(child);
       }
     }
+    return changed;
+  }
+
+  /// One device deleted an app Ember made while another still saved something in it: that has no page to show it any
+  /// more. Deleted as a change of this device, as the others may have it too. Returns the tables that changed.
+  Future<Set<String>> _leaveNoMadeData() async {
+    final changed = <String>{};
+    final gone = await db
+        .customSelect(
+          "SELECT gid FROM sync_tombstones WHERE tbl = 'made_apps' AND gid NOT IN (SELECT uid FROM made_apps)",
+        )
+        .get();
+    if (gone.isEmpty) return changed;
+    await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
+    for (final r in gone) {
+      final uid = r.read<String>('gid');
+      // By path, which has an index: "0" comes after "/".
+      for (final (t, letter) in [('made_versions', 'v'), ('made_data', 'd')]) {
+        final n = await db.customUpdate(
+          'DELETE FROM $t WHERE path > ? AND path < ?',
+          variables: [Variable.withString('$letter:$uid/'), Variable.withString('$letter:${uid}0')],
+        );
+        if (n > 0) changed.add(t);
+      }
+    }
+    await db.customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
     return changed;
   }
 

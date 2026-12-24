@@ -19,22 +19,39 @@ class MailItem {
   final MailboxAccount account;
   final MimeMessage message;
 
-  DateTime get date => message.decodeDate()?.toLocal() ?? DateTime.fromMillisecondsSinceEpoch(0);
-  String get subject =>
-      (message.decodeSubject() ?? '').trim().isEmpty ? '(no subject)' : message.decodeSubject()!.trim();
-  String get sender {
-    final f = message.from?.firstOrNull;
-    if (f == null) return 'Unknown';
-    return (f.personalName?.trim().isNotEmpty ?? false) ? f.personalName!.trim() : f.email;
-  }
+  // Read once: sorting and every redraw of the list ask for these again.
+  late final DateTime date = message.decodeDate()?.toLocal() ?? DateTime.fromMillisecondsSinceEpoch(0);
+  late final String subject = switch (message.decodeSubject()?.trim()) {
+    null || '' => '(no subject)',
+    final s => s,
+  };
+
+  /// Never empty: the round picture in the list shows its first letter.
+  late final String sender = [
+    message.from?.firstOrNull?.personalName?.trim() ?? '',
+    message.from?.firstOrNull?.email.trim() ?? '',
+    'Unknown',
+  ].firstWhere((s) => s.isNotEmpty);
 
   bool get unread => !message.isSeen;
 }
 
 class MailError {
-  MailError(this.account, this.message);
+  MailError(this.account, this.message, {this.passing = false});
   final MailboxAccount account;
   final String message;
+
+  /// The connection or the server, so trying again may help and changing the account will not.
+  final bool passing;
+}
+
+/// The connection ended after the email was handed over and before the server said yes or no.
+class MailMaybeSent implements Exception {
+  const MailMaybeSent();
+  @override
+  String toString() =>
+      'The connection dropped while sending, so Ember can\'t tell whether this email went out. '
+      'Look in your Sent folder before you send it again.';
 }
 
 /// A keystore entry, read back: a password (with an optional login name) or a Microsoft sign-in.
@@ -77,9 +94,36 @@ class MailService {
   final _storage = const FlutterSecureStorage();
   final _clients = <int, MailClient>{};
 
+  /// Connections being made, so two questions at once share one instead of leaving a second one open.
+  final _connecting = <int, Future<MailClient>>{};
+
+  /// How many things a connection is doing. One that is no longer wanted closes once this is back to nothing.
+  final _busy = <MailClient, int>{};
+  final _unwanted = <MailClient>{};
+
+  /// The last email leaving for each account, so a second one waits for it.
+  final _sending = <int, Future<void>>{};
+
+  /// How many Mail pages are open. Without one, no connection stays open.
+  int _pages = 0;
+
+  /// The inbox of each account as it was last seen, for the next visit and for when it can't be reached.
+  final _seen = <int, List<MailItem>>{};
+
+  /// Goes up when a sign-in was saved, which the list of accounts doesn't show.
+  final signIns = ValueNotifier(0);
+
+  MailClient Function(MailboxAccount a)? _debugClient;
+
   /// Stands in for the mail servers in tests, so nothing is ever sent or read for real.
   @visibleForTesting
-  MailClient Function(MailboxAccount a)? debugClient;
+  set debugClient(MailClient Function(MailboxAccount a)? make) {
+    _debugClient = make;
+    for (final m in [_clients, _connecting, _busy, _sending, _seen]) {
+      m.clear();
+    }
+    _unwanted.clear();
+  }
 
   Future<void> savePassword(int accountId, String password) =>
       _storage.write(key: 'mail-pass-$accountId', value: password);
@@ -96,7 +140,10 @@ class MailService {
   }
 
   Future<void> forget(int accountId) async {
-    await _clients.remove(accountId)?.disconnect().catchError((_) {});
+    _connecting.remove(accountId);
+    _seen.remove(accountId);
+    final client = _clients[accountId];
+    if (client != null) _drop(accountId, client);
     await _storage.delete(key: 'mail-pass-$accountId');
   }
 
@@ -155,14 +202,35 @@ class MailService {
       buildAccount(a, secret),
       // Only a server on this computer or the home network (Proton Bridge) may use its own certificate.
       onBadCertificate: (_) => a.allowSelfSigned && isPrivateHost(a.imapHost),
-      refresh: oauth == null
-          ? null
-          : (client, expired) async {
-              final fresh = await MicrosoftAuth.refresh(oauth.$1, expired);
-              if (a.id > 0) await savePassword(a.id, oauthSecret(oauth.$1, fresh));
-              return fresh;
-            },
+      refresh: oauth == null ? null : (client, expired) => renew(a.id, oauth.$1, expired),
     );
+  }
+
+  /// One renewal at a time for each account.
+  final _renewing = <int, Future<OauthToken>>{};
+
+  /// A new Microsoft key for [expired]. Account 0 is one that isn't saved yet.
+  @visibleForTesting
+  Future<OauthToken> renew(int accountId, String clientId, OauthToken expired) {
+    if (accountId <= 0) return MicrosoftAuth.refresh(clientId, expired);
+    return _renewing[accountId] ??= () async {
+      try {
+        // Another connection may have renewed it already.
+        final saved = _parseOauth(await savedSecret(accountId) ?? '');
+        if (saved != null && saved.$1 == clientId && !saved.$2.willExpireIn(const Duration(minutes: 15))) {
+          return saved.$2;
+        }
+        final fresh = await MicrosoftAuth.refresh(clientId, expired);
+        // Signed in again or removed in the meantime: what was saved then stays.
+        final now = _parseOauth(await savedSecret(accountId) ?? '');
+        if (now != null && now.$1 == clientId && now.$2.refreshToken == expired.refreshToken) {
+          await savePassword(accountId, oauthSecret(clientId, fresh));
+        }
+        return fresh;
+      } finally {
+        unawaited(_renewing.remove(accountId));
+      }
+    }();
   }
 
   static bool isPrivateHost(String h) =>
@@ -175,7 +243,8 @@ class MailService {
 
   /// Signs in to both servers with [secret] without saving anything: reading mail (IMAP) first, then
   /// sending (SMTP). [onStep] hears "incoming" and "outgoing" as each one starts. Throws a [MailProblem].
-  Future<void> test(MailboxAccount a, String secret, {void Function(String step)? onStep}) async {
+  /// Gives back what to save: [secret], with the new key when Microsoft handed one out on the way.
+  Future<String> test(MailboxAccount a, String secret, {void Function(String step)? onStep}) async {
     final oauth = _parseOauth(secret) != null;
     onStep?.call('incoming');
     final client = _newClient(a, secret);
@@ -184,10 +253,11 @@ class MailService {
     } catch (e) {
       throw describeMailError(e, provider: a.provider, host: a.imapHost, port: a.imapPort, oauth: oauth);
     } finally {
-      unawaited(client.disconnect().catchError((_) {}));
+      _close(client);
     }
     onStep?.call('outgoing');
-    final account = buildAccount(a, secret);
+    // Not from [secret]: its key may have run out, and reading mail just got a new one.
+    final account = client.account;
     final smtp = SmtpClient('hub.local', onBadCertificate: (_) => a.allowSelfSigned && isPrivateHost(a.smtpHost));
     try {
       await () async {
@@ -218,90 +288,248 @@ class MailService {
     } finally {
       unawaited(smtp.disconnect().catchError((_) {}));
     }
+    final auth = account.incoming.authentication;
+    return auth is OauthAuthentication ? oauthSecret(_parseOauth(secret)!.$1, auth.token) : secret;
   }
 
   static String explain(String raw, MailboxAccount a) =>
       describeMailError(raw, provider: a.provider, host: a.imapHost, port: a.imapPort).text;
 
-  Future<MailClient> _client(MailboxAccount a) async {
-    if (debugClient case final fake?) return fake(a);
-    final existing = _clients[a.id];
-    if (existing != null && existing.isConnected) return existing;
-    final password = await _password(a.id);
-    if (password == null) throw 'Password missing. Open the account under Accounts and enter it again.';
-    final client = _newClient(a, password);
-    try {
-      await client.connect();
-    } catch (e) {
-      throw describeMailError(
-        e,
-        provider: a.provider,
-        host: a.imapHost,
-        port: a.imapPort,
-        oauth: _parseOauth(password) != null,
-      ).text;
+  MailProblem _problem(Object e, MailboxAccount a, {bool oauth = false, bool outgoing = false}) => describeMailError(
+    e,
+    provider: a.provider,
+    host: outgoing ? a.smtpHost : a.imapHost,
+    port: outgoing ? a.smtpPort : a.imapPort,
+    oauth: oauth,
+    outgoing: outgoing,
+  );
+
+  static bool _alive(MailClient c) => c.isConnected && c.lowLevelIncomingMailClient.isConnected;
+
+  Future<MailClient> _client(MailboxAccount a) {
+    final have = _clients[a.id];
+    if (have != null) {
+      if (_alive(have)) return Future.value(have);
+      _drop(a.id, have);
     }
-    _clients[a.id] = client;
+    if (_connecting[a.id] case final coming?) return coming;
+    late final Future<MailClient> mine;
+    mine = _connect(a)
+        .then((client) {
+          if (!identical(_connecting[a.id], mine)) {
+            _close(client);
+            throw 'The account was changed. Try again.';
+          }
+          return _clients[a.id] = client;
+        })
+        .whenComplete(() {
+          if (identical(_connecting[a.id], mine)) unawaited(_connecting.remove(a.id));
+        });
+    return _connecting[a.id] = mine;
+  }
+
+  Future<MailClient> _connect(MailboxAccount a) async {
+    final password = _debugClient == null ? await _password(a.id) : '';
+    if (password == null) throw 'Password missing. Open the account under Accounts and enter it again.';
+    final client = _debugClient?.call(a) ?? _newClient(a, password);
+    final coming = client.connect();
+    try {
+      await coming.timeout(const Duration(seconds: 40));
+    } catch (e) {
+      // The library keeps trying to sign in again on a line that ends, for as long as nobody closes it.
+      _close(client);
+      unawaited(coming.then((_) => _close(client), onError: (_) {}));
+      throw _problem(e, a, oauth: _parseOauth(password) != null);
+    }
+    // When a server hangs up, the library reconnects for as long as Ember runs. The next question makes a new one.
+    client.eventStream.listen((e) {
+      if (e is MailConnectionLostEvent || e is MailConnectionReEstablishedEvent) _drop(a.id, client);
+    });
     return client;
   }
 
-  /// Latest inbox messages of every account, newest first.
+  void _drop(int accountId, MailClient client) {
+    if (identical(_clients[accountId], client)) _clients.remove(accountId);
+    _busy.containsKey(client) ? _unwanted.add(client) : _close(client);
+  }
+
+  /// Ends a connection. A server that stopped answering holds up the polite way, so the lines under it are cut too.
+  static void _close(MailClient client) {
+    unawaited(client.disconnect().catchError((_) {}));
+    unawaited(client.lowLevelIncomingMailClient.disconnect().catchError((_) {}));
+    unawaited(client.lowLevelOutgoingMailClient.disconnect().catchError((_) {}));
+  }
+
+  Future<T> _using<T>(MailClient client, Future<T> Function() work) async {
+    _busy.update(client, (n) => n + 1, ifAbsent: () => 1);
+    try {
+      return await work();
+    } finally {
+      final left = _busy[client]! - 1;
+      if (left > 0) {
+        _busy[client] = left;
+      } else {
+        _busy.remove(client);
+        if (_unwanted.remove(client)) _close(client);
+        if (_pages == 0) _rest();
+      }
+    }
+  }
+
+  /// Does [work] on the connection of [a]. One that was already open may have died while the phone slept, so that one
+  /// gets a second chance on a new connection.
+  Future<T> _with<T>(MailboxAccount a, Duration limit, Future<T> Function(MailClient client) work) async {
+    for (var again = false; ; again = true) {
+      final had = _clients[a.id];
+      final client = await _client(a);
+      try {
+        return await _using(client, () => work(client).timeout(limit));
+      } catch (_) {
+        _drop(a.id, client);
+        if (again || !identical(client, had)) rethrow;
+      }
+    }
+  }
+
+  /// A Mail page opened, or closed. Connections last as long as one is open.
+  void pageOpened() => _pages++;
+  void pageClosed() {
+    _pages--;
+    if (_pages == 0) _rest();
+  }
+
+  void _rest() {
+    for (final e in _clients.entries.toList()) {
+      if (!_busy.containsKey(e.value)) _drop(e.key, e.value);
+    }
+  }
+
+  /// What the inboxes of [accounts] held when they were last loaded, newest first. Null before the first time.
+  List<MailItem>? remembered(List<MailboxAccount> accounts) {
+    if (!accounts.any((a) => _seen.containsKey(a.id))) return null;
+    return [for (final a in accounts) ...?_seen[a.id]]..sort((x, y) => y.date.compareTo(x.date));
+  }
+
+  /// Latest inbox messages of every account, newest first. An account that can't be reached keeps the ones it had.
   Future<(List<MailItem>, List<MailError>)> inbox(List<MailboxAccount> accounts, {int perAccount = 30}) async {
-    final items = <MailItem>[];
     final errors = <MailError>[];
     await Future.wait(
       accounts.map((a) async {
         try {
           // A server that stops answering shouldn't keep the inbox spinning forever.
-          final msgs = await () async {
-            final client = await _client(a);
+          final msgs = await _with(a, const Duration(seconds: 40), (client) async {
             await client.selectInbox();
+            _selected[client] = true;
             return client.fetchMessages(count: perAccount, fetchPreference: FetchPreference.envelope);
-          }().timeout(const Duration(seconds: 40));
-          items.addAll(msgs.map((m) => MailItem(a, m)));
+          }).timeout(const Duration(seconds: 80));
+          _seen[a.id] = [for (final m in msgs) MailItem(a, m)];
         } on TimeoutException {
-          _clients.remove(a.id);
-          errors.add(MailError(a, 'The server took too long to answer. Pull down to try again.'));
+          errors.add(MailError(a, 'The server took too long to answer. Try again.', passing: true));
         } catch (e) {
-          _clients.remove(a.id);
-          errors.add(MailError(a, e is String ? e : explain('$e', a)));
+          final p = e is String ? null : _problem(e, a);
+          errors.add(MailError(a, p?.text ?? '$e', passing: p?.passing ?? false));
         }
       }),
     );
-    items.sort((x, y) => y.date.compareTo(x.date));
-    return (items, errors);
+    return (remembered(accounts) ?? <MailItem>[], errors);
   }
 
+  /// Connections that have the inbox open. A new one has to open it before it can read a message.
+  static final _selected = Expando<bool>();
+
+  /// The whole message. Throws a [MailProblem], or a plain sentence.
   Future<MimeMessage> open(MailItem item) async {
-    final client = await _client(item.account);
-    final full = await client.fetchMessageContents(item.message, markAsSeen: true);
+    final MimeMessage full;
+    try {
+      full = await _with(item.account, const Duration(seconds: 90), (client) async {
+        if (_selected[client] != true) {
+          await client.selectInbox();
+          _selected[client] = true;
+        }
+        return client.fetchMessageContents(item.message, markAsSeen: true);
+      });
+    } catch (e) {
+      if (e is String) rethrow;
+      throw _problem(e, item.account);
+    }
     // The server marks it read; the row in the list holds its own copy of the message.
     item.message.isSeen = true;
     return full;
   }
 
+  /// Sends [message] once, and never tries again by itself. Throws [MailMaybeSent] when nobody can tell whether it
+  /// went out; anything else that is thrown means it did not.
   Future<void> send(MailboxAccount a, MimeMessage message) async {
-    final client = await _client(a);
+    final before = _sending[a.id];
+    final done = Completer<void>();
+    _sending[a.id] = done.future;
+    try {
+      await before;
+      final client = await _client(a);
+      await _using(client, () => _send(client, a, message));
+    } finally {
+      done.complete();
+      if (identical(_sending[a.id], done.future)) unawaited(_sending.remove(a.id));
+    }
+    if (!filesSentItself(a.smtpHost)) unawaited(_copyToSent(a, message));
+  }
+
+  Future<void> _send(MailClient client, MailboxAccount a, MimeMessage message) async {
+    try {
+      // This signs in and hands nothing over yet, so whatever goes wrong here, the email is still on this device.
+      await client.supports8BitEncoding().timeout(const Duration(seconds: 60));
+    } catch (e) {
+      _drop(a.id, client);
+      throw _problem(e, a, outgoing: true);
+    }
     try {
       // Never with the library's own copy to Sent: it runs beside the sending, so a full or missing Sent folder
       // says "not sent" about an email that went out, and an email that failed can still land in Sent.
-      await client.sendMessage(message, appendToSent: false);
+      await client.sendMessage(message, appendToSent: false).timeout(const Duration(minutes: 2));
+    } on TimeoutException {
+      _drop(a.id, client);
+      throw const MailMaybeSent();
     } on MailException catch (e) {
-      throw describeMailError(e, provider: a.provider, host: a.smtpHost, port: a.smtpPort, outgoing: true).text;
+      _drop(a.id, client);
+      final said = e.message ?? '';
+      if (['connection lost', 'client disconnected', 'unable to send command'].any(said.contains)) {
+        throw const MailMaybeSent();
+      }
+      throw _problem(e, a, outgoing: true);
+    } catch (_) {
+      _drop(a.id, client);
+      rethrow;
     }
-    if (!filesSentItself(a.smtpHost)) unawaited(_copyToSent(client, message));
   }
 
   /// The email is out by now, so a copy that fails is no reason to say otherwise.
-  static Future<void> _copyToSent(MailClient client, MimeMessage message) async {
+  Future<void> _copyToSent(MailboxAccount a, MimeMessage message) async {
     try {
-      // The folders are only known once the inbox was opened.
-      if (client.mailboxes == null) await client.listMailboxes();
-      await client.appendMessageToFlag(message, MailboxFlag.sent, flags: [MessageFlags.seen]);
+      await _with(a, const Duration(seconds: 90), (client) async {
+        // Asking for the folders first also finds out whether the connection still works.
+        final boxes = await client.listMailboxes().timeout(const Duration(seconds: 30));
+        // Not every server says which folder is Sent.
+        final byName = boxes.any((b) => b.isSent)
+            ? null
+            : boxes.where((b) => _sentNames.contains(b.name.toLowerCase())).firstOrNull;
+        try {
+          await (byName == null
+              ? client.appendMessageToFlag(message, MailboxFlag.sent, flags: [MessageFlags.seen])
+              : client.appendMessage(message, byName, flags: [MessageFlags.seen]));
+        } catch (e) {
+          // Not again on a new connection: the server may have kept the first copy.
+          debugPrint('Copy to Sent: $e');
+        }
+      });
     } catch (e) {
       debugPrint('Copy to Sent: $e');
     }
   }
+
+  static const _sentNames = {
+    'sent', 'sent items', 'sent messages', 'sent mail', //
+    'verzonden', 'verzonden items', 'απεσταλμένα', 'gesendet', 'gesendete elemente', 'envoyés',
+  };
 
   /// Gmail and Outlook put every email sent through them in Sent, so a second copy would show twice.
   static bool filesSentItself(String smtpHost) => const [

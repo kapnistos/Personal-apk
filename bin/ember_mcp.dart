@@ -1,7 +1,6 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
-import 'package:hub/core/db/database.dart';
+import 'package:hub/core/finance/mcp_database.dart';
 import 'package:hub/core/finance/mcp_server.dart';
 
 /// Read-only MCP server entrypoint for Claude Desktop / Claude Code.
@@ -26,8 +25,14 @@ Future<void> main(List<String> args) async {
     return;
   }
 
-  final db = AppDatabase(NativeDatabase(file));
+  final db = ReadOnlyDatabase(file);
   try {
+    final problem = await db.problem();
+    if (problem != null) {
+      stderr.writeln('$problem (${file.path})');
+      exitCode = 2;
+      return;
+    }
     await EmberFinanceMcpServer(db).serveStdio();
   } finally {
     await db.close();
@@ -49,6 +54,12 @@ String? _resolveDbPath(List<String> args) {
   final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '';
   final appData = Platform.environment['APPDATA'] ?? '';
   final localAppData = Platform.environment['LOCALAPPDATA'] ?? '';
+
+  // Where the app keeps it: the Documents folder, which OneDrive may have moved.
+  if (home.isNotEmpty) {
+    final s = Platform.pathSeparator;
+    candidates.addAll(['$home${s}Documents${s}hub.sqlite', '$home${s}OneDrive${s}Documents${s}hub.sqlite']);
+  }
 
   if (Platform.isWindows) {
     for (final base in [appData, localAppData]) {

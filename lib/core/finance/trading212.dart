@@ -46,6 +46,9 @@ class Trading212Client {
   /// Snapshots younger than this are served from memory.
   static const cacheFor = Duration(seconds: 30);
 
+  /// How long one request may take; a connection that hangs must not stop syncing for good.
+  static const patience = Duration(seconds: 30);
+
   /// How many times a 429 is retried before giving up.
   static const maxRetries = 4;
 
@@ -64,13 +67,15 @@ class Trading212Client {
         if (wait > Duration.zero) await _sleep(wait);
       }
       _lastCall[path] = _now();
-      final res = await _client.get(
-        Uri.parse('$base$pathAndQuery'),
-        headers: {
-          'Authorization': 'Basic ${base64.encode(utf8.encode('$apiKey:$apiSecret'))}',
-          'Accept': 'application/json',
-        },
-      );
+      final res = await _client
+          .get(
+            Uri.parse('$base$pathAndQuery'),
+            headers: {
+              'Authorization': 'Basic ${base64.encode(utf8.encode('$apiKey:$apiSecret'))}',
+              'Accept': 'application/json',
+            },
+          )
+          .timeout(patience);
       if (res.statusCode == 429 && attempt < maxRetries) {
         attempt++;
         await _sleep(_retryAfter(res, attempt));

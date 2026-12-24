@@ -11,6 +11,7 @@ import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../convert/units.dart' show parseAmount;
 import 'broker_section.dart';
 import 'performance_section.dart';
 import 'savings_page.dart' show confirmDelete;
@@ -340,7 +341,7 @@ class _HoldingTile extends StatelessWidget {
           [
             label,
             if (h.symbol.isNotEmpty) h.symbol,
-            '${formatUnits(h.units)} units',
+            '${hideMoneyAmounts ? '••••' : formatUnits(h.units)} units',
             if (h.account.isNotEmpty) h.account,
           ].join(' · '),
           maxLines: 1,
@@ -405,6 +406,7 @@ class _HoldingEditorState extends State<_HoldingEditor> {
   late final _account = TextEditingController(text: widget.holding?.account ?? '');
   late String _kind = widget.holding?.kind ?? 'etf';
   String? _status;
+  bool _saving = false;
 
   /// What the units and price fields open with. Left as they are, the saved numbers stay untouched.
   late final _unitsWas = widget.holding == null ? '' : exactNumber(widget.holding!.units);
@@ -418,7 +420,8 @@ class _HoldingEditorState extends State<_HoldingEditor> {
     super.dispose();
   }
 
-  double? _num(String s) => double.tryParse(s.trim().replaceAll(',', '.'));
+  /// Units and prices, not money: "1.500" is one and a half here. "1.234,50" works too.
+  double? _num(String s) => parseAmount(s);
 
   Future<void> _lookup() async {
     final sym = _symbol.text.trim();
@@ -437,15 +440,23 @@ class _HoldingEditorState extends State<_HoldingEditor> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     final was = widget.holding;
     final units = was != null && _units.text == _unitsWas ? was.units : _num(_units.text);
     final invested = parseMoney(_invested.text);
     final typed = was != null && _price.text == _priceWas ? was.price : _num(_price.text);
     final price = typed ?? (units != null && units > 0 && invested != null ? invested / 100 / units : null);
+    // Worked out from what was paid only when left empty: a price that can't be read must not turn into another one.
+    if (typed == null && _price.text.trim().isNotEmpty) {
+      setState(() => _status = 'The price is not a number');
+      return;
+    }
     if (_name.text.trim().isEmpty || units == null || invested == null || price == null) {
       setState(() => _status = 'Fill in name, units and amount put in');
       return;
     }
+    // A second tap while the sheet closes would add the holding twice.
+    _saving = true;
     await context.db.saveHolding(
       HoldingsCompanion(
         id: widget.holding == null ? const Value.absent() : Value(widget.holding!.id),
@@ -469,6 +480,7 @@ class _HoldingEditorState extends State<_HoldingEditor> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Bought more'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -496,9 +508,16 @@ class _HoldingEditorState extends State<_HoldingEditor> {
     final u = _num(units.text), c = parseMoney(cost.text);
     // Not disposed here: the dialog still rebuilds with them while it fades out, which crashed.
     if (!mounted || ok != true || u == null || c == null) return;
+    // Empty counts as nothing yet; something that can't be read must not be dropped.
+    final had = _units.text.trim().isEmpty ? 0.0 : _num(_units.text);
+    final paid = _invested.text.trim().isEmpty ? 0 : parseMoney(_invested.text);
     setState(() {
-      _units.text = exactNumber((_num(_units.text) ?? 0) + u);
-      _invested.text = (((parseMoney(_invested.text) ?? 0) + c) / 100).toStringAsFixed(2);
+      if (had == null || paid == null) {
+        _status = 'First correct the units and the amount put in';
+        return;
+      }
+      _units.text = exactNumber(had + u);
+      _invested.text = ((paid + c) / 100).toStringAsFixed(2);
     });
   }
 

@@ -27,11 +27,21 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 ## On the device
 
 - The database is in the app's private storage.
+- The last forecast of each place is kept in one small file in the app's private folder (`weather.json`), so Weather has
+  something to show without a connection. It holds the coordinates of those places, "My location" among them, for up to
+  12 places. Forecasts older than three days are not used. It is not synced and not in Ember's backups.
+- Emails are never written to the device: Mail keeps the last inbox only while Ember runs. An email you started and did
+  not send is kept as a draft, and an attachment only when you keep it in a space. One you open in another app is a temporary copy, cleared
+  the next time you open one after a day.
+- What you bought before (Shopping) stays on the device and is in its backups. A chat answer saved as a note syncs like
+  any other note.
 - Mail passwords and tokens are in the operating system's secure storage (Android Keystore, Windows
   Credential Manager).
 - Optional API keys stay in the local settings.
 - Deleted items stay on the device for 30 days (Settings → Recently deleted) so they can come back. They are not synced
   or in backups; Empty removes them at once, with the files Ember kept for them on that device.
+- Android's own Google backup is off for Ember, so its database and saved keys are not copied to Google Drive. To move to
+  a new phone, use an Ember backup or sync.
 - The app lock's PIN is stored salted and hashed (SHA-256) in the system's secure storage, never in backups or
   sync, so each device has its own.
 - The error log and usage counts (Settings → About → Usage and errors) are one small file in the app's private

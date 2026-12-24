@@ -1054,9 +1054,12 @@ class DayAgenda extends StatelessWidget {
                         ),
                         Icon(Icons.add_rounded, size: 20, color: p.accent),
                         const SizedBox(width: 6),
-                        Text(
-                          'Add event',
-                          style: TextStyle(color: p.accent, fontWeight: FontWeight.w600),
+                        // Wraps with large text on a small phone.
+                        Flexible(
+                          child: Text(
+                            'Add event',
+                            style: TextStyle(color: p.accent, fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ],
                     ),
@@ -1243,6 +1246,28 @@ class _MonthCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = open != null;
+    // On a phone the day is one thing to tap; the dots say nothing to a screen reader.
+    if (compact) {
+      return Semantics(
+        button: true,
+        selected: isSelected,
+        label: [
+          DateFormat('EEEE d MMMM').format(day),
+          if (isToday) 'today',
+          if (occ.isNotEmpty) '${occ.length} ${occ.length == 1 ? 'event' : 'events'}',
+          if (tasks.isNotEmpty) '${tasks.length} ${tasks.length == 1 ? 'task' : 'tasks'}',
+        ].join(', '),
+        excludeSemantics: true,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: _cell(context),
+      );
+    }
+    return _cell(context);
+  }
+
+  Widget _cell(BuildContext context) {
     final p = Palette.of(context);
     final open = this.open;
     final compact = open != null;
@@ -1504,7 +1529,13 @@ class _AgendaState extends State<_Agenda> {
           (byDay[d] ??= []).add(o);
         }
         final today = dateOnly(DateTime.now());
-        if (!today.isBefore(_from) && today.isBefore(to)) byDay.putIfAbsent(today, () => []);
+        if (!today.isBefore(_from) && today.isBefore(to)) {
+          // What began earlier and still goes on belongs to today as well.
+          byDay[today] = [
+            for (final o in occ)
+              if (o.touches(today)) o,
+          ];
+        }
         final days = byDay.keys.toList()..sort();
         // Rows: month headings and days.
         final rows = <(bool, DateTime)>[];
@@ -1607,7 +1638,10 @@ class _AgendaState extends State<_Agenda> {
                                   padding: const EdgeInsets.only(top: 18),
                                   child: Text('Nothing planned today', style: TextStyle(color: p.muted)),
                                 )
-                              : GroupCard(indent: 38, children: [for (final o in list) EventRow(o: o)]),
+                              : GroupCard(
+                                  indent: 38,
+                                  children: [for (final o in list) EventRow(o: o, day: d)],
+                                ),
                         ),
                       ],
                     ),
@@ -1623,8 +1657,11 @@ class _AgendaState extends State<_Agenda> {
 }
 
 class EventRow extends StatelessWidget {
-  const EventRow({super.key, required this.o});
+  const EventRow({super.key, required this.o, this.day});
   final Occurrence o;
+
+  /// The day it is listed under, to say which part of a longer event that is.
+  final DateTime? day;
 
   @override
   Widget build(BuildContext context) {
@@ -1651,7 +1688,9 @@ class EventRow extends StatelessWidget {
                       Text(o.event.title, style: const TextStyle(fontWeight: FontWeight.w600)),
                       Text(
                         [
-                          o.allDay
+                          day != null
+                              ? timeOnDay(o, day!)
+                              : o.allDay
                               ? 'All day'
                               : '${DateFormat.Hm().format(o.start)} – ${DateFormat.Hm().format(o.end)}',
                           if (o.event.location.isNotEmpty) o.event.location,

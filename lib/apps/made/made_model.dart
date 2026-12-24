@@ -230,9 +230,12 @@ extension MadeDb on AppDatabase {
   Future<void> useMadeVersion(MadeVersion v) =>
       changeMadeApp(v.app, MadeAppsCompanion(html: Value(v.html), needs: Value(v.needs), version: Value(v.number)));
 
-  Future<List<MadeDataData>> madeRows(String uid) => (select(madeData)..where((d) => d.app.equals(uid))).get();
+  static Expression<bool> _of($MadeDataTable d, String uid) =>
+      d.path.isBiggerThanValue('d:$uid/') & d.path.isSmallerThanValue('d:${uid}0');
 
-  Stream<List<MadeDataData>> watchMadeRows(String uid) => (select(madeData)..where((d) => d.app.equals(uid))).watch();
+  Future<List<MadeDataData>> madeRows(String uid) => (select(madeData)..where((d) => _of(d, uid))).get();
+
+  Stream<List<MadeDataData>> watchMadeRows(String uid) => (select(madeData)..where((d) => _of(d, uid))).watch();
 
   /// Everything an app saved, by key, without Ember's own rows.
   Future<Map<String, Object?>> madeValues(String uid) async => decodeMadeRows(await madeRows(uid));
@@ -245,6 +248,20 @@ extension MadeDb on AppDatabase {
             if (_decode(r.value) case final String s when s.isNotEmpty) r.app: s,
         },
       );
+
+  /// One saved value as it is in the database, or null when there is none.
+  Future<String?> madeValueJson(String uid, String key) async =>
+      (await (select(madeData)..where((d) => d.path.equals('d:$uid/$key'))).getSingleOrNull())?.value;
+
+  /// How many things an app saved and how long they are together. By path, which has an index: "0" comes after "/".
+  Future<(int, int)> madeRoom(String uid) async {
+    final r = await customSelect(
+      'SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(value)), 0) AS size FROM made_data WHERE path > ? AND path < ? '
+      "AND substr(\"key\", 1, 1) <> '~'",
+      variables: [Variable.withString('d:$uid/'), Variable.withString('d:${uid}0')],
+    ).getSingle();
+    return (r.read<int>('n'), r.read<int>('size'));
+  }
 
   Future<void> setMadeValue(String uid, String key, Object? value) => into(
     madeData,
@@ -279,6 +296,10 @@ extension MadeDb on AppDatabase {
 Map<String, Object?> decodeMadeRows(List<MadeDataData> rows) => {
   for (final r in rows)
     if (!r.key.startsWith('~')) r.key: _decode(r.value),
+};
+
+Map<String, Object?> decodeMadeJson(Map<String, String> rows) => {
+  for (final MapEntry(:key, :value) in rows.entries) key: _decode(value),
 };
 
 /// The lists an app keeps (its collections), with their records, oldest first.

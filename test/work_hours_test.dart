@@ -24,6 +24,11 @@ void main() {
       expect(WorkSchedule.standard.describe(), '40 h a week, Mon–Fri');
     });
 
+    test('more hours than fit in the chosen days are not read back as the usual 40', () {
+      final s = WorkSchedule.spread(32, {1});
+      expect(WorkSchedule.parse(s.encode()).hours, [24, 0, 0, 0, 0, 0, 0]);
+    });
+
     test('spreads a week over the chosen days', () {
       final s = WorkSchedule.spread(36, {1, 2, 3, 4});
       expect(s.hours, [9, 9, 9, 9, 0, 0, 0]);

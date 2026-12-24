@@ -176,6 +176,11 @@ class AiToolsUnsupported extends AiException {
   const AiToolsUnsupported(super.message, {super.status});
 }
 
+/// The conversation is longer than the model can read. Asking with less of it helps.
+class AiTooLong extends AiException {
+  const AiTooLong(super.message, {super.status});
+}
+
 /// Where API keys live: only the device keystore, never the settings table, so
 /// they are never in backups or sync.
 abstract class AiKeyStore {
@@ -391,8 +396,20 @@ class OpenRouterModel {
     'models': [for (final m in models) m.toJson()],
   });
 
+  // The last list read and the text it came from: the model's name is on screen, and the list has hundreds of models.
+  static String _cacheText = '';
+  static (DateTime, List<OpenRouterModel>)? _cacheRead;
+
   static (DateTime, List<OpenRouterModel>)? decodeCache(String? s) {
     if (s == null || s.isEmpty) return null;
+    if (!identical(s, _cacheText)) {
+      _cacheRead = _decode(s);
+      _cacheText = s;
+    }
+    return _cacheRead;
+  }
+
+  static (DateTime, List<OpenRouterModel>)? _decode(String s) {
     try {
       final j = jsonDecode(s);
       final at = DateTime.tryParse('${j['at']}');
@@ -830,6 +847,14 @@ class AiClient {
     ];
   }
 
+  /// Longest answer of one tool that is sent back. A round of big ones would no longer fit the model, and each round
+  /// after it pays for them again.
+  static const maxToolAnswer = 80000;
+
+  static String _fit(String out) => out.length <= maxToolAnswer
+      ? out
+      : '${out.substring(0, maxToolAnswer)}… [Cut here: too much at once. Ask for less, such as fewer days or a query.]';
+
   /// Most tool rounds in one answer; the last round asks for words only.
   static const maxToolRounds = 8;
 
@@ -930,7 +955,12 @@ class AiClient {
         // OpenRouter can answer 200 and still carry an error from the model's company.
         final err = j['error'] ?? ((j['choices'] as List?)?.firstOrNull as Map?)?['error'];
         if (err is Map) {
-          final code = (err['code'] as num?)?.toInt() ?? 502;
+          // A number, or a word such as "invalid_request" that says it was the request.
+          final code = switch (err['code']) {
+            final num n => n.toInt(),
+            null => 502,
+            final c => int.tryParse('$c') ?? 400,
+          };
           final raw = jsonEncode({'error': err});
           if (withTools && _refusesTools(code, raw)) throw AiToolsUnsupported('$model cannot use tools.', status: code);
           throw errorFor(provider, code, raw, model);
@@ -965,7 +995,7 @@ class AiClient {
         } catch (e) {
           out = jsonEncode({'error': 'The tool failed: $e'});
         }
-        results.add((c, out));
+        results.add((c, _fit(out)));
       }
       if (anthropic) {
         msgs.add({'role': 'assistant', 'content': j['content']});
@@ -1085,9 +1115,11 @@ class AiClient {
         if (b is Map && b['type'] == 'text') b['text'] as String? ?? '',
     ].join();
     final u = j['usage'] as Map? ?? const {};
+    int used(String k) => (u[k] as num?)?.toInt() ?? 0;
     return AiReply(
       text.trim(),
-      inputTokens: (u['input_tokens'] as num?)?.toInt() ?? 0,
+      // What was cached comes apart from the rest, and with tools that is most of it.
+      inputTokens: used('input_tokens') + used('cache_read_input_tokens') + used('cache_creation_input_tokens'),
       outputTokens: (u['output_tokens'] as num?)?.toInt() ?? 0,
       cutOff: j['stop_reason'] == 'max_tokens',
     );
@@ -1120,6 +1152,15 @@ class AiClient {
     caseSensitive: false,
   ).hasMatch(detail);
 
+  static bool _tooLong(int status, String detail) =>
+      status == 413 ||
+      status == 400 &&
+          RegExp(
+            r'context.{0,20}(length|window|size|limit)|prompt is too long|too many (input )?tokens'
+            r'|maximum.{0,40}tokens|reduce the length',
+            caseSensitive: false,
+          ).hasMatch(detail);
+
   /// Turns an HTTP error into a plain sentence. [keyCheck] is for calls that send no model.
   static AiException errorFor(AiProvider p, int status, String body, String model, {bool keyCheck = false}) {
     String detail = '';
@@ -1138,6 +1179,9 @@ class AiClient {
     final name = p.label;
     if (!keyCheck && (status == 400 || status == 404) && (status == 404 || _modelMissing(detail))) {
       return AiException('Model "$model" is not available on $name. Pick another one in AI settings.', status: 404);
+    }
+    if (!keyCheck && _tooLong(status, detail)) {
+      return AiTooLong('This is too long for $model. Start a new chat, or ask about less at once.', status: status);
     }
     final msg = switch (status) {
       401 => '$name did not accept this key. Check it and paste it again.',

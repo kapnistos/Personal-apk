@@ -8,6 +8,7 @@ import '../format.dart';
 import 'forecast.dart';
 import 'fx.dart' show dayKey;
 import 'own_transfers.dart';
+import 'planner.dart';
 import 'your_share.dart';
 
 /// Read-only JSON-RPC 2.0 Model Context Protocol (MCP) server exposing Ember's
@@ -127,6 +128,17 @@ class EmberFinanceMcpServer {
       },
     },
     {
+      'name': 'get_payday_plan',
+      'description':
+          'What is safe to spend until the next payday: balance now, bills due before then, money kept aside, '
+          'the amount left per day, and payments expected in the next 30 days.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+        'additionalProperties': false,
+      },
+    },
+    {
       'name': 'get_sync_status',
       'description': 'Get non-secret status of bank/broker connections and recent finance sync runs.',
       'inputSchema': {
@@ -141,20 +153,22 @@ class EmberFinanceMcpServer {
   Future<Map<String, dynamic>?> handleRequest(Map<String, dynamic> req) async {
     final hasId = req.containsKey('id') && req['id'] != null;
     final id = req['id'];
-    final method = req['method'] as String?;
-    final params = (req['params'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+    final method = req['method'];
+    final rawParams = req['params'];
 
-    if (method == null || method.isEmpty) {
+    if (method is! String || method.isEmpty) {
       return hasId ? _error(id, -32600, 'Invalid Request: missing method') : null;
     }
+    // Without an id it is a notification: those never get an answer, and none of them does anything here.
+    if (!hasId) return null;
+    if (rawParams != null && rawParams is! Map) return _error(id, -32602, 'Invalid params: expected an object');
+    final params = (rawParams as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
 
     switch (method) {
       case 'initialize':
-        final requestedProtocol = params['protocolVersion'] as String?;
+        final requested = params['protocolVersion'];
         return _result(id, {
-          'protocolVersion': (requestedProtocol != null && requestedProtocol.isNotEmpty)
-              ? requestedProtocol
-              : defaultProtocolVersion,
+          'protocolVersion': requested is String && requested.isNotEmpty ? requested : defaultProtocolVersion,
           'capabilities': {
             'tools': {'listChanged': false},
           },
@@ -162,18 +176,22 @@ class EmberFinanceMcpServer {
         });
       case 'notifications/initialized':
       case 'initialized':
-        return hasId ? _result(id, <String, dynamic>{}) : null;
       case 'ping':
-        return hasId ? _result(id, <String, dynamic>{}) : null;
+        return _result(id, <String, dynamic>{});
       case 'tools/list':
         return _result(id, {'tools': _toolDefinitions});
       case 'tools/call':
-        final name = params['name'] as String?;
-        final args = (params['arguments'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
-        if (name == null || name.isEmpty) {
+        final name = params['name'];
+        final rawArgs = params['arguments'];
+        if (name is! String || name.isEmpty) {
           return _error(id, -32602, 'Missing tool name');
         }
+        if (rawArgs != null && rawArgs is! Map) {
+          return _error(id, -32602, 'Invalid params: arguments must be an object');
+        }
         try {
+          final args = (rawArgs as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+          _checkArguments(name, args);
           final payload = await _callTool(name, args);
           return _result(id, {
             'content': [
@@ -195,9 +213,16 @@ class EmberFinanceMcpServer {
             ],
             'isError': true,
           });
+        } catch (e) {
+          // Always answer under the request's own id, or the client waits for ever.
+          return _result(id, {
+            'content': [
+              {'type': 'text', 'text': 'Could not read the Ember database: $e'},
+            ],
+            'isError': true,
+          });
         }
       default:
-        if (!hasId) return null;
         return _error(id, -32601, 'Method not found: $method');
     }
   }
@@ -206,7 +231,8 @@ class EmberFinanceMcpServer {
   Future<void> serveStdio({Stream<List<int>>? input, IOSink? output}) async {
     final inStream = input ?? stdin;
     final outSink = output ?? stdout;
-    final lines = inStream.transform(utf8.decoder).transform(const LineSplitter());
+    // One broken byte must not end the session.
+    final lines = inStream.transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter());
 
     await for (final raw in lines) {
       final line = raw.trim();
@@ -227,6 +253,27 @@ class EmberFinanceMcpServer {
       if (response != null) {
         outSink.writeln(jsonEncode(response));
       }
+    }
+  }
+
+  /// Holds [args] against the tool's own input schema, so a wrong name or type is told instead of quietly giving
+  /// the figures for something else.
+  void _checkArguments(String tool, Map<String, dynamic> args) {
+    final def = _toolDefinitions.where((t) => t['name'] == tool).firstOrNull;
+    if (def == null) return;
+    final known = (def['inputSchema'] as Map)['properties'] as Map;
+    for (final MapEntry(:key, :value) in args.entries) {
+      final spec = known[key] as Map?;
+      if (spec == null) {
+        throw ArgumentError('unknown argument "$key"${known.isEmpty ? '' : ' (use ${known.keys.join(', ')})'}');
+      }
+      if (value == null) continue;
+      final ok = switch (spec['type']) {
+        'string' => value is String,
+        'boolean' => value is bool,
+        _ => value is num && value.isFinite && value == value.truncate(),
+      };
+      if (!ok) throw ArgumentError('$key must be ${spec['type'] == 'integer' ? 'a whole number' : 'a ${spec['type']}'}');
     }
   }
 
@@ -254,6 +301,7 @@ class EmberFinanceMcpServer {
       'list_recurring' => _listRecurring(),
       'get_portfolio' => _getPortfolio(),
       'get_cashflow_forecast' => _getCashflowForecast(args),
+      'get_payday_plan' => _getPaydayPlan(),
       'get_sync_status' => _getSyncStatus(),
       _ => throw _UnknownToolException('Unknown tool: $name'),
     };
@@ -271,9 +319,12 @@ class EmberFinanceMcpServer {
   }
 
   DateTime _parseDay(String raw, String field) {
-    final d = DateTime.tryParse(raw.trim());
-    if (d == null) throw ArgumentError('$field must be YYYY-MM-DD');
-    return dateOnly(d);
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(raw.trim());
+    if (m == null) throw ArgumentError('$field must be YYYY-MM-DD');
+    final d = DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
+    // DateTime rolls 31 February on into March.
+    if (dayKey(d) != raw.trim()) throw ArgumentError('$field is not a day that exists');
+    return d;
   }
 
   int _signedCents(Entry e) => switch (e.kind) {
@@ -314,6 +365,10 @@ class EmberFinanceMcpServer {
         .toList();
     final transferIds = ownTransferIds(windowEntries);
     final monthEntries = windowEntries.where((e) => !e.date.isBefore(month) && e.date.isBefore(nextMonth)).toList();
+    // The same rule as the Wallet: what is dated after today is planned, not money in or out yet.
+    final tomorrow = addDays(dateOnly(now), 1);
+    var plannedIn = 0;
+    var plannedOut = 0;
 
     var incomeCents = 0;
     var expenseCents = 0;
@@ -321,6 +376,10 @@ class EmberFinanceMcpServer {
     for (final e in monthEntries) {
       if (e.kind == EntryKind.transfer || transferIds.contains(e.id)) {
         excludedTransfers++;
+        continue;
+      }
+      if (!e.date.isBefore(tomorrow)) {
+        e.kind == EntryKind.income ? plannedIn += countedCents(e) : plannedOut += countedCents(e);
         continue;
       }
       if (e.kind == EntryKind.income) {
@@ -361,6 +420,8 @@ class EmberFinanceMcpServer {
       'monthlyIncomeCents': incomeCents,
       'monthlySpendingCents': expenseCents,
       'monthlyNetCents': incomeCents - expenseCents,
+      'plannedIncomeCents': plannedIn,
+      'plannedSpendingCents': plannedOut,
       'excludedTransferEntries': excludedTransfers,
       'spendingTargetCents': targetCents,
       'netWorth': {
@@ -393,7 +454,9 @@ class EmberFinanceMcpServer {
             'id': a.id,
             'name': a.name,
             'kind': a.kind,
-            'currency': a.currency,
+            // Balances are converted when they come in, whatever the account itself is in.
+            'balanceCurrency': defaultCurrency,
+            'accountCurrency': a.currency,
             'provider': a.provider.isEmpty ? 'manual' : a.provider,
             'hasBalance': a.balanceAt != null,
             'balanceCents': a.balanceAt == null
@@ -415,6 +478,9 @@ class EmberFinanceMcpServer {
     final accountFilter = (args['account'] as String?)?.trim().toLowerCase();
     final categoryFilter = (args['category'] as String?)?.trim().toLowerCase();
     final kindFilter = (args['kind'] as String?)?.trim().toLowerCase();
+    if (kindFilter != null && kindFilter.isNotEmpty && !EntryKind.values.any((k) => k.name == kindFilter)) {
+      throw ArgumentError('kind must be one of ${EntryKind.values.map((k) => k.name).join(', ')}');
+    }
     final query = (args['query'] as String?)?.trim().toLowerCase();
     final excludeTransfers = args['exclude_transfers'] == true;
     final limit = ((args['limit'] as num?)?.toInt() ?? 50).clamp(1, 500);
@@ -443,6 +509,7 @@ class EmberFinanceMcpServer {
       filtered.add(e);
     }
 
+    final settings = await db.readSettings();
     return {
       'totalMatches': filtered.length,
       'returned': filtered.take(limit).length,
@@ -455,7 +522,8 @@ class EmberFinanceMcpServer {
             'category': e.category,
             'amountCents': e.amountCents,
             'signedCents': _signedCents(e),
-            'currency': e.currency,
+            'amountCurrency': settings['currency'] ?? 'EUR',
+            'originalCurrency': e.currency,
             'originalCents': e.originalCents,
             'account': e.account,
             'counterparty': e.counterparty,
@@ -493,10 +561,16 @@ class EmberFinanceMcpServer {
     final totals = <String, int>{};
     final counts = <String, int>{};
     var totalOut = 0;
+    var planned = 0;
+    final tomorrow = addDays(dateOnly(_now()), 1);
 
     for (final e in window) {
       if (e.date.isBefore(from) || !e.date.isBefore(toExclusive)) continue;
       if (e.kind == EntryKind.income || e.kind == EntryKind.transfer || transferIds.contains(e.id)) continue;
+      if (!e.date.isBefore(tomorrow)) {
+        planned += countedCents(e);
+        continue;
+      }
       totals[e.category] = (totals[e.category] ?? 0) + countedCents(e);
       counts[e.category] = (counts[e.category] ?? 0) + 1;
       totalOut += countedCents(e);
@@ -507,6 +581,7 @@ class EmberFinanceMcpServer {
       'from': dayKey(from),
       'to': dayKey(addDays(toExclusive, -1)),
       'totalSpendingCents': totalOut,
+      'plannedSpendingCents': planned,
       'categories': [
         for (final item in sorted)
           {
@@ -537,8 +612,9 @@ class EmberFinanceMcpServer {
 
     final spentByCat = <String, int>{};
     var totalSpent = 0;
+    final tomorrow = addDays(dateOnly(_now()), 1);
     for (final e in window) {
-      if (e.date.isBefore(month) || !e.date.isBefore(nextMonth)) continue;
+      if (e.date.isBefore(month) || !e.date.isBefore(nextMonth) || !e.date.isBefore(tomorrow)) continue;
       if (e.kind == EntryKind.income || e.kind == EntryKind.transfer || transferIds.contains(e.id)) continue;
       spentByCat[e.category] = (spentByCat[e.category] ?? 0) + countedCents(e);
       totalSpent += countedCents(e);
@@ -731,6 +807,48 @@ class EmberFinanceMcpServer {
             'discretionarySpendCents': m.discretionarySpendCents,
             'netCashFlowCents': m.netCashFlowCents,
             'projectedEndingBalanceCents': m.projectedEndingBalanceCents,
+          },
+      ],
+    };
+  }
+
+  /// The same plan as Wallet's Plan ahead screen.
+  Future<Map<String, dynamic>> _getPaydayPlan() async {
+    final now = _now();
+    final settings = await db.readSettings();
+    final since = addMonths(dateOnly(now), -13);
+    final plan = buildPaydayPlan(
+      accounts: await db.select(db.accounts).get(),
+      entries: await (db.select(db.entries)..where((e) => e.date.isBiggerOrEqualValue(since))).get(),
+      subs: await db.select(db.subscriptions).get(),
+      now: now,
+      keepAsideCents: int.tryParse(settings[planKeepAsideKey] ?? '') ?? 0,
+    );
+    final payday = plan.payday;
+    return {
+      'currency': settings['currency'] ?? 'EUR',
+      'hasBalance': plan.hasBalance,
+      'payday': payday == null
+          ? null
+          : {'date': dayKey(payday.next), 'name': payday.name, 'amountCents': payday.amountCents},
+      'planEndsBefore': dayKey(plan.until),
+      'daysLeft': plan.daysLeft,
+      'balanceCents': plan.balanceCents,
+      'billsBeforeCents': plan.billsBeforeCents,
+      'otherIncomeBeforeCents': plan.incomeBeforeCents,
+      'keepAsideCents': plan.keepAsideCents,
+      'safeToSpendCents': plan.safeCents,
+      'safePerDayCents': plan.perDayCents,
+      'usualDailySpendingCents': plan.usualDailyCents,
+      'projectedBalanceCents': plan.projectedOnPaydayCents,
+      'upcoming': [
+        for (final u in plan.upcoming)
+          {
+            'date': dayKey(u.date),
+            'name': u.name,
+            'signedCents': u.signedCents,
+            'account': u.account,
+            'foundInHistory': u.detected,
           },
       ],
     };

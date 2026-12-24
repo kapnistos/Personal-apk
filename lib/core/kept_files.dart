@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show TableUpdate;
@@ -53,11 +54,35 @@ class KeptFiles {
   static Future<String> keep(String path, String name) async {
     // The name goes last and whole, so the app that opens it shows it as it was.
     final clean = name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_').replaceAll(RegExp(r'[ .]+$'), '').trim();
-    final rel = '$prefix${DateTime.now().microsecondsSinceEpoch}/${clean.isEmpty ? 'file' : clean}';
+    final rel = '$prefix${DateTime.now().microsecondsSinceEpoch}/${clean.isEmpty ? 'file' : fitName(clean)}';
     final kept = await fileAt(rel);
     await kept.parent.create(recursive: true);
     await File(path).copy(kept.path);
     return '$_scheme$rel';
+  }
+
+  /// [name], which has no signs in it that a file name can't have, made to work on every device: this file may sync to a
+  /// Windows computer. What it ends in stays, as that says which app opens it.
+  static String fitName(String name) {
+    // Windows sends these to a device instead of a file, whatever comes after the dot.
+    final safe = RegExp(r'^(con|prn|aux|nul|(com|lpt)[\d¹²³])\s*(\.|$)', caseSensitive: false).hasMatch(name)
+        ? '_$name'
+        : name;
+    // Phones count a name in bytes, 255 at most, and a letter outside a-z takes two to four of them.
+    if (safe.length <= 120 && utf8.encode(safe).length <= 240) return safe;
+    final dot = safe.lastIndexOf('.');
+    final end = dot > 0 && safe.length - dot <= 12 ? safe.substring(dot) : '';
+    final room = 240 - utf8.encode(end).length;
+    final kept = StringBuffer();
+    var bytes = 0;
+    for (final rune in safe.substring(0, safe.length - end.length).runes) {
+      final c = String.fromCharCode(rune);
+      bytes += utf8.encode(c).length;
+      if (bytes > room || kept.length + c.length + end.length > 120) break;
+      kept.write(c);
+    }
+    // Cut right after a space or a dot, Windows would drop that and then not find the file.
+    return '$kept$end'.replaceAll(RegExp(r'[ .]+$'), '');
   }
 
   /// Whether a picked file is only a temporary copy, as on phones, so it has to be kept. On a computer it is the

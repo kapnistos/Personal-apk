@@ -408,6 +408,8 @@ List<String> _highlights(MonthlyReport r, String currency) {
   if (r.previous != null) {
     for (final c in r.categories) {
       if (c.change.abs() < 2000) continue;
+      // Part of a month is always below a whole one; only "already up" says something then.
+      if (!r.complete && c.change < 0) continue;
       if (moved == null || c.change.abs() > moved.change.abs()) moved = c;
     }
   }
@@ -420,7 +422,11 @@ List<String> _highlights(MonthlyReport r, String currency) {
   }
   if (r.budgets.isNotEmpty) {
     if (r.budgetsBroken == 0) {
-      out.add(r.budgets.length == 1 ? 'Your budget held' : 'All ${r.budgets.length} budgets held');
+      out.add(
+        r.complete
+            ? (r.budgets.length == 1 ? 'Your budget held' : 'All ${r.budgets.length} budgets held')
+            : (r.budgets.length == 1 ? 'Your budget holds so far' : 'All ${r.budgets.length} budgets hold so far'),
+      );
     } else {
       out.add('${r.budgetsBroken} of ${r.budgets.length} budgets went over');
     }

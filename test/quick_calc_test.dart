@@ -167,4 +167,29 @@ void main() {
       expect(tryQuickAnswer('5 apples to oranges'), isNull);
     });
   });
+
+  group('tryQuickAnswer — amounts as they are written here', () {
+    test('decimal commas, grouped thousands and money signs', () {
+      expect(tryQuickAnswer('12,50 * 3')?.title, '37.5');
+      expect(tryQuickAnswer('€12,50 * 3')?.title, '37.5');
+      expect(tryQuickAnswer('€ 12,50 + 1')?.title, '13.5');
+      expect(tryQuickAnswer('1.250,50 + 1')?.title, '1251.5');
+      expect(tryQuickAnswer('1,250.50 + 1')?.title, '1251.5');
+      expect(tryQuickAnswer('1.000.000 / 4')?.title, '250000');
+      expect(tryQuickAnswer('1,2,3 + 4'), isNull);
+      expect(tryQuickAnswer('12 * 3 =')?.title, '36');
+      expect(tryQuickAnswer('12,50'), isNull);
+      expect(tryQuickAnswer('2,5 kg to g')?.title, '2500 g');
+    });
+
+    test('percentages added, taken off and multiplied', () {
+      expect(tryQuickAnswer('20% off 80')?.title, '64');
+      expect(tryQuickAnswer('80 + 21%')?.title, '96.8');
+      expect(tryQuickAnswer('100 + 20 - 50%')?.title, '60');
+      expect(tryQuickAnswer('200 * 15%')?.title, '30');
+      expect(tryQuickAnswer('80 + 10% * 5')?.title, '80.5');
+      expect(tryQuickAnswer('15%'), isNull);
+      expect(tryQuickAnswer('20 % 3'), isNull);
+    });
+  });
 }

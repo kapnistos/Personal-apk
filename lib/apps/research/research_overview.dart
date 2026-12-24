@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
+import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/theme.dart';
 import 'research_page.dart' show ResearchSectionPage, openResearchEditor;
@@ -79,7 +80,7 @@ Map<String, int> readingStatus(List<ResearchItem> rows) {
 List<(ResearchItem, ResearchSection, DateTime)> comingUp(List<ResearchItem> rows, {DateTime? now, int days = 14}) {
   final n = now ?? DateTime.now();
   final today = DateTime(n.year, n.month, n.day);
-  final until = today.add(Duration(days: days + 1));
+  final until = addDays(today, days + 1);
   final out = <(ResearchItem, ResearchSection, DateTime)>[];
   for (final r in rows) {
     final s = researchSection(r.section);
@@ -319,7 +320,8 @@ class _MonthColumns extends StatelessWidget {
     final peak = months.map((m) => m.$2).fold(1, (a, b) => a > b ? a : b);
     final fmt = DateFormat('MMM');
     return SizedBox(
-      height: 120,
+      // The bars, and two lines of text that grow with the text size.
+      height: 88 + MediaQuery.textScalerOf(context).scale(32),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -443,9 +445,8 @@ class _DueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final days = date.difference(today).inDays;
+    // Calendar days: the day after the clocks go forward is only 23 hours away.
+    final days = daysBetween(DateTime.now(), date);
     final when = days < 0
         ? '${-days} ${days == -1 ? 'day' : 'days'} late'
         : days == 0

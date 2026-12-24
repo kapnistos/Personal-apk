@@ -17,7 +17,7 @@ place a trade.
 | Budgets, forecast & TWR | `lib/core/finance/forecast.dart`: `wallet.categoryBudgets` + 80%/100% alerts, recurring payment detection, 1–3 month cash-flow forecast, and sub-period Time-Weighted Return (TWR). |
 | Sync | `lib/core/finance/finance_sync.dart`: runs when the app opens (at most hourly), every 6 hours while it stays open, and on Sync now. Every run is logged. |
 | Screens | `wallet_page.dart`, `transactions_page.dart` (search, filters, inline rule learning, CSV export), `analysis_page.dart` (transfer-adjusted cash flow, MoM comparison, category bars, budgets, rules), `investing_page.dart` (TWR), `connections_page.dart`. |
-| Read-only MCP | `lib/core/finance/mcp_server.dart` + `bin/ember_mcp.dart`: local JSON-RPC 2.0 stdio server with 9 read-only tools for Claude Desktop / Claude Code. |
+| Read-only MCP | `lib/core/finance/mcp_server.dart` + `bin/ember_mcp.dart`: local JSON-RPC 2.0 stdio server with 10 read-only tools for Claude Desktop / Claude Code. |
 
 ## Keys and where they live
 
@@ -103,9 +103,9 @@ Tap any transaction to switch "Transfer between your accounts" on or off, or "Le
 
 ## Read-only MCP server (Claude Desktop & Claude Code)
 
-Ember includes a local, strictly read-only [Model Context Protocol](https://modelcontextprotocol.io/) server (`bin/ember_mcp.dart`) speaking JSON-RPC 2.0 over stdio. It reads only your local SQLite database—it never makes bank/broker API calls, writes to the database, or exposes API keys, PEM files, or session tokens.
+Ember includes a local, strictly read-only [Model Context Protocol](https://modelcontextprotocol.io/) server (`bin/ember_mcp.dart`) speaking JSON-RPC 2.0 over stdio. It opens your local SQLite database for reading only, never upgrades it, and refuses a file from another Ember version. It never makes bank/broker API calls, writes to the database, or exposes API keys, PEM files, or session tokens.
 
-### Exposed tools (9, read-only)
+### Exposed tools (10, read-only)
 
 1. `get_overview` — monthly income, transfer-adjusted spending, net cash flow, and net worth
 2. `list_accounts` — accounts, kinds, currencies, and current balances
@@ -115,7 +115,8 @@ Ember includes a local, strictly read-only [Model Context Protocol](https://mode
 6. `list_recurring` — configured subscriptions plus recurring patterns detected from history
 7. `get_portfolio` — broker positions, manual holdings, snapshot summary, recent activity, and TWR
 8. `get_cashflow_forecast` — 1–3 month projected income, recurring bills, discretionary spend, and ending balance
-9. `get_sync_status` — non-secret connection status and recent `sync_runs`
+9. `get_payday_plan` — what is safe to spend until the next payday, per day, and the payments due before it
+10. `get_sync_status` — non-secret connection status and recent `sync_runs`
 
 ### Claude Desktop setup
 

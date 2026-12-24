@@ -379,7 +379,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
       end: Value(end),
       allDay: Value(_allDay),
       repeat: Value(_repeat),
-      rule: Value(_rule),
+      rule: Value(widget.event == null ? ruleReaching(_rule, start) : _rule),
       remindMinutes: Value(_remind),
       remindAgain: Value(_remind == null ? null : _again),
       color: Value(_color),
@@ -543,6 +543,14 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
                         start: _start,
                         end: _end,
                         except: widget.event?.id,
+                        onMove: (to) {
+                          _doneTyping();
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _end = to.add(_end.difference(_start));
+                            _start = to;
+                          });
+                        },
                         calendars: {for (final c in snap.data ?? const <Calendar>[]) c.id: c},
                       ),
                     const SizedBox(height: 14),
@@ -727,32 +735,63 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
   return (title: q.title, start: at ?? q.due!, end: end, allDay: at == null, repeat: q.repeat);
 }
 
-/// Says what else is planned at that time. It never stops anyone from saving.
+/// Says what else is planned at that time, and when there is room that day. It never stops anyone from saving.
 class _Clash extends StatelessWidget {
-  const _Clash({required this.start, required this.end, required this.except, required this.calendars});
+  const _Clash({
+    required this.start,
+    required this.end,
+    required this.except,
+    required this.calendars,
+    required this.onMove,
+  });
+
+  /// Takes the free time it offers.
+  final ValueChanged<DateTime> onMove;
   final DateTime start, end;
   final int? except;
   final Map<int, Calendar> calendars;
 
+  /// Far enough to see whether it still fits late that day.
+  DateTime get _until => addDays(dateOnly(start), 1).add(end.difference(start));
+
   @override
   Widget build(BuildContext context) => WatchBuilder<List<Event>>(
-    watch: () => context.db.watchEventsBetween(start, end),
-    args: (start, end),
+    watch: () => context.db.watchEventsBetween(start, _until),
+    args: (start, _until),
     builder: (context, snap) {
-      final others = expand(
+      final day = expand(
         snap.data ?? const [],
         calendars,
         start,
-        end,
-      ).where((o) => !o.allDay && o.event.id != except && o.start.isBefore(end) && o.end.isAfter(start)).toList();
+        _until,
+      ).where((o) => !o.allDay && o.event.id != except).toList();
+      final others = day.where((o) => o.start.isBefore(end) && o.end.isAfter(start)).toList();
       if (others.isEmpty) return const SizedBox.shrink();
       final o = others.first;
+      final free = nextFree(day, start, end.difference(start));
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        child: Text(
-          'At the same time as ${o.event.title}, ${DateFormat.Hm().format(o.start)} – ${DateFormat.Hm().format(o.end)}'
-          '${others.length > 1 ? ', and ${others.length - 1} more' : ''}',
-          style: TextStyle(color: Palette.of(context).muted, fontSize: 13.5, height: 1.4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'At the same time as ${o.event.title}, ${DateFormat.Hm().format(o.start)} – ${DateFormat.Hm().format(o.end)}'
+              '${others.length > 1 ? ', and ${others.length - 1} more' : ''}',
+              style: TextStyle(color: Palette.of(context).muted, fontSize: 13.5, height: 1.4),
+            ),
+            if (free != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Press(
+                  child: ActionChip(
+                    avatar: Icon(Icons.update_rounded, size: 18, color: Palette.of(context).accent),
+                    label: Text('Free at ${DateFormat.Hm().format(free)}'),
+                    tooltip: 'Move it there',
+                    onPressed: () => onMove(free),
+                  ),
+                ),
+              ),
+          ],
         ),
       );
     },
@@ -943,6 +982,18 @@ Uri _mapOf(String place) => Uri.https('www.google.com', '/maps/search/', {'api':
   return ('${DateFormat('EEE d MMM, HH:mm').format(o.start)} –', DateFormat('EEE d MMM, HH:mm').format(o.end));
 }
 
+/// [o] as a message to send someone: what, when and where, and the link when it is online. Notes stay out of it.
+String eventText(Occurrence o) {
+  final (day, times) = eventWhen(o);
+  final link = meetingLink(o.event)?.toString();
+  return [
+    o.event.title,
+    [day, ?times].join(day.endsWith('–') ? ' ' : ', '),
+    if (o.event.location.isNotEmpty) o.event.location,
+    if (link != null && !o.event.location.contains(link)) link,
+  ].join('\n');
+}
+
 Future<void> showEventDetails(BuildContext context, Occurrence o) {
   final db = context.db;
   return showSheet(
@@ -1073,6 +1124,16 @@ Future<void> showEventDetails(BuildContext context, Occurrence o) {
                       },
                       icon: const Icon(Icons.delete_outline_rounded),
                     ),
+                  IconButton(
+                    tooltip: 'Copy details',
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      Navigator.pop(sheet);
+                      await Clipboard.setData(ClipboardData(text: eventText(o)));
+                      messenger.showOnly(const SnackBar(persist: false, content: Text('Event details copied')));
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 21),
+                  ),
                   const SizedBox(width: 8),
                   // Wraps to a second line rather than overflow with large text.
                   Expanded(
@@ -1130,6 +1191,8 @@ Future<void> editCalendar(BuildContext context, Calendar? cal) {
     context: context,
     builder: (dialog) => StatefulBuilder(
       builder: (dialog, setState) => AlertDialog(
+        // With the keyboard up a small phone has no room for all of it.
+        scrollable: true,
         title: Text(cal == null ? 'New calendar' : 'Edit calendar'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1144,16 +1207,24 @@ Future<void> editCalendar(BuildContext context, Calendar? cal) {
               spacing: 10,
               runSpacing: 10,
               children: [
-                for (final c in calendarColors)
-                  GestureDetector(
-                    onTap: () => setState(() => color = c),
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: Color(c),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: c == color ? Palette.of(dialog).ink : Colors.transparent, width: 2.5),
+                for (final (i, c) in calendarColors.indexed)
+                  Semantics(
+                    button: true,
+                    selected: c == color,
+                    label: calendarColorNames[i],
+                    child: GestureDetector(
+                      onTap: () => setState(() => color = c),
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: Color(c),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: c == color ? Palette.of(dialog).ink : Colors.transparent,
+                            width: 2.5,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1285,16 +1356,21 @@ Future<void> subscribeCalendar(BuildContext context) {
                   Wrap(
                     spacing: 10,
                     children: [
-                      for (final c in calendarColors)
-                        GestureDetector(
-                          onTap: () => setState(() => color = c),
-                          child: Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: Color(c),
-                              shape: BoxShape.circle,
-                              border: Border.all(color: c == color ? p.ink : Colors.transparent, width: 2.5),
+                      for (final (i, c) in calendarColors.indexed)
+                        Semantics(
+                          button: true,
+                          selected: c == color,
+                          label: calendarColorNames[i],
+                          child: GestureDetector(
+                            onTap: () => setState(() => color = c),
+                            child: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: Color(c),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: c == color ? p.ink : Colors.transparent, width: 2.5),
+                              ),
                             ),
                           ),
                         ),
@@ -1399,7 +1475,7 @@ Future<void> showCalendarsSheet(BuildContext context) {
                         : c.icsUrl == null
                         ? null
                         : Text(
-                            c.syncedAt == null ? 'Subscribed' : 'Updated ${DateFormat.Hm().format(c.syncedAt!)}',
+                            c.syncedAt == null ? 'Subscribed' : 'Updated ${relativeTime(c.syncedAt!)}',
                             style: TextStyle(color: p.muted, fontSize: 13),
                           ),
                     trailing: IconButton(

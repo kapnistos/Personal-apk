@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -29,6 +30,9 @@ class FakePods implements PodsBackend {
   Map<String, bool?> options = {};
   bool permissionAnswer = true;
 
+  /// Whether the channel is open for sending.
+  bool takes = true;
+
   @override
   Future<Map<String, Object?>> status() async => state;
   @override
@@ -45,6 +49,7 @@ class FakePods implements PodsBackend {
   Future<void> forget() async => connectedTo = null;
   @override
   Future<bool> send(Uint8List data) async {
+    if (!takes) return false;
     sent.add(data);
     return true;
   }
@@ -123,6 +128,8 @@ void main() {
     test('rename', () {
       expect(Aap.rename('Pods'), hex('04 00 04 00 1A 00 01 04 00 50 6F 64 73'));
       expect(Aap.rename('x' * 50).length, 6 + 3 + 32);
+      // Greek letters take two bytes: none is cut in half.
+      expect(utf8.decode(Aap.rename('a${'\u03b1' * 20}').sublist(9)), 'a${'\u03b1' * 15}');
     });
   });
 
@@ -175,6 +182,46 @@ void main() {
       expect(await c.toggleCycle(ListeningMode.transparency), isFalse);
       expect(await c.toggleCycle(ListeningMode.adaptive), isTrue);
       expect(fake.sent.last, hex('04 00 04 00 09 00 1A 0E 00 00 00'));
+    });
+
+    test('a part out of reach keeps its level as last seen, no longer charging', () async {
+      fake.link('connected');
+      fake.packet(battery);
+      await pumpEvents();
+      expect(c.battery[BudPart.left]!.charging, isTrue);
+      // Left goes out of reach (status 4).
+      fake.packet(hex('04 00 04 00 04 00 01 04 01 00 04 01'));
+      await pumpEvents();
+      expect(c.battery[BudPart.left], const BatteryLevel(99, lastSeen: true));
+      expect(c.summary(), contains('L 99% when last seen'));
+      fake.packet(battery);
+      await pumpEvents();
+      expect(c.battery[BudPart.left], const BatteryLevel(99, charging: true));
+    });
+
+    test('a setting that could not be sent goes back to what it was', () async {
+      fake.link('connected');
+      fake.packet(ancOn);
+      await pumpEvents();
+      fake.takes = false;
+      expect(await c.setMode(ListeningMode.transparency), isFalse);
+      expect(c.mode, ListeningMode.noiseCancellation);
+      expect(c.value(Ctl.listeningMode), ListeningMode.noiseCancellation.byte);
+    });
+
+    test('the same message again does not redraw anything', () async {
+      fake.link('connected');
+      for (final p in [battery, ancOn, earsInLeftOut]) {
+        fake.packet(p);
+      }
+      await pumpEvents();
+      var redraws = 0;
+      c.addListener(() => redraws++);
+      for (final p in [battery, ancOn, earsInLeftOut]) {
+        fake.packet(p);
+      }
+      await pumpEvents();
+      expect(redraws, 0);
     });
 
     test('a closed link clears the old state', () async {

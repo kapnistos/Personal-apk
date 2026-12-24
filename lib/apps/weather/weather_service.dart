@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -6,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/format.dart';
 import '../../core/load_banner.dart' show CausedError, HttpStatusError;
+import 'weather_store.dart';
 
 /// Weather data from Open-Meteo (free, no API key).
 class Forecast {
@@ -56,51 +58,95 @@ class Forecast {
   String source = '';
   String? note;
 
+  /// Whether what was measured ([temperature], [wind] and so on) is too long ago to pass for now.
+  bool get old => DateTime.now().difference(fetchedAt) >= const Duration(hours: 1);
+
+  /// The hours from the one [now] falls in, so a forecast loaded a while ago does not start in the past.
+  List<HourForecast> hoursFrom([DateTime? now]) {
+    now ??= localNow;
+    final hour = DateTime(now.year, now.month, now.day, now.hour);
+    return [
+      for (final h in hours)
+        if (!h.time.isBefore(hour)) h,
+    ];
+  }
+
+  /// The days from the place's today on: a forecast from last night does not still open with yesterday.
+  List<DayForecast> daysFrom([DateTime? now]) {
+    final today = dateOnly(now ?? localNow);
+    return [
+      for (final d in days)
+        if (!d.date.isBefore(today)) d,
+    ];
+  }
+
   factory Forecast.fromJson(Map<String, dynamic> j) {
     final c = j['current'] as Map<String, dynamic>;
     final h = j['hourly'] as Map<String, dynamic>;
     final d = j['daily'] as Map<String, dynamic>;
     final now = DateTime.parse(c['time'] as String);
+    final isDay = (c['is_day'] as num?) == 1;
+    // A list can be missing or shorter than the times when a model has no value for it.
+    num? at(Map<String, dynamic> m, String key, int i) {
+      final list = m[key];
+      final v = list is List && i < list.length ? list[i] : null;
+      return v is num ? v : null;
+    }
 
-    final hours = <HourForecast>[];
+    final all = <HourForecast>[];
     final hTimes = (h['time'] as List).cast<String>();
     for (var i = 0; i < hTimes.length; i++) {
-      final t = DateTime.parse(hTimes[i]);
-      if (t.isBefore(now.subtract(const Duration(minutes: 59)))) continue;
-      hours.add(
+      final temp = at(h, 'temperature_2m', i);
+      // Unknown is not zero degrees.
+      if (temp == null) continue;
+      final lit = at(h, 'is_day', i);
+      all.add(
         HourForecast(
-          time: t,
-          temperature: _num(h['temperature_2m'][i]),
-          code: (h['weather_code'][i] as num?)?.toInt() ?? 0,
-          rainChance: (h['precipitation_probability'][i] as num?)?.toInt() ?? 0,
+          time: DateTime.parse(hTimes[i]),
+          temperature: temp.toDouble(),
+          code: at(h, 'weather_code', i)?.toInt() ?? 0,
+          rainChance: at(h, 'precipitation_probability', i)?.toInt() ?? 0,
+          isDay: lit == null ? null : lit == 1,
         ),
       );
-      if (hours.length == 24) break;
     }
 
     final days = <DayForecast>[];
     final dTimes = (d['time'] as List).cast<String>();
+    DateTime? sun(String key, int i) {
+      final list = d[key];
+      final v = list is List && i < list.length ? list[i] : null;
+      return v is String ? DateTime.tryParse(v) : null;
+    }
+
     for (var i = 0; i < dTimes.length; i++) {
+      final max = at(d, 'temperature_2m_max', i), min = at(d, 'temperature_2m_min', i);
+      if (max == null || min == null) continue;
+      final date = DateTime.parse(dTimes[i]);
+      final (sunrise, sunset) = sunTimes(date, sun('sunrise', i), sun('sunset', i), all, isDay: isDay);
       days.add(
         DayForecast(
-          date: DateTime.parse(dTimes[i]),
-          max: _num(d['temperature_2m_max'][i]),
-          min: _num(d['temperature_2m_min'][i]),
-          code: (d['weather_code'][i] as num?)?.toInt() ?? 0,
-          rainChance: (d['precipitation_probability_max'][i] as num?)?.toInt() ?? 0,
-          sunrise: DateTime.parse(d['sunrise'][i] as String),
-          sunset: DateTime.parse(d['sunset'][i] as String),
+          date: date,
+          max: max.toDouble(),
+          min: min.toDouble(),
+          code: at(d, 'weather_code', i)?.toInt() ?? 0,
+          rainChance: at(d, 'precipitation_probability_max', i)?.toInt() ?? 0,
+          sunrise: sunrise,
+          sunset: sunset,
         ),
       );
     }
 
+    final hours = all.where((h) => !h.time.isBefore(now.subtract(const Duration(minutes: 59)))).toList();
+    final temperature = (c['temperature_2m'] as num?)?.toDouble() ?? hours.firstOrNull?.temperature;
+    if (temperature == null) throw const FormatException('No temperature');
     return Forecast(
-      temperature: _num(c['temperature_2m']),
-      feelsLike: _num(c['apparent_temperature']),
+      temperature: temperature,
+      feelsLike: (c['apparent_temperature'] as num?)?.toDouble() ?? temperature,
       humidity: (c['relative_humidity_2m'] as num?)?.toInt() ?? 0,
       wind: _num(c['wind_speed_10m']),
-      code: (c['weather_code'] as num?)?.toInt() ?? 0,
-      isDay: (c['is_day'] as num?) == 1,
+      code: (c['weather_code'] as num?)?.toInt() ?? hours.firstOrNull?.code ?? 0,
+      isDay: isDay,
       hours: hours,
       days: days,
       fetchedAt: DateTime.now(),
@@ -110,6 +156,82 @@ class Forecast {
       pressure: (c['pressure_msl'] as num?)?.toDouble(),
       utcOffset: j['utc_offset_seconds'] is num ? Duration(seconds: (j['utc_offset_seconds'] as num).toInt()) : null,
     );
+  }
+
+  /// This forecast as [WeatherStore] keeps it. Times on the place's clock are written without a zone, so they
+  /// read back the same after travelling; only the moment it was loaded is an instant.
+  Map<String, Object?> toStored() => {
+    'at': fetchedAt.toUtc().toIso8601String(),
+    'offset': utcOffset?.inSeconds,
+    'source': source,
+    'note': note,
+    't': temperature,
+    'feels': feelsLike,
+    'humidity': humidity,
+    'wind': wind,
+    'code': code,
+    'day': isDay,
+    'dir': windDirection,
+    'gusts': gusts,
+    'uv': uvIndex,
+    'hpa': pressure,
+    'hours': [
+      for (final h in hours) [h.time.toIso8601String(), h.temperature, h.code, h.rainChance, h.isDay],
+    ],
+    'days': [
+      for (final d in days)
+        [
+          d.date.toIso8601String(),
+          d.max,
+          d.min,
+          d.code,
+          d.rainChance,
+          d.sunrise.toIso8601String(),
+          d.sunset.toIso8601String(),
+        ],
+    ],
+  };
+
+  factory Forecast.fromStored(Map<String, dynamic> j) {
+    double? n(String key) => (j[key] as num?)?.toDouble();
+    return Forecast(
+        temperature: n('t')!,
+        feelsLike: n('feels')!,
+        humidity: j['humidity'] as int,
+        wind: n('wind')!,
+        code: j['code'] as int,
+        isDay: j['day'] as bool,
+        fetchedAt: DateTime.parse(j['at'] as String).toLocal(),
+        utcOffset: j['offset'] == null ? null : Duration(seconds: j['offset'] as int),
+        windDirection: n('dir'),
+        gusts: n('gusts'),
+        uvIndex: n('uv'),
+        pressure: n('hpa'),
+        hours: [
+          for (final h in (j['hours'] as List).cast<List<dynamic>>())
+            HourForecast(
+              time: DateTime.parse(h[0] as String),
+              temperature: (h[1] as num).toDouble(),
+              code: h[2] as int,
+              rainChance: h[3] as int,
+              isDay: h[4] as bool?,
+            ),
+        ],
+        days: [
+          for (final d in (j['days'] as List).cast<List<dynamic>>())
+            DayForecast(
+              date: DateTime.parse(d[0] as String),
+              max: (d[1] as num).toDouble(),
+              min: (d[2] as num).toDouble(),
+              code: d[3] as int,
+              rainChance: d[4] as int,
+              sunrise: DateTime.parse(d[5] as String),
+              sunset: DateTime.parse(d[6] as String),
+            ),
+        ],
+      )
+      ..source = j['source'] as String? ?? ''
+      ..note = j['note'] as String?;
   }
 
   static double _num(Object? v) => (v as num?)?.toDouble() ?? 0;
@@ -122,29 +244,59 @@ DateTime placeNow(Duration? offset) {
   return DateTime(u.year, u.month, u.day, u.hour, u.minute, u.second);
 }
 
+/// When the sun is up on [date]. Far north and south it can stay up or down all day; services then leave the times
+/// out or send a placeholder such as 1970, so the hours of that day decide. Up all day is midnight to midnight,
+/// down all day is midnight twice.
+(DateTime, DateTime) sunTimes(
+  DateTime date,
+  DateTime? sunrise,
+  DateTime? sunset,
+  List<HourForecast> hours, {
+  required bool isDay,
+}) {
+  bool near(DateTime? t) => t != null && daysBetween(date, t).abs() <= 1;
+  if (near(sunrise) && near(sunset) && sunset!.isAfter(sunrise!)) return (sunrise, sunset);
+  final known = [
+    for (final h in hours)
+      if (h.isDay != null && dateOnly(h.time) == date) h,
+  ];
+  final lit = known.where((h) => h.isDay!).toList();
+  if (known.isEmpty ? isDay : lit.length == known.length) return (date, addDays(date, 1));
+  if (lit.isEmpty) return (date, date);
+  final last = lit.last.time;
+  return (lit.first.time, DateTime(last.year, last.month, last.day, last.hour + 1));
+}
+
 /// "SW" for 225 degrees: the direction the wind blows from.
 String compassPoint(double degrees) {
   const names = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   return names[((degrees % 360) / 45).round() % 8];
 }
 
-/// How strong the sun is, by the WHO bands.
-String uvLabel(double uv) => uv < 3
-    ? 'Low'
-    : uv < 6
-    ? 'Moderate'
-    : uv < 8
-    ? 'High'
-    : uv < 11
-    ? 'Very high'
-    : 'Extreme';
+/// How strong the sun is, by the WHO bands, which go by the whole number shown beside it: 2.6 reads "3 · Moderate".
+String uvLabel(double uv) => switch (uv.round()) {
+  < 3 => 'Low',
+  < 6 => 'Moderate',
+  < 8 => 'High',
+  < 11 => 'Very high',
+  _ => 'Extreme',
+};
 
 class HourForecast {
-  HourForecast({required this.time, required this.temperature, required this.code, required this.rainChance});
+  HourForecast({
+    required this.time,
+    required this.temperature,
+    required this.code,
+    required this.rainChance,
+    this.isDay,
+  });
   final DateTime time;
   final double temperature;
   final int code;
   final int rainChance;
+
+  /// Whether the sun is up. Null when the source does not say.
+  final bool? isDay;
 }
 
 class DayForecast {
@@ -164,6 +316,10 @@ class DayForecast {
   final int rainChance;
   final DateTime sunrise;
   final DateTime sunset;
+
+  /// The sun never sets, or never rises, on this day (see [sunTimes]).
+  bool get sunUpAllDay => !sunrise.isAfter(date) && !sunset.isBefore(addDays(date, 1));
+  bool get sunDownAllDay => !sunset.isAfter(sunrise);
 }
 
 class Place {
@@ -279,13 +435,28 @@ class Nowcast {
 enum WeatherProvider { openMeteo, google }
 
 class WeatherService {
-  WeatherService({http.Client? client}) : _client = client ?? http.Client();
+  WeatherService({http.Client? client, this._store = const WeatherStore()}) : _client = client ?? http.Client();
 
   static final instance = WeatherService();
 
   final http.Client _client;
   final _cache = <String, Forecast>{};
   final _nowcastCache = <String, (DateTime, Nowcast)>{};
+
+  /// Requests under way. Home, its widgets and the Weather page ask for the same place at the same moment; they
+  /// share one answer.
+  final _loading = <String, Future<Forecast>>{};
+  final _nowcastLoading = <String, Future<Nowcast>>{};
+
+  final WeatherStore _store;
+  bool _restored = false;
+  Future<void> _saving = Future.value();
+
+  /// Goes up when the source changes, so an open page loads again.
+  final sourceChanges = ValueNotifier<int>(0);
+
+  /// Forecasts loaded before this came from another source: still fine to show, but no longer fresh.
+  DateTime? _freshSince;
 
   /// Google Maps Platform key. When set, Google Weather is used for the forecast.
   String googleKey = '';
@@ -301,19 +472,50 @@ class WeatherService {
   /// Returns a cached forecast if it is under 15 minutes old.
   Forecast? cached(double lat, double lon) {
     final f = _cache[_key(lat, lon)];
-    if (f == null || DateTime.now().difference(f.fetchedAt).inMinutes >= 15) return null;
-    return f;
+    if (f == null || (_freshSince?.isAfter(f.fetchedAt) ?? false)) return null;
+    final age = DateTime.now().difference(f.fetchedAt);
+    // Loaded "in the future" means the device clock was set back; that must not count as fresh for ever.
+    return age.inMinutes >= 15 || age.inMinutes < -1 ? null : f;
   }
 
   /// The last forecast loaded for this place, however old: shown under a "couldn't update" banner when a new
   /// one can't be fetched.
   Forecast? lastKnown(double lat, double lon) => _cache[_key(lat, lon)];
 
+  /// Reads back what earlier runs of the app loaded. Anything loaded since then wins.
+  Future<void> restore() async {
+    if (_restored) return;
+    final saved = await _store.read();
+    if (_restored) return;
+    _restored = true;
+    for (final e in saved.entries) {
+      _cache.putIfAbsent(e.key, () => e.value);
+    }
+  }
+
   Future<Forecast> forecast(double lat, double lon, {bool force = false}) async {
+    final key = _key(lat, lon);
+    if (!_restored && _cache[key] == null) await restore();
     if (!force) {
       final c = cached(lat, lon);
       if (c != null) return c;
     }
+    return _shared(_loading, key, () => _fetch(key, lat, lon));
+  }
+
+  /// Joins the request for [key] that is already under way, or starts one.
+  static Future<T> _shared<T>(Map<String, Future<T>> loading, String key, Future<T> Function() start) {
+    final running = loading[key];
+    if (running != null) return running;
+    late final Future<T> f;
+    f = start().whenComplete(() {
+      if (identical(loading[key], f)) loading.remove(key);
+    });
+    return loading[key] = f;
+  }
+
+  Future<Forecast> _fetch(String key, double lat, double lon) async {
+    final source = sourceChanges.value;
     Forecast f;
     if (provider == WeatherProvider.google) {
       try {
@@ -326,9 +528,20 @@ class WeatherService {
     } else {
       f = await _openMeteo(lat, lon);
     }
-    _cache[_key(lat, lon)] = f;
+    // The source changed while this was loading: the next request brings the right one.
+    if (source != sourceChanges.value) return f;
+    _cache[key] = f;
+    // One at a time, so two places loaded together both end up in the file.
+    _saving = _saving.then((_) async {
+      await restore();
+      await _store.write(Map.of(_cache));
+    });
     return f;
   }
+
+  /// Finishes when every loaded forecast is on disk.
+  @visibleForTesting
+  Future<void> get saved => _saving;
 
   Future<Forecast> _openMeteo(double lat, double lon) async {
     final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
@@ -337,7 +550,7 @@ class WeatherService {
       'current':
           'temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m,'
           'wind_direction_10m,wind_gusts_10m,uv_index,pressure_msl',
-      'hourly': 'temperature_2m,weather_code,precipitation_probability',
+      'hourly': 'temperature_2m,weather_code,precipitation_probability,is_day',
       'daily': 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset',
       'timezone': 'auto',
       'forecast_days': '10',
@@ -360,13 +573,21 @@ class WeatherService {
   Future<Nowcast> nowcast(double lat, double lon, {bool force = false}) async {
     final key = _key(lat, lon);
     final hit = _nowcastCache[key];
-    if (!force && hit != null && DateTime.now().difference(hit.$1).inMinutes < 5) return hit.$2;
+    if (!force && hit != null) {
+      final age = DateTime.now().difference(hit.$1).inMinutes;
+      if (age < 5 && age >= -1) return hit.$2;
+    }
+    return _shared(_nowcastLoading, key, () => _fetchNowcast(key, lat, lon));
+  }
 
+  Future<Nowcast> _fetchNowcast(String key, double lat, double lon) async {
     final results = await Future.wait<Object?>([
       if (Buienradar.covers(lat, lon)) Buienradar(_client).text(lat, lon).catchError((_) => ''),
       _openMeteoMinutely(lat, lon).catchError((_) => (<RainPoint>[], null)),
     ]);
-    final (model, offset) = results.last as (List<RainPoint>, Duration?);
+    final (model, modelOffset) = results.last as (List<RainPoint>, Duration?);
+    // Without the model's answer the forecast still knows the place's clock; the device may be elsewhere.
+    final offset = modelOffset ?? _cache[key]?.utcOffset;
     // Radar times are the place's clock too (Dutch/Belgian time), so read them against the place's date.
     final radarText = results.length == 2 ? results.first as String : '';
     final radar = radarText.isEmpty ? <RainPoint>[] : Buienradar.parse(radarText, now: placeNow(offset));
@@ -413,7 +634,12 @@ class WeatherService {
     return (points, offset);
   }
 
-  void clearCache() => _cache.clear();
+  /// The source or its key changed: load everything again. What is on screen stays until that worked.
+  void clearCache() {
+    _freshSince = DateTime.now();
+    _loading.clear();
+    sourceChanges.value++;
+  }
 
   /// The town at a position, from BigDataCloud's free lookup (no key). Null if unknown.
   Future<String?> placeName(double lat, double lon) async {
@@ -506,10 +732,12 @@ class Buienradar {
     final out = <RainPoint>[];
     var day = DateTime(now.year, now.month, now.day);
     // Just after midnight the list still opens with a few steps from yesterday evening ("23:55").
+    // Just before midnight it can already open with tomorrow's "00:00".
     final first = RegExp(r'\|(\d{1,2}):(\d{2})').firstMatch(body);
     if (first != null) {
-      final m = int.parse(first.group(1)!) * 60 + int.parse(first.group(2)!);
-      if (m - (now.hour * 60 + now.minute) > 12 * 60) day = addDays(day, -1);
+      final ahead = int.parse(first.group(1)!) * 60 + int.parse(first.group(2)!) - (now.hour * 60 + now.minute);
+      if (ahead > 12 * 60) day = addDays(day, -1);
+      if (ahead < -12 * 60) day = addDays(day, 1);
     }
     int? lastMinutes;
     for (final line in body.split(RegExp(r'\r?\n'))) {
@@ -522,7 +750,8 @@ class Buienradar {
       if (lastMinutes != null && minutes < lastMinutes) day = addDays(day, 1);
       lastMinutes = minutes;
       final mm = value == 0 ? 0.0 : math.pow(10, (value - 109) / 32).toDouble();
-      out.add(RainPoint(day.add(Duration(minutes: minutes)), mm));
+      // Built from the clock time: adding minutes to midnight is an hour off on the days the clocks change.
+      out.add(RainPoint(DateTime(day.year, day.month, day.day, 0, minutes), mm));
     }
     return out;
   }
@@ -543,7 +772,7 @@ class GoogleWeather {
   Future<Forecast> forecast(double lat, double lon) async {
     final res = await Future.wait([
       fetchText(_client, _uri('/v1/currentConditions:lookup', lat, lon, {})),
-      fetchText(_client, _uri('/v1/forecast/hours:lookup', lat, lon, {'hours': '24', 'pageSize': '24'})),
+      _hours(lat, lon),
       fetchText(_client, _uri('/v1/forecast/days:lookup', lat, lon, {'days': '10', 'pageSize': '10'})),
     ]);
     try {
@@ -557,33 +786,57 @@ class GoogleWeather {
     }
   }
 
+  /// The next 48 hours, so tomorrow is complete. Google sends at most 24 at a time; without the second page the
+  /// first still stands.
+  Future<String> _hours(double lat, double lon) async {
+    const ask = {'hours': '48', 'pageSize': '24'};
+    final text = await fetchText(_client, _uri('/v1/forecast/hours:lookup', lat, lon, ask));
+    try {
+      final first = jsonDecode(text) as Map<String, dynamic>;
+      final token = first['nextPageToken'];
+      if (token is! String || token.isEmpty) return text;
+      final more = await fetchText(_client, _uri('/v1/forecast/hours:lookup', lat, lon, {...ask, 'pageToken': token}));
+      return jsonEncode({
+        'forecastHours': [
+          ...first['forecastHours'] as List,
+          ...(jsonDecode(more) as Map<String, dynamic>)['forecastHours'] as List,
+        ],
+      });
+    } catch (_) {
+      return text;
+    }
+  }
+
   static Forecast parse(Map<String, dynamic> cur, Map<String, dynamic> hrs, Map<String, dynamic> dys) {
-    double deg(Object? t) => ((t as Map?)?['degrees'] as num?)?.toDouble() ?? 0;
+    double? deg(Object? t) => ((t as Map?)?['degrees'] as num?)?.toDouble();
     int code(Object? cond) => googleToWmo((cond as Map?)?['type'] as String? ?? '');
     int rain(Object? p) => (((p as Map?)?['probability'] as Map?)?['percent'] as num?)?.toInt() ?? 0;
 
     final hours = <HourForecast>[];
-    Duration offset = Duration.zero;
+    // The offset can change within two days, when the clocks do.
+    final offsets = <DateTime, Duration>{};
+    Duration? offset;
     for (final h in (hrs['forecastHours'] as List? ?? const [])) {
       final m = h as Map<String, dynamic>;
       final d = m['displayDateTime'] as Map<String, dynamic>;
-      offset = _offset(d['utcOffset']);
+      final time = DateTime(d['year'], d['month'], d['day'], d['hours'] ?? 0, d['minutes'] ?? 0);
+      offset ??= _offset(d['utcOffset']);
+      offsets[dateOnly(time)] = _offset(d['utcOffset']);
+      final temp = deg(m['temperature']);
+      // Unknown is not zero degrees.
+      if (temp == null) continue;
       hours.add(
         HourForecast(
-          time: DateTime(d['year'], d['month'], d['day'], d['hours'] ?? 0, d['minutes'] ?? 0),
-          temperature: deg(m['temperature']),
+          time: time,
+          temperature: temp,
           code: code(m['weatherCondition']),
           rainChance: rain(m['precipitation']),
+          isDay: m['isDaytime'] as bool?,
         ),
       );
     }
 
-    DateTime local(String? iso, DateTime fallback) {
-      if (iso == null) return fallback;
-      final u = DateTime.parse(iso).toUtc().add(offset);
-      return DateTime(u.year, u.month, u.day, u.hour, u.minute);
-    }
-
+    final isDay = cur['isDaytime'] as bool? ?? true;
     final days = <DayForecast>[];
     for (final x in (dys['forecastDays'] as List? ?? const [])) {
       final m = x as Map<String, dynamic>;
@@ -592,26 +845,45 @@ class GoogleWeather {
       final dayPart = m['daytimeForecast'] as Map<String, dynamic>? ?? const {};
       final night = m['nighttimeForecast'] as Map<String, dynamic>? ?? const {};
       final sun = m['sunEvents'] as Map<String, dynamic>? ?? const {};
+      final max = deg(m['maxTemperature']), min = deg(m['minTemperature']);
+      if (max == null || min == null) continue;
+      DateTime? local(Object? iso) {
+        final t = iso is String ? DateTime.tryParse(iso) : null;
+        if (t == null) return null;
+        final u = t.toUtc().add(offsets[date] ?? offsets.values.lastOrNull ?? Duration.zero);
+        return DateTime(u.year, u.month, u.day, u.hour, u.minute);
+      }
+
+      final (sunrise, sunset) = sunTimes(
+        date,
+        local(sun['sunriseTime']),
+        local(sun['sunsetTime']),
+        hours,
+        isDay: isDay,
+      );
       days.add(
         DayForecast(
           date: date,
-          max: deg(m['maxTemperature']),
-          min: deg(m['minTemperature']),
-          code: code(dayPart['weatherCondition']),
+          max: max,
+          min: min,
+          // In the evening today has no daytime part left.
+          code: code(dayPart['weatherCondition'] ?? night['weatherCondition']),
           rainChance: math.max(rain(dayPart['precipitation']), rain(night['precipitation'])),
-          sunrise: local(sun['sunriseTime'] as String?, date.add(const Duration(hours: 7))),
-          sunset: local(sun['sunsetTime'] as String?, date.add(const Duration(hours: 19))),
+          sunrise: sunrise,
+          sunset: sunset,
         ),
       );
     }
 
+    final temperature = deg(cur['temperature']) ?? hours.firstOrNull?.temperature;
+    if (temperature == null) throw const FormatException('No temperature');
     final f = Forecast(
-      temperature: deg(cur['temperature']),
-      feelsLike: deg(cur['feelsLikeTemperature']),
+      temperature: temperature,
+      feelsLike: deg(cur['feelsLikeTemperature']) ?? temperature,
       humidity: (cur['relativeHumidity'] as num?)?.toInt() ?? 0,
       wind: ((((cur['wind'] as Map?)?['speed']) as Map?)?['value'] as num?)?.toDouble() ?? 0,
       code: code(cur['weatherCondition']),
-      isDay: cur['isDaytime'] as bool? ?? true,
+      isDay: isDay,
       hours: hours,
       days: days,
       fetchedAt: DateTime.now(),
@@ -619,7 +891,7 @@ class GoogleWeather {
       gusts: ((((cur['wind'] as Map?)?['gust']) as Map?)?['value'] as num?)?.toDouble(),
       uvIndex: (cur['uvIndex'] as num?)?.toDouble(),
       pressure: (((cur['airPressure'] as Map?)?['meanSeaLevelMillibars']) as num?)?.toDouble(),
-      utcOffset: hours.isEmpty ? null : offset,
+      utcOffset: offset,
     );
     f.source = 'Google Weather';
     return f;

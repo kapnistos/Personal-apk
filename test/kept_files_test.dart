@@ -1,4 +1,5 @@
 // Files in spaces: kept for good instead of in temporary storage, and opened through Android's own file access.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -61,6 +62,31 @@ void main() {
     // Nor can an address another device sends.
     final bad = await KeptFiles.fileOf('ember:~spaces/../../../hub.sqlite');
     expect(bad.path, at('support/space_files/hub.sqlite'));
+  });
+
+  test('long names in any alphabet and names Windows keeps for devices still make a file that opens', () async {
+    for (final (name, end) in [
+      ('${'Διάλεξη ' * 30}.pdf', '.pdf'),
+      ('${'講義' * 80}.docx', '.docx'),
+      ('${'a' * 300}.txt', '.txt'),
+      ('🎓' * 120, ''),
+      ('${'b' * 119} ${'c' * 40}', ''),
+    ]) {
+      final kept = await KeptFiles.keep(temporary('x').path, name);
+      final last = kept.split('/').last;
+      expect(utf8.encode(last).length, lessThanOrEqualTo(240), reason: name);
+      expect(last, endsWith(end));
+      expect(last, isNot(endsWith(' ')));
+      expect((await KeptFiles.fileOf(kept)).readAsStringSync(), 'content');
+    }
+    for (final (name, safe) in [
+      ('con.pdf', '_con.pdf'),
+      ('NUL', '_NUL'),
+      ('Lpt1.txt', '_Lpt1.txt'),
+      ('contract.pdf', 'contract.pdf'),
+    ]) {
+      expect(await KeptFiles.keep(temporary('x').path, name), endsWith('/$safe'));
+    }
   });
 
   test('only phones hand out temporary copies', () {

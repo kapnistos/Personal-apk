@@ -4,10 +4,12 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data' show BytesBuilder;
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' show IOClient;
 
 import '../../apps/ai/claude_code.dart';
 import '../../apps/research/research_file_sync.dart';
@@ -120,7 +122,30 @@ class SyncService {
     }
     final ips = await localAddresses();
     status.value = 'Serving on ${ips.isEmpty ? 'port $syncPort' : ips.map((ip) => '$ip:$syncPort').join(', ')}';
-    _server!.listen((req) => handle(req, engine, token));
+    _server!.listen((req) => unawaited(handle(req, engine, token)));
+  }
+
+  /// Whether [header] carries [token]. Takes as long for a key that is almost right as for one that is not.
+  @visibleForTesting
+  static bool rightKey(String? header, String token) {
+    final a = sha256.convert(utf8.encode(header ?? '')).bytes, b = sha256.convert(utf8.encode('Bearer $token')).bytes;
+    var different = 0;
+    for (var i = 0; i < a.length; i++) {
+      different |= a[i] ^ b[i];
+    }
+    return different == 0;
+  }
+
+  /// The most one device may send at once. Far above everything a first sync holds.
+  @visibleForTesting
+  static int maxSyncBytes = 256 * 1024 * 1024;
+
+  /// What a device sent to /sync. A [FormatException] when it is not that, before anything is touched.
+  static ({int since, Map<String, dynamic> changes}) _syncRequest(String raw) {
+    if (jsonDecode(raw) case {'changes': final Map<String, dynamic> changes, 'since': final num? since}) {
+      return (since: since?.toInt() ?? 0, changes: changes);
+    }
+    throw const FormatException('Not a sync request');
   }
 
   /// Answers one request to the server. Every path needs the sync key.
@@ -138,7 +163,7 @@ class SyncService {
         res.write(jsonEncode({'app': 'hub', 'proof': helloProof(token, nonce)}));
         return;
       }
-      if (req.headers.value('authorization') != 'Bearer $token') {
+      if (!rightKey(req.headers.value('authorization'), token)) {
         res.statusCode = HttpStatus.unauthorized;
         res.write(jsonEncode({'error': 'wrong token'}));
         // Beside the answer, not before it: the log never holds a device up.
@@ -163,13 +188,27 @@ class SyncService {
         return;
       }
       if (req.method == 'POST' && req.uri.path == '/sync') {
-        final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;
+        final raw = await _readCapped(req, maxSyncBytes, strict: true);
+        if (raw == null) {
+          res.statusCode = HttpStatus.requestEntityTooLarge;
+          res.write(jsonEncode({'error': 'That is too much for one sync.'}));
+          return;
+        }
+        final (:since, changes: theirs) = _syncRequest(raw);
         // A device syncing for the first time: keep a copy of the server's data before it merges in.
-        if (((body['since'] as num?)?.toInt() ?? 0) == 0) await safetyBackup(engine.db, 'first-sync');
-        final received = await _apply(engine, (body['changes'] as Map).cast<String, dynamic>());
+        if (since == 0) await safetyBackup(engine.db, 'first-sync');
+        final received = await _apply(engine, theirs);
         final now = await engine.serve();
-        final changes = await engine.collect((body['since'] as num?)?.toInt() ?? 0);
-        res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': await advertisedHosts(), 'joins': true}));
+        final changes = await engine.collect(since == 0 ? -1 : since);
+        res.write(
+          jsonEncode({
+            'now': now,
+            'changes': changes,
+            'addresses': await advertisedHosts(),
+            'joins': true,
+            'id': await engine.serverId(),
+          }),
+        );
         status.value = 'Last device synced at ${_hm(DateTime.now())}';
         unawaited(
           log.record(
@@ -213,10 +252,15 @@ class SyncService {
       if (await handleResearchFiles(req)) return;
       res.statusCode = HttpStatus.notFound;
     } catch (e) {
-      res.statusCode = HttpStatus.internalServerError;
-      res.write(jsonEncode({'error': '$e'}));
+      try {
+        res.statusCode = e is FormatException ? HttpStatus.badRequest : HttpStatus.internalServerError;
+        res.write(jsonEncode({'error': e is FormatException ? 'That could not be read.' : '$e'}));
+      } catch (_) {
+        // The answer was already on its way (a file, say): all that is left is to end it.
+      }
     } finally {
-      await res.close();
+      // Fails when the device hung up meanwhile, and nobody is left to tell.
+      await res.close().then((_) {}, onError: (_) {});
     }
   }
 
@@ -251,7 +295,7 @@ class SyncService {
   /// The request body as text, or null when it is longer than [maxBytes]. The rest of a long one is still read (and
   /// dropped), up to a point: hanging up on a device that is still sending looks like a lost connection there, and it
   /// never sees why.
-  static Future<String?> _readCapped(HttpRequest req, int maxBytes) async {
+  static Future<String?> _readCapped(HttpRequest req, int maxBytes, {bool strict = false}) async {
     final bytes = BytesBuilder(copy: false);
     var length = 0;
     await for (final chunk in req) {
@@ -264,7 +308,7 @@ class SyncService {
       }
     }
     if (length > maxBytes) return null;
-    return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+    return utf8.decode(bytes.takeBytes(), allowMalformed: !strict);
   }
 
   static Object? _tryJson(String s) {
@@ -324,6 +368,8 @@ class SyncService {
         ? saved
         : await firstReachable(candidates, check ?? httpCheck(token, endpoint));
     if (found == null) throw const SocketException('No address answered');
+    // Sync was set up again meanwhile: this address belongs to the setup before.
+    if (_client?.$2 != saved || _client?.$3 != token) return found;
     _probe = false;
     return _active = found;
   }
@@ -347,7 +393,7 @@ class SyncService {
         )
         .listen((_) {
           _debounce?.cancel();
-          _debounce = Timer(const Duration(seconds: 4), syncNow);
+          _debounce = Timer(const Duration(seconds: 4), syncSoon);
         });
     _client = (engine, url, token);
     unawaited(syncNow());
@@ -389,30 +435,84 @@ class SyncService {
     }
   }
 
-  /// One round trip: send local changes, receive everyone else's.
+  /// Something changed while a sync was running, which may have read that table already.
+  bool _again = false;
+
+  /// [syncNow] for a change made here: when one runs, another follows right after it. The change would otherwise wait
+  /// for the next one, which on a phone that is put away may be hours later.
+  @visibleForTesting
+  Future<void> syncSoon() {
+    if (_running) _again = true;
+    return syncNow();
+  }
+
+  /// How long the computer may take to answer, as long as little is sent.
+  @visibleForTesting
+  static Duration patience = const Duration(seconds: 30);
+
+  /// Sends the changes and waits for the answer. A first sync holds everything there is: the computer needs time for
+  /// that, and a phone on a slow connection needs time to load it, so what counts there is that something still comes.
+  static Future<http.Response> _exchange(Uri to, String token, String body, {required bool everything}) async {
+    final client = IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15));
+    try {
+      final req = http.Request('POST', to)
+        ..headers.addAll({'authorization': 'Bearer $token', 'content-type': 'application/json'})
+        ..body = body;
+      final wait = everything ? patience * 10 : patience + Duration(seconds: body.length ~/ (50 * 1024));
+      final res = await client.send(req).timeout(wait);
+      final bytes = await http.ByteStream(res.stream.timeout(patience)).toBytes();
+      return http.Response.bytes(bytes, res.statusCode, headers: res.headers);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Sends local changes and receives everyone else's. Does nothing when a sync runs.
   Future<void> syncNow() async {
-    final c = _client;
-    if (c == null || _running) return;
-    final (engine, saved, token) = c;
+    if (_client == null || _running) return;
     _running = true;
     final round = Completer<void>();
     _round = round.future;
+    try {
+      while (true) {
+        final c = _client;
+        if (c == null) break;
+        _again = false;
+        final ok = await _roundTrip(c);
+        // Set up again meanwhile: the new setup still has to sync.
+        if (_client == c && !(ok && _again)) break;
+      }
+    } finally {
+      _running = false;
+      round.complete();
+    }
+  }
+
+  /// One round trip; true when it worked.
+  Future<bool> _roundTrip((SyncEngine, String, String) c) async {
+    final (engine, saved, token) = c;
     try {
       final url = await _address(saved, token);
       final state = await engine.state();
       final pushStart = SyncEngine.now();
       final changes = await engine.collect(state['lastPush']!);
-      final res = await http
-          .post(
-            endpoint(url, '/sync'),
-            headers: {'authorization': 'Bearer $token', 'content-type': 'application/json'},
-            body: jsonEncode({'since': state['lastPull'], 'changes': changes}),
-          )
-          .timeout(const Duration(seconds: 30));
+      final res = await _exchange(
+        endpoint(url, '/sync'),
+        token,
+        jsonEncode({'since': state['lastPull'], 'changes': changes}),
+        everything: state['lastPull'] == 0,
+      );
+      // Sync was switched off or set up again while this was on its way: the answer is not for this setup.
+      if (_client != c) return false;
       if (res.statusCode == 401) throw 'The server refused the sync key.';
       if (res.statusCode != 200) throw 'Server answered ${res.statusCode}.';
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       clockOff.value = clockDifference(res.headers['date'], pushStart, SyncEngine.now());
+      final id = body['id'];
+      if (await engine.meet(id: id is String ? id : null, mark: helloProof(token, 'server'))) {
+        status.value = 'Another computer. Comparing everything once';
+        return _again = true;
+      }
       // The first time this device meets the server, keep a copy of how it was. Only once there is something to merge
       // in: a server that can't be reached would otherwise leave a new copy at every try.
       if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
@@ -445,6 +545,7 @@ class SyncService {
           received: received,
         ),
       );
+      return true;
     } on SocketException catch (e) {
       _failed('Server not reachable. Is the laptop on and Tailscale connected?');
       await log.failed(engine.db, e);
@@ -454,10 +555,8 @@ class SyncService {
     } catch (e) {
       _failed('Sync failed: $e');
       await log.failed(engine.db, e);
-    } finally {
-      _running = false;
-      round.complete();
     }
+    return false;
   }
 
   void _failed(String message) {

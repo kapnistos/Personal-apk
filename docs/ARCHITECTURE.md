@@ -30,7 +30,7 @@ server/                   Windows laptop setup script for sync and Proton Mail B
 
 ## Data
 
-All data is in one SQLite database (`hub.sqlite` in the app's support folder), accessed through
+All data is in one SQLite database (`hub.sqlite` in the app's documents folder), accessed through
 [drift](https://drift.simonbinder.eu/). The schema version is in `AppDatabase.schemaVersion`; every
 version step has a migration in `onUpgrade`, and `test/migration_test.dart` upgrades a real database from an
 older version (`test/fixtures/`) to make sure updates keep data.

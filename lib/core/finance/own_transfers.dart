@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-
 import 'package:drift/drift.dart';
 
 import '../db/database.dart';
@@ -23,6 +21,8 @@ import 'your_share.dart';
 ///     from ABN AMRO, a deposit at Trading 212), or the bank calls it a top-up or a transfer
 ///     between own accounts.
 /// 'not' always wins: the person said it is real income or spending.
+///
+/// The MCP server runs this file without Flutter, so nothing here may import it.
 
 /// Raw setting: 'off' counts own transfers as income and spending again. On by default.
 const ownTransfersKey = 'money.ownTransfers';
@@ -159,37 +159,44 @@ bool _namesMatch(String counterparty, List<String> ownNames) {
 String _brandOf(Entry e, TransferHints hints) =>
     hints.institutions[e.account.trim().toLowerCase()] ?? brandKey(e.account);
 
+/// Whether an entry by itself looks like a transfer. One Wallet page adds up the same entries a dozen times, in lists
+/// of its own each time, and reading the texts is nearly all of the work. Neither an entry nor a set of hints ever
+/// changes, so an answer holds until there are new hints.
+var _looks = Expando<bool>();
+TransferHints? _looksFor;
+
 /// The ids of [entries] that are transfers between the person's own accounts, by the rules above.
 /// Does not look at [excludeOwnTransfers]; [ownTransferIds] does.
 Set<int> findOwnTransfers(List<Entry> entries, {TransferHints hints = const TransferHints()}) {
-  final ids = <int>{};
-  final pool = <Entry>[];
+  if (!identical(hints, _looksFor)) {
+    _looks = Expando();
+    _looksFor = hints;
+  }
   final brands = hints.institutions.values.where((b) => b.length >= 3).toSet();
   // The same shops come back again and again, so each name is looked at once.
   final brandOf = <String, String>{};
+
+  bool looksOwn(Entry e) {
+    if (e.kind == EntryKind.transfer || e.transferMark == TransferMark.own || e.transferMark == TransferMark.iban) {
+      return true;
+    }
+    final who = e.counterparty.trim();
+    if (hints.ownNames.isNotEmpty && who.isNotEmpty && _namesMatch(who, hints.ownNames)) return true;
+    final text = normalizeEntryDescription('${e.counterparty} ${e.note}');
+    if (_ownWords.hasMatch(text) || (e.kind == EntryKind.income && _topUpIn.hasMatch(text))) return true;
+    if (who.isEmpty || e.account.trim().isEmpty) return false;
+    final mine = _brandOf(e, hints);
+    final theirs = brandOf[who] ??= brandKey(who);
+    bool hit(String b) => b != mine && (b.length >= 5 ? theirs.startsWith(b) : theirs == b);
+    return theirs.length >= 3 && brands.any(hit);
+  }
+
+  final ids = <int>{};
+  final pool = <Entry>[];
   for (final e in entries) {
     if (e.transferMark == TransferMark.not) continue;
     pool.add(e);
-    if (e.kind == EntryKind.transfer || e.transferMark == TransferMark.own || e.transferMark == TransferMark.iban) {
-      ids.add(e.id);
-      continue;
-    }
-    final who = e.counterparty.trim();
-    if (hints.ownNames.isNotEmpty && who.isNotEmpty && _namesMatch(who, hints.ownNames)) {
-      ids.add(e.id);
-      continue;
-    }
-    final text = normalizeEntryDescription('${e.counterparty} ${e.note}');
-    if (_ownWords.hasMatch(text) || (e.kind == EntryKind.income && _topUpIn.hasMatch(text))) {
-      ids.add(e.id);
-      continue;
-    }
-    if (who.isNotEmpty && e.account.trim().isNotEmpty) {
-      final mine = _brandOf(e, hints);
-      final theirs = brandOf[who] ??= brandKey(who);
-      bool hit(String b) => b != mine && (b.length >= 5 ? theirs.startsWith(b) : theirs == b);
-      if (theirs.length >= 3 && brands.any(hit)) ids.add(e.id);
-    }
+    if (_looks[e] ??= looksOwn(e)) ids.add(e.id);
   }
   ids.addAll(detectTransfers(pool).matchedIds);
   return ids;
@@ -260,12 +267,11 @@ Future<TransferHints> loadTransferHints(AppDatabase db) async {
 int get ownTransfersRevision => _revision;
 int _revision = 0;
 
-/// Scans every transaction in [db] again and remembers the result. Returns whether it changed.
-/// Code that runs without the app's watcher (the MCP server, the AI's tools) calls this first.
-/// From this many transactions on, the full scan runs in its own isolate.
-@visibleForTesting
+/// From this many transactions on, the full scan runs in its own isolate. Changed only by tests.
 int isolateScanFrom = 400;
 
+/// Scans every transaction in [db] again and remembers the result. Returns whether it changed.
+/// Code that runs without the app's watcher (the MCP server, the AI's tools) calls this first.
 Future<bool> refreshOwnTransfers(AppDatabase db) async {
   final settings = await db.readSettings();
   excludeOwnTransfers = settings[ownTransfersKey] != 'off';

@@ -14,7 +14,7 @@ a day has to be right every time. Each item says why it matters and roughly how 
 - Morning brief: one short notification at a chosen time with weather, first event, tasks due and left to spend.
 - Weekly review: one notification a week and a "Your week" page with tasks done, spending against your usual week and habits kept.
 - Quick capture on Android: long-press shortcuts (New task, New note, Add expense) and an "Add task" Quick
-  Settings tile. A Windows jump list and iPhone shortcuts are still to do.
+  Settings tile. The Windows jump list is there too; iPhone shortcuts are still to do.
 - Smart search: Go to apps and settings, filter chips, add a task from search, places ranked by use.
 - Search opens a result where it lives: an event on its day in the Calendar, a saved item in its space, a space's
   task in that space's task list.

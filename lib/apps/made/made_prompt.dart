@@ -111,6 +111,31 @@ String madeChangeRequest(MadeDraft now, String ask, {Map<String, Object?> data =
 /// A flaw in how a page looks, not in what it does: worth repairing, but no reason to throw a change away.
 bool madeOnlyLooks(String problem) => problem.contains('wider than the screen');
 
+/// A problem without the owner's own words in it: errors quote what they choked on, and only the shape of what an app
+/// saved may go to the model. What the page itself says stays, as that is what helps.
+String madeWithoutData(String problem, String html, Map<String, Object?> data) {
+  final words = <String>{};
+  void collect(Object? v) {
+    if (v is String && v.trim().length > 2) words.add(v);
+    if (v is num && '$v'.length > 2) words.add('$v');
+    if (v is List) v.forEach(collect);
+    if (v is Map) {
+      v.keys.forEach(collect);
+      v.values.forEach(collect);
+    }
+  }
+
+  collect(data);
+  var out = problem.replaceAllMapped(
+    RegExp(r'''"([^"]*)"|'([^']*)'|`([^`]*)`'''),
+    (m) => html.contains(m[1] ?? m[2] ?? m[3]!) ? m[0]! : '"…"',
+  );
+  for (final w in words.toList()..sort((a, b) => b.length.compareTo(a.length))) {
+    if (!html.contains(w)) out = out.replaceAll(w, '…');
+  }
+  return out;
+}
+
 String madeRepairAsk(List<String> problems) =>
     'Ember tried the page and found problems. Line numbers count from the first line of the html block. '
     'Find the cause of each and fix it with as few edits as possible:\n${problems.map((p) => '- $p').join('\n')}';

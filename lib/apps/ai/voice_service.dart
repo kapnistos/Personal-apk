@@ -292,7 +292,8 @@ class VoiceService {
           },
           body: jsonEncode({
             'model': 'google/gemini-2.5-flash',
-            'max_tokens': 512,
+            // Room for a long message; a cut-off transcript would lose its end without a word.
+            'max_tokens': 4096,
             'messages': [
               {
                 'role': 'user',

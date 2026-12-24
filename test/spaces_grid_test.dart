@@ -105,6 +105,33 @@ void main() {
     });
   });
 
+  test('a card says what a space holds, in the order of its page', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final a = await db.saveSpace(SpacesCompanion.insert(name: 'Big', color: 0xFF1F9D6B));
+    final b = await db.saveSpace(SpacesCompanion.insert(name: 'Other', color: 0xFF1F9D6B));
+    for (var i = 0; i < 5; i++) {
+      await db.saveSpaceItem(
+        SpaceItemsCompanion.insert(
+          spaceId: a,
+          kind: 'note',
+          body: Value('\n  Note $i\nmore of it'),
+          pinned: Value(i == 0),
+        ),
+      );
+      await db.customStatement("UPDATE space_items SET updated_at = $i WHERE body LIKE '%Note $i%'");
+    }
+    await db.into(db.todos).insert(TodosCompanion.insert(title: 'Later', spaceId: Value(b)));
+    await db
+        .into(db.todos)
+        .insert(TodosCompanion.insert(title: 'Done', spaceId: Value(b), done: const Value(true)));
+    final cards = {for (final c in await watchSpaceCards(db).first) c.title: c};
+    expect(cards['Big']!.text, '5 saved');
+    expect(cards['Big']!.card!.rows.map((r) => r.text), ['Note 0', 'Note 4', 'Note 3']);
+    expect(cards['Other']!.text, '1 task');
+    expect(cards['Other']!.card!.rows.map((r) => r.text), ['Later']);
+  });
+
   testWidgets('apps and spaces share one grid, and a pinned one comes first', (tester) async {
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1;

@@ -53,23 +53,41 @@ BudgetStatus budgetStatus({required int spent, required int budget, required Dat
   return BudgetStatus(spent: spent, budget: budget, state: state, expected: expected);
 }
 
-/// Whether [e] matches a search: words can hit the note, category, account or type, and a number
-/// matches the amount ("12", "12.5" and "12,50" all find €12.50).
-bool entryMatches(Entry e, String query) {
-  final words = query.toLowerCase().trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-  if (words.isEmpty) return true;
-  final text = '${e.note} ${e.category} ${e.account} ${e.kind.label}'.toLowerCase();
-  for (final w in words) {
-    if (text.contains(w)) continue;
-    if (RegExp(r'^\d+([.,]\d{1,2})?$').hasMatch(w)) {
-      final cents = parseMoney(w);
-      final hasDecimals = w.contains('.') || w.contains(',');
-      if (cents != null && (hasDecimals ? e.amountCents == cents : e.amountCents ~/ 100 == cents ~/ 100)) continue;
+/// A search over transactions, read once so a long list only compares: every word has to hit the note, the
+/// other side, the category, account or type, and a number also matches the amount ("12", "12.5" and "12,50"
+/// all find €12.50).
+class EntrySearch {
+  EntrySearch(String query)
+    : _words = [
+        for (final w in query.toLowerCase().trim().split(RegExp(r'\s+')))
+          if (w.isNotEmpty) (w, _number.hasMatch(w) ? parseMoney(w) : null, w.contains('.') || w.contains(',')),
+      ];
+
+  static final _number = RegExp(r'^\d+([.,]\d{1,2})?$');
+
+  /// Each word, the cents it stands for, and whether those cents were typed.
+  final List<(String, int?, bool)> _words;
+
+  bool get isEmpty => _words.isEmpty;
+
+  /// What [matches] looks through; a page that searches the same entries on every letter keeps it.
+  static String textOf(Entry e) =>
+      '${e.note} ${e.category} ${e.account} ${e.kind.label} ${e.counterparty}'.toLowerCase();
+
+  bool matches(Entry e, [String? text]) {
+    if (isEmpty) return true;
+    final t = text ?? textOf(e);
+    for (final (word, cents, exact) in _words) {
+      if (t.contains(word)) continue;
+      if (cents != null && (exact ? e.amountCents == cents : e.amountCents ~/ 100 == cents ~/ 100)) continue;
+      return false;
     }
-    return false;
+    return true;
   }
-  return true;
 }
+
+/// Whether [e] matches [query], as [EntrySearch] reads it.
+bool entryMatches(Entry e, String query) => EntrySearch(query).matches(e);
 
 /// Everyday spending (expenses only) per weekday, Monday first.
 List<int> weekdayTotals(Iterable<Entry> entries) {

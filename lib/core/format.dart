@@ -41,6 +41,12 @@ String friendlyDay(DateTime d, {DateTime? now}) {
   return DateFormat('d MMM y').format(d);
 }
 
+/// [friendlyDay] inside a sentence: "Moved to tomorrow", but "Moved to Friday" and "Next 1 Jan 2027".
+String dayInSentence(DateTime d, {DateTime? now}) {
+  final day = friendlyDay(d, now: now);
+  return const {'Today', 'Tomorrow', 'Yesterday'}.contains(day) ? day.toLowerCase() : day;
+}
+
 /// The shortest "how long ago", for the corner of a card: now, 5m, 1h, 3d, 6 Nov.
 String shortAge(DateTime d, {DateTime? now}) {
   final n = now ?? DateTime.now();
@@ -83,13 +89,18 @@ String money(int cents, String currency, {bool signed = false, bool forceShow = 
 
 String currencySymbol(String currency) => _moneyFormat(currency).currencySymbol;
 
-/// Parses "12", "12.5", "12,50" or "1.234,56" into cents. Returns null if invalid.
+/// One group of three behind a single comma or dot: "1.500" is fifteen hundred, as no price has three decimals.
+final _oneThousands = RegExp(r'^-?[1-9]\d{0,2}[.,]\d{3}$');
+
+/// Parses "12", "12.5", "12,50", "1.500" or "1.234,56" into cents. Returns null if invalid.
 int? parseMoney(String input) {
   var s = input.trim().replaceAll(' ', '').replaceAll(RegExp(r'[^\d.,-]'), '');
   if (s.isEmpty) return null;
   final lastComma = s.lastIndexOf(',');
   final lastDot = s.lastIndexOf('.');
-  if (','.allMatches(s).length > 1 && lastDot < 0) {
+  if (_oneThousands.hasMatch(s)) {
+    s = s.replaceAll(RegExp('[.,]'), '');
+  } else if (','.allMatches(s).length > 1 && lastDot < 0) {
     // "1,234,567": commas only group thousands.
     s = s.replaceAll(',', '');
   } else if ('.'.allMatches(s).length > 1 && lastComma < 0) {
