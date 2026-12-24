@@ -9,6 +9,7 @@ import 'package:xml/xml.dart';
 
 import '../../core/html_entities.dart';
 import '../../core/load_banner.dart' show HttpStatusError;
+import '../../core/plain_http.dart';
 import '../../core/settings.dart';
 
 /// A news feed (RSS or Atom) and the topic it belongs to.
@@ -348,7 +349,7 @@ class NewsService {
       enabled.map((src) async {
         try {
           final res = await http
-              .get(Uri.parse(src.url), headers: {'User-Agent': 'Mozilla/5.0 (Ember news reader)'})
+              .get(Uri.parse(preferHttps(src.url)), headers: {'User-Agent': 'Mozilla/5.0 (Ember news reader)'})
               .timeout(const Duration(seconds: 12));
           if (res.statusCode != 200) throw HttpStatusError(res.statusCode);
           return (src, res.bodyBytes, res.headers['content-type']);

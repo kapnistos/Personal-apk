@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show InternetAddress;
 
 import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/db/database.dart';
+import '../../core/plain_http.dart' show isPrivateAddress;
 import 'mail_errors.dart';
 import 'microsoft_auth.dart';
 
@@ -233,13 +235,11 @@ class MailService {
     }();
   }
 
-  static bool isPrivateHost(String h) =>
-      h == 'localhost' ||
-      h.startsWith('127.') ||
-      h.startsWith('10.') ||
-      h.startsWith('192.168.') ||
-      h.startsWith('100.') || // Tailscale
-      RegExp(r'^172\.(1[6-9]|2\d|3[01])\.').hasMatch(h);
+  /// A real address, not a name that starts like one: "10.example.com" is anyone's.
+  static bool isPrivateHost(String h) {
+    final address = InternetAddress.tryParse(h);
+    return h == 'localhost' || (address != null && isPrivateAddress(address));
+  }
 
   /// Signs in to both servers with [secret] without saving anything: reading mail (IMAP) first, then
   /// sending (SMTP). [onStep] hears "incoming" and "outgoing" as each one starts. Throws a [MailProblem].

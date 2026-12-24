@@ -15,6 +15,7 @@ import '../../apps/ai/claude_code.dart';
 import '../../apps/research/research_file_sync.dart';
 import '../backup.dart';
 import '../db/database.dart';
+import '../plain_http.dart';
 import '../recently_deleted.dart';
 import 'sync_addresses.dart';
 import 'sync_engine.dart';
@@ -414,6 +415,8 @@ class SyncService {
     var b = base.trim();
     if (!b.contains('://')) b = 'http://$b';
     final u = Uri.parse(b);
+    // Everything that goes to the person's own computer passes here: sync, files, their Claude plan, the agent.
+    PlainHttp.allowOwnComputer(u.host);
     return u.replace(port: u.hasPort ? u.port : syncPort, path: path);
   }
 
@@ -567,6 +570,14 @@ class SyncService {
   }
 
   /// Checks a server address and key before saving them.
+  /// Whether what goes to [url] can be read on the way: plain http to an address on the internet.
+  static bool readableOnTheWay(String url) {
+    var b = url.trim();
+    if (!b.contains('://')) b = 'http://$b';
+    final u = Uri.tryParse(b);
+    return u != null && u.isScheme('http') && u.host.contains(RegExp('[.:]')) && !isPrivateHost(u.host);
+  }
+
   static Future<String?> test(String url, String token) async {
     try {
       final res = await http

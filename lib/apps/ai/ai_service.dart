@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/plain_http.dart';
 import '../../core/settings.dart';
 import 'claude_code.dart';
 import 'mastra_agent.dart';
@@ -798,6 +799,7 @@ class AiClient {
       } on TimeoutException {
         throw AiException('${provider.label} took too long to answer. Try again.');
       } catch (e) {
+        if (PlainHttpRefused.isIt(e)) throw const AiException(PlainHttpRefused.text);
         // ClientException, SocketException and friends. Phones often drop the first request after waking up
         // or switching between Wi-Fi and mobile data, so try once more before calling it no connection.
         if (attempt == 0 && retryDelays.isNotEmpty) {
