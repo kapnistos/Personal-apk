@@ -39,6 +39,7 @@ import 'monthly_report_page.dart';
 import 'net_worth_page.dart';
 import 'own_transfers_page.dart';
 import 'pace_card.dart';
+import 'performance_section.dart' show compactMoney;
 import 'planner_page.dart';
 import 'savings_page.dart';
 import 'splits_page.dart';
@@ -1286,43 +1287,48 @@ class _Trend extends StatelessWidget {
                     children: [
                       for (final m in months)
                         Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => onPick(m),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                if (m == month && out[m]! > 0)
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      NumberFormat.compactSimpleCurrency(name: currency).format(out[m]! / 100),
-                                      maxLines: 1,
-                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          child: Semantics(
+                            button: true,
+                            label: '${DateFormat.MMMM().format(m)}, ${money(out[m]!, currency)} spent',
+                            excludeSemantics: true,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => onPick(m),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  if (m == month && out[m]! > 0)
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        compactMoney(out[m]!, currency),
+                                        maxLines: 1,
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    height: math.max(3, 64 * out[m]! / maxV),
+                                    margin: const EdgeInsets.symmetric(horizontal: 8),
+                                    decoration: BoxDecoration(
+                                      color: m == month ? p.accent : p.accent.withValues(alpha: 0.28),
+                                      borderRadius: BorderRadius.circular(5),
                                     ),
                                   ),
-                                const SizedBox(height: 4),
-                                Container(
-                                  height: math.max(3, 64 * out[m]! / maxV),
-                                  margin: const EdgeInsets.symmetric(horizontal: 8),
-                                  decoration: BoxDecoration(
-                                    color: m == month ? p.accent : p.accent.withValues(alpha: 0.28),
-                                    borderRadius: BorderRadius.circular(5),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    DateFormat.MMM().format(m),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.clip,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: m == month ? p.ink : p.muted,
+                                      fontWeight: m == month ? FontWeight.w600 : FontWeight.w400,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  DateFormat.MMM().format(m),
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.clip,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: m == month ? p.ink : p.muted,
-                                    fontWeight: m == month ? FontWeight.w600 : FontWeight.w400,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),

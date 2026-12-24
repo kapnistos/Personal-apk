@@ -2,8 +2,14 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/wallet/balance_chart.dart';
 import 'package:hub/apps/wallet/entry_undo.dart';
+import 'package:hub/apps/wallet/insights.dart';
+import 'package:hub/apps/wallet/investing_page.dart';
+import 'package:hub/apps/wallet/planner_page.dart';
+import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/finance/money_alerts.dart';
 import 'package:hub/core/finance/splits.dart';
 import 'package:hub/core/finance/splits_store.dart';
 import 'package:hub/core/finance/your_share.dart';
@@ -95,6 +101,8 @@ Future<void> _split(AppDatabase db, int id, int cents, List<String> others) asyn
   await refreshYourShare(db);
 }
 
+Finder _page() => find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first;
+
 void main() {
   tearDown(() {
     hideMoneyAmounts = false;
@@ -132,5 +140,93 @@ void main() {
         await _split(db, id, 6000, ['Ann', 'Bob']);
       },
     );
+  });
+
+  group('hidden amounts stay hidden', () {
+    testWidgets('in the six-month chart', (t) async {
+      await _show(t, const WalletPage(), (db, settings) async {
+        await t.runAsync(() => settings.setHideAmounts(true));
+        await _settle(t);
+        await t.scrollUntilVisible(find.text('More insights & charts'), 300, scrollable: _page());
+        await t.tap(find.text('More insights & charts'));
+        await _settle(t);
+        await t.scrollUntilVisible(find.text('Spending, last 6 months'), 300, scrollable: _page());
+        await _settle(t);
+        expect(find.textContaining('€'), findsNothing);
+      }, seed: (db) => _add(db, 12300));
+    });
+
+    test('in chart labels with whole amounts', () {
+      expect(moneyWhole(180000, 'EUR'), '€1,800');
+      hideMoneyAmounts = true;
+      expect(moneyWhole(180000, 'EUR'), '••••');
+    });
+
+    testWidgets('in alerts written before they were hidden', (t) async {
+      await _show(
+        t,
+        const PlannerPage(),
+        (db, settings) async {
+          await t.runAsync(() => settings.setHideAmounts(true));
+          await _settle(t);
+            expect(find.text('•••• went out to Bike shop'), findsOneWidget);
+        },
+        seed: (db) async {
+          await db
+              .into(db.settings)
+              .insertOnConflictUpdate(
+                SettingsCompanion.insert(
+                  key: moneyAlertsLogKey,
+                  value: encodeAlertLog([
+                    MoneyAlert(
+                      id: 'a',
+                      time: DateTime.now(),
+                      kind: MoneyAlertKind.large,
+                      title: 'Large payment',
+                      text: '€1,250.00 went out to Bike shop',
+                    ),
+                  ]),
+                ),
+              );
+        },
+      );
+    });
+
+    testWidgets('a balance chart redraws its labels', (t) async {
+      final layers = [
+        [100, 200, 300],
+      ];
+      Widget chart() => MaterialApp(
+        home: Scaffold(
+          body: BalanceChart(from: DateTime(2026), layers: layers, colors: const [Colors.blue], currency: 'EUR'),
+        ),
+      );
+      CustomPainter painter() => t
+          .widgetList<CustomPaint>(find.descendant(of: find.byType(BalanceChart), matching: find.byType(CustomPaint)))
+          .map((c) => c.painter)
+          .nonNulls
+          .single;
+      await t.pumpWidget(chart());
+      final before = painter();
+      hideMoneyAmounts = true;
+      await t.pumpWidget(chart());
+      expect(painter().shouldRepaint(before), isTrue);
+    });
+
+    testWidgets('how many units there are, since the price is public', (t) async {
+      await _show(
+        t,
+        const Scaffold(body: InvestingTab()),
+        (db, settings) async {
+          expect(find.textContaining('10 units'), findsOneWidget);
+          await t.runAsync(() => settings.setHideAmounts(true));
+          await _settle(t);
+          expect(find.textContaining('10 units'), findsNothing);
+        },
+        seed: (db) async {
+          await db.saveHolding(HoldingsCompanion.insert(name: 'Fund', units: 10, investedCents: 100, price: 110));
+        },
+      );
+    });
   });
 }

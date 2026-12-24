@@ -340,7 +340,7 @@ class _HoldingTile extends StatelessWidget {
           [
             label,
             if (h.symbol.isNotEmpty) h.symbol,
-            '${formatUnits(h.units)} units',
+            '${hideMoneyAmounts ? '••••' : formatUnits(h.units)} units',
             if (h.account.isNotEmpty) h.account,
           ].join(' · '),
           maxLines: 1,

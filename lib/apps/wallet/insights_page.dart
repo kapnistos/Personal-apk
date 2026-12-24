@@ -476,7 +476,12 @@ class _CumulativePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CumulativePainter old) =>
-      old.current != current || old.last != last || old.selected != selected || old.line != line || old.text != text;
+      old.current != current ||
+      old.last != last ||
+      old.selected != selected ||
+      old.maxLabel != maxLabel ||
+      old.line != line ||
+      old.text != text;
 }
 
 // ---------------------------------------------------------------------------------------------

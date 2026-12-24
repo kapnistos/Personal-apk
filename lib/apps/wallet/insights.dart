@@ -136,9 +136,9 @@ Future<NetWorth> computeNetWorth(AppDatabase db, {DateTime? now}) async => netWo
   now: now,
 );
 
-/// Money in whole units, for chart labels: "€1,800".
+/// Money in whole units, for chart labels: "€1,800". Dots while amounts are hidden, like [money].
 String moneyWhole(int cents, String currency) =>
-    NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
+    hideMoneyAmounts ? '••••' : NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
 
 /// Running total of spending through each day of [month], up to [lastDay].
 List<int> cumulativeSpend(List<Entry> entries, DateTime month, int lastDay) {
