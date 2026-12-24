@@ -13,6 +13,7 @@ import '../../core/press.dart';
 import '../../core/reminders.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 
 import 'package:hub/core/snack.dart';
@@ -67,8 +68,8 @@ class _InternshipsPageState extends State<InternshipsPage> {
           label: const Text('Add'),
         ),
       ),
-      body: StreamBuilder<List<Application>>(
-        stream: context.db.watchApplications(),
+      body: WatchBuilder<List<Application>>(
+        watch: context.db.watchApplications,
         builder: (context, snap) {
           final all = snap.data ?? const <Application>[];
           final counts = <String, int>{};
@@ -220,6 +221,15 @@ class ApplicationCard extends StatelessWidget {
   const ApplicationCard({super.key, required this.a});
   final Application a;
 
+  Future<void> _openPosting(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final uri = Uri.tryParse(a.url.contains('://') ? a.url : 'https://${a.url}');
+    try {
+      if (uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Could not open the link.')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -314,7 +324,7 @@ class ApplicationCard extends StatelessWidget {
                                       ? ' · passed'
                                       : left == 0
                                       ? ' · today'
-                                      : ' · $left days left') : ''}',
+                                      : ' · $left ${left == 1 ? 'day' : 'days'} left') : ''}',
                         color: open && left != null && left <= 3 ? p.danger : null,
                       ),
                     if (a.remindAt != null && a.remindAt!.isAfter(DateTime.now()))
@@ -326,10 +336,7 @@ class ApplicationCard extends StatelessWidget {
                       _Meta(icon: Icons.send_outlined, text: 'Applied ${friendlyDay(a.appliedAt!)}'),
                     if (a.url.isNotEmpty)
                       InkWell(
-                        onTap: () => launchUrl(
-                          Uri.parse(a.url.contains('://') ? a.url : 'https://${a.url}'),
-                          mode: LaunchMode.externalApplication,
-                        ),
+                        onTap: () => _openPosting(context),
                         child: const _Meta(icon: Icons.open_in_new_rounded, text: 'Posting', color: internshipColor),
                       ),
                   ],
@@ -519,7 +526,13 @@ class _ApplicationEditorState extends State<_ApplicationEditor> with WidgetsBind
   }
 
   Future<void> _save() async {
-    if (_company.text.trim().isEmpty) return;
+    if (_done) return;
+    if (_company.text.trim().isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showOnly(const SnackBar(persist: false, content: Text('Add the company or lab first.')));
+      return;
+    }
     _done = true;
     await _db.saveApplication(_companion());
     if (widget.a == null) _draft.clear(_settings);
@@ -539,7 +552,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> with WidgetsBind
     );
     if (day == null || !mounted) return;
     final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(base));
-    if (t == null) return;
+    if (t == null || !mounted) return;
     setState(() => _remind = DateTime(day.year, day.month, day.day, t.hour, t.minute));
   }
 
@@ -661,7 +674,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> with WidgetsBind
                           : DateTime(now.year - 1),
                       lastDate: DateTime(now.year + 3),
                     );
-                    if (d != null) setState(() => _deadline = d);
+                    if (d != null && mounted) setState(() => _deadline = d);
                   },
                   onDeleted: _deadline == null ? null : () => setState(() => _deadline = null),
                 ),

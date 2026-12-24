@@ -262,9 +262,9 @@ Future<void> _materializeRoFiles(
     final section = row['section'];
     final gid = row['gid'] as String;
     if (section == 'tests') {
-      final src = rawTests[gid];
+      final src = rawTests[gid] ?? rawTests['ro-$gid'];
       if (src == null) continue;
-      final srcFiles = (src['attachments'] as List?) ?? (src['files'] as List?) ?? const [];
+      final srcFiles = ((src['attachments'] as List?) ?? (src['files'] as List?) ?? const []).whereType<Map>().toList();
       if (srcFiles.isEmpty) continue;
       final data = (jsonDecode(row['data'] as String) as Map).cast<String, dynamic>();
       final attachments = ((data['attachments'] as List?) ?? const [])
@@ -273,9 +273,7 @@ Future<void> _materializeRoFiles(
           .toList();
       var touched = false;
       for (var i = 0; i < srcFiles.length && i < attachments.length; i++) {
-        final f = srcFiles[i];
-        if (f is! Map) continue;
-        final b64 = f['b64'];
+        final b64 = srcFiles[i]['b64'];
         if (b64 is String && b64.isNotEmpty) {
           try {
             final bytes = base64Decode(b64);
@@ -297,7 +295,7 @@ Future<void> _materializeRoFiles(
         row['data'] = jsonEncode(data);
       }
     } else if (section == 'pdfs') {
-      final src = rawDocs[gid];
+      final src = rawDocs[gid] ?? rawDocs['ro-$gid'];
       final b64 = src?['b64'];
       if (b64 is String && b64.isNotEmpty) {
         try {
@@ -346,12 +344,31 @@ Future<RoImportResult> importRoBackup(
       if (_ms(v) > (tomb['$k'] ?? 0)) tomb['$k'] = _ms(v);
     });
   }
+  // A backup Ember wrote itself carries Ember's own ids. Found here, they are the same rows, not new ones.
+  final have = {
+    for (final r in await db.customSelect('SELECT gid, modified FROM research_items WHERE gid IS NOT NULL').get())
+      r.read<String>('gid'): r.read<int>('modified'),
+  };
+  String own(String gid) =>
+      gid.startsWith('ro-') && !have.containsKey(gid) && have.containsKey(gid.substring(3)) ? gid.substring(3) : gid;
+  final all = roRows(d);
+  for (final r in all) {
+    r['gid'] = own(r['gid'] as String);
+    if (r['section'] != 'pdfs') continue;
+    final data = (jsonDecode(r['data'] as String) as Map).cast<String, dynamic>();
+    final paper = data['paperId'];
+    if (paper is String && own(paper) != paper) r['data'] = jsonEncode({...data, 'paperId': own(paper)});
+  }
   final rows = [
-    for (final r in roRows(d))
+    for (final r in all)
       if ((tomb[_tombKeyForGid(r['gid'] as String)] ?? -1) < (r['modified'] as int)) r,
   ];
   if (filesDir != null) {
-    await _materializeRoFiles(rows, d, filesDir);
+    // Only for rows that go in: the same backup imported again would write every file once more for nothing.
+    await _materializeRoFiles([
+      for (final r in rows)
+        if ((have[r['gid']] ?? -1) < (r['modified'] as int)) r,
+    ], d, filesDir);
   }
 
   final engine = SyncEngine(db);
@@ -365,7 +382,7 @@ Future<RoImportResult> importRoBackup(
     changed = await engine.apply({
       'rows': {'research_items': rows},
       'tombstones': [
-        for (final e in tomb.entries) {'gid': _gidForRoId(e.key), 'tbl': 'research_items', 'at': e.value},
+        for (final e in tomb.entries) {'gid': own(_gidForRoId(e.key)), 'tbl': 'research_items', 'at': e.value},
       ],
     });
   } finally {

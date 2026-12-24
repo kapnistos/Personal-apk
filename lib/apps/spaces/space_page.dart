@@ -436,15 +436,16 @@ class _Countdown extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              days == 0 ? 'Today' : '$days',
+              // Something that began earlier and still goes on.
+              days < 0 ? 'Now' : (days == 0 ? 'Today' : '$days'),
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.3,
-                fontSize: days == 0 ? 13 : 17,
+                fontSize: days <= 0 ? 13 : 17,
                 color: urgent ? textOn(color) : p.ink,
               ),
             ),
-            if (days != 0)
+            if (days > 0)
               Text(
                 days == 1 ? 'day' : 'days',
                 style: TextStyle(fontSize: 11.5, color: urgent ? textOn(color) : p.muted),
@@ -565,6 +566,9 @@ class _PlanState extends State<_Plan> {
     final text = _add.text.trim();
     if (text.isEmpty) return;
     final q = parseQuickTask(text);
+    // Emptied first: a second tap on the arrow would add it twice, and the next task may already be typed when this
+    // one is stored.
+    _add.clear();
     await context.db.addTodo(
       q.title,
       due: q.due,
@@ -574,7 +578,6 @@ class _PlanState extends State<_Plan> {
       spaceId: widget.space.id,
     );
     if (q.remindAt != null) await Reminders.instance.ensurePermission();
-    if (mounted) _add.clear();
   }
 
   @override
@@ -665,6 +668,23 @@ class _SavedState extends State<_Saved> {
   final _shown = GlobalKey();
   bool _scrolled = false;
 
+  /// A space can hold hundreds of links and files. The first ones are shown, and past [_few] there is a search field.
+  static const _few = 8, _first = 25;
+  final _find = TextEditingController();
+  bool _all = false;
+
+  @override
+  void dispose() {
+    _find.dispose();
+    super.dispose();
+  }
+
+  /// Every word has to be somewhere in the item, in any order.
+  static bool _matches(SpaceItem i, List<String> words) {
+    final text = '${i.title}\n${i.body}\n${i.kind == 'link' ? i.url : ''}'.toLowerCase();
+    return words.every(text.contains);
+  }
+
   Space get space => widget.space;
 
   /// Brings the item Search opened into view, once, after the list has laid it out.
@@ -688,16 +708,56 @@ class _SavedState extends State<_Saved> {
       args: space.id,
       builder: (context, snap) {
         final items = snap.data ?? const <SpaceItem>[];
-        if (items.any((i) => i.id == widget.showItemId)) _scrollToShown();
+        final target = items.indexWhere((i) => i.id == widget.showItemId);
+        if (target >= 0) _scrollToShown();
+        final words = [
+          if (items.length > _few)
+            for (final w in _find.text.toLowerCase().split(RegExp(r'\s+')))
+              if (w.isNotEmpty) w,
+        ];
+        final found = words.isEmpty
+            ? items
+            : [
+                for (final i in items)
+                  if (_matches(i, words)) i,
+              ];
+        // The item Search opened is always among the ones shown.
+        final shown = _all || (words.isEmpty && target >= _first) ? found : found.take(_first).toList();
         return _Block(
           title: 'Saved',
           onAdd: () => SpacePage._addMenu(context, space, SpaceWords.of(space.icon)),
           empty: 'Keep important notes, links (course pages, portals, papers) and files here.',
           children: [
+            if (items.length > _few)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: TextField(
+                  controller: _find,
+                  onChanged: (_) => setState(() {}),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Find in ${items.length} saved',
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _find.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => setState(_find.clear),
+                          ),
+                  ),
+                ),
+              ),
+            if (items.isNotEmpty && found.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Text('Nothing saved here matches.', style: TextStyle(color: p.muted)),
+              ),
             if (items.isNotEmpty)
               LiveColumn(
                 children: [
-                  for (final i in items)
+                  for (final i in shown)
                     Dismissible(
                       key: ValueKey(i.id),
                       direction: DismissDirection.endToStart,
@@ -751,6 +811,14 @@ class _SavedState extends State<_Saved> {
                     ),
                 ],
               ),
+            if (shown.length < found.length)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => setState(() => _all = true),
+                  child: Text('Show all ${found.length}'),
+                ),
+              ),
           ],
         );
       },
@@ -775,7 +843,12 @@ class _SavedState extends State<_Saved> {
       return;
     }
     final uri = Uri.tryParse(i.url.contains('://') ? i.url : 'https://${i.url}');
-    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+    var opened = false;
+    try {
+      // Throws, rather than say no, for a link no app knows.
+      opened = uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!opened) {
       messenger.showOnly(const SnackBar(persist: false, content: Text('Could not open the link.')));
     }
   }
@@ -887,6 +960,8 @@ class _SpaceItemSheetState extends State<_SpaceItemSheet> with WidgetsBindingObs
   /// Set once Save has dealt with the item, so closing the sheet does nothing more.
   bool _done = false;
 
+  bool _closing = false;
+
   /// What an existing item holds in the database now: as opened, or as last kept when the app went away.
   late String _stored;
 
@@ -981,6 +1056,9 @@ class _SpaceItemSheetState extends State<_SpaceItemSheet> with WidgetsBindingObs
   }
 
   void _save() {
+    // A second tap would close the page underneath as well.
+    if (_closing) return;
+    _closing = true;
     if (_valid) {
       _done = true;
       _write();
