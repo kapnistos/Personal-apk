@@ -14,15 +14,27 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 | Searching for a place | Open-Meteo geocoding | The search text |
 | Investing prices refresh | Yahoo Finance | Ticker symbols you entered |
 | News refreshes | Each enabled feed's website | A normal web request |
-| Mail | Your mail provider (or Proton Mail Bridge) | Your login, over TLS |
+| Mail | Your mail provider (or Proton Mail Bridge) | Your login and the emails you send, over TLS |
+| Adding a mailbox Ember does not know | Thunderbird's address book of providers, the website of your mail domain, Cloudflare DNS | The part after the @; your mail domain's own website gets the whole address |
+| Signing in to Outlook mail | Microsoft | The sign-in, on Microsoft's own page |
+| The AI chat, when you ask something | The AI provider whose key you added, or your own Claude plan through your computer | Your question, the chat so far, and the parts of Ember needed to answer it, such as events, tasks, notes or amounts |
+| Voice typing | The speech service of your phone, often Google's | What you say while the microphone is on |
+| Voice with Gemini, when you choose it | Google, or OpenRouter | The recording, with your key |
+| Bank link, when you set one up | Enable Banking and your bank | Your approval at the bank; Ember then reads accounts, balances and transactions. The bank sends you back through a page on GitHub, which passes on a one-time code and keeps nothing |
+| Trading 212, when you set it up | Trading 212 | Your read-only key |
+| Exchange rates, when you use more than one currency | The European Central Bank, Frankfurter | The currencies and dates |
+| Google Drive backup, when you switch it on | Your own Google Drive | The backup; encrypted only when you set a backup password |
 | Calendars on this phone (Android, when you switch one on) | The calendar storage of your phone | What you add, change or delete in that calendar. The account it belongs to, such as Google, then syncs it as always |
 | A connected app (Connections) | That app | What the assistant looks up or, after your tap, sends there. What it answers also goes to your AI provider |
-| Sync | Your own sync server | Changed rows, with your sync key |
+| Sync | Your own computer | Changed rows and files, with your sync key. Not encrypted by Ember: on your home network others on it could read along, Tailscale does encrypt it |
 | Building or changing an app | The AI you picked under Building apps | What you asked for and the app's own code; when changing, the names of the fields it saved, never their contents |
 | An app Ember made, with a website you allowed | That website | What the app asks for; with parts of Ember also switched on, the app could include what it read there |
 | An app Ember made, with AI switched on | Your AI provider, or your Claude plan | The question the app writes, at most 40 a day per app |
 | Claude buttons | The Claude app or claude.ai | The prompt shown, only when you tap |
 | Shortcuts | The app or site you tapped | Nothing from Ember |
+
+Apart from sync with your own computer and an AI server of your own at home, every connection is encrypted. Ember
+refuses to open an unencrypted one to a site on the internet (`lib/core/plain_http.dart`).
 
 ## On the device
 
@@ -45,7 +57,7 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 - The app lock's PIN is stored salted and hashed (SHA-256) in the system's secure storage, never in backups or
   sync, so each device has its own.
 - The error log and usage counts (Settings → About → Usage and errors) are one small file in the app's private
-  folder. Ember has no analytics or crash reporting service: nothing in that file is sent anywhere.
+  folder. Ember has no analytics or crash reporting service: nothing in that file is sent anywhere. Values from your data and full web addresses are left out of it.
 
 ## Apps Ember makes
 
