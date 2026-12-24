@@ -186,33 +186,46 @@ class _AiAccessPageState extends State<AiAccessPage> {
                       key: a.id == widget.area ? _target : null,
                       color: a.id == widget.area ? p.fill : null,
                       padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                      child: Row(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          RowIcon(_icon(a.id)),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  a.title,
-                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.ink),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              RowIcon(_icon(a.id)),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      a.title,
+                                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.ink),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(a.covers, style: small),
+                                  ],
                                 ),
-                                const SizedBox(height: 2),
-                                Text(a.covers, style: small),
-                                const SizedBox(height: 10),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: PillToggle<AiLevel>(
-                                    key: ValueKey('ai-access-${a.id}'),
-                                    options: [for (final l in a.levels) (l, _levelName(a, l))],
-                                    value: access.of(a.id),
-                                    onChanged: (l) => _set(a, l),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          // Pills that go to a next line: at large text three in a row do not fit a phone.
+                          Wrap(
+                            key: ValueKey('ai-access-${a.id}'),
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final l in a.levels)
+                                Semantics(
+                                  selected: access.of(a.id) == l,
+                                  child: AiPill(
+                                    label: _levelName(a, l),
+                                    filled: access.of(a.id) == l,
+                                    onTap: () => _set(a, l),
                                   ),
                                 ),
-                              ],
-                            ),
+                            ],
                           ),
                         ],
                       ),

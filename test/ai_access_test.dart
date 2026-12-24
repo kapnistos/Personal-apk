@@ -162,9 +162,10 @@ Future<void> seed(AppDatabase db) async {
 /// Arguments that make each read tool say all it knows.
 Map<String, Object?> argsOf(String tool) => switch (tool) {
   'search_hub' || 'search_mail' => {'query': 'findme'},
-  'get_app_data' => {'app': mark('apps'), 'list': 'sets'},
+  // Not the whole mark: the call itself goes back to the model.
+  'get_app_data' => {'app': 'zqapp', 'list': 'sets'},
   'open_mail' => {'id': '1-s1'},
-  'connected_app_details' => {'app': mark('connected'), 'actions': []},
+  'connected_app_details' => {'app': 'conn', 'actions': []},
   _ => const {},
 };
 
@@ -195,7 +196,7 @@ void main() {
   Future<void> connect() => putConnection(
     s,
     Connection(
-      id: mark('connected'),
+      id: 'conn',
       name: mark('connected'),
       url: 'https://x.example.org/mcp',
       tools: [
@@ -265,7 +266,10 @@ void main() {
 
     test('a database made by an older Ember stays as it was, also after its upgrade', () async {
       final dir = Directory.systemTemp.createTempSync('ai_access');
-      addTearDown(() => dir.deleteSync(recursive: true));
+      addTearDown(() async {
+        await db.close();
+        dir.deleteSync(recursive: true);
+      });
       final file = File('test/fixtures/v6.db').copySync('${dir.path}/hub.sqlite');
       AppDatabase.marksNewInstall = true;
       db = AppDatabase(NativeDatabase(file));
@@ -358,7 +362,8 @@ void main() {
       final tools = HubTools(db, access: AiAccess.preset(AiPreset.readOnly));
       expect(tools.tools.where((t) => t.name.startsWith('propose_')), isEmpty);
       final r = jsonDecode(await tools.run('propose_shopping', {'name': 'milk'})) as Map;
-      expect((r['proposed'], r['error']), (false, contains('[switch: shopping]')));
+      expect(r['proposed'], isFalse);
+      expect(r['error'], contains('[switch: shopping]'));
       expect(tools.refused, {'shopping'});
       expect(tools.proposals, isEmpty);
     });
@@ -653,10 +658,16 @@ void main() {
           return null;
         });
         addTearDown(() => m.setMockMethodCallHandler(SystemChannels.platform, null));
+        const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+        m.setMockMethodCallHandler(launcher, (_) async => true);
+        addTearDown(() => m.setMockMethodCallHandler(launcher, null));
         await t.runAsync(() => s.setRaw(AiSettings.billing, 'plan'));
         await say(t, 'my mail again?');
         expect(copied, allOf(contains('My request: my mail again?'), isNot(contains('zq'))));
 
+        // The message about the prompt lies over the Send button.
+        await t.pump(const Duration(seconds: 6));
+        await settle(t, 30);
         final laptop = <String>[];
         MastraAgent.newClient = () => MockClient((r) async {
           laptop.add(r.body);
@@ -703,6 +714,32 @@ void main() {
         await t.tap(find.text('Choose for Wallet'));
         await settle(t, 30);
         expect(find.byType(AiAccessPage), findsOneWidget);
+      });
+    });
+
+    testWidgets('an answer that was on its way when the switch went off is not sent again either', (t) async {
+      answer = 'You spent 12.50 on zqmoney';
+      await chat(t, access: AiAccess.all, () async {
+        await say(t, 'what did I spend?');
+        final m = ChatMemory(s);
+        // As if it had come in a minute after the switch.
+        await t.runAsync(() => setAiLevel(s, 'money', AiLevel.off));
+        final c = m.current(true)!;
+        final late = c.turns.last;
+        c.turns.last = SavedTurn(
+          late.role,
+          late.text,
+          raw: late.raw,
+          at: DateTime.now().add(const Duration(minutes: 1)),
+        );
+        await t.runAsync(() => m.save(c));
+        navigatorKey.currentState!.push(MaterialPageRoute(builder: (_) => const AiChatPage()));
+        await settle(t, 30);
+        expect(find.textContaining('You spent 12.50'), findsWidgets);
+        sent.clear();
+        await say(t, 'and last week?');
+        expect(sent, isNotEmpty);
+        expect(sent.join(), isNot(contains(mark('money'))));
       });
     });
 

@@ -1158,11 +1158,17 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     // Only the latest turns are sent: every call is billed for all of them, and older ones rarely matter.
     // Nor what was said before a part of Ember was switched off: it may hold what was read there.
     final since = aiAccessSince(context.settingsOnce);
-    bool sendable(_Turn t) => since == null || (!t.undated && !t.at.isBefore(since));
+    // An answer goes with its question: one that was still on its way at that moment was made from before it.
+    var fresh = since == null;
+    bool sendable(_Turn t) {
+      if (since != null && t.role == 'user') fresh = !t.undated && !t.at.isBefore(since);
+      return fresh;
+    }
+
     var history = _recent(
       [
         for (final t in _turns)
-          if (!t.error && t.role != 'note' && sendable(t))
+          if (sendable(t) && !t.error && t.role != 'note')
             AiMessage(
               t.role,
               [
@@ -1475,8 +1481,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// could not be added keeps its button.
   Future<void> _addSpoken(_Turn t) async {
     // An email can hold a stranger's wishes: once one was looked at, everything waits for a tap.
+    // A model without tools got the latest ones with a question about mail.
     if (t.tools.any((x) => HubTools.readAreas[x]?.contains('mail') ?? false)) return;
     final access = aiAccessOf(context.settingsOnce);
+    final asked = _turns.where((x) => x.role == 'user').lastOrNull?.text ?? '';
+    if (access.reads('mail') && !AiSetup(context.settingsOnce).canUseTools && MailForAi.asksAbout(asked)) return;
     final simple = [
       for (final i in t.pending)
         if (AiChatPage.addedByVoice.contains(t.actions[i].type) && access.changes(agentAreaOf(t.actions[i].type))) i,
