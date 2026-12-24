@@ -10,8 +10,8 @@ import 'settings.dart' show TempUnit;
 /// The morning brief: one quiet notification at a time you pick, in one short line, for example
 /// "12°, rain from 14:00 · Lecture at 09:00 · 3 tasks due · €42 left to spend".
 ///
-/// Ember has no background worker, so the text is worked out whenever the reminder schedule is rebuilt
-/// (the app opens, goes to the background, or data changes) and handed to the system to show later.
+/// The text is worked out whenever the reminder schedule is rebuilt (the app opens, goes to the background, data
+/// changes, or a background sync ran, when that is on) and handed to the system to show later.
 /// Pieces that would be stale by then (weather, money) are left out rather than guessed.
 
 /// Raw key: "off" (the default) or the time, "07:30".

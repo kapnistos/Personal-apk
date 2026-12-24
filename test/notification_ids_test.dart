@@ -145,6 +145,7 @@ void main() {
       'habits': 'habit',
       'bills': 'wallet',
       'alarms': 'alarm',
+      'keep alarms': 'alarm',
       'overdue': 'todo',
       'briefing': 'today',
       'end of day': 'today',

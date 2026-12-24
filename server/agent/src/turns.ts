@@ -5,7 +5,12 @@
 export class Turns {
   private current: { id: string; stop: AbortController; done: Promise<void> } | null = null;
 
-  constructor(private readonly waitMs = 4000) {}
+  private readonly waitMs: number;
+
+  // Written out: Node runs these files as they are, and does not know the short form.
+  constructor(waitMs = 4000) {
+    this.waitMs = waitMs;
+  }
 
   /** Ends the question called [id], when that is the one being answered. */
   stop(id: string): void {

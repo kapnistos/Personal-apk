@@ -5,12 +5,13 @@ import 'package:flutter/services.dart';
 
 import 'lock/app_lock.dart';
 
-/// What a quick-capture launch asks for: a long-press shortcut on the Ember icon, or the "Add task" tile in
-/// Android's Quick Settings.
+/// What a quick-capture launch asks for: a long-press shortcut on the Ember icon, the "Add task" tile in
+/// Android's Quick Settings, or both volume buttons held to talk.
 enum LaunchAction {
   newTask('task'),
   newNote('note'),
-  addExpense('expense');
+  addExpense('expense'),
+  talk('talk');
 
   const LaunchAction(this.id);
 
@@ -24,6 +25,9 @@ enum LaunchAction {
     return null;
   }
 }
+
+/// Whether Ember now shows only its talk panel, over another app (TalkOverActivity.kt).
+final talkOver = ValueNotifier<bool>(false);
 
 /// Where launch actions come from. On Android it is the shortcuts and the tile; tests give their own.
 abstract class LaunchActionSource {
@@ -41,10 +45,19 @@ class AndroidLaunchActionSource implements LaunchActionSource {
     _channel.setMethodCallHandler((call) async {
       final a = LaunchAction.fromId(call.arguments);
       if (call.method == 'open' && a != null) _incoming.add(a);
+      if (call.method == 'over') talkOver.value = call.arguments == true;
     });
   }
 
   static const _channel = MethodChannel('app.hub.personal/quick');
+
+  /// The talk panel over another app closed: takes its window away.
+  static Future<void> leave() async {
+    try {
+      await _channel.invokeMethod<void>('leave');
+    } catch (_) {}
+  }
+
   final _incoming = StreamController<LaunchAction>.broadcast();
 
   @override

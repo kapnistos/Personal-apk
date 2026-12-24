@@ -62,7 +62,7 @@ class _OwnTransfersPageState extends State<OwnTransfersPage> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
                 Text(
-                  'Money you move between your own accounts, like ABN AMRO to Revolut or a top-up, is not '
+                  'Money you move between your own accounts, like to your savings or a top-up, is not '
                   'income or spending. Every transaction still shows as normal; these are only left out of '
                   'totals, reports, budgets and what the AI tells you.',
                   style: TextStyle(color: p.muted, height: 1.4),

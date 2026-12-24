@@ -847,10 +847,13 @@ class _TransactionsFeed extends StatelessWidget {
             icon: Icons.receipt_long_rounded,
             title: query.isNotEmpty ? 'No matches' : 'No entries',
             message: monthEntries.isEmpty && !allTime
-                ? 'Add an expense, or import a CSV from Revolut, ABN AMRO or Eurobank.'
+                ? 'Add an expense, or import a file from your bank.'
                 : query.isNotEmpty
                 ? 'Nothing matches "$query".${allTime ? '' : ' Try another word or switch to All time.'}'
                 : 'Nothing of this type yet',
+            action: monthEntries.isEmpty && !allTime && query.isEmpty
+                ? OutlinedButton(onPressed: () => editEntry(context), child: const Text('Add an expense'))
+                : null,
           ),
         for (final d in days)
           () => wrap(_DayGroup(key: ValueKey(d), day: d, entries: byDay[d]!, currency: currency), bottom: 8),
@@ -2057,7 +2060,7 @@ class _EntryEditorState extends State<_EntryEditor> {
                 Expanded(
                   child: TextField(
                     controller: _account,
-                    decoration: const InputDecoration(hintText: 'Account (e.g. Revolut)'),
+                    decoration: const InputDecoration(hintText: 'Account (e.g. Current account)'),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -2196,6 +2199,7 @@ void showBankHelp(BuildContext context) {
               'Eurobank',
               'In e-Banking: open the account, Transactions → Export (Excel/CSV). Save as CSV and import it here.',
             ),
+            bank('Another bank', 'Download your transactions as a CSV file with a header row, and import it here.'),
             const SizedBox(height: 4),
             Text(
               'Or let your bank send them by itself: More, Connections and sync links your accounts read-only.',

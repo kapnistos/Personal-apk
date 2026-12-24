@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 
+import '../ai_access.dart';
 import '../db/database.dart';
 import '../format.dart';
 import 'forecast.dart';
@@ -290,6 +291,13 @@ class EmberFinanceMcpServer {
   };
 
   Future<Map<String, dynamic>> _callTool(String name, Map<String, dynamic> args) async {
+    // Everything here is about money. Read again for each question, so a switch in the app counts at once.
+    final settings = await db.readSettings();
+    if (!AiAccess.from((k) => settings[k]).reads('money')) {
+      throw _UnknownToolException(
+        'Wallet is switched off for AI in Ember on this computer. The owner can switch it on under AI settings.',
+      );
+    }
     // Which transactions are moves between the person's own accounts, and whether they want them left out.
     await refreshOwnTransfers(db);
     return switch (name) {

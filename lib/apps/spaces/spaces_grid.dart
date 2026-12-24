@@ -365,10 +365,11 @@ class _SpacesGridState extends State<SpacesGrid> with SingleTickerProviderStateM
       final before = _known;
       _known = byId.keys.toSet();
       if (byId.isEmpty) {
-        return const EmptyState(
+        return EmptyState(
           icon: Icons.dashboard_customize_rounded,
           title: 'Nothing here yet',
-          message: 'Ask Ember for an app, or make a space for your dates, tasks and notes.',
+          message: 'A space keeps the dates, tasks and notes of one thing together, like a course or a trip.',
+          action: OutlinedButton(onPressed: () => addToSpaces(context), child: const Text('Make a space')),
         );
       }
       return LayoutBuilder(

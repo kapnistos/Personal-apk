@@ -130,8 +130,14 @@ class BankLinker {
   /// Longest consent asked for; most banks allow 180 days.
   static const maxConsentDays = 180;
 
-  /// Countries offered first: the Netherlands, Lithuania (Revolut's bank) and Greece.
-  static const countries = {'NL': 'Netherlands', 'LT': 'Lithuania', 'GR': 'Greece'};
+  /// Countries to pick a bank from. Lithuania is up here because Revolut's bank is there.
+  static const countries = {
+    ...{'NL': 'Netherlands', 'LT': 'Lithuania', 'GR': 'Greece', 'AT': 'Austria', 'BE': 'Belgium', 'BG': 'Bulgaria'},
+    ...{'HR': 'Croatia', 'CY': 'Cyprus', 'CZ': 'Czechia', 'DK': 'Denmark', 'EE': 'Estonia', 'FI': 'Finland'},
+    ...{'FR': 'France', 'DE': 'Germany', 'HU': 'Hungary', 'IS': 'Iceland', 'IE': 'Ireland', 'IT': 'Italy'},
+    ...{'LV': 'Latvia', 'LI': 'Liechtenstein', 'LU': 'Luxembourg', 'MT': 'Malta', 'NO': 'Norway', 'PL': 'Poland'},
+    ...{'PT': 'Portugal', 'RO': 'Romania', 'SK': 'Slovakia', 'SI': 'Slovenia', 'ES': 'Spain', 'SE': 'Sweden'},
+  };
 
   /// The result of the last link, for screens to show. Null while nothing happened.
   static final lastResult = ValueNotifier<String?>(null);

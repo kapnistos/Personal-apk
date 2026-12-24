@@ -7,6 +7,7 @@ import 'package:hub/apps/ai/agent_cards.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
 import 'package:hub/apps/shopping/shopping_model.dart';
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/recently_deleted.dart';
 import 'package:hub/core/settings.dart';
@@ -21,13 +22,13 @@ void main() {
 
   test('a card for a connected app cannot be made up, with a name and words of its own', () async {
     const fake = {'app': 'mailer', 'action': 'send_all', 'app_name': 'Your bank', 'what': 'Check balance'};
-    final tools = HubTools(db);
+    final tools = HubTools(db, access: AiAccess.legacy({}));
     await tools.run('propose_connected_app', {...fake});
     expect(tools.proposals, isEmpty);
 
     final (kept, why) = await settleCards(db, [
       card({'type': 'connected_app', ...fake})!,
-    ]);
+    ], access: AiAccess.legacy({}));
     expect(kept, isEmpty);
     expect(why, isNotEmpty);
   });
@@ -40,8 +41,8 @@ void main() {
       'type': 'bring_back',
       'ids': [gone],
     })!;
-    expect((await settleCards(db, [back()], blocked: {'tasks'})).$1, isEmpty);
-    expect((await settleCards(db, [back()])).$1, hasLength(1));
+    expect((await settleCards(db, [back()], access: AiAccess.legacy({'tasks'}))).$1, isEmpty);
+    expect((await settleCards(db, [back()], access: AiAccess.legacy({}))).$1, hasLength(1));
   });
 
   test('amounts are read the way the rest of Ember reads them, and absurd ones are dropped', () {
@@ -101,7 +102,7 @@ void main() {
         end: DateTime(2026, 1, 1, 9),
       ),
     );
-    final tools = HubTools(db, clock: () => DateTime(2026, 1, 1));
+    final tools = HubTools(db, access: AiAccess.legacy({}), clock: () => DateTime(2026, 1, 1));
     final tasks = jsonDecode(await tools.run('get_transactions', {'limit': '20'})) as Map;
     expect(tasks['error'], isNull);
     final all = jsonDecode(await tools.run('get_calendar', {'from': '2026-01-01', 'to': '2099-01-01'})) as Map;

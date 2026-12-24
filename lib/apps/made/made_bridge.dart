@@ -7,6 +7,7 @@ import 'dart:ui' show ImageDescriptor, ImmutableBuffer;
 
 import 'package:http/http.dart' as http;
 
+import '../../core/ai_access.dart';
 import '../../core/db/database.dart';
 import '../../core/diagnostics.dart';
 import '../../core/format.dart';
@@ -367,13 +368,24 @@ class MadeBridge {
 
   // The rest of Ember
 
+  /// The part of Ember behind a permission of an app (see [aiAreas]); null for the AI itself and for websites.
+  static String? _areaOf(String need) => switch (need) {
+    'habits' => 'tasks',
+    _ => aiAreaById(need)?.id,
+  };
+
   Future<Object?> _read(String what, Object? args) async {
     final need = reads[what];
     if (need == null) throw MadeRefused('There is nothing called $what to read.');
     if (trial) throw const MadeRefused('Not allowed yet.');
     await _need(need);
+    // An AI wrote this app, so what the owner closed for the AI is closed for the app as well.
+    final access = aiAccessOf(settings), area = _areaOf(need)!;
+    if (!access.reads(area)) {
+      throw MadeRefused('${aiAreaById(area)!.title} is switched off for AI, and for apps it made. See AI settings.');
+    }
     if (need == 'money' && hideMoneyAmounts) throw const MadeRefused('Amounts are hidden in Ember right now.');
-    final tools = HubTools(db, currency: settings.currency, writes: false, numbers: true, clock: clock);
+    final tools = HubTools(db, access: access, currency: settings.currency, writes: false, numbers: true, clock: clock);
     final out = jsonDecode(await tools.run(what, args is Map ? Map<String, dynamic>.from(args) : {}));
     if (out is Map && out['error'] is String) throw MadeRefused(out['error'] as String);
     _fresh = clock();
@@ -383,7 +395,7 @@ class MadeBridge {
   Future<Object?> _propose(String type, Object? fields) async {
     if (!proposals.contains(type)) throw MadeRefused('An app cannot propose "$type".');
     if (trial) return false;
-    if (blockedAgentAreas(settings).contains(agentAreaOf(type))) {
+    if (!aiAccessOf(settings).changes(agentAreaOf(type))) {
       throw const MadeRefused('Changes to this part of Ember are switched off.');
     }
     final action = AgentAction(type, fields is Map ? Map<String, dynamic>.from(fields) : {});
@@ -500,6 +512,20 @@ class MadeBridge {
     if (screen == null) throw const MadeRefused('The AI only answers while the app is open.');
     await _need('ai');
     if (!settings.aiEnabled) throw const MadeRefused('AI help is switched off in Ember.');
+    // The question can hold anything the app saved, also what it read from Ember earlier. Ember cannot tell which, so an
+    // app that uses a part the AI may not read cannot ask the AI at all.
+    final access = aiAccessOf(settings);
+    final shut = {
+      if (!access.reads('apps')) 'apps',
+      for (final n in (await _app()).needList)
+        if (_areaOf(n.id) case final area? when !access.reads(area)) area,
+    };
+    if (shut.isNotEmpty) {
+      throw MadeRefused(
+        'This app can\'t ask the AI while ${shut.map((a) => aiAreaById(a)!.title).join(' and ')} is switched off for AI. '
+        'See AI settings.',
+      );
+    }
     if (prompt.trim().isEmpty || prompt.length > 20000) throw const MadeRefused('That question is empty or too long.');
     return _one(() async {
       // A cap per app per day, so a page in a loop cannot run up a bill.

@@ -261,6 +261,36 @@ void main() {
     });
   });
 
+  testWidgets('with AI off nothing leaves Ember, also not to the Claude app, and the words stay', (tester) async {
+    final launched = <String>[];
+    const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+    final m = tester.binding.defaultBinaryMessenger;
+    final copied = <Object?>[];
+    m.setMockMethodCallHandler(launcher, (c) async {
+      launched.add(c.method);
+      return true;
+    });
+    m.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'Clipboard.setData') copied.add(c.arguments);
+      return null;
+    });
+    addTearDown(() {
+      m.setMockMethodCallHandler(launcher, null);
+      m.setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    await pumpSeeded(tester, (s) => s.setRaw(aiEnabledKey, 'off'), (db, settings) async {
+      await _open(tester);
+      await tester.enterText(find.byType(TextField).last, 'Something private');
+      await tester.tap(find.byTooltip('Send').last);
+      await settle(tester);
+      expect(find.text('AI is off. You can turn it on in Settings, Privacy.'), findsWidgets);
+      expect(find.text('Something private'), findsOneWidget);
+      expect(launched, isEmpty);
+      expect(copied, isEmpty);
+      await tester.pump(const Duration(seconds: 6));
+    });
+  });
+
   testWidgets('a double tap asks once, also while the key is still being read', (tester) async {
     var asked = 0;
     answer((r) async => json(openAiOk(asked++ == 0 ? '' : 'Once.')));
@@ -369,7 +399,13 @@ void main() {
     final orders = <(String, Map<String, Object?>)>[];
     answer((r) async {
       final now = round++;
-      if (now == 0) return json(_calls([('search_notes', {'id': '$note'}), ('get_tasks', {})]));
+      if (now == 0)
+        return json(
+          _calls([
+            ('search_notes', {'id': '$note'}),
+            ('get_tasks', {}),
+          ]),
+        );
       if (now == 1) return json(_calls(orders));
       // And once more as cards written into the answer itself.
       return json(
@@ -422,7 +458,13 @@ void main() {
       final cards = ChatMemory(settings).current(true)!.turns.last;
       expect(cards.actions.length, greaterThan(5));
       expect(cards.done, isEmpty);
-      expect([for (final a in cards.actions) if (a['type'] == 'connected_app') a['app_name']], ['Mailer']);
+      expect(
+        [
+          for (final a in cards.actions)
+            if (a['type'] == 'connected_app') a['app_name'],
+        ],
+        ['Mailer'],
+      );
       expect(done, isEmpty);
       expect(await _everything(tester, db), before);
       await tester.pump(const Duration(seconds: 5));

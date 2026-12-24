@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/db/database.dart';
+import '../../core/first_start.dart' show startCountryKey;
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../ai/agent_activity.dart';
 import 'claude_bridge.dart';
 
 class ClaudePage extends StatefulWidget {
@@ -27,14 +30,17 @@ class _ClaudePageState extends State<ClaudePage> {
   /// Builds a prompt that carries today's tasks and events as context.
   Future<String> _planMyDay() async {
     final db = context.db;
+    final access = aiAccessOf(context.settingsOnce);
     final now = DateTime.now();
     final today = dateOnly(now);
     final tomorrow = addDays(today, 1);
-    final todos = (await db.watchTodos().first)
-        .where((t) => !t.done && (t.due == null || t.due!.isBefore(addDays(tomorrow, 2))))
-        .take(20)
-        .toList();
-    final events = await db.watchEventsBetween(today, tomorrow).first;
+    final todos = !access.reads('tasks')
+        ? const <Todo>[]
+        : (await db.watchTodos().first)
+              .where((t) => !t.done && (t.due == null || t.due!.isBefore(addDays(tomorrow, 2))))
+              .take(20)
+              .toList();
+    final events = !access.reads('calendar') ? const <Event>[] : await db.watchEventsBetween(today, tomorrow).first;
     final b = StringBuffer('Help me plan my day (${DateFormat('EEEE d MMMM').format(now)}).\n');
     if (events.isNotEmpty) {
       b.writeln('\nCalendar:');
@@ -60,7 +66,12 @@ class _ClaudePageState extends State<ClaudePage> {
     final quick = <(IconData, String, Future<String> Function())>[
       (Icons.wb_sunny_outlined, 'Plan my day', _planMyDay),
       (Icons.mail_outline_rounded, 'Draft an email', () async => 'Help me write a short, friendly email about: '),
-      (Icons.translate_rounded, 'Translate', () async => 'Translate this into Dutch and Greek:\n\n'),
+      (
+        Icons.translate_rounded,
+        'Translate',
+        () async =>
+            'Translate this into ${context.settingsOnce.raw(startCountryKey) == null ? 'Dutch and Greek' : 'English'}:\n\n',
+      ),
       (Icons.lightbulb_outline_rounded, 'Explain simply', () async => 'Explain this simply, with an example:\n\n'),
     ];
     return Scaffold(

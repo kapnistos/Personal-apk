@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../apps/ai/agent_activity.dart';
+import '../apps/ai/ai_access_page.dart';
 import '../core/format.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
@@ -11,7 +11,8 @@ import '../core/theme.dart';
 IconData agentTypeIcon(String type) => switch (agentAreaOf(type)) {
   'money' => Icons.account_balance_wallet_outlined,
   'calendar' => Icons.event_outlined,
-  'notes' => type == 'shopping' ? Icons.shopping_basket_outlined : Icons.sticky_note_2_outlined,
+  'notes' => Icons.sticky_note_2_outlined,
+  'shopping' => Icons.shopping_basket_outlined,
   'clock' => type == 'timer' ? Icons.timer_outlined : Icons.alarm_rounded,
   _ => Icons.check_circle_outline_rounded,
 };
@@ -71,32 +72,15 @@ class AgentDoneList extends StatelessWidget {
   }
 }
 
-/// Switches for the parts of the app Ember may propose changes to. Reading always stays on.
+/// The way to what the AI may read and change, with how it stands now.
 class AgentPermissions extends StatelessWidget {
   const AgentPermissions({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final s = context.settings;
-    if (!s.aiEnabled) return const SizedBox.shrink();
-    final blocked = blockedAgentAreas(s);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: GroupSection(
-        title: 'What Ember may change',
-        children: [
-          for (final (id, title, what) in agentAreas)
-            SwitchListTile(
-              title: Text(title),
-              subtitle: Text(what),
-              value: !blocked.contains(id),
-              onChanged: (v) {
-                HapticFeedback.selectionClick();
-                setAgentArea(s, id, v);
-              },
-            ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => !context.settings.aiEnabled
+      ? const SizedBox.shrink()
+      : const Padding(
+          padding: EdgeInsets.only(bottom: 16),
+          child: GroupSection(title: 'AI', children: [AiAccessRow()]),
+        );
 }

@@ -128,7 +128,7 @@ void main() {
         await settle(tester);
         await settle(tester); // The sheet has gone too.
         expect(find.text('07:00'), findsNothing);
-        await tester.tap(find.byType(Switch));
+        await tester.tap(find.byType(Switch).last);
         await settle(tester);
         await tester.tap(find.text('Undo'));
         await settle(tester);

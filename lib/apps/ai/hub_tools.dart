@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart' hide Table;
 import 'package:intl/intl.dart';
 
+import '../../core/ai_access.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/finance/your_share.dart';
@@ -24,6 +25,7 @@ import 'ai_service.dart';
 import '../../core/recently_deleted.dart';
 import 'agent_activity.dart' show agentAreaOf, agentAreaOfTable;
 import 'hub_agent.dart';
+import 'mail_for_ai.dart';
 
 /// Reads weather for a city; swapped in tests so nothing goes to the network.
 typedef WeatherLookup = Future<Forecast> Function(City city);
@@ -34,13 +36,14 @@ typedef WeatherLookup = Future<Forecast> Function(City city);
 class HubTools {
   HubTools(
     this.db, {
+    required this.access,
     this.currency = 'EUR',
     DateTime Function()? clock,
     this.weather,
     this.writes = true,
-    this.blocked = const {},
     this.numbers = false,
     this.connected,
+    this.mail,
   }) : clock = clock ?? DateTime.now;
 
   final AppDatabase db;
@@ -51,13 +54,20 @@ class HubTools {
   /// Whether the propose tools are offered (the agent), or only reading (Chat with "Use my Hub").
   final bool writes;
 
-  /// Parts of the app the owner said the assistant may not change (see agent_activity.dart).
-  final Set<String> blocked;
+  /// What the owner lets the AI read and change (see ai_access.dart). What is off is not offered, and refused when it
+  /// is asked for anyway.
+  final AiAccess access;
+
+  /// The parts that were asked for during this answer and are switched off, for the button under it.
+  final refused = <String>{};
+
+  /// The owner's email, to look at only. Null where it can't be reached.
+  final MailForAi? mail;
 
   /// The apps the owner connected, when they may be used here.
   final Connections? connected;
   late final _apps = [
-    for (final c in connected?.all ?? const <Connection>[])
+    for (final c in access.reads('connected') ? connected?.all ?? const <Connection>[] : const <Connection>[])
       if (!c.signedOut && c.usable.isNotEmpty) c,
   ];
 
@@ -78,6 +88,63 @@ class HubTools {
     'properties': props,
     if (required.isNotEmpty) 'required': required,
   };
+
+  /// The parts of the app each read tool looks in. One with several is offered while any of them is on, and leaves out
+  /// the others itself.
+  static const readAreas = {
+    'get_calendar': ['calendar'],
+    'get_tasks': ['tasks'],
+    'get_transactions': ['money'],
+    'get_money_summary': ['money'],
+    'get_recurring': ['money'],
+    'get_accounts': ['money'],
+    'get_savings': ['money'],
+    'get_investments': ['money'],
+    'get_airpods': ['airpods'],
+    'search_notes': ['notes'],
+    'get_habits': ['tasks'],
+    'get_shopping_list': ['shopping'],
+    'get_spaces': ['spaces'],
+    'get_work_log': ['spaces'],
+    'get_applications': ['spaces'],
+    'get_weather': ['weather'],
+    'get_apps': ['apps'],
+    'get_app_data': ['apps'],
+    'get_recently_deleted': ['calendar', 'tasks', 'money', 'notes', 'shopping', 'spaces'],
+    'search_hub': ['calendar', 'tasks', 'money', 'notes', 'shopping', 'spaces'],
+    'list_mail': ['mail'],
+    'search_mail': ['mail'],
+    'open_mail': ['mail'],
+  };
+
+  /// Whether the tool [name] may be used at all.
+  bool _open(String name) =>
+      name.startsWith('propose_') ? _opensChange(_typeOfTool(name)) : (readAreas[name] ?? const []).any(access.reads);
+
+  /// What is brought back can belong to any part, so that card is checked by what is on it.
+  bool _opensChange(String type) =>
+      type == 'bring_back' ? readAreas['get_recently_deleted']!.any(access.changes) : access.changes(agentAreaOf(type));
+
+  /// What a model gets for something that is switched off.
+  Map<String, Object?> _closed(Iterable<String> areas, {bool change = false}) {
+    refused.addAll(areas);
+    final names = areas.map((a) => aiAreaById(a)?.title ?? a).join(', ');
+    return {
+      if (change) 'proposed': false,
+      'error':
+          'The owner switched off ${change ? 'changes to ' : ''}this part of the app for you: $names. Say so plainly, '
+          'and end your answer with [switch: ${areas.join(', ')}].',
+    };
+  }
+
+  /// For an answer put together from several parts: which of them were left out.
+  Map<String, Object?> _leftOut(String tool) {
+    final shut = [
+      for (final a in readAreas[tool]!)
+        if (!access.reads(a)) '${aiAreaById(a)!.title} ($a)',
+    ];
+    return {if (shut.isNotEmpty) 'switchedOffForYou': shut};
+  }
 
   static final readTools = [
     AiTool(
@@ -226,6 +293,39 @@ class HubTools {
           'query': {'type': 'string'},
         },
         ['query'],
+      ),
+    ),
+  ];
+
+  /// Offered only with mail switched on and a mailbox to look in. None of them changes anything there.
+  static final mailTools = [
+    AiTool(
+      'list_mail',
+      'The newest emails in the inbox: id, sender, subject, date and whether it was read. Not their text.',
+      _obj({
+        'unread_only': {'type': 'boolean'},
+        'limit': {'type': 'integer', 'description': 'Default 20.'},
+      }),
+    ),
+    AiTool(
+      'search_mail',
+      'Finds emails in the inbox by sender or subject, newest first. Not their text.',
+      _obj(
+        {
+          'query': {'type': 'string', 'description': 'One name or a word from the subject.'},
+          'since': _date,
+        },
+        ['query'],
+      ),
+    ),
+    AiTool(
+      'open_mail',
+      'The text of one email. Open only what the question needs. It stays unread.',
+      _obj(
+        {
+          'id': {'type': 'string', 'description': 'The id from list_mail or search_mail.'},
+        },
+        ['id'],
       ),
     ),
   ];
@@ -645,6 +745,20 @@ class HubTools {
       ),
     ),
     AiTool(
+      'propose_mail_draft',
+      'Prepares an email for the user. They see it in the mail page, change what they want and send it themselves: '
+          'you can never send mail. $_saved',
+      _obj(
+        {
+          'to': {'type': 'string', 'description': 'An address. Leave out with reply_to, or when it is not known.'},
+          'reply_to': {'type': 'string', 'description': 'The id of the email it answers.'},
+          'subject': {'type': 'string'},
+          'body': {'type': 'string'},
+        },
+        ['body'],
+      ),
+    ),
+    AiTool(
       'propose_habit_done',
       'Proposes ticking a habit off for a day. $_saved',
       _obj(
@@ -658,10 +772,8 @@ class HubTools {
   ];
 
   List<AiTool> get tools => [
-    ...readTools,
-    if (writes)
-      for (final t in writeTools)
-        if (!blocked.contains(agentAreaOf(_typeOfTool(t.name)))) t,
+    for (final t in [...readTools, if (mail != null) ...mailTools, if (writes) ...writeTools])
+      if (_open(t.name)) t,
     if (_apps.isNotEmpty) ...appTools,
   ];
 
@@ -730,6 +842,7 @@ class HubTools {
     'get_applications' => 'applications',
     'get_weather' => 'weather',
     'get_airpods' => 'AirPods',
+    'list_mail' || 'search_mail' || 'open_mail' => 'mail',
     'get_apps' || 'get_app_data' => 'your apps',
     'search_hub' => 'search',
     _ => tool.startsWith('propose_') ? '' : tool,
@@ -789,8 +902,17 @@ class HubTools {
       return v == null || !v.isFinite ? usual : v.toInt().clamp(1, most);
     }
 
+    final areas = readAreas[name];
+    if (areas != null && !_open(name)) return _closed(areas);
+
     final today = dateOnly(clock());
     switch (name) {
+      case 'list_mail' when mail != null:
+        return mail!.list(unreadOnly: a['unread_only'] == true, limit: n('limit', 20, 50));
+      case 'search_mail' when mail != null:
+        return mail!.search(s('query') ?? '', since: _parseDay(s('since')));
+      case 'open_mail' when mail != null:
+        return mail!.open(s('id') ?? '');
       case 'get_calendar':
         final from = _parseDay(s('from')) ?? today;
         var to = _parseDay(s('to')) ?? addDays(from, 14);
@@ -857,7 +979,10 @@ class HubTools {
       case 'get_airpods':
         return airPods();
     }
-    if (_apps.isNotEmpty && (name == McpForAgent.look || name == McpForAgent.use)) return await _connected(name, a);
+    if (name == McpForAgent.look || name == McpForAgent.use) {
+      if (!access.reads('connected')) return _closed(const ['connected']);
+      if (_apps.isNotEmpty) return await _connected(name, a);
+    }
     // Only the tools on offer: a card for a connected app is made in [_connected], where its name and words are real.
     if (writes && writeTools.any((t) => t.name == name)) return await _propose(name.substring(8), a);
     return {'error': 'There is no tool called $name.'};
@@ -902,7 +1027,8 @@ class HubTools {
   Future<Map<String, Object?>> recentlyDeleted({String? query, String? kind, int limit = 60}) async {
     final all = [
       for (final d in await db.recentlyDeleted())
-        (d, deletedKind(d.tbl, (jsonDecode(d.data) as Map).cast<String, Object?>())),
+        if (access.reads(agentAreaOfTable(d.tbl)))
+          (d, deletedKind(d.tbl, (jsonDecode(d.data) as Map).cast<String, Object?>())),
     ];
     final found = [
       for (final (d, k) in all)
@@ -922,6 +1048,7 @@ class HubTools {
           },
       ],
       if (found.length > limit) 'more': found.length - limit,
+      ..._leftOut('get_recently_deleted'),
     };
   }
 
@@ -931,8 +1058,13 @@ class HubTools {
     if (fields.containsKey('next_date')) fields['next'] = fields.remove('next_date');
     if (fields.containsKey('period_months')) fields['period'] = fields.remove('period_months');
     final action = AgentAction(type, fields);
-    if (blocked.contains(agentAreaOf(type))) {
-      return {'proposed': false, 'error': 'The owner switched off changes to this part of the app.'};
+    if (!_opensChange(type)) {
+      return _closed(type == 'bring_back' ? readAreas['get_recently_deleted']! : [agentAreaOf(type)], change: true);
+    }
+    // The address of who wrote comes from the email itself, not from the model.
+    if (type == 'mail_draft') {
+      final answers = mail?.draftFor('${fields.remove('reply_to') ?? ''}');
+      if (answers != null) fields.addAll(answers);
     }
     if (!AgentAction.types.contains(type) || !action.valid) {
       return {'proposed': false, 'error': 'Something needed is missing, so nothing was proposed.'};
@@ -949,11 +1081,15 @@ class HubTools {
       }
       fields['seen'] = seen;
     }
+    if (type == 'bring_back') {
+      final shut = {
+        for (final d in await action.deletedItems(db))
+          if (!access.changes(agentAreaOfTable(d.tbl))) agentAreaOfTable(d.tbl),
+      };
+      if (shut.isNotEmpty) return _closed(shut, change: true);
+    }
     final problem = await action.resolve(db, now: clock());
     if (problem != null) return {'proposed': false, 'error': problem};
-    if (type == 'bring_back' && (await action.deletedItems(db)).any((d) => blocked.contains(agentAreaOfTable(d.tbl)))) {
-      return {'proposed': false, 'error': 'The owner switched off changes to this part of the app.'};
-    }
     proposals.add(action);
     final detail = action.detailIn(currency);
     return {
@@ -1025,7 +1161,10 @@ class HubTools {
   // Tasks
 
   Future<Map<String, Object?>> tasks({String status = 'open', DateTime? from, DateTime? to, String? query}) async {
-    final spaceNames = {for (final s in await db.watchSpaces().first) s.id: s.name};
+    final spaceNames = {
+      if (access.reads('spaces'))
+        for (final s in await db.watchSpaces().first) s.id: s.name,
+    };
     final today = dateOnly(clock());
     final q = query?.toLowerCase();
     final all = await db.watchTodos().first;
@@ -1379,13 +1518,14 @@ class HubTools {
     final today = dateOnly(clock());
     final list = await db.watchSpaces().first;
     final cals = {for (final c in await db.watchCalendars().first) c.id: c.name};
-    final ahead = list.any((s) => s.calendarId != null)
+    final dated = access.reads('calendar'), tasked = access.reads('tasks');
+    final ahead = dated && list.any((s) => s.calendarId != null)
         ? (await events(today, addDays(today, 90), limit: 400))['events'] as List
         : const [];
     final out = <Map<String, Object?>>[];
     for (final s in list) {
       final items = await db.watchSpaceItems(s.id).first;
-      final todos = (await db.watchSpaceTodos(s.id).first).where((t) => !t.done).toList();
+      final todos = !tasked ? const <Todo>[] : (await db.watchSpaceTodos(s.id).first).where((t) => !t.done).toList();
       final calName = cals[s.calendarId];
       final dates = calName == null
           ? const []
@@ -1407,13 +1547,18 @@ class HubTools {
               if (i.kind == 'link' && i.url.isNotEmpty) 'url': i.url,
             },
         ],
-        'openTasks': [
-          for (final t in todos.take(40)) {'id': t.id, 'title': t.title, if (t.due != null) 'due': day(t.due!)},
-        ],
-        'upcomingDates': dates,
+        if (tasked)
+          'openTasks': [
+            for (final t in todos.take(40)) {'id': t.id, 'title': t.title, if (t.due != null) 'due': day(t.due!)},
+          ],
+        if (dated) 'upcomingDates': dates,
       });
     }
-    return {'spaces': out};
+    return {
+      'spaces': out,
+      if (!dated || !tasked)
+        'switchedOffForYou': [if (!dated) 'Calendar (calendar)', if (!tasked) 'Tasks and habits (tasks)'],
+    };
   }
 
   Future<Map<String, Object?>> workLog(DateTime from, DateTime to) async {
@@ -1555,56 +1700,78 @@ class HubTools {
     if (q.isEmpty) return {'error': 'Give something to search for.'};
     final today = dateOnly(clock());
     bool hit(String s) => s.toLowerCase().contains(q);
-    final notesHit = (await db.watchNotes(query: query.trim(), archived: null).first).take(10);
-    final todos = (await db.watchTodos().first).where((t) => hit('${t.title} ${t.details}')).take(20);
+    final inNotes = access.reads('notes'), inTasks = access.reads('tasks'), inEvents = access.reads('calendar');
+    final inMoney = access.reads('money'), inShopping = access.reads('shopping'), inSpaces = access.reads('spaces');
+    const nothing = <String, Object?>{'events': <Object?>[]};
+    final notesHit = !inNotes
+        ? const <Note>[]
+        : (await db.watchNotes(query: query.trim(), archived: null).first).take(10);
+    final todos = !inTasks
+        ? const <Todo>[]
+        : (await db.watchTodos().first).where((t) => hit('${t.title} ${t.details}')).take(20);
     // What is still to come first: a weekly lecture would fill any list with its past dates.
-    final ahead = await events(today, addDays(today, 366), query: q, limit: 20);
-    final all = (await events(addDays(today, -365), today, query: q, limit: 100000))['events']! as List;
+    final ahead = !inEvents ? nothing : await events(today, addDays(today, 366), query: q, limit: 20);
+    final all = !inEvents
+        ? const []
+        : (await events(addDays(today, -365), today, query: q, limit: 100000))['events']! as List;
     final going = {for (final e in ahead['events']! as List) '${e['id']} ${e['date'] ?? e['start']}'};
     final past = [
       for (final e in all.reversed)
         if (!going.contains('${e['id']} ${e['date'] ?? e['start']}')) e,
     ];
-    final entries = (await db.watchEntries(addDays(today, -730), addDays(today, 1)).first)
-        .where((e) => hit('${e.note} ${e.category} ${e.account}'))
-        .toList();
-    final subs = (await db.watchSubscriptions().first).where((s) => hit('${s.name} ${s.category}'));
-    final shop = (await db.watchShopping().first).where((i) => hit(i.name));
-    final spaceItems = (await (db.select(db.spaceItems)..orderBy([(i) => OrderingTerm.desc(i.updatedAt)])).get())
-        .where((i) => hit('${i.title} ${i.body} ${i.url}'))
-        .take(10);
+    final entries = !inMoney
+        ? const <Entry>[]
+        : (await db.watchEntries(addDays(today, -730), addDays(today, 1)).first)
+              .where((e) => hit('${e.note} ${e.category} ${e.account}'))
+              .toList();
+    final subs = !inMoney
+        ? const <Subscription>[]
+        : (await db.watchSubscriptions().first).where((s) => hit('${s.name} ${s.category}'));
+    final shop = !inShopping ? const <ShoppingItem>[] : (await db.watchShopping().first).where((i) => hit(i.name));
+    final spaceItems = !inSpaces
+        ? const <SpaceItem>[]
+        : (await (db.select(db.spaceItems)..orderBy([(i) => OrderingTerm.desc(i.updatedAt)])).get())
+              .where((i) => hit('${i.title} ${i.body} ${i.url}'))
+              .take(10);
     return {
-      'notes': [
-        for (final n in notesHit)
-          {
-            'id': n.id,
-            if (n.title.isNotEmpty) 'title': n.title,
-            'text': _clip(n.body, 300),
-            if (n.archived) 'archived': true,
-          },
-      ],
-      'tasks': [
-        for (final t in todos)
-          {'id': t.id, 'title': t.title, 'due': t.due == null ? null : day(t.due!), 'done': t.done},
-      ],
-      'events': ahead['events'],
+      if (inNotes)
+        'notes': [
+          for (final n in notesHit)
+            {
+              'id': n.id,
+              if (n.title.isNotEmpty) 'title': n.title,
+              'text': _clip(n.body, 300),
+              if (n.archived) 'archived': true,
+            },
+        ],
+      if (inTasks)
+        'tasks': [
+          for (final t in todos)
+            {'id': t.id, 'title': t.title, 'due': t.due == null ? null : day(t.due!), 'done': t.done},
+        ],
+      if (inEvents) 'events': ahead['events'],
       'moreEvents': ?ahead['more'],
       if (past.isNotEmpty) 'pastEvents': past.take(10).toList(),
       if (past.length > 10) 'morePastEvents': past.length - 10,
-      'entries': {
-        'count': entries.length,
-        'total': _m(MonthSummary(entries).out),
-        'latest': [for (final e in entries.take(15)) _entry(e)],
-      },
-      'recurring': [
-        for (final s in subs) {'id': s.id, 'name': s.name, 'amount': _m(s.amountCents), 'next': day(s.nextDate)},
-      ],
-      'shopping': [
-        for (final i in shop) {'name': i.name, 'bought': i.done},
-      ],
-      'spaceItems': [
-        for (final i in spaceItems) {'title': i.title, if (i.body.isNotEmpty) 'text': _clip(i.body, 200)},
-      ],
+      if (inMoney)
+        'entries': {
+          'count': entries.length,
+          'total': _m(MonthSummary(entries).out),
+          'latest': [for (final e in entries.take(15)) _entry(e)],
+        },
+      if (inMoney)
+        'recurring': [
+          for (final s in subs) {'id': s.id, 'name': s.name, 'amount': _m(s.amountCents), 'next': day(s.nextDate)},
+        ],
+      if (inShopping)
+        'shopping': [
+          for (final i in shop) {'name': i.name, 'bought': i.done},
+        ],
+      if (inSpaces)
+        'spaceItems': [
+          for (final i in spaceItems) {'title': i.title, if (i.body.isNotEmpty) 'text': _clip(i.body, 200)},
+        ],
+      ..._leftOut('search_hub'),
     };
   }
 
@@ -1619,24 +1786,34 @@ class HubTools {
   ///
   /// At most [maxChars]: the parts come in order of use, and one that does not fit is left out by name, so a full
   /// Ember still gets an answer.
-  Future<String> snapshot({int maxChars = 70000}) async {
+  ///
+  /// Only the parts the owner lets the AI read. The latest emails come along, by sender and subject, only when the
+  /// [question] is about mail.
+  Future<String> snapshot({int maxChars = 70000, String question = ''}) async {
     final today = dateOnly(clock());
     final parts = <String, Future<Object?>>{
-      'Calendar, today and the next 14 days': events(today, addDays(today, 15), limit: 120),
-      'Open tasks': tasks(),
-      'Recurring payments and income': recurring(),
-      'Accounts': accounts(),
-      'This month\'s money': moneySummary(DateTime(today.year, today.month)),
-      'Latest wallet entries': transactions(addDays(today, -45), addDays(today, 1), limit: 30),
-      'Savings': savings(),
-      'Investments': investments(),
-      'Recent notes': notes(limit: 10),
-      'Habits': habits(days: 7),
-      'Shopping list': shopping(),
-      'Spaces': spaces(),
-      'Work log this month': workLog(DateTime(today.year, today.month), DateTime(today.year, today.month + 1)),
-      'Applications': applications(),
-      'Apps Ember made for the user': apps(),
+      if (access.reads('calendar'))
+        'Calendar, today and the next 14 days': events(today, addDays(today, 15), limit: 120),
+      if (access.reads('tasks')) 'Open tasks': tasks(),
+      if (access.reads('money')) ...{
+        'Recurring payments and income': recurring(),
+        'Accounts': accounts(),
+        'This month\'s money': moneySummary(DateTime(today.year, today.month)),
+        'Latest wallet entries': transactions(addDays(today, -45), addDays(today, 1), limit: 30),
+        'Savings': savings(),
+        'Investments': investments(),
+      },
+      if (access.reads('notes')) 'Recent notes': notes(limit: 10),
+      if (access.reads('tasks')) 'Habits': habits(days: 7),
+      if (access.reads('shopping')) 'Shopping list': shopping(),
+      if (access.reads('spaces')) ...{
+        'Spaces': spaces(),
+        'Work log this month': workLog(DateTime(today.year, today.month), DateTime(today.year, today.month + 1)),
+        'Applications': applications(),
+      },
+      if (access.reads('apps')) 'Apps Ember made for the user': apps(),
+      if (mail != null && access.reads('mail') && MailForAi.asksAbout(question))
+        'Latest emails, without their text': mail!.list(limit: 20),
     };
     final out = StringBuffer();
     final left = <String>[], failed = <String>[];
@@ -1660,9 +1837,11 @@ class HubTools {
       out.writeln('## Left out because there is too much of it (say so when asked about it)\n${left.join(', ')}');
     }
     if (failed.isNotEmpty) {
-      out.writeln('## Could not be read just now (say so when asked, never that there is nothing)\n${failed.join(', ')}');
+      out.writeln(
+        '## Could not be read just now (say so when asked, never that there is nothing)\n${failed.join(', ')}',
+      );
     }
-    final cities = await db.watchCities().first;
+    final cities = !access.reads('weather') ? const <City>[] : await db.watchCities().first;
     if (cities.isNotEmpty) {
       final f = WeatherService.instance.cached(cities.first.latitude, cities.first.longitude);
       if (f != null) {

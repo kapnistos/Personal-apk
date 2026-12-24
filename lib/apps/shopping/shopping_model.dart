@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../core/db/database.dart';
+import '../../core/first_start.dart' show startCountryKey;
 import '../../core/fold.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
@@ -426,13 +427,21 @@ const defaultCheapest = {
   otherCategory: 'Albert Heijn',
 };
 
+/// Whether the list is sorted over shops. Ember only knows the Dutch ones, so a new install elsewhere gets a list by
+/// aisle and no word about shops or prices. Installs from before the first start keep them.
+bool shopsKnown(AppSettings s) => const {null, 'NL'}.contains(s.raw(startCountryKey));
+
+/// The town the AI is asked about. Empty when a new install did not say.
+String shoppingCity(AppSettings s) => s.raw('shopping.city') ?? (s.raw(startCountryKey) == null ? 'Eindhoven' : '');
+
 Map<String, String> cheapestMap(AppSettings s) {
+  final start = shopsKnown(s) ? defaultCheapest : const <String, String>{};
   final raw = s.raw('shopping.cheapest');
-  if (raw == null) return {...defaultCheapest};
+  if (raw == null) return {...start};
   try {
-    return {...defaultCheapest, ...(jsonDecode(raw) as Map).cast<String, String>()};
+    return {...start, ...(jsonDecode(raw) as Map).cast<String, String>()};
   } catch (_) {
-    return {...defaultCheapest};
+    return {...start};
   }
 }
 
@@ -519,7 +528,10 @@ String suggestStore(String item, Map<String, String> cheapest, Map<String, Strin
 const _amountUnits = r'x|×|kg|kilo|gram|gr|g|liter|l|ml|cl|pcs|stuks|pack|packs';
 
 /// Between two items. The comma of an amount, as in "1,5 l milk", is not one.
-final _itemGaps = RegExp(r'[;\n]|,(?!(?<=(?<![\d,.])\d+,)\d+\s*(?:' + _amountUnits + r')(?![a-z]))', caseSensitive: false);
+final _itemGaps = RegExp(
+  r'[;\n]|,(?!(?<=(?<![\d,.])\d+,)\d+\s*(?:' + _amountUnits + r')(?![a-z]))',
+  caseSensitive: false,
+);
 
 final _amountFirst = RegExp(r'^(\d+(?:[.,]\d+)?\s*(?:' + _amountUnits + r')?)\s+(.+)$', caseSensitive: false);
 final _amountLast = RegExp(r'^(.+?)\s+(\d+(?:[.,]\d+)?\s*(?:' + _amountUnits + r'))$', caseSensitive: false);
@@ -600,7 +612,7 @@ Map<String, String> parseStorePlan(String text, Iterable<String> items) {
 /// The question for Claude: which shop is cheapest for each item right now.
 String shoppingPrompt(List<String> items, String city) =>
     '''
-I shop in $city, Netherlands. For each item below, tell me which supermarket or shop is usually cheapest for it right now: Albert Heijn, Lidl, Aldi, Jumbo, Plus, Dirk, Kruidvat, Etos, Action or HEMA. Think of current bonus offers if you know them.
+I shop in ${city.isEmpty ? 'the' : '$city,'} Netherlands. For each item below, tell me which supermarket or shop is usually cheapest for it right now: Albert Heijn, Lidl, Aldi, Jumbo, Plus, Dirk, Kruidvat, Etos, Action or HEMA. Think of current bonus offers if you know them.
 
 Answer with one line per item, exactly like "item → Shop", and nothing else, so my app can read it.
 

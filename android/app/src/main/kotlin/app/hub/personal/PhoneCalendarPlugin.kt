@@ -1,7 +1,7 @@
 package app.hub.personal
 
 import android.Manifest
-import android.app.Activity
+import android.content.Context
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.pm.PackageManager
@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
  * The calendars already on this phone (Google, Outlook, Samsung), read and written through Android's own calendar
  * storage. It decides nothing: lib/apps/calendar/phone_calendars.dart does. Accounts keep syncing the way they do now.
  */
-class PhoneCalendarPlugin(private val activity: Activity, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
+class PhoneCalendarPlugin(context: Context, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
     companion object {
         const val PERMISSION_CODE = 7304
         private val PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
@@ -33,7 +33,8 @@ class PhoneCalendarPlugin(private val activity: Activity, engine: FlutterEngine)
     private val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "ember/calendar")
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor()
-    private val resolver = activity.applicationContext.contentResolver
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
     private var pending: MethodChannel.Result? = null
     private var watching = false
 
@@ -51,7 +52,7 @@ class PhoneCalendarPlugin(private val activity: Activity, engine: FlutterEngine)
         work.shutdown()
     }
 
-    private fun allowed() = PERMISSIONS.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    private fun allowed() = PERMISSIONS.all { app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     fun onPermissionResult(code: Int): Boolean {
         if (code != PERMISSION_CODE) return false
@@ -66,6 +67,9 @@ class PhoneCalendarPlugin(private val activity: Activity, engine: FlutterEngine)
             "ask" -> {
                 if (allowed()) return result.success(true)
                 pending?.success(false)
+                pending = null
+                // Out of sight there is nobody to ask.
+                val activity = EmberEngine.activity ?: return result.success(false)
                 pending = result
                 return activity.requestPermissions(PERMISSIONS, PERMISSION_CODE)
             }
