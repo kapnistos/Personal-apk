@@ -150,6 +150,18 @@ class Connections {
     List<McpTool> tools;
     McpAccess? access;
     try {
+      // Still signed in: looking again at what it can do needs no visit to its page.
+      final signedIn = old != null && !old.signedOut && await AiSetup.store.read(_access(id)) != null;
+      if (signedIn) {
+        try {
+          tools = await _list(url, ({fresh = false}) => _key(id, fresh: fresh));
+          final c = old.copyWith(tools: tools.isEmpty ? null : tools);
+          await _put(c);
+          return c;
+        } on McpNeedsSignIn {
+          // The sign-in is over; start again below.
+        }
+      }
       tools = await _list(url, null);
     } on McpNeedsSignIn catch (e) {
       final signIn = McpSignIn(url, open: open, client: newClient());
@@ -209,7 +221,9 @@ class Connections {
       final client = newClient();
       try {
         final a = await McpSignIn.renew(now, client);
-        if (a != null) await AiSetup.store.write(_access(id), a.toJson());
+        // Disconnected or signed in again in the meantime: that stays as it is.
+        final kept = McpAccess.read(await AiSetup.store.read(_access(id)));
+        if (a != null && kept?.key == now.key) await AiSetup.store.write(_access(id), a.toJson());
         return a;
       } finally {
         client.close();
@@ -230,6 +244,10 @@ class Connections {
     );
     try {
       return await client.run(tool, input);
+    } on McpNoAnswer catch (e) {
+      // It may well have been done: asked for again, there would be two of it.
+      if (c.tool(tool)?.readOnly ?? false) rethrow;
+      throw McpException('${e.message} It may have been done anyway, so look in ${c.name} before trying again.');
     } on McpNeedsSignIn {
       final now = byId(c.id);
       if (now != null && !now.signedOut) await _put(now.copyWith(signedOut: true));
