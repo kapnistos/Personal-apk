@@ -198,6 +198,48 @@ void main() {
     expect(phone.rows.containsKey(made['id']), isFalse);
   });
 
+  test('another time zone changes nothing on the phone', () async {
+    int day(int d) => DateTime.utc(2026, 12, d).millisecondsSinceEpoch;
+    phone.put({'title': 'Birthday', 'start': day(12), 'end': day(13), 'allDay': 1, 'zone': 'UTC'});
+    phone.put({'title': 'Lunch', 'start': ms(14, 12), 'end': ms(14, 13)});
+    await sync.add(phone.all.single);
+    await sync.sync();
+    // An hour further west its midnight is 23:00 the evening before.
+    final e = await event('Birthday');
+    await db.replaceEvent(
+      e.copyWith(start: DateTime(2026, 12, 11, 23), end: DateTime(2026, 12, 12, 23)),
+    );
+    phone.writes = 0;
+    await sync.sync();
+    expect(phone.writes, 0);
+    expect(row('Birthday')['start'], day(12));
+    // A moment is kept as a moment, not as what the clock said.
+    final lunch = await event('Lunch');
+    expect(lunch.phoneBase, contains(lunch.start.toUtc().toIso8601String()));
+  });
+
+  test('what an older version remembered still counts as agreed', () async {
+    phone.put({'title': 'Lunch', 'start': ms(14, 12), 'end': ms(14, 13)});
+    await sync.add(phone.all.single);
+    final e = await event('Lunch');
+    String old(DateTime d) => d.toIso8601String();
+    await db.replaceEvent(
+      e.copyWith(
+        phoneBase: Value(
+          e.phoneBase!
+              .replaceAll(old(e.start.toUtc()), old(e.start))
+              .replaceAll(old(e.end.toUtc()), old(e.end)),
+        ),
+      ),
+    );
+    phone.writes = 0;
+    phone.rows.values.single['title'] = 'Late lunch';
+    await sync.sync();
+    expect(phone.writes, 0);
+    expect((await events()).single.title, 'Late lunch');
+    await quiet();
+  });
+
   test('one date of a series, and taking it back', () async {
     phone.put({'title': 'Gym', 'start': ms(11, 18), 'duration': 'PT1H', 'rule': 'FREQ=WEEKLY'});
     await sync.add(phone.all.single);
