@@ -21,8 +21,34 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 | Building or changing an app | The AI you picked under Building apps | What you asked for and the app's own code; when changing, the names of the fields it saved, never their contents |
 | An app Ember made, with a website you allowed | That website | What the app asks for; with parts of Ember also switched on, the app could include what it read there |
 | An app Ember made, with AI switched on | Your AI provider, or your Claude plan | The question the app writes, at most 40 a day per app |
-| Claude buttons | The Claude app or claude.ai | The prompt shown, only when you tap |
+| A question in the chat or the talk panel | The AI you picked in AI settings: a provider with your own key, Anthropic with your Claude plan, or the agent on your computer and the provider set up there | The question, the recent part of that chat, your first name, currency and time zone, and what it reads in the parts of Ember you switched on (see below) |
+| A question about mail, with Mail switched on for AI | The same AI | Sender, subject and date of emails, and the text of the ones it opens, at most 8,000 characters each |
+| Claude buttons | The Claude app or claude.ai | The prompt shown, only when you tap. When that part is switched off for AI, Ember asks first |
 | Shortcuts | The app or site you tapped | Nothing from Ember |
+
+## What AI may read and change
+
+AI settings → What AI may read and change has a switch for each part of Ember: mail, wallet, calendar, tasks and habits,
+notes, shopping, spaces, weather and place, alarms and timers, AirPods, your apps and connected apps. Each is Off, Read,
+or Read and change. Three buttons set them all: Private (everything off), Read only, and Everything. Mail is only opened
+after a question of its own.
+
+- A new install starts with everything off, and asks with the first question. Who had Ember before the switches keeps
+  what was on; mail is off for everyone until switched on.
+- Off holds for every way out: the chat with a key, Claude Code, the Claude app, the agent on your computer, the talk panel,
+  search, recently deleted things, and the MCP server (`bin/ember_mcp.dart`, which follows the Wallet switch of the
+  computer it runs on).
+- The agent on your computer gets the switches with each question and closes those parts of the database for itself. One
+  that is too old for that is not asked anything while something is switched off.
+- Apps Ember made cannot read a part that is off for AI, whatever they were allowed before. An app that uses such a part
+  cannot ask the AI at all, because it may have saved something it read earlier.
+- Switching something off also means that what was said in chats before that moment is no longer sent. It stays on your
+  screen until you delete the chat. What was sent earlier is with your AI provider, under its own rules.
+- Calendar holds all events and Tasks all to-dos, also those that belong to a space.
+- Mail is read through the inbox only. AI never sends, deletes, moves or marks mail; at most it prepares a draft that you
+  check and send. The text of emails is not written to the database or logs, but the answers and drafts it leads to are
+  part of the chat, and stay in the chat history and its backups until you delete them.
+- The switches belong to one device. They are not synced, not in backups, and a backup never changes them.
 
 ## On the device
 
@@ -53,7 +79,7 @@ The code of these apps is written by an AI model, so Ember does not trust it. Ea
 access, storage or a way to reach the rest of Ember. Everything goes through a small list of requests that Ember checks:
 
 - Its own data, up to 5 MB, and nobody else's.
-- The parts of Ember you switched on for it, to read only. Changing anything in Ember takes your tap on a card.
+- The parts of Ember you switched on for it, to read only, and only while that part is on for AI as well. Changing anything in Ember takes your tap on a card.
 - `https` pages on the exact websites you switched on, fetched by Ember without cookies. Redirects to other sites and
   addresses on your home network are refused.
 
