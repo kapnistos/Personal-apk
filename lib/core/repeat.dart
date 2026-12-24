@@ -89,12 +89,14 @@ class RepeatRule {
   /// The same rule for a series moved by [by] days: "every Tuesday" follows to Wednesday.
   RepeatRule movedBy(int by, DateTime start) {
     if (by == 0) return this;
+    // The last day moves along, or the last date of the series would fall off.
+    final until = this.until == null ? null : addDays(this.until!, by);
     if (freq == 'WEEKLY') {
       final moved = [for (final (n, d) in days) (n, (d - 1 + by) % 7 + 1)]..sort((a, b) => a.$2.compareTo(b.$2));
       return RepeatRule(freq: freq, interval: interval, count: count, until: until, days: moved, months: months);
     }
     final to = addDays(start, by);
-    if (freq == 'DAILY') return this;
+    if (freq == 'DAILY') return ending(count: count, until: until);
     return RepeatRule(
       freq: freq,
       interval: interval,
@@ -130,11 +132,13 @@ class RepeatRule {
   ].join(';');
 
   /// The starts from [from] up to [to], for a series that began at [start]. The first one is always [start]'s own
-  /// period; days before [start] do not count.
+  /// period; days before [start] do not count. With times in UTC it counts on a clock without summer time, which is how
+  /// a series is followed on the clock of another time zone.
   Iterable<DateTime> starts(DateTime start, DateTime from, DateTime to) sync* {
     final last = until;
-    final day0 = dateOnly(start);
-    DateTime at(DateTime d) => DateTime(d.year, d.month, d.day, start.hour, start.minute, start.second);
+    final on = start.isUtc ? DateTime.utc : DateTime.new;
+    final day0 = on(start.year, start.month, start.day);
+    DateTime at(DateTime d) => on(d.year, d.month, d.day, start.hour, start.minute, start.second);
     // Straight to the neighbourhood of [from], unless the times have to be counted.
     final skip = count != null || !from.isAfter(start)
         ? 0
@@ -151,20 +155,20 @@ class RepeatRule {
       final List<DateTime> batch;
       switch (freq) {
         case 'WEEKLY':
-          period = DateTime(day0.year, day0.month, day0.day - (day0.weekday - 1) + 7 * interval * i);
+          period = on(day0.year, day0.month, day0.day - (day0.weekday - 1) + 7 * interval * i);
           final week = days.isEmpty ? [day0.weekday] : ({for (final (_, d) in days) d}.toList()..sort());
-          batch = [for (final d in week) DateTime(period.year, period.month, period.day + d - 1)];
+          batch = [for (final d in week) on(period.year, period.month, period.day + d - 1)];
         case 'MONTHLY':
-          period = DateTime(day0.year, day0.month + interval * i);
+          period = on(day0.year, day0.month + interval * i);
           batch = _inMonth(period, day0.day);
         case 'YEARLY':
-          period = DateTime(day0.year + interval * i);
+          period = on(day0.year + interval * i);
           batch = [
             for (final m in months.isEmpty ? [day0.month] : ([...months]..sort()))
-              ..._inMonth(DateTime(period.year, m), day0.day),
+              ..._inMonth(on(period.year, m), day0.day),
           ];
         default:
-          period = DateTime(day0.year, day0.month, day0.day + interval * i);
+          period = on(day0.year, day0.month, day0.day + interval * i);
           batch = days.isEmpty || days.any((d) => d.$2 == period.weekday) ? [period] : const [];
       }
       if (!period.isBefore(to) || last != null && period.isAfter(last)) return;
@@ -181,7 +185,8 @@ class RepeatRule {
   }
 
   List<DateTime> _inMonth(DateTime month, int ownDay) {
-    final size = DateTime(month.year, month.month + 1, 0).day;
+    final on = month.isUtc ? DateTime.utc : DateTime.new;
+    final size = on(month.year, month.month + 1, 0).day;
     Iterable<int> picked = [for (var d = 1; d <= size; d++) d];
     if (days.isEmpty && monthDays.isEmpty) {
       // A month without that day is left out, as every calendar does.
@@ -190,11 +195,11 @@ class RepeatRule {
     if (monthDays.isNotEmpty) picked = picked.where((d) => monthDays.contains(d) || monthDays.contains(d - size - 1));
     if (days.isNotEmpty) {
       picked = picked.where((d) {
-        final wd = DateTime(month.year, month.month, d).weekday;
+        final wd = on(month.year, month.month, d).weekday;
         return days.any((x) => x.$2 == wd && (x.$1 == 0 || x.$1 == (d - 1) ~/ 7 + 1 || x.$1 == -((size - d) ~/ 7 + 1)));
       });
     }
-    final all = [for (final d in picked) DateTime(month.year, month.month, d)];
+    final all = [for (final d in picked) on(month.year, month.month, d)];
     if (positions.isEmpty) return all;
     return [
       for (final (i, d) in all.indexed)
@@ -239,12 +244,28 @@ class RepeatRule {
   }
 }
 
+/// [e] with its whole days on this phone's own clock. An all-day event is kept as the moment its day began where it was
+/// made; an hour further west that is 23:00 the evening before, and it would show on two days.
+Event atHome(Event e) {
+  if (!e.allDay || e.start == dateOnly(e.start)) return e;
+  DateTime nearest(DateTime d) => dateOnly(d.add(const Duration(hours: 12)));
+  return e.copyWith(start: nearest(e.start), end: nearest(e.end));
+}
+
 /// When the occurrence of [e] starting at [start] ends. All-day events last whole days, also across a clock change.
-DateTime occurrenceEnd(Event e, DateTime start) =>
-    e.allDay ? addDays(start, daysBetween(e.start, e.end)) : start.add(e.end.difference(e.start));
+DateTime occurrenceEnd(Event e, DateTime start) {
+  if (!e.allDay) return start.add(e.end.difference(e.start));
+  final home = atHome(e);
+  return addDays(start, daysBetween(home.start, home.end));
+}
 
 /// A start as it is kept in [Event.skips]: to the minute, on the clock.
-String skipKey(DateTime start) => DateFormat("yyyyMMdd'T'HHmm").format(start);
+String skipKey(DateTime start) {
+  // By hand: a DateFormat for every date of every series is a good part of opening a month.
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${start.year.toString().padLeft(4, '0')}${two(start.month)}${two(start.day)}'
+      'T${two(start.hour)}${two(start.minute)}';
+}
 
 Set<String> skipsOf(Event e) => {
   for (final s in (e.skips ?? '').split(','))
@@ -253,17 +274,20 @@ Set<String> skipsOf(Event e) => {
 
 /// Start times of [e] that fall in [from, to), expanding repeats and leaving out the dates taken out of the series.
 List<DateTime> occurrences(Event e, DateTime from, DateTime to) {
+  e = atHome(e);
   final length = e.end.difference(e.start);
   bool shows(DateTime start) =>
       occurrenceEnd(e, start).isAfter(from) || (length == Duration.zero && !start.isBefore(from));
   if (e.repeat == 'none') return e.start.isBefore(to) && shows(e.start) ? [e.start] : const [];
-  final skips = skipsOf(e);
+  // By day: no series has two on one day, and in another time zone the hour is a different one.
+  final skips = {for (final s in skipsOf(e)) s.split('T').first};
+  bool skipped(DateTime s) => skips.isNotEmpty && skips.contains(skipKey(s).substring(0, 8));
   final rule = RepeatRule.parse(e.rule);
   if (e.repeat == 'custom') {
     if (rule == null) return e.start.isBefore(to) && shows(e.start) ? [e.start] : const [];
     return [
       for (final s in rule.starts(e.start, from.subtract(length + const Duration(hours: 2)), to))
-        if (shows(s) && !skips.contains(skipKey(s))) s,
+        if (shows(s) && !skipped(s)) s,
     ];
   }
   final out = <DateTime>[];
@@ -291,7 +315,7 @@ List<DateTime> occurrences(Event e, DateTime from, DateTime to) {
     if (start == null || !start.isBefore(to)) break;
     if (rule?.count != null && i >= rule!.count!) break;
     if (rule?.until != null && start.isAfter(rule!.until!)) break;
-    if (shows(start) && !skips.contains(skipKey(start))) out.add(start);
+    if (shows(start) && !skipped(start)) out.add(start);
   }
   return out;
 }

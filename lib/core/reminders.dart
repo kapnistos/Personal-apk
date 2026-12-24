@@ -549,10 +549,12 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
   final used = <int>{};
   final events = <PlannedReminder>[];
   for (final (e, before, payload, until) in await _ringingEvents(db, settings, now)) {
-    for (final start in occurrences(e, now, until)) {
+    // An alert a week before belongs to an event that is still past the horizon.
+    final ahead = before.fold(0, math.max) ~/ 1440 + 1;
+    for (final start in occurrences(e, now, addDays(until, ahead))) {
       for (final minutes in before) {
         final at = eventAlertAt(e, start, minutes, quiet);
-        if (at.isBefore(now)) continue;
+        if (at.isBefore(now) || at.isAfter(until)) continue;
         final when = e.allDay ? friendlyDay(start, now: now) : '${friendlyDay(start, now: now)} ${_hm(start)}';
         var id = eventNotificationId(e, start, minutes);
         while (!used.add(id)) {
@@ -572,7 +574,12 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
 
 /// When an event's alert comes. Quiet hours hold it until the morning only when that is still before the event.
 DateTime eventAlertAt(Event e, DateTime start, int minutes, ((int, int), (int, int))? quiet) {
-  final at = start.subtract(Duration(minutes: minutes));
+  // On the clock, not in elapsed time: "on the day at 9:00" is nine o'clock also on the day the clock changes.
+  final at = e.allDay
+      ? DateTime(start.year, start.month, start.day, 0, -minutes)
+      : minutes > 0 && minutes % 1440 == 0
+      ? addDays(start, -minutes ~/ 1440)
+      : start.subtract(Duration(minutes: minutes));
   final held = afterQuietHours(at, quiet);
   // An all-day event starts at midnight, which nobody waits up for.
   return e.allDay || held.isBefore(start) ? held : at;
@@ -626,7 +633,7 @@ Future<List<int>> finishedNotifications(AppDatabase db, Set<int> shown, DateTime
     } else if (within(id, eventIds, 100000)) {
       events ??= {
         for (final (e, before, _, until) in await _ringingEvents(db, settings, now))
-          for (final start in occurrences(e, addDays(now, -2), until))
+          for (final start in occurrences(e, addDays(now, -2), addDays(until, 8)))
             for (final m in before) eventNotificationId(e, start, m),
       };
       // Two that fell on the same number sit next to each other.

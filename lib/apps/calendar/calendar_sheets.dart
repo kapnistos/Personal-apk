@@ -300,7 +300,12 @@ class _RepeatSheetState extends State<_RepeatSheet> {
     } else {
       final d = await showDatePicker(
         context: context,
-        initialDate: _until ?? addMonths(widget.start, 3),
+        // The event may have been moved past the end it had.
+        initialDate: clampDay(
+          _until ?? addMonths(widget.start, 3),
+          widget.start,
+          DateTime(widget.start.year + 50),
+        ),
         firstDate: dateOnly(widget.start),
         lastDate: DateTime(widget.start.year + 50),
       );

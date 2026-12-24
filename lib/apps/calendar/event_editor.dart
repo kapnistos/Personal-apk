@@ -379,7 +379,7 @@ class _EventEditorState extends State<_EventEditor> with WidgetsBindingObserver 
       end: Value(end),
       allDay: Value(_allDay),
       repeat: Value(_repeat),
-      rule: Value(_rule),
+      rule: Value(widget.event == null ? ruleReaching(_rule, start) : _rule),
       remindMinutes: Value(_remind),
       remindAgain: Value(_remind == null ? null : _again),
       color: Value(_color),
