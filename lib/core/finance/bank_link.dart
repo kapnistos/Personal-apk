@@ -198,6 +198,8 @@ class BankLinker {
       added = await FinanceSync(db, secrets: secrets).syncBank(provider, row);
     } on BankException catch (e) {
       return '${session.institution} is linked, but the first sync failed: ${e.message}';
+    } catch (_) {
+      return '${session.institution} is linked. The first sync did not get through; it will be tried again later.';
     }
     final n = session.accounts.length;
     return '${session.institution} is linked: $n ${n == 1 ? 'account' : 'accounts'}, $added transactions.';
@@ -335,7 +337,14 @@ class BankLinker {
 }
 
 /// Handles ember://eb-callback?code=...&state=... when the bank's return page opens the app.
-Future<void> finishBankLink(AppDatabase db, Uri uri) async {
+///
+/// [secrets] and [providerFactory] are for tests.
+Future<void> finishBankLink(
+  AppDatabase db,
+  Uri uri, {
+  FinanceSecrets? secrets,
+  BankProvider Function(String, String)? providerFactory,
+}) async {
   if (uri.scheme != 'ember' || uri.host != 'eb-callback') return;
   final parsed = BankLinker.parseReturn(uri.toString());
   if (parsed == null) {
@@ -343,7 +352,16 @@ Future<void> finishBankLink(AppDatabase db, Uri uri) async {
     return;
   }
   try {
-    BankLinker.lastResult.value = await BankLinker(db).complete(parsed.$1, state: parsed.$2);
+    final linker = BankLinker(db, secrets: secrets, providerFactory: providerFactory);
+    // Any app or web page can open this address. Only the answer to the attempt started here counts, or someone
+    // could file their own bank account in this wallet.
+    final pending = await linker.secrets.pendingLink();
+    final expected = pending == null ? null : (jsonDecode(pending) as Map)['state'];
+    if (expected == null || parsed.$2 != expected) {
+      BankLinker.lastResult.value = 'This approval does not belong to a link started here. Start the link again.';
+      return;
+    }
+    BankLinker.lastResult.value = await linker.complete(parsed.$1, state: parsed.$2);
   } catch (e) {
     BankLinker.lastResult.value = e is BankException ? e.message : 'Linking failed: $e';
   }

@@ -136,7 +136,36 @@ void main() {
     });
   });
 
+  group('money that came in after the day\'s last sync', () {
+    test('is not a loss that day', () {
+      // Synced in the morning, €1,000 deposited in the afternoon, synced again the next day.
+      final r = snapshotTimeWeightedReturn(
+        [snap('2026-11-01', 100000, 0), snap('2026-11-02', 100000, 0), snap('2026-11-03', 200000, 0)],
+        [act('deposit', 100000, d(2026, 11, 2))],
+      );
+      expect(r, closeTo(0, 1e-9));
+    });
+
+    test('also on the first synced day, and with a withdrawal', () {
+      final points = [v(d(2026, 11, 1), 100000), v(d(2026, 11, 2), 151000), v(d(2026, 11, 4), 100000)];
+      final flows = settleFlows(points, [CashFlow(d(2026, 11, 1), 50000), CashFlow(d(2026, 11, 2), -50000)]);
+      expect(flows.map((f) => f.day), [d(2026, 11, 2), d(2026, 11, 3)]);
+    });
+
+    test('money that is in the value stays on its day, and so does today\'s', () {
+      final points = [v(d(2026, 11, 1), 100000), v(d(2026, 11, 2), 149000), v(d(2026, 11, 3), 149000)];
+      final flows = [CashFlow(d(2026, 11, 2), 50000), CashFlow(d(2026, 11, 3), 50000)];
+      expect(settleFlows(points, flows), flows);
+    });
+  });
+
   group('periods', () {
+    test('a month before the 31st is the last day of the month before', () {
+      expect(ReturnPeriod.month.start(d(2026, 3, 31)), d(2026, 2, 28));
+      expect(ReturnPeriod.quarter.start(d(2026, 5, 31)), d(2026, 2, 28));
+      expect(ReturnPeriod.year.start(d(2028, 2, 29)), d(2027, 2, 28));
+    });
+
     final now = d(2026, 12, 8);
 
     test('start days', () {

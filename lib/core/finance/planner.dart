@@ -1,5 +1,6 @@
 import '../db/database.dart';
 import '../format.dart';
+import 'booked_match.dart' show bookedDaysApart;
 import 'forecast.dart';
 import 'own_transfers.dart';
 import 'transfers.dart' show normalizeEntryDescription;
@@ -37,12 +38,17 @@ class Payday {
 }
 
 /// Moves [d] forward by [months] (or a week when [months] is 0) until it is on or after [today].
-DateTime _rollForward(DateTime d, int months, DateTime today) {
-  var x = dateOnly(d);
-  for (var i = 0; i < 1200 && x.isBefore(today); i++) {
-    x = months <= 0 ? addDays(x, 7) : addMonths(x, months);
+///
+/// [first] is the first step that counts: 1 when [d] itself has already happened.
+DateTime _rollForward(DateTime d, int months, DateTime today, {int first = 0}) {
+  final start = dateOnly(d);
+  // Counted from the start, not from the last step: the 31st is the 31st again after February.
+  DateTime at(int i) => months <= 0 ? addDays(start, 7 * i) : addMonths(start, months * i);
+  var i = first;
+  while (i < 1200 && at(i).isBefore(today)) {
+    i++;
   }
-  return x;
+  return at(i);
 }
 
 bool _sameThing(String a, String b) {
@@ -89,7 +95,7 @@ Payday? detectPayday({
     if (d.kind != EntryKind.income || d.cadence != RecurringCadence.monthly) continue;
     // Stopped coming: the last one is more than two months old.
     if (daysBetween(dateOnly(d.lastDate), today) > 70) continue;
-    final next = _rollForward(d.nextExpectedDate, 1, today);
+    final next = _rollForward(d.lastDate, 1, today, first: 1);
     candidates.add(Payday(next: next, name: d.merchant, amountCents: d.averageCents, dayOfMonth: d.lastDate.day));
   }
   if (candidates.isEmpty) {
@@ -105,7 +111,7 @@ Payday? detectPayday({
         ? last.counterparty.trim()
         : (last.note.trim().isNotEmpty ? last.note.trim() : 'Salary');
     return Payday(
-      next: _rollForward(addMonths(last.date, 1), 1, today),
+      next: _rollForward(last.date, 1, today, first: 1),
       name: name,
       amountCents: last.amountCents,
       dayOfMonth: last.date.day,
@@ -195,12 +201,22 @@ List<UpcomingPayment> upcomingPayments({
       RecurringCadence.yearly => 760,
     };
     if (daysBetween(dateOnly(r.lastDate), today) > maxAge) continue;
-    var d = _rollForward(r.nextExpectedDate, step, today);
-    for (var i = 0; i < 10 && d.isBefore(end); i++) {
-      out.add(
-        UpcomingPayment(date: d, name: r.merchant, amountCents: r.averageCents, kind: r.kind, account: r.account),
-      );
-      d = step == 0 ? addDays(d, 7) : addMonths(d, step);
+    final last = dateOnly(r.lastDate);
+    DateTime at(int i) => step == 0 ? addDays(last, 7 * i) : addMonths(last, step * i);
+    void add(DateTime day) => out.add(
+      UpcomingPayment(date: day, name: r.merchant, amountCents: r.averageCents, kind: r.kind, account: r.account),
+    );
+    // Expected a day or so ago and not seen yet (a weekend, a slow bank): the bill is still to come, so it is not
+    // free to spend.
+    if (r.kind != EntryKind.income && at(1).isBefore(today) && !at(1).isBefore(addDays(today, -bookedDaysApart))) {
+      add(today);
+    }
+    var i = 1;
+    while (i < 1200 && at(i).isBefore(today)) {
+      i++;
+    }
+    for (var n = 0; n < 10 && at(i).isBefore(end); n++, i++) {
+      add(at(i));
     }
   }
   out.sort((a, b) {
@@ -232,7 +248,21 @@ int spendableBalance(List<Account> accounts, List<Entry> entries, DateTime now) 
 
 /// Everyday spending per day over the last [days] days: expenses and taxes that are not booked from
 /// a recurring item and not a move between own accounts.
-int usualDailySpend(List<Entry> entries, DateTime now, {int days = 90}) {
+///
+/// Bills the plan already counts on their own day are left out too: payments of the kept items [subs] that came in
+/// through the bank, and the patterns in [detected]. Rent would otherwise go off twice.
+int usualDailySpend(
+  List<Entry> entries,
+  DateTime now, {
+  int days = 90,
+  List<Subscription> subs = const [],
+  List<DetectedRecurring> detected = const [],
+}) {
+  final paysKept = paymentMatcher(subs);
+  final found = {
+    for (final d in detected)
+      if (d.kind != EntryKind.income) normalizeEntryDescription(d.merchant),
+  };
   final today = dateOnly(now);
   final from = addDays(today, -days);
   final transferIds = ownTransferIds(entries);
@@ -242,8 +272,10 @@ int usualDailySpend(List<Entry> entries, DateTime now, {int days = 90}) {
     if (e.date.isBefore(from) || !e.date.isBefore(today)) continue;
     if (e.kind != EntryKind.expense && e.kind != EntryKind.tax) continue;
     if (e.subscriptionId != null || transferIds.contains(e.id)) continue;
-    total += countedCents(e);
     if (first == null || e.date.isBefore(first)) first = e.date;
+    final who = e.counterparty.trim().isNotEmpty ? e.counterparty : e.note;
+    if (found.contains(normalizeEntryDescription(who)) || paysKept(e)) continue;
+    total += countedCents(e);
   }
   if (first == null) return 0;
   // A short history counts over the days it covers, at least two weeks.
@@ -345,7 +377,7 @@ PaydayPlan buildPaydayPlan({
     byDay[i] = (byDay[i] ?? 0) + u.signedCents;
   }
 
-  final daily = usualDailySpend(entries, now);
+  final daily = usualDailySpend(entries, now, subs: subs, detected: detected);
   final days = daysBetween(today, until).clamp(1, 400);
   final curve = <int>[];
   var running = balance;

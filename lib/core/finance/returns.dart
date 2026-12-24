@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import '../db/database.dart';
-import '../format.dart' show daysBetween;
+import '../format.dart' show addDays, addMonths, daysBetween;
 
 /// How a broker account has done: time-weighted return, what was put in against what it grew by,
 /// dividend income, where the money sits and how each holding got where it is. Pure functions over
@@ -53,6 +53,53 @@ List<ValuePoint> snapshotValues(Iterable<PortfolioSnapshot> snapshots) {
   return out..sort((a, b) => a.day.compareTo(b.day));
 }
 
+/// [flows] with a deposit or withdrawal that came after its day's last sync moved to the next day.
+///
+/// The value stored for a day is from the last sync of that day. Money put in later that day is not in it, and
+/// counting it there reads as the money vanishing: €1,000 added to €1,000 would be a return of -100%. Which of the
+/// two it was shows in the value: did it move by the flow or not? A wrong guess, on a day the market moved about as
+/// much as the flow, shifts that bit of return by one day and changes no totals.
+///
+/// Flows on the last day stay: nothing is known after it yet. [points] are oldest first.
+List<CashFlow> settleFlows(List<ValuePoint> points, List<CashFlow> flows) {
+  if (points.length < 2 || flows.isEmpty) return flows;
+  final perDay = <DateTime, int>{};
+  for (final f in flows) {
+    perDay[f.day] = (perDay[f.day] ?? 0) + f.cents;
+  }
+  final late = <DateTime>{};
+  for (var i = 0; i < points.length - 1; i++) {
+    final p = points[i];
+    final net = perDay[p.day];
+    if (net == null || net == 0 || p.approximate) continue;
+    final bool missing;
+    if (i > 0) {
+      final before = points[i - 1];
+      var known = 0;
+      // What else is to explain the move since the last point, with the day before's own late flows.
+      for (final MapEntry(key: day, value: cents) in perDay.entries) {
+        if (day.isBefore(p.day) && (day.isAfter(before.day) || (day == before.day && late.contains(day)))) {
+          known += cents;
+        }
+      }
+      final moved = p.cents - before.cents - known;
+      missing = (moved - net).abs() > moved.abs();
+    } else {
+      // The very first sync: the next one tells whether the money was still to come.
+      final next = points[1];
+      final between = perDay.entries
+          .where((e) => e.key.isAfter(p.day) && !e.key.isAfter(next.day))
+          .fold(0, (s, e) => s + e.value);
+      final moved = next.cents - p.cents - between;
+      missing = (moved - net).abs() < moved.abs();
+    }
+    if (missing) late.add(p.day);
+  }
+  if (late.isEmpty) return flows;
+  return [for (final f in flows) late.contains(f.day) ? CashFlow(addDays(f.day, 1), f.cents) : f]
+    ..sort((a, b) => a.day.compareTo(b.day));
+}
+
 /// Return between two points, net of the flows dated after [a] up to and including [b].
 ///
 /// Convention: a point is the value at the end of its day, after that day's deposits and
@@ -84,10 +131,20 @@ double? subPeriodReturn(ValuePoint a, ValuePoint b, List<CashFlow> flows) {
 /// Null with fewer than two points or when no gap had money in it.
 double? timeWeightedReturn(List<ValuePoint> points, List<CashFlow> flows) {
   if (points.length < 2) return null;
+  final sorted = [...flows]..sort((a, b) => a.day.compareTo(b.day));
   var growth = 1.0;
   var any = false;
+  var at = 0;
   for (var i = 1; i < points.length; i++) {
-    final r = subPeriodReturn(points[i - 1], points[i], flows);
+    // Only the flows of this gap: years of daily points times every deposit adds up.
+    while (at < sorted.length && !sorted[at].day.isAfter(points[i - 1].day)) {
+      at++;
+    }
+    final start = at;
+    while (at < sorted.length && !sorted[at].day.isAfter(points[i].day)) {
+      at++;
+    }
+    final r = subPeriodReturn(points[i - 1], points[i], sorted.sublist(start, at));
     if (r == null) continue;
     growth *= 1 + r;
     any = true;
@@ -97,8 +154,10 @@ double? timeWeightedReturn(List<ValuePoint> points, List<CashFlow> flows) {
 
 /// Time-weighted return over the synced days only (no rebuilt history), for callers that hold the
 /// raw rows.
-double? snapshotTimeWeightedReturn(Iterable<PortfolioSnapshot> snapshots, Iterable<InvestActivityData> activity) =>
-    timeWeightedReturn(snapshotValues(snapshots), externalFlows(activity));
+double? snapshotTimeWeightedReturn(Iterable<PortfolioSnapshot> snapshots, Iterable<InvestActivityData> activity) {
+  final points = snapshotValues(snapshots);
+  return timeWeightedReturn(points, settleFlows(points, externalFlows(activity)));
+}
 
 /// Account currency per unit, from a trade's amount (so no exchange rate is needed), or the
 /// instrument price when the broker sent no amount.
@@ -155,9 +214,10 @@ class ValueHistory {
     final real = snapshotValues(snapshots);
     final firstSync = real.isEmpty ? null : real.first.day;
     final before = firstSync ?? DateTime.now().add(const Duration(days: 1));
+    final points = [...approximateHistory(activity, before), ...real];
     return ValueHistory(
-      points: [...approximateHistory(activity, before), ...real],
-      flows: externalFlows(activity),
+      points: points,
+      flows: settleFlows(points, externalFlows(activity)),
       firstSync: firstSync,
     );
   }
@@ -177,11 +237,13 @@ enum ReturnPeriod {
   final String label;
 
   /// The day whose closing value the period is measured from; null for all of it.
+  ///
+  /// Clamped to the month's last day: a month before 31 March is 28 February, not 3 March.
   DateTime? start(DateTime now) => switch (this) {
-    ReturnPeriod.month => DateTime(now.year, now.month - 1, now.day),
-    ReturnPeriod.quarter => DateTime(now.year, now.month - 3, now.day),
+    ReturnPeriod.month => addMonths(dayOf(now), -1),
+    ReturnPeriod.quarter => addMonths(dayOf(now), -3),
     ReturnPeriod.ytd => DateTime(now.year, 1, 0),
-    ReturnPeriod.year => DateTime(now.year - 1, now.month, now.day),
+    ReturnPeriod.year => addMonths(dayOf(now), -12),
     ReturnPeriod.all => null,
   };
 }

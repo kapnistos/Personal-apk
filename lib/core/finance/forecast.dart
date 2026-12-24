@@ -100,8 +100,51 @@ class DetectedRecurring {
   final String account;
 }
 
+/// The mean amount and the rhythm of [sorted] payments (oldest first), or null when they do not form a pattern.
+(int, RecurringCadence)? _patternOf(List<Entry> sorted) {
+  final totalCents = sorted.fold<int>(0, (sum, e) => sum + e.amountCents);
+  final avgCents = (totalCents / sorted.length).round();
+  if (avgCents <= 0) return null;
+  if (sorted.any((e) => (e.amountCents - avgCents).abs() > avgCents * 0.10)) return null;
+
+  final intervals = <int>[];
+  for (var i = 1; i < sorted.length; i++) {
+    final diff = daysBetween(sorted[i - 1].date, sorted[i].date);
+    if (diff > 0) intervals.add(diff);
+  }
+  if (intervals.isEmpty) return null;
+
+  final avgInterval = intervals.reduce((a, b) => a + b) / intervals.length;
+  if (avgInterval >= 5 && avgInterval <= 9 && intervals.every((d) => d >= 4 && d <= 10)) {
+    return (avgCents, RecurringCadence.weekly);
+  }
+  if (avgInterval >= 24 && avgInterval <= 36 && intervals.every((d) => d >= 20 && d <= 40)) {
+    return (avgCents, RecurringCadence.monthly);
+  }
+  if (avgInterval >= 345 && avgInterval <= 385 && intervals.every((d) => d >= 330 && d <= 395)) {
+    return (avgCents, RecurringCadence.yearly);
+  }
+  return null;
+}
+
+/// The latest payments of [sorted] that are about a month apart and within a tenth of the last amount.
+List<Entry> _latestRun(List<Entry> sorted) {
+  final cents = sorted.last.amountCents;
+  var from = sorted.length - 1;
+  while (from > 0) {
+    final e = sorted[from - 1];
+    final gap = daysBetween(e.date, sorted[from].date);
+    if (gap < 20 || gap > 40 || (e.amountCents - cents).abs() * 10 > cents) break;
+    from--;
+  }
+  return sorted.sublist(from);
+}
+
 /// Detects merchants recurring at ~weekly, ~monthly, or ~yearly intervals
 /// (>= 2 occurrences on distinct dates with amounts within 10% of the group mean).
+///
+/// A bill whose price went up, or that skipped a month long ago, does not fit as a whole. Then its latest payments
+/// count when at least three in a row fit.
 List<DetectedRecurring> detectRecurringPayments(List<Entry> entries) {
   final groups = <String, List<Entry>>{};
   final displayNames = <String, String>{};
@@ -121,31 +164,16 @@ List<DetectedRecurring> detectRecurringPayments(List<Entry> entries) {
   final out = <DetectedRecurring>[];
   for (final MapEntry(key: key, value: group) in groups.entries) {
     if (group.length < 2) continue;
-    final sorted = List<Entry>.from(group)..sort((a, b) => a.date.compareTo(b.date));
+    var sorted = List<Entry>.from(group)..sort((a, b) => a.date.compareTo(b.date));
 
-    final totalCents = sorted.fold<int>(0, (sum, e) => sum + e.amountCents);
-    final avgCents = (totalCents / sorted.length).round();
-    if (avgCents <= 0) continue;
-    final withinTolerance = sorted.every((e) => (e.amountCents - avgCents).abs() <= avgCents * 0.10);
-    if (!withinTolerance) continue;
-
-    final intervals = <int>[];
-    for (var i = 1; i < sorted.length; i++) {
-      final diff = daysBetween(dateOnly(sorted[i - 1].date), dateOnly(sorted[i].date));
-      if (diff > 0) intervals.add(diff);
+    var pattern = _patternOf(sorted);
+    if (pattern == null) {
+      sorted = _latestRun(sorted);
+      if (sorted.length < 3) continue;
+      pattern = _patternOf(sorted);
     }
-    if (intervals.isEmpty) continue;
-
-    final avgInterval = intervals.reduce((a, b) => a + b) / intervals.length;
-    RecurringCadence? cadence;
-    if (avgInterval >= 5 && avgInterval <= 9 && intervals.every((d) => d >= 4 && d <= 10)) {
-      cadence = RecurringCadence.weekly;
-    } else if (avgInterval >= 24 && avgInterval <= 36 && intervals.every((d) => d >= 20 && d <= 40)) {
-      cadence = RecurringCadence.monthly;
-    } else if (avgInterval >= 345 && avgInterval <= 385 && intervals.every((d) => d >= 330 && d <= 395)) {
-      cadence = RecurringCadence.yearly;
-    }
-    if (cadence == null) continue;
+    if (pattern == null) continue;
+    final (avgCents, cadence) = pattern;
 
     final last = sorted.last;
     final nextExpected = switch (cadence) {
@@ -201,14 +229,21 @@ class CashFlowForecastMonth {
   int get netCashFlowCents => projectedIncomeCents - recurringBillsCents - discretionarySpendCents;
 }
 
-/// Whether [e], which came from the bank rather than from the recurring item, is a payment of [s]:
-/// the same name and, unless it is filed as a subscription, an amount within a tenth.
-bool _paysFor(Subscription s, Entry e) {
-  if (s.kind == EntryKind.income || s.kind == EntryKind.transfer) return false;
-  if (e.kind != EntryKind.subscription && (e.amountCents - s.amountCents).abs() * 10 > s.amountCents) return false;
-  final name = normalizeEntryDescription(s.name);
-  final text = normalizeEntryDescription('${e.counterparty} ${e.note}');
-  return name.length >= 3 && ' $text '.contains(' $name ');
+/// Tells whether an entry, which came from the bank rather than from the recurring item, is a payment of one of the
+/// active outgoing [subs]: the same name and, unless it is filed as a subscription, an amount within a tenth.
+bool Function(Entry e) paymentMatcher(List<Subscription> subs) {
+  final names = [
+    for (final s in subs)
+      if (s.active && s.kind != EntryKind.income && s.kind != EntryKind.transfer)
+        if (normalizeEntryDescription(s.name) case final n when n.length >= 3) (' $n ', s.amountCents),
+  ];
+  return (e) {
+    if (names.isEmpty) return false;
+    final text = ' ${normalizeEntryDescription('${e.counterparty} ${e.note}')} ';
+    return names.any(
+      (n) => (e.kind == EntryKind.subscription || (e.amountCents - n.$2).abs() * 10 <= n.$2) && text.contains(n.$1),
+    );
+  };
 }
 
 /// Projects 1–[months] ahead using active [recurring] items for scheduled income/bills
@@ -243,13 +278,14 @@ List<CashFlowForecastMonth> buildCashFlowForecast(
   final full = recentMonths.where((m) => m.isBefore(thisMonth)).take(3).toList();
   final windowMonths = full.isEmpty ? recentMonths : full;
   final activeRecurring = recurring.where((s) => s.active).toList();
+  final paysKept = paymentMatcher(activeRecurring);
   var histIncomeTotal = 0;
   var histDiscretionaryTotal = 0;
   for (final m in windowMonths) {
     for (final e in histByMonth[m]!) {
       if (e.kind == EntryKind.income) {
         histIncomeTotal += countedCents(e);
-      } else if (e.subscriptionId == null && !activeRecurring.any((s) => _paysFor(s, e))) {
+      } else if (e.subscriptionId == null && !paysKept(e)) {
         // A subscription nobody keeps as a recurring item is still money that goes out every month.
         histDiscretionaryTotal += countedCents(e);
       }
@@ -269,19 +305,17 @@ List<CashFlowForecastMonth> buildCashFlowForecast(
     for (final s in activeRecurring) {
       if (s.kind == EntryKind.transfer) continue;
       final period = s.periodMonths < 1 ? 1 : s.periodMonths;
-      var d = dateOnly(s.nextDate);
-      for (var step = 0; step < 600 && d.isBefore(mStart); step++) {
-        d = addMonths(d, period);
-      }
-      for (var step = 0; step < 32 && d.isBefore(mEnd); step++) {
-        if (!d.isBefore(mStart)) {
-          if (s.kind == EntryKind.income) {
-            recurringIncome += s.amountCents;
-          } else {
-            recurringBills += s.amountCents;
-          }
+      final next = dateOnly(s.nextDate);
+      // From the date itself each time, so the 31st does not become the 28th for good after February.
+      for (var step = 0; step < 600; step++) {
+        final d = addMonths(next, period * step);
+        if (!d.isBefore(mEnd)) break;
+        if (d.isBefore(mStart)) continue;
+        if (s.kind == EntryKind.income) {
+          recurringIncome += s.amountCents;
+        } else {
+          recurringBills += s.amountCents;
         }
-        d = addMonths(d, period);
       }
     }
     return (recurringIncome, recurringBills);
