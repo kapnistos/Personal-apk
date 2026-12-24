@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
@@ -102,14 +103,40 @@ Future<bool> _writeNew(String relPath, Stream<List<int>> bytes, Directory? baseD
 
 // Server side (the laptop).
 
+/// The longest list of files a device can ask about: some 40,000 of them.
+const _maxListBytes = 8 * 1024 * 1024;
+
+/// The body as text, or null when it is longer than [_maxListBytes]. A little of the rest is still read, so the device
+/// gets the answer rather than a lost connection.
+Future<String?> _readList(HttpRequest req) async {
+  final bytes = BytesBuilder(copy: false);
+  var length = 0;
+  await for (final chunk in req) {
+    length += chunk.length;
+    if (length <= _maxListBytes) {
+      bytes.add(chunk);
+    } else {
+      bytes.clear();
+      if (length > 4 * _maxListBytes) break;
+    }
+  }
+  return length > _maxListBytes ? null : utf8.decode(bytes.takeBytes());
+}
+
 /// Answers /files requests on the sync server. Returns false when the request is not about files.
 /// The caller has already checked the sync key.
 Future<bool> handleResearchFiles(HttpRequest req, {Directory? baseDir}) async {
   if (!req.uri.path.startsWith('/files')) return false;
   final res = req.response;
   if (req.method == 'POST' && req.uri.path == '/files/missing') {
-    final body = jsonDecode(await utf8.decoder.bind(req).join());
-    final paths = [for (final p in ((body as Map)['paths'] as List? ?? const [])) cleanResearchPath('$p')];
+    final raw = await _readList(req);
+    if (raw == null) {
+      res.statusCode = HttpStatus.requestEntityTooLarge;
+      return true;
+    }
+    final body = jsonDecode(raw);
+    if (body is! Map || (body['paths'] ?? const []) is! List) throw const FormatException('No list of files');
+    final paths = [for (final p in (body['paths'] as List? ?? const [])) cleanResearchPath('$p')];
     final missing = <String>[];
     for (final p in paths.whereType<String>()) {
       if (!await (await _fileAt(p, baseDir)).exists()) missing.add(p);
