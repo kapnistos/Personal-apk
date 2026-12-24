@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../core/db/database.dart';
+import '../../core/finance/balances.dart' show isInvestmentAccount;
 import '../../core/finance/own_transfers.dart';
 import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
@@ -117,13 +118,16 @@ NetWorth netWorthOf({
     (byAccount[e.account.trim().toLowerCase()] ??= []).add(e);
   }
   var cards = 0;
+  var brokers = 0;
   for (final a in accounts) {
     if (a.balanceAt == null) continue;
-    cards += AccountState(a, byAccount[a.name.trim().toLowerCase()] ?? const [], subs, now: now).balance;
+    final balance = AccountState(a, byAccount[a.name.trim().toLowerCase()] ?? const [], subs, now: now).balance;
+    // What a broker holds is invested, as on the Net worth page, not money on a card.
+    isInvestmentAccount(a) ? brokers += balance : cards += balance;
   }
   final savings = moves.where((m) => !spent.contains(m.goalId)).fold<int>(0, (t, m) => t + m.amountCents);
   final investments = holdings.fold<int>(0, (t, h) => t + (h.units * h.price * 100).round());
-  return NetWorth(cards, savings, investments);
+  return NetWorth(cards, savings, brokers + investments);
 }
 
 Future<NetWorth> computeNetWorth(AppDatabase db, {DateTime? now}) async => netWorthOf(
@@ -136,9 +140,9 @@ Future<NetWorth> computeNetWorth(AppDatabase db, {DateTime? now}) async => netWo
   now: now,
 );
 
-/// Money in whole units, for chart labels: "€1,800".
+/// Money in whole units, for chart labels: "€1,800". Dots while amounts are hidden, like [money].
 String moneyWhole(int cents, String currency) =>
-    NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
+    hideMoneyAmounts ? '••••' : NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
 
 /// Running total of spending through each day of [month], up to [lastDay].
 List<int> cumulativeSpend(List<Entry> entries, DateTime month, int lastDay) {

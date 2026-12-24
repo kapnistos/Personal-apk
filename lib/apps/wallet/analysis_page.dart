@@ -141,7 +141,7 @@ class _AnalysisPageState extends State<AnalysisPage> {
                               ),
                               const SizedBox(height: 16),
                               ContentWidth(
-                                child: _CategoryBarsCard(cur: cur, currency: currency),
+                                child: _CategoryBarsCard(cur: cur, month: _month, currency: currency),
                               ),
                               const SizedBox(height: 16),
                               ContentWidth(
@@ -603,9 +603,10 @@ class _MonthComparisonCard extends StatelessWidget {
 }
 
 class _CategoryBarsCard extends StatelessWidget {
-  const _CategoryBarsCard({required this.cur, required this.currency});
+  const _CategoryBarsCard({required this.cur, required this.month, required this.currency});
 
   final _AdjustedSummary cur;
+  final DateTime month;
   final String currency;
 
   @override
@@ -628,9 +629,11 @@ class _CategoryBarsCard extends StatelessWidget {
                   for (final entry in sorted)
                     InkWell(
                       borderRadius: BorderRadius.circular(8),
-                      onTap: () =>
-                          Navigator.of(context)
-                              .push(MaterialPageRoute(builder: (_) => TransactionsPage(initialCategory: entry.key))),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => TransactionsPage(initialCategory: entry.key, initialMonth: month),
+                        ),
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 7),
                         child: Column(
