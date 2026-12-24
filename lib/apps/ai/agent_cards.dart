@@ -26,7 +26,12 @@ Future<(List<AgentAction>, List<String>)> settleCards(
       problems.add('Changes to this part of Ember are switched off in AI settings.');
       continue;
     }
-    final problem = await _settle(db, a, elsewhere: elsewhere, now: now);
+    var problem = await _settle(db, a, elsewhere: elsewhere, now: now);
+    if (problem == null && a.type == 'bring_back') {
+      // Which part it belongs to only shows once the deleted things are looked up.
+      final areas = {for (final d in await a.deletedItems(db)) agentAreaOfTable(d.tbl)};
+      if (areas.any(blocked.contains)) problem = 'Changes to this part of Ember are switched off in AI settings.';
+    }
     if (problem == null) {
       kept.add(a);
     } else {
@@ -45,6 +50,9 @@ Future<String?> _settle(AppDatabase db, AgentAction a, {required bool elsewhere,
   final gid = '${f['gid'] ?? ''}'.trim();
   final seen = f['seen'];
   f.removeWhere((k, _) => AgentAction.ownFields.contains(k));
+  // Only the connected-apps tool makes these, with the app's real name and what the action really is on the card. One
+  // written by hand could call itself anything.
+  if (a.type == 'connected_app') return 'That can only be done by looking the app up first. Ask again.';
   final table = AgentAction.rowTables[a.type];
   if (elsewhere) {
     f.remove('goal_id');
