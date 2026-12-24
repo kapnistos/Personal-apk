@@ -31,6 +31,10 @@ void main() {
     expect(open, contains('.MainActivity'));
   });
 
+  test('Ember starts with the rule about unencrypted connections in place', () {
+    expect(read('lib/main.dart'), contains('HttpOverrides.global = PlainHttp();'));
+  });
+
   test('Android: a phone or tablet without Bluetooth, microphone or location can still get Ember', () {
     final manifest = read('android/app/src/main/AndroidManifest.xml');
     for (final f in ['bluetooth', 'microphone', 'location', 'location.network']) {
