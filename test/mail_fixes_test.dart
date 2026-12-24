@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:enough_mail/enough_mail.dart';
 // Comes with flutter_test.
@@ -53,6 +54,7 @@ class FakeLine extends Fake implements SmtpClient {
 class FakeClient extends Fake implements MailClient {
   final sent = <MimeMessage>[];
   final copies = <MimeMessage>[];
+  final tried = <MimeMessage>[];
   bool? askedForCopy;
   Object? sendError;
   Object? copyError;
@@ -66,6 +68,8 @@ class FakeClient extends Fake implements MailClient {
   Object? connectError;
   Object? outgoingError;
   Object? readError;
+  int? many;
+  int? asked;
   int connects = 0;
   int closed = 0;
   bool up = false;
@@ -125,6 +129,13 @@ class FakeClient extends Fake implements MailClient {
     FetchPreference fetchPreference = FetchPreference.fullWhenWithinSize,
   }) async {
     if (readError case final e?) throw e;
+    asked = count;
+    if (many case final n?) {
+      return [
+        for (var i = 0; i < min(n, count); i++)
+          MimeMessage.parseFromText('From: a@x.org\r\nSubject: No $i\r\nDate: 1 Dec 2026 09:00:00 +0000\r\n\r\nx'),
+      ];
+    }
     return [inboxMessage!];
   }
 
@@ -151,6 +162,7 @@ class FakeClient extends Fake implements MailClient {
     List<MailAddress>? recipients,
   }) async {
     askedForCopy = appendToSent;
+    tried.add(message);
     await wait;
     if (sendError case final e?) throw e;
     sent.add(message);
@@ -556,6 +568,107 @@ void main() {
     });
   });
 
+  testWidgets('when it is not known whether it went out, that is said, and the same email keeps its name', (t) async {
+    client.sendError = MailException.fromSmtp(client, SmtpException.message(SmtpClient('x'), 'connection lost: x'));
+    final db = await start(t);
+    await open(t);
+    await write(t);
+    await t.tap(find.text('Send'));
+    await flows.settle(t);
+    expect(find.text('Was it sent?'), findsOneWidget);
+    expect(find.textContaining('Look in your Sent folder'), findsOneWidget);
+    await t.tap(find.text('OK'));
+    await flows.settle(t);
+    client.sendError = null;
+    await t.tap(find.text('Send'));
+    await flows.settle(t);
+    expect(client.tried, hasLength(2));
+    expect({for (final m in client.tried) m.getHeaderValue('message-id')}, hasLength(1));
+    await flows.done(t, db);
+  });
+
+  testWidgets('an email still on its way out is not offered back to be sent twice', (t) async {
+    client.wait = Future<void>.delayed(const Duration(seconds: 5));
+    final db = await start(t);
+    await open(t);
+    await write(t);
+    await t.tap(find.text('Send'));
+    await t.pump();
+    await t.tap(find.byIcon(Icons.close_rounded));
+    await flows.settle(t);
+    await open(t);
+    expect(find.textContaining('Restore your unsaved'), findsNothing);
+    // Another one, kept while the first is still leaving, is not lost when that one arrives.
+    await write(t, body: 'Something else');
+    await t.tap(find.byIcon(Icons.close_rounded));
+    await flows.settle(t);
+    await t.pump(const Duration(seconds: 6));
+    expect(client.sent, hasLength(1));
+    await flows.settle(t);
+    await open(t);
+    await t.tap(find.text('Restore'));
+    await flows.settle(t);
+    expect(typed(t, 'Write your message'), 'Something else');
+    await flows.done(t, db);
+  });
+
+  group('reply to all', () {
+    MimeMessage group(String from) => MimeMessage.parseFromText(
+      'From: $from\r\nTo: Alex <alex@example.org>, kim@example.org\r\nCc: Lee <lee@example.org>, SAM@example.org\r\n'
+      'Subject: Trip\r\nMessage-ID: <g@example.org>\r\n\r\nWho drives?',
+    );
+
+    test('reaches everyone once, and never myself', () {
+      final m = group('sam@example.org');
+      expect('${replyRecipients(m, 'alex@example.org')}', '([sam@example.org], [])');
+      expect(
+        '${replyRecipients(m, 'Alex@example.org', all: true)}',
+        '([sam@example.org, kim@example.org], [lee@example.org])',
+      );
+      expect(hasOthers(m, 'alex@example.org'), isTrue);
+      expect(hasOthers(message('a', 'x'), 'alex@example.org'), isFalse);
+      // My own email: on to the people it went to.
+      expect(replyRecipients(group('alex@example.org'), 'alex@example.org').$1, ['kim@example.org']);
+    });
+
+    testWidgets('fills in Cc, and Bcc stays out of what others see', (t) async {
+      replyTo = group('sam@example.org');
+      final db = await start(
+        t,
+        () => Builder(
+          builder: (context) => TextButton(
+            onPressed: () => openCompose(context, const [account], replyTo: group('sam@example.org'), all: true),
+            child: const Text('open'),
+          ),
+        ),
+      );
+      await open(t);
+      expect(typed(t, 'To'), 'sam@example.org, kim@example.org');
+      expect(typed(t, 'Cc'), 'lee@example.org');
+      await t.enterText(field('Bcc'), 'max@example.org');
+      await t.tap(find.text('Send'));
+      await flows.settle(t);
+      final m = client.sent.single;
+      expect(m.recipientAddresses, ['sam@example.org', 'kim@example.org', 'lee@example.org', 'max@example.org']);
+      await flows.done(t, db);
+    });
+  });
+
+  test('an email made to be slow is read quickly', () async {
+    for (final evil in ['<!--', '<style>', '<', '<a href=x>', '\n<br>', '<a ']) {
+      final watch = Stopwatch()..start();
+      htmlToSpans(evil * (300000 ~/ evil.length));
+      expect(watch.elapsedMilliseconds, lessThan(3000), reason: evil);
+    }
+    expect(htmlToText('5 < 6 and <b>7</b> > 6'), '5 < 6 and 7 > 6');
+    final long = await readMessage(message('a', 'x')..mimeData = null);
+    expect(long, isEmpty);
+    final m = MimeMessage.parseFromText('Subject: x\r\n\r\n${'word ' * 60000}');
+    final spans = await readMessage(m);
+    expect(spans.last.text, contains('The rest is not shown'));
+    expect(spans.map((s) => s.text).join().length, lessThan(201000));
+  });
+
   test('recipients as people type them', () {
     List<String> emails(String s) => parseRecipients(s).$1.map((a) => a.email).toList();
     expect(emails('a@x.org b@x.org,c@x.org;\nd@x.org'), ['a@x.org', 'b@x.org', 'c@x.org', 'd@x.org']);
@@ -692,6 +805,41 @@ void main() {
       await flows.done(t, db);
     });
 
+    testWidgets('what could not be loaded can be tried again, on the list and in an email', (t) async {
+      client.connectError = const SocketException('Connection refused');
+      final db = await inbox(t);
+      expect(find.textContaining("Can't reach"), findsOneWidget);
+      expect(find.text('Fix'), findsNothing);
+      client.connectError = null;
+      await t.tap(find.text('Try again'));
+      await flows.settle(t);
+      expect(find.textContaining("Can't reach"), findsNothing);
+
+      client.readError = MailException(client, 'null:  timeout');
+      await t.tap(find.text('Lecture notes'));
+      await flows.settle(t);
+      expect(find.textContaining("Can't reach"), findsOneWidget);
+      client
+        ..readError = null
+        ..fullMessage = message('first', 'Lecture notes');
+      await t.tap(find.text('Try again'));
+      await flows.settle(t);
+      expect(find.textContaining('See you at ten'), findsOneWidget);
+      await flows.done(t, db);
+    });
+
+    testWidgets('older mail comes in pages', (t) async {
+      client.many = 45;
+      final db = await inbox(t);
+      expect(client.asked, 30);
+      await t.scrollUntilVisible(find.text('Show older'), 600, scrollable: find.byType(Scrollable).first);
+      await t.tap(find.text('Show older'));
+      await flows.settle(t);
+      expect(client.asked, 60);
+      expect(find.text('Show older'), findsNothing);
+      await flows.done(t, db);
+    });
+
     testWidgets('a link first shows where it goes, and an address starts an email', (t) async {
       final launched = <String>[];
       const launcher = MethodChannel('plugins.flutter.io/url_launcher');
@@ -782,6 +930,11 @@ void main() {
       expect(cleanFileName('a:b?.pdf. '), 'a_b_.pdf');
       expect(cleanFileName('..'), 'file');
       expect(cleanFileName('${'x' * 300}.pdf'), hasLength(120));
+      expect(cleanFileName('nul.pdf'), '_nul.pdf');
+      expect(cleanFileName('run.exe\u200B'), 'run.exe');
+      final long = cleanFileName('${'ἀ' * 200}.pdf');
+      expect(utf8.encode(long).length, lessThanOrEqualTo(240));
+      expect(long, endsWith('ἀ.pdf'));
       expect(isProgram('Invoice.pdf.EXE'), isTrue);
       expect(isProgram('Invoice.pdf'), isFalse);
     });

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter/material.dart';
 
@@ -36,14 +38,45 @@ class _MailPageState extends State<MailPage> {
   int? _accountFilter;
   bool _loading = false;
 
+  /// How many emails to show of each inbox; "Show older" adds a page.
+  static const _page = 30;
+  int _count = _page;
+
+  /// Counts the loads, so an answer that comes in after a newer question is not shown.
+  int _load = 0;
+
   // Kept so a redraw doesn't start a new database query.
   late final _accountsStream = context.db.watchMailAccounts();
 
+  @override
+  void initState() {
+    super.initState();
+    MailService.instance
+      ..pageOpened()
+      ..signIns.addListener(_signedIn);
+  }
+
+  @override
+  void dispose() {
+    MailService.instance
+      ..signIns.removeListener(_signedIn)
+      ..pageClosed();
+    super.dispose();
+  }
+
+  void _signedIn() => _refresh(_accounts);
+
   Future<void> _refresh(List<MailboxAccount> accounts) async {
-    if (accounts.isEmpty || !mounted) return;
-    setState(() => _loading = true);
-    final (items, errors) = await MailService.instance.inbox(accounts);
     if (!mounted) return;
+    final load = ++_load;
+    if (accounts.isEmpty) return;
+    setState(() {
+      // What was there last time shows at once, while the new list loads.
+      _items ??= MailService.instance.remembered(accounts);
+      _loading = true;
+    });
+    final (items, errors) = await MailService.instance.inbox(accounts, perAccount: _count);
+    if (!mounted || load != _load) return;
     setState(() {
       _items = items;
       _errors = errors;
@@ -74,6 +107,10 @@ class _MailPageState extends State<MailPage> {
         final items = (_items ?? const <MailItem>[])
             .where((i) => _accountFilter == null || i.account.id == _accountFilter)
             .toList();
+        // An inbox that filled its page has more behind it.
+        final older = (accounts ?? const <MailboxAccount>[])
+            .where((a) => _accountFilter == null || a.id == _accountFilter)
+            .any((a) => items.where((i) => i.account.id == a.id).length >= _count);
         return Scaffold(
           appBar: HubBar(
             title: const Text('Mail'),
@@ -112,79 +149,109 @@ class _MailPageState extends State<MailPage> {
                 )
               : RefreshIndicator(
                   onRefresh: () => _refresh(accounts),
-                  child: ListView(
-                    primary: true,
-                    padding: const EdgeInsets.only(bottom: 96),
-                    children: [
-                      if (accounts.length > 1)
-                        SizedBox(
-                          height: 48,
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                            children: [
-                              for (final a in [null, ...accounts])
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                    showCheckmark: false,
-                                    label: Text(a == null ? 'All inboxes' : a.email),
-                                    selected: _accountFilter == a?.id,
-                                    onSelected: (_) => setState(() => _accountFilter = a?.id),
+                  child: Builder(
+                    builder: (context) {
+                      final header = <Widget>[
+                        if (accounts.length > 1)
+                          SizedBox(
+                            height: 48,
+                            child: ListView(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                              children: [
+                                for (final a in [null, ...accounts])
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ChoiceChip(
+                                      showCheckmark: false,
+                                      label: Text(a == null ? 'All inboxes' : a.email),
+                                      selected: _accountFilter == a?.id,
+                                      onSelected: (_) => setState(() => _accountFilter = a?.id),
+                                    ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                      for (final e in _errors)
-                        ContentWidth(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: p.surface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: p.line),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.error_outline_rounded, color: p.danger, size: 20),
-                                  const SizedBox(width: 10),
-                                  Expanded(child: Text('${e.account.email}: ${e.message}')),
-                                  TextButton(
-                                    onPressed: () => openAccountSetup(context, existing: e.account),
-                                    child: const Text('Fix'),
-                                  ),
-                                ],
+                        for (final e in _errors)
+                          ContentWidth(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: p.surface,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: p.line),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.error_outline_rounded, color: p.danger, size: 20),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: Text('${e.account.email}: ${e.message}')),
+                                    TextButton(
+                                      onPressed: () => e.passing
+                                          ? _refresh(accounts)
+                                          : openAccountSetup(context, existing: e.account),
+                                      child: Text(e.passing ? 'Try again' : 'Fix'),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      if (_loading && _items == null)
-                        const Skeleton(lines: 6, padding: EdgeInsets.fromLTRB(16, 8, 16, 8)),
-                      if (_items != null && items.isEmpty && _errors.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 80),
-                          child: EmptyState(
-                            icon: Icons.inbox_outlined,
-                            title: 'Inbox zero',
-                            message: 'Nothing here right now',
+                        if (_loading && _items != null) const LinearProgressIndicator(minHeight: 2),
+                        if (_loading && _items == null)
+                          const Skeleton(lines: 6, padding: EdgeInsets.fromLTRB(16, 8, 16, 8)),
+                        if (_items != null && items.isEmpty && _errors.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 80),
+                            child: EmptyState(
+                              icon: Icons.inbox_outlined,
+                              title: 'Inbox zero',
+                              message: 'Nothing here right now',
+                            ),
                           ),
-                        ),
-                      for (final item in items)
-                        ContentWidth(
-                          child: _MailRow(
-                            item: item,
-                            time: _time(item.date),
-                            showAccount: accounts.length > 1,
-                            // An opened email is read now, so its row stops being bold.
-                            onClosed: () {
-                              if (mounted) setState(() {});
-                            },
-                          ),
-                        ),
-                    ],
+                      ];
+                      // Built as it scrolls: a few pages of several inboxes are hundreds of rows.
+                      return ListView.builder(
+                        primary: true,
+                        padding: const EdgeInsets.only(bottom: 96),
+                        itemCount: header.length + items.length + 1,
+                        itemBuilder: (context, index) {
+                          if (index < header.length) return header[index];
+                          final at = index - header.length;
+                          if (at == items.length) {
+                            if (!older) return const SizedBox.shrink();
+                            return Center(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: TextButton(
+                                  onPressed: _loading
+                                      ? null
+                                      : () {
+                                          _count += _page;
+                                          _refresh(accounts);
+                                        },
+                                  child: Text(_loading ? 'Loading…' : 'Show older'),
+                                ),
+                              ),
+                            );
+                          }
+                          final item = items[at];
+                          return ContentWidth(
+                            child: _MailRow(
+                              item: item,
+                              time: _time(item.date),
+                              showAccount: accounts.length > 1,
+                              // An opened email is read now, so its row stops being bold.
+                              onClosed: () {
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          );
+                        },
+                      );
+                    },
                   ),
                 ),
         );
@@ -302,21 +369,22 @@ class _MessagePageState extends State<_MessagePage> {
   @override
   void initState() {
     super.initState();
-    MailService.instance
-        .open(widget.item)
-        .then(
-          (m) {
-            if (!mounted) return;
-            setState(() {
-              _full = m;
-              _spans = messageSpans(m);
-              _files = attachmentsOf(m);
-            });
-          },
-          onError: (e) {
-            if (mounted) setState(() => _error = '$e');
-          },
-        );
+    _open();
+  }
+
+  Future<void> _open() async {
+    try {
+      final m = await MailService.instance.open(widget.item);
+      final spans = await readMessage(m);
+      if (!mounted) return;
+      setState(() {
+        _full = m;
+        _spans = spans;
+        _files = attachmentsOf(m);
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
   }
 
   @override
@@ -343,6 +411,12 @@ class _MessagePageState extends State<_MessagePage> {
               tooltip: 'Reply',
               icon: const Icon(Icons.reply_rounded),
               onPressed: () => openCompose(context, [item.account], replyTo: _full),
+            ),
+          if (_full != null && hasOthers(_full!, item.account.email))
+            IconButton(
+              tooltip: 'Reply to all',
+              icon: const Icon(Icons.reply_all_rounded),
+              onPressed: () => openCompose(context, [item.account], replyTo: _full, all: true),
             ),
           const SizedBox(width: 4),
         ],
@@ -383,7 +457,19 @@ class _MessagePageState extends State<_MessagePage> {
               ],
             ),
             const SizedBox(height: 20),
-            if (_error != null) Text(_error!, style: TextStyle(color: p.danger)),
+            if (_error != null) ...[
+              Text(_error!, style: TextStyle(color: p.danger)),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () {
+                    setState(() => _error = null);
+                    _open();
+                  },
+                  child: const Text('Try again'),
+                ),
+              ),
+            ],
             if (text == null && _error == null) const Skeleton(lines: 4, leading: false, padding: EdgeInsets.zero),
             if (_files.isNotEmpty) MailAttachments(files: _files, subject: item.subject),
             if (text != null)
@@ -398,18 +484,25 @@ class _MessagePageState extends State<_MessagePage> {
   }
 }
 
-/// A new email, to [to] when given, or a reply to [replyTo].
-Future<void> openCompose(BuildContext context, List<MailboxAccount> accounts, {MimeMessage? replyTo, String? to}) {
+/// A new email, to [to] when given, or a reply to [replyTo]: to its sender, or to [all] who got it.
+Future<void> openCompose(
+  BuildContext context,
+  List<MailboxAccount> accounts, {
+  MimeMessage? replyTo,
+  String? to,
+  bool all = false,
+}) {
   return Navigator.of(context).push(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => _Compose(accounts: accounts, replyTo: replyTo, to: to),
+      builder: (_) => _Compose(accounts: accounts, replyTo: replyTo, to: to, all: all),
     ),
   );
 }
 
 class _Compose extends StatefulWidget {
-  const _Compose({required this.accounts, this.replyTo, this.to});
+  const _Compose({required this.accounts, this.replyTo, this.to, this.all = false});
+  final bool all;
   final List<MailboxAccount> accounts;
   final MimeMessage? replyTo;
   final String? to;
@@ -421,6 +514,11 @@ class _Compose extends StatefulWidget {
 class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
   late MailboxAccount _from = widget.accounts.first;
   final _to = TextEditingController();
+  final _cc = TextEditingController();
+  final _bcc = TextEditingController();
+
+  /// Whether the Cc and Bcc lines show. Most emails don't need them.
+  bool _copies = false;
   final _subject = TextEditingController();
   final _body = TextEditingController();
   bool _sending = false;
@@ -443,9 +541,31 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
       r.decodeHeaderValue('message-id') ?? '${r.from?.firstOrNull?.email}|${r.decodeDate()}|${r.decodeSubject()}',
   };
 
+  /// Emails on their way out whose page was closed. Each is kept as a draft in case it fails, but offering it back
+  /// before that is known would send it twice.
+  static final _leaving = <String>{};
+
+  /// The name the last try went out under, and what it held. The same email sent again keeps its name, so a server
+  /// that did get the first one can tell they are one and the same.
+  String? _messageId;
+  String? _tried;
+
+  Map<String, dynamic> _typed() => {
+    'from': _from.id,
+    'to': _to.text,
+    if (_cc.text.isNotEmpty) 'cc': _cc.text,
+    if (_bcc.text.isNotEmpty) 'bcc': _bcc.text,
+    'subject': _subject.text,
+    'body': _body.text,
+  };
+
+  Map<String, dynamic>? _readDraft() =>
+      widget.replyTo == null ? _newDraft.read(_settings) : _replyDrafts.read(_settings, _replyId);
+
   void _clearDraft() => widget.replyTo == null ? _newDraft.clear(_settings) : _replyDrafts.clear(_settings, _replyId);
 
-  String _snapshot() => [_to.text.trim(), _subject.text.trim(), _body.text.trim()].join('|');
+  String _snapshot() =>
+      [_to.text.trim(), _cc.text.trim(), _bcc.text.trim(), _subject.text.trim(), _body.text.trim()].join('|');
 
   @override
   void initState() {
@@ -456,10 +576,13 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
       _to.text = widget.to ?? '';
     } else {
       final sender = r.replyTo?.firstOrNull ?? r.from?.firstOrNull;
-      _to.text = sender?.email ?? '';
+      final (to, cc) = replyRecipients(r, _from.email, all: widget.all);
+      _to.text = to.join(', ');
+      _cc.text = cc.join(', ');
+      _copies = cc.isNotEmpty;
       final s = r.decodeSubject() ?? '';
       _subject.text = s.toLowerCase().startsWith('re:') ? s : 'Re: $s';
-      final quoted = messageText(r).split('\n').map((l) => '> $l').join('\n');
+      final quoted = quotable(messageText(r)).split('\n').map((l) => '> $l').join('\n');
       _body.text =
           '\n\nOn ${DateFormat('d MMM y, HH:mm').format(r.decodeDate()?.toLocal() ?? DateTime.now())}, '
           '${sender?.personalName ?? sender?.email ?? ''} wrote:\n$quoted';
@@ -487,7 +610,7 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
       return;
     }
     _kept = true;
-    final typed = {'from': _from.id, 'to': _to.text, 'subject': _subject.text, 'body': _body.text};
+    final typed = _typed();
     if (widget.replyTo == null) {
       _newDraft.write(_settings, typed);
     } else {
@@ -497,8 +620,8 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
 
   /// Offers back an email started earlier and never sent: any new one, or a reply to this same email.
   Future<void> _offerDraft() async {
-    final d = widget.replyTo == null ? _newDraft.read(_settings) : _replyDrafts.read(_settings, _replyId);
-    if (d == null || !mounted) return;
+    final d = _readDraft();
+    if (d == null || !mounted || _leaving.contains(jsonEncode(d))) return;
     final restore = await askRestoreDraft(context, widget.replyTo == null ? 'email' : 'reply');
     if (restore == null) return;
     // Either way it is answered: a restored draft lives on the page now and is kept again if it is left.
@@ -507,6 +630,9 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     setState(() {
       _from = widget.accounts.firstWhere((a) => a.id == d['from'], orElse: () => _from);
       _to.text = d['to'] as String? ?? '';
+      _cc.text = d['cc'] as String? ?? '';
+      _bcc.text = d['bcc'] as String? ?? '';
+      _copies = _cc.text.isNotEmpty || _bcc.text.isNotEmpty;
       _subject.text = d['subject'] as String? ?? '';
       _body.text = d['body'] as String? ?? '';
     });
@@ -518,14 +644,20 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     // Closed with the cross or back: keep what was typed rather than losing it.
     _keep();
     _to.dispose();
+    _cc.dispose();
+    _bcc.dispose();
     _subject.dispose();
     _body.dispose();
     super.dispose();
   }
 
   Future<void> _send() async {
-    final (recipients, wrong) = parseRecipients(_to.text);
-    if (wrong != null || recipients.isEmpty) {
+    if (_sending) return;
+    final (recipients, wrongTo) = parseRecipients(_to.text);
+    final (cc, wrongCc) = parseRecipients(_cc.text);
+    final (bcc, wrongBcc) = parseRecipients(_bcc.text);
+    final wrong = wrongTo ?? wrongCc ?? wrongBcc;
+    if (wrong != null || (recipients.isEmpty && cc.isEmpty && bcc.isEmpty)) {
       ScaffoldMessenger.of(context).showOnly(
         SnackBar(
           persist: false,
@@ -539,6 +671,8 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     final builder = MessageBuilder(text: _body.text, characterSet: CharacterSet.utf8)
       ..from = [MailService.addressOf(_from)]
       ..to = recipients
+      ..cc = cc
+      ..bcc = bcc
       ..subject = _subject.text.trim();
     final r = widget.replyTo;
     if (r != null) {
@@ -550,16 +684,39 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     }
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final leaving = jsonEncode(_typed());
+    if (_tried == leaving) builder.messageId = _messageId;
+    final message = builder.buildMimeMessage();
+    _tried = leaving;
+    _messageId = builder.messageId;
+    _leaving.add(leaving);
     try {
-      await MailService.instance.send(_from, builder.buildMimeMessage());
+      await MailService.instance.send(_from, message);
       _sent = true;
-      _clearDraft();
+      // Another email may have been started and kept since this page was closed.
+      if (mounted || jsonEncode(_readDraft()) == leaving) _clearDraft();
       // Closed while it was sending: the page is gone, or on its way out, and a pop would close the one below.
       if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) navigator.pop();
       messenger.showOnly(const SnackBar(persist: false, content: Text('Sent')));
+    } on MailMaybeSent catch (e) {
+      if (!mounted) {
+        messenger.showOnly(SnackBar(persist: false, duration: const Duration(seconds: 10), content: Text('$e')));
+        return;
+      }
+      setState(() => _sending = false);
+      await showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Was it sent?'),
+          content: Text('$e'),
+          actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+        ),
+      );
     } catch (e) {
       if (mounted) setState(() => _sending = false);
       messenger.showOnly(SnackBar(persist: false, content: Text('Not sent: $e')));
+    } finally {
+      _leaving.remove(leaving);
     }
   }
 
@@ -613,8 +770,22 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
             TextField(
               controller: _to,
               keyboardType: TextInputType.emailAddress,
-              decoration: line.copyWith(hintText: 'To'),
+              decoration: line.copyWith(
+                hintText: 'To',
+                suffixIcon: _copies
+                    ? null
+                    : TextButton(onPressed: () => setState(() => _copies = true), child: const Text('Cc/Bcc')),
+              ),
             ),
+            if (_copies)
+              for (final (hint, field) in [('Cc', _cc), ('Bcc', _bcc)]) ...[
+                Divider(color: p.line),
+                TextField(
+                  controller: field,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: line.copyWith(hintText: hint),
+                ),
+              ],
             Divider(color: p.line),
             TextField(
               controller: _subject,
