@@ -196,6 +196,9 @@ class _CityForecastState extends State<_CityForecast> with WidgetsBindingObserve
   Forecast? _forecast;
   Object? _error;
 
+  /// What the rain card shows, so the outlook above it says the same.
+  Nowcast? _rain;
+
   @override
   void initState() {
     super.initState();
@@ -255,7 +258,7 @@ class _CityForecastState extends State<_CityForecast> with WidgetsBindingObserve
       return const SingleChildScrollView(child: Skeleton(lines: 6, padding: EdgeInsets.fromLTRB(16, 12, 16, 12)));
     }
     final unit = context.settings.tempUnit;
-    final outlook = buildDayOutlook(f.hours, f.localNow);
+    final outlook = buildDayOutlook(f.hours, f.localNow, rain: _rain);
     return RefreshIndicator(
       onRefresh: () => _load(force: true),
       child: ListView(
@@ -276,7 +279,13 @@ class _CityForecastState extends State<_CityForecast> with WidgetsBindingObserve
           if (outlook != null) ...[const SizedBox(height: 12), ContentWidth(child: _OutlookCard(text: outlook))],
           const SizedBox(height: 16),
           ContentWidth(
-            child: RainNowcastCard(key: _nowcastKey, city: widget.city),
+            child: RainNowcastCard(
+              key: _nowcastKey,
+              city: widget.city,
+              onLoaded: (n) {
+                if (mounted && n != _rain) setState(() => _rain = n);
+              },
+            ),
           ),
           const SizedBox(height: 16),
           ContentWidth(
@@ -1078,8 +1087,9 @@ class _CityManagerState extends State<_CityManager> {
 
 /// Rain over the next few hours, minute by minute where radar data exists.
 class RainNowcastCard extends StatefulWidget {
-  const RainNowcastCard({super.key, required this.city});
+  const RainNowcastCard({super.key, required this.city, this.onLoaded});
   final City city;
+  final ValueChanged<Nowcast>? onLoaded;
 
   @override
   State<RainNowcastCard> createState() => RainNowcastCardState();
@@ -1108,6 +1118,7 @@ class RainNowcastCardState extends State<RainNowcastCard> with WidgetsBindingObs
           _data = n;
           _failed = false;
         });
+        widget.onLoaded?.call(n);
       }
     } on WeatherException {
       if (mounted) setState(() => _failed = true);

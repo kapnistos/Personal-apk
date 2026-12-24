@@ -99,6 +99,25 @@ void main() {
     await done(t, db);
   });
 
+  testWidgets('the outlook says what the rain card says', (t) async {
+    final offset = DateTime.now().timeZoneOffset;
+    final now = placeNow(offset);
+    final f = forecast(offset, temp: 7);
+    final wet = Nowcast(
+      source: 'test',
+      points: [for (var m = 0; m < 120; m += 5) RainPoint(now.add(Duration(minutes: m)), m < 30 ? 2 : 0)],
+    );
+    WeatherService.instance.seed(42, 20, f, wet);
+    final (db, _) = await open(t, 42, phone);
+    expect(find.textContaining('Rain stopping around'), findsOneWidget);
+    // After ten in the evening there is no outlook.
+    if (now.hour < 22) {
+      expect(find.textContaining(RegExp('^Dry')), findsNothing);
+      expect(find.textContaining(RegExp('^Rain (clearing|for the rest)')), findsOneWidget);
+    }
+    await done(t, db);
+  });
+
   testWidgets('a saved forecast shows this hour, not what was measured when it was loaded', (t) async {
     final offset = DateTime.now().timeZoneOffset;
     final f = forecast(offset, temp: 7, age: const Duration(hours: 5));
