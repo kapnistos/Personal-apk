@@ -73,7 +73,7 @@ class _TodayViewState extends State<TodayView> {
         watch: () => db.watchEventsBetween(today, week),
         args: today,
         builder: (context, events) => WatchBuilder<List<Todo>>(
-          watch: () => db.watchTodos(),
+          watch: () => watchOpenTodos(db),
           builder: (context, todos) {
             // Until everything is read the day is not called free.
             final ready = cals.hasData && events.hasData && todos.hasData;
