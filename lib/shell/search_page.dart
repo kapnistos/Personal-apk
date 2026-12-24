@@ -570,7 +570,7 @@ class _SearchPageState extends State<SearchPage> {
   /// repeating event goes to its next time from today, or its first if it has ended.
   void _openEvent(Event e) {
     final today = dateOnly(DateTime.now());
-    final start = e.repeat == 'none' ? e.start : occurrences(e, today, addDays(today, 400)).firstOrNull ?? e.start;
+    final start = e.repeat == 'none' ? atHome(e).start : occurrences(e, today, addDays(today, 400)).firstOrNull ?? atHome(e).start;
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalendarPage(initialDay: start)));
     showEventDetails(
       context,
@@ -773,7 +773,7 @@ class _SearchPageState extends State<SearchPage> {
                             ),
                             title: Text(e.title),
                             subtitle: Text(
-                              '${DateFormat('EEE d MMM y').format(e.start)}${e.allDay ? '' : ', ${DateFormat.Hm().format(e.start)}'}'
+                              '${DateFormat('EEE d MMM y').format(atHome(e).start)}${e.allDay ? '' : ', ${DateFormat.Hm().format(e.start)}'}'
                               '${e.repeat != 'none' ? ' · ${describeRepeat(e.repeat, e.rule)}' : ''}',
                               style: TextStyle(color: p.muted),
                             ),
