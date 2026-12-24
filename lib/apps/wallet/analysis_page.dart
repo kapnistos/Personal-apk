@@ -79,7 +79,9 @@ class _AnalysisPageState extends State<AnalysisPage> {
             allEntries.where((e) => !e.date.isBefore(_month) && e.date.isBefore(nextMonth)),
             now,
           );
-          final prevEntries = allEntries.where((e) => !e.date.isBefore(prevMonth) && e.date.isBefore(_month)).toList();
+          // Ten days of this month against the first ten of the last one, not against all of it.
+          final prevEnd = comparableEnd(_month, now);
+          final prevEntries = allEntries.where((e) => !e.date.isBefore(prevMonth) && e.date.isBefore(prevEnd)).toList();
 
           final cur = _AdjustedSummary.from(thisEntries, skip);
           final prev = _AdjustedSummary.from(prevEntries, skip);
@@ -131,15 +133,19 @@ class _AnalysisPageState extends State<AnalysisPage> {
                                 ),
                               ),
                               const SizedBox(height: 16),
-                              ContentWidth(
-                                child: _MonthComparisonCard(
-                                  cur: cur,
-                                  prev: prev,
-                                  prevMonth: prevMonth,
-                                  currency: currency,
+                              // A month that has not begun has nothing to compare.
+                              if (!_month.isAfter(now)) ...[
+                                ContentWidth(
+                                  child: _MonthComparisonCard(
+                                    cur: cur,
+                                    prev: prev,
+                                    prevMonth: prevMonth,
+                                    prevEnd: prevEnd,
+                                    currency: currency,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 16),
+                                const SizedBox(height: 16),
+                              ],
                               ContentWidth(
                                 child: _CategoryBarsCard(cur: cur, month: _month, currency: currency),
                               ),
@@ -536,18 +542,41 @@ class _NetCashFlowCard extends StatelessWidget {
   }
 }
 
+/// Up to which day, not included, the month before [month] is compared with it: as many days as [month] has had by
+/// [now], and all of it once [month] is over.
+DateTime comparableEnd(DateTime month, DateTime now) {
+  final prev = DateTime(month.year, month.month - 1);
+  final tomorrow = addDays(dateOnly(now), 1);
+  if (tomorrow.isBefore(month) || !tomorrow.isBefore(DateTime(month.year, month.month + 1))) return month;
+  final end = addDays(prev, daysBetween(month, tomorrow));
+  // 30 March has no counterpart in February.
+  return end.isBefore(month) ? end : month;
+}
+
 class _MonthComparisonCard extends StatelessWidget {
-  const _MonthComparisonCard({required this.cur, required this.prev, required this.prevMonth, required this.currency});
+  const _MonthComparisonCard({
+    required this.cur,
+    required this.prev,
+    required this.prevMonth,
+    required this.prevEnd,
+    required this.currency,
+  });
 
   final _AdjustedSummary cur;
   final _AdjustedSummary prev;
   final DateTime prevMonth;
+
+  /// The first day of it that does not count: see [comparableEnd].
+  final DateTime prevEnd;
   final String currency;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final prevLabel = DateFormat('MMMM').format(prevMonth);
+    final days = daysBetween(prevMonth, prevEnd);
+    final whole = !prevEnd.isBefore(DateTime(prevMonth.year, prevMonth.month + 1));
+    final stretch = whole ? prevLabel : '${days == 1 ? '1' : '1–$days'} $prevLabel';
 
     Widget deltaTile(String label, int nowVal, int prevVal, {bool invertGood = false}) {
       final diff = nowVal - prevVal;
@@ -583,11 +612,14 @@ class _MonthComparisonCard extends StatelessWidget {
     }
 
     return WalletSection(
-      title: 'Compared with $prevLabel',
+      title: 'Compared with $stretch',
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: prev.income == 0 && prev.expenses == 0
-            ? Text('No entries recorded in $prevLabel yet.', style: TextStyle(color: p.muted))
+            ? Text(
+                whole ? 'No entries recorded in $prevLabel yet.' : 'Nothing recorded for $stretch.',
+                style: TextStyle(color: p.muted),
+              )
             : Row(
                 children: [
                   deltaTile('Income', cur.income, prev.income),

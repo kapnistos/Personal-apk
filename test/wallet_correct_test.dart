@@ -311,6 +311,18 @@ void main() {
       expect(resplit(rec(SplitMode.amount), 20000)!.shareOf(splitMe), 17500);
       expect(resplit(rec(SplitMode.amount), 2000), isNull);
       expect(resplit(rec(SplitMode.equal, settled: true), 20000), isNull);
+      // I paid, the bill was theirs: a higher amount must not become my own spending.
+      SplitRecord theirs(SplitMode mode) => SplitRecord(
+        id: 'r',
+        date: DateTime(2026),
+        title: '',
+        totalCents: 10000,
+        paidBy: splitMe,
+        mode: mode,
+        shares: const [SplitShare('a', 3333), SplitShare('b', 6667)],
+      );
+      expect(resplit(theirs(SplitMode.amount), 20000), isNull);
+      expect(resplit(theirs(SplitMode.percent), 20001)!.shareOf(splitMe), 0);
     });
   });
 
@@ -439,6 +451,17 @@ void main() {
         final a = (await t.runAsync(() => (db.select(db.accounts)..where((a) => a.name.equals('Daily'))).getSingle()))!;
         expect(a.balanceCents, 888);
         expect((await t.runAsync(() => db.select(db.entries).getSingle()))!.account, 'Daily');
+
+        // Two that have one name already: the number can still be changed.
+        await t.runAsync(() => db.saveAccount(AccountsCompanion.insert(name: 'Mine', color: 0)));
+        await t.runAsync(() => db.saveAccount(AccountsCompanion.insert(name: 'Mine', color: 0)));
+        await t.tap(find.text('edit'));
+        await _settle(t);
+        await t.enterText(find.byType(TextField).at(1), '4321');
+        await t.tap(find.text('Save'));
+        await _settle(t);
+        final numbers = (await t.runAsync(() => db.select(db.accounts).get()))!.map((a) => a.number);
+        expect(numbers, contains('4321'));
       },
       seed: (db) async {
         await db.saveAccount(AccountsCompanion.insert(name: 'Mine', color: 0));

@@ -1121,7 +1121,7 @@ class _AccountsList extends StatelessWidget {
                           minimumSize: const Size(0, 34),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                          textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w500),
                         ),
                         onPressed: () =>
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NetWorthPage())),
@@ -1134,7 +1134,7 @@ class _AccountsList extends StatelessWidget {
                           minimumSize: const Size(0, 34),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                          textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 13.5, fontWeight: FontWeight.w600),
                         ),
                         onPressed: () => editAccount(context),
                         icon: const Icon(Icons.add_rounded, size: 17),

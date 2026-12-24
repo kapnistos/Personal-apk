@@ -58,6 +58,24 @@ void main() {
     expect(s.ownTransfers, 20000);
   });
 
+  test('new accounts and names count at once for entries looked at before', () {
+    final entries = [
+      _e(1, 20000, EntryKind.expense, 'Revolut', d, counterparty: 'ABN AMRO Bank N.V.'),
+      _e(2, 5000, EntryKind.income, 'Revolut', d, counterparty: 'J. Janssen'),
+    ];
+    const banks = {'revolut': 'revolut', 'card': 'abnamro'};
+    expect(findOwnTransfers(entries), isEmpty);
+    expect(findOwnTransfers(entries, hints: TransferHints(institutions: Map.of(banks))), {1});
+    expect(
+      findOwnTransfers(
+        entries,
+        hints: TransferHints(institutions: Map.of(banks), ownNames: ['Jan Janssen']),
+      ),
+      {1, 2},
+    );
+    expect(findOwnTransfers(entries), isEmpty);
+  });
+
   test('switching it off counts own transfers as income and spending again', () {
     final entries = [_e(1, 20000, EntryKind.expense, 'ABN AMRO', d), _e(2, 20000, EntryKind.income, 'Revolut', d)];
     excludeOwnTransfers = false;

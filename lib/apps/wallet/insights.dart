@@ -519,7 +519,7 @@ class _NetHeader extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: const StadiumBorder(),
-                  textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 12.5, fontWeight: FontWeight.w600),
                 ),
                 onPressed: () => editSpendTarget(context),
                 icon: const Icon(Icons.flag_outlined, size: 15),
