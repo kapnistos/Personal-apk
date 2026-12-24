@@ -111,8 +111,8 @@ void main() {
   test('any mix of words keeps its beginning, and a title without a day is untouched', () {
     const words = [
       'call', 'mom', 'the', 'sun', 'sat', 'may', 'mar', '5', '2nd', '30th', 'in', 'on', 'by', 'at', 'for', 'every', //
-      'other', 'a', 'week', 'day', 'minutes', 'hour', 'noon', 'tonight', 'today', 'friday', 'next', 'this', 'of', '2027',
-      '9', 'pm', '18:00', '3.50', '!', 'half', 'an', 'from', 'until', 'before', 'and',
+      'other', 'a', 'week', 'day', 'minutes', 'hour', 'noon', 'tonight', 'today', 'friday', 'next', 'this', 'of', //
+      '2027', '9', 'pm', '18:00', '3.50', '!', 'half', 'an', 'from', 'until', 'before', 'and',
     ];
     final random = math.Random(7);
     for (var i = 0; i < 20000; i++) {

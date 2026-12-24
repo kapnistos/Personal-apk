@@ -828,8 +828,9 @@ int? _weekday(String w) {
 /// many words that takes.
 (int, int)? _minutesAtEnd(List<String> words) {
   // "Run 5 km in 30 minutes" says how fast, not when.
-  final m = RegExp(r'(?<!\d ?(?:k|km|miles?|laps?)) in (?:(half an)|an?|(\d{1,3})) (?:(min|mins|minutes?)|(?:h|hrs?|hours?))$')
-      .firstMatch(words.join(' ').toLowerCase());
+  final m = RegExp(
+    r'(?<!\d ?(?:k|km|miles?|laps?)) in (?:(half an)|an?|(\d{1,3})) (?:(min|mins|minutes?)|(?:h|hrs?|hours?))$',
+  ).firstMatch(words.join(' ').toLowerCase());
   if (m == null) return null;
   final n = int.parse(m[2] ?? '1');
   if (m[1] != null && m[3] != null) return null;
@@ -1051,7 +1052,9 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
       tonight = w == 'tonight';
     } else if (day == null && _nearDays.contains(w)) {
       day = addDays(today, 1);
-    } else if (day == null && _weekday(w) != null && !_shortDayIsWord(words.last, words[words.length - 2].toLowerCase())) {
+    } else if (day == null &&
+        _weekday(w) != null &&
+        !_shortDayIsWord(words.last, words[words.length - 2].toLowerCase())) {
       var delta = _weekday(w)! - today.weekday;
       if (delta <= 0) delta += 7;
       day = addDays(today, delta);
