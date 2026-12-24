@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' hide Column;
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/material.dart' hide Table;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -269,12 +269,29 @@ class _SearchPageState extends State<SearchPage> {
         if (u.table == db.entries.actualTableName) _year = null;
         if (_index.remove(u.table) != null || shown.contains(u.table)) ours = true;
       }
-      if (ours && _results != null) _changed(_controller.text);
+      if (!ours || _results == null) return;
+      // Under the page it opened, it waits until it is seen again.
+      _seen.value.enabled ? _changed(_controller.text) : _stale = true;
     });
+    final seen = TickerMode.getValuesNotifier(context);
+    if (seen != _seen) {
+      _seen.removeListener(_catchUp);
+      _seen = seen..addListener(_catchUp);
+    }
+  }
+
+  ValueListenable<TickerModeData> _seen = ValueNotifier(TickerModeData.fallback);
+  bool _stale = false;
+
+  void _catchUp() {
+    if (!_stale || !_seen.value.enabled) return;
+    _stale = false;
+    if (_results != null) _changed(_controller.text);
   }
 
   @override
   void dispose() {
+    _seen.removeListener(_catchUp);
     _updates?.cancel();
     _debounce?.cancel();
     _controller.dispose();

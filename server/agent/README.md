@@ -47,6 +47,14 @@ Ember numbers its rows on each device by itself, so a card about something that 
 carries that row's `gid`. An app that can use those sends `gids: true`; any other gets
 no such cards. `ask` names a question and `{"stop": "<that name>"}` ends it.
 
+`access` says what the owner lets the AI use: each part of Ember (`money`, `notes`, ...) with
+`off`, `read` or `change`; a part that is missing counts as `off`. The service then offers only the
+tools for what is open, and hides the tables of the rest from the connection that question uses, so
+no tool can read them. An answer to `{"stop": ...}` says `obeys_access: true`: Ember asks that first
+and does not send the question to a service that does not say it while something is switched off.
+`mail` holds the latest emails (sender and subject) when the question is about them, as only the
+asking device can reach the inbox; it is used only while `mail` is not `off`.
+
 After updating Ember, update this folder too, run `npm install` and start it again.
 
 ## Web search

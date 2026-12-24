@@ -8,6 +8,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'insights.dart';
 import 'move_history.dart';
@@ -24,10 +25,10 @@ class SavingsTab extends StatelessWidget {
     final db = context.db;
     final currency = context.settings.currency;
     final p = Palette.of(context);
-    return StreamBuilder<List<SavingsGoal>>(
-      stream: db.watchGoals(),
-      builder: (context, gSnap) => StreamBuilder<List<SavingsMove>>(
-        stream: db.watchMoves(),
+    return WatchBuilder<List<SavingsGoal>>(
+      watch: () => db.watchGoals(),
+      builder: (context, gSnap) => WatchBuilder<List<SavingsMove>>(
+        watch: () => db.watchMoves(),
         builder: (context, mSnap) {
           final all = gSnap.data ?? const <SavingsGoal>[];
           // Purchase goals live in their own tab; round-ups and payday rules may still feed them.
@@ -399,8 +400,8 @@ void showGoal(BuildContext context, SavingsGoal goal) {
     builder: (sheet) => Hub(
       db: db,
       settings: context.settings,
-      child: StreamBuilder<List<SavingsMove>>(
-        stream: db.watchMoves(),
+      child: WatchBuilder<List<SavingsMove>>(
+        watch: () => db.watchMoves(),
         builder: (sheet, snap) {
           final moves = (snap.data ?? const <SavingsMove>[]).where((m) => m.goalId == goal.id).toList();
           return ConstrainedBox(

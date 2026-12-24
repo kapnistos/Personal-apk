@@ -12,6 +12,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'wallet_model.dart';
 
@@ -65,8 +66,9 @@ class _YearPageState extends State<YearPage> {
     final settings = context.settings;
     final currency = settings.currency;
     final hideAmounts = settings.hideAmounts;
-    return StreamBuilder<List<Entry>>(
-      stream: context.db.watchEntries(DateTime(_year), DateTime(_year + 1)),
+    return WatchBuilder<List<Entry>>(
+      watch: () => context.db.watchEntries(DateTime(_year), DateTime(_year + 1)),
+      args: _year,
       builder: (context, snap) {
         final inYear = (snap.data ?? const <Entry>[]).where((e) => e.date.year == _year).toList();
         // Planned entries dated after today have not come in or gone out yet.
@@ -194,8 +196,7 @@ class _YearPageState extends State<YearPage> {
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                         child: Text(
                           taxByCategory.isEmpty
-                              ? 'Add taxes as "Tax" entries to see them here. Handy for the yearly '
-                                    'aangifte in the Netherlands and the Greek E1.'
+                              ? 'Add taxes as "Tax" entries to see them here. Handy for your yearly tax return.'
                               : 'Useful for your yearly tax return. Export the year as CSV from the Wallet menu.',
                           style: TextStyle(color: p.muted, fontSize: 14),
                         ),

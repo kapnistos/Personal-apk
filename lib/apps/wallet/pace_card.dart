@@ -7,6 +7,7 @@ import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import 'insights.dart';
 import 'wallet_model.dart';
 
@@ -33,8 +34,8 @@ class PaceCard extends StatelessWidget {
     }
     // A brand-new month with nothing in it and no budget: the hero already offers to set one.
     if (!hasTarget && monthEntries.isEmpty) return const SizedBox.shrink();
-    return StreamBuilder<List<Subscription>>(
-      stream: context.db.watchSubscriptions(),
+    return WatchBuilder<List<Subscription>>(
+      watch: () => context.db.watchSubscriptions(),
       builder: (context, snap) {
         final bills = billsLeftThisMonth(snap.data ?? const <Subscription>[], now);
         final spent = MonthSummary(monthEntries.where((e) => !e.date.isAfter(now)).toList()).out;

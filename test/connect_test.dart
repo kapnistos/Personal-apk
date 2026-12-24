@@ -13,6 +13,7 @@ import 'package:hub/apps/ai/hub_tools.dart';
 import 'package:hub/apps/connect/connect_pages.dart';
 import 'package:hub/apps/connect/connections.dart';
 import 'package:hub/apps/connect/mcp_client.dart';
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
 
@@ -29,6 +30,7 @@ class FakeApp {
 
   /// The key that works now; each trade gives the next one.
   int key = 0;
+
   /// Whether add_task claims to change nothing.
   bool saysItLooks = false;
   int registered = 0;
@@ -185,7 +187,7 @@ void main() {
     test('looking runs at once, and a change waits for a tap', () async {
       final app = FakeApp();
       await connect(app);
-      final tools = HubTools(db, connected: Connections(s));
+      final tools = HubTools(db, access: AiAccess.legacy({}), connected: Connections(s));
       expect(tools.tools.map((t) => t.name), containsAll(['connected_app_details', 'use_connected_app']));
       expect(McpForAgent.summary(Connections(s).all), contains('my-tasks (My Tasks): find_tasks, add_task'));
 
@@ -245,7 +247,7 @@ void main() {
       final apps = Connections(s);
       await apps.setUse('my-tasks', 'find_tasks', McpUse.off);
       await apps.setUse('my-tasks', 'add_task', McpUse.allow);
-      final tools = HubTools(db, connected: apps);
+      final tools = HubTools(db, access: AiAccess.legacy({}), connected: apps);
       final no = jsonDecode(await tools.run('use_connected_app', {'app': 'my-tasks', 'action': 'find_tasks'}));
       expect(no['error'], 'It can only do: add_task');
       await tools.run('use_connected_app', {'app': 'my-tasks', 'action': 'add_task'});
@@ -255,8 +257,8 @@ void main() {
       // Back to asking: refused where changes are switched off, and in a chat that only reads.
       await apps.setUse('my-tasks', 'add_task', McpUse.ask);
       for (final t in [
-        HubTools(db, connected: apps, blocked: {'connected'}),
-        HubTools(db, connected: apps, writes: false),
+        HubTools(db, connected: apps, access: AiAccess.legacy({'connected'})),
+        HubTools(db, access: AiAccess.legacy({}), connected: apps, writes: false),
       ]) {
         final r = jsonDecode(await t.run('use_connected_app', {'app': 'my-tasks', 'action': 'add_task'}));
         expect(r['error'], isNotNull);
@@ -286,7 +288,10 @@ void main() {
         ..over = true;
       await expectLater(Connections(s).run(c, 'find_tasks', const {}), throwsA(isA<McpException>()));
       expect(Connections(s).all.single.signedOut, isTrue);
-      expect(HubTools(db, connected: Connections(s)).tools.map((t) => t.name), isNot(contains('use_connected_app')));
+      expect(
+        HubTools(db, access: AiAccess.legacy({}), connected: Connections(s)).tools.map((t) => t.name),
+        isNot(contains('use_connected_app')),
+      );
 
       // Signing in again keeps the same connection.
       app.over = false;

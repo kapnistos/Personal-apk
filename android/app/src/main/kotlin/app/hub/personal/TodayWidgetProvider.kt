@@ -45,6 +45,14 @@ class TodayWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        /// Whether the app lock hid the lines the last time Ember sent them.
+        fun locked(context: Context): Boolean = try {
+            JSONObject(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TODAY, null) ?: "")
+                .optBoolean("locked", true)
+        } catch (_: Throwable) {
+            true
+        }
+
         fun updateAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
             val ids = mgr.getAppWidgetIds(ComponentName(context, TodayWidgetProvider::class.java))

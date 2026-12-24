@@ -116,7 +116,7 @@ class Diagnostics extends ChangeNotifier {
   }
 
   void record(Object error, StackTrace? stack, {String where = 'app'}) {
-    final message = '$error'.trim();
+    final message = withoutPrivate('$error'.trim());
     final trace = _shortStack(stack);
     final last = errors.isEmpty ? null : errors.first;
     if (last != null && last.message == message && last.where == where) {
@@ -127,6 +127,16 @@ class Diagnostics extends ChangeNotifier {
     }
     _changed();
   }
+
+  /// [text] without what may be private in it: the values of a failed database command (a note, an amount), and what
+  /// comes after the site in a web address (a calendar's secret link, a key). People copy this log into bug reports.
+  @visibleForTesting
+  static String withoutPrivate(String text) => text
+      .replaceAll(RegExp(r', parameters: .*', dotAll: true), ', parameters: …')
+      .replaceAllMapped(RegExp(r'''(https?://)([^\s/?#"'<>]*)([^\s"'<>,]*)'''), (m) {
+        final site = '${m[1]}${m[2]!.split('@').last}';
+        return m[3]!.length > 1 ? '$site/…' : site;
+      });
 
   /// The first frames of [stack] that belong to the app, so the log stays readable.
   static String _shortStack(StackTrace? stack) {

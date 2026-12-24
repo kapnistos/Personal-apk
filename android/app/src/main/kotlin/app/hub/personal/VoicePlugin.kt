@@ -1,7 +1,7 @@
 package app.hub.personal
 
 import android.Manifest
-import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
@@ -20,7 +20,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 /// Handles free on-device speech dictation and AAC audio recording for Gemini Voice.
-class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
+class VoicePlugin(private val context: Context, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
     companion object {
         private const val CHANNEL = "app.hub.personal/voice"
         private const val REQ_AUDIO = 9412
@@ -41,8 +41,11 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "isDictationAvailable" -> result.success(SpeechRecognizer.isRecognitionAvailable(activity))
-            "startDictation" -> runWithPermission("startDictation", result) { startDictationNow(result) }
+            "isDictationAvailable" -> result.success(SpeechRecognizer.isRecognitionAvailable(context))
+            "startDictation" -> {
+                dictationLanguage = call.argument<String>("language")
+                runWithPermission("startDictation", result) { startDictationNow(result) }
+            }
             "stopDictation" -> {
                 main.post {
                     try {
@@ -73,7 +76,7 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
     }
 
     private fun runWithPermission(method: String, result: MethodChannel.Result, action: () -> Unit) {
-        val granted = ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) {
             action()
@@ -81,6 +84,11 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
         }
         if (pendingResult != null) {
             result.error("busy", "Waiting for microphone permission", null)
+            return
+        }
+        val activity = EmberEngine.activity
+        if (activity == null) {
+            result.error("permission_denied", "Open Ember to allow the microphone", null)
             return
         }
         pendingResult = result
@@ -107,10 +115,13 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
         return true
     }
 
+    /// The language to listen for, such as "en-US"; null is the phone's own.
+    private var dictationLanguage: String? = null
+
     private fun startDictationNow(result: MethodChannel.Result) {
         main.post {
             try {
-                if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
+                if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                     result.error("unavailable", "Speech recognition is not available on this device", null)
                     return@post
                 }
@@ -120,7 +131,7 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
                     old?.destroy()
                 } catch (_: Throwable) {
                 }
-                val rec = SpeechRecognizer.createSpeechRecognizer(activity)
+                val rec = SpeechRecognizer.createSpeechRecognizer(context)
                 speech = rec
                 rec.setRecognitionListener(object : RecognitionListener {
                     // A recognizer that was replaced or destroyed can still call back; drop those calls
@@ -165,9 +176,10 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
                 })
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    dictationLanguage?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
+                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
                     // Ask for longer pauses before it decides you are done, like holding a WhatsApp voice note.
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
@@ -184,9 +196,9 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
     private fun startRecordingNow(result: MethodChannel.Result) {
         cleanupRecorder(deleteFile = true)
         try {
-            val file = File(activity.cacheDir, "ember_voice_${System.currentTimeMillis()}.m4a")
+            val file = File(context.cacheDir, "ember_voice_${System.currentTimeMillis()}.m4a")
             val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(activity)
+                MediaRecorder(context)
             } else {
                 @Suppress("DEPRECATION")
                 MediaRecorder()

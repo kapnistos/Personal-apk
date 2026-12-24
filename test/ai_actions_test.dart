@@ -12,6 +12,7 @@ import 'package:hub/apps/ai/ask_agent.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
 import 'package:hub/apps/wallet/insights.dart' show spendTargetKey;
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/recently_deleted.dart';
 import 'package:hub/core/settings.dart';
@@ -266,7 +267,7 @@ void main() {
           final args = await c.args(db);
           final bodies = <Map>[];
           final ai = await _setup(settings, openAi, _oneCall(openAi, c.tool, args, bodies));
-          final tools = HubTools(db, clock: () => now);
+          final tools = HubTools(db, access: AiAccess.legacy({}), clock: () => now);
           final before = await c.state(db, settings);
           final reply = await ai.ask(
             const [AiMessage('user', 'Please do it')],
@@ -309,7 +310,7 @@ void main() {
       db = AppDatabase(NativeDatabase.memory());
       await seedHub(db);
       await _seedMore(db);
-      tools = HubTools(db, clock: () => now);
+      tools = HubTools(db, access: AiAccess.legacy({}), clock: () => now);
     });
 
     test('a whole shopping list comes back on one card, unless that part is switched off', () async {
@@ -323,7 +324,7 @@ void main() {
       expect(found['total'], 5);
       final ids = [for (final d in found['deleted'] as List) (d as Map)['id']];
 
-      final off = HubTools(db, clock: () => now, blocked: {'notes'});
+      final off = HubTools(db, clock: () => now, access: AiAccess.legacy({'notes'}));
       final refused = jsonDecode(await off.run('propose_bring_back', {'ids': ids})) as Map;
       expect((refused['proposed'], off.proposals.length), (false, 0));
 
@@ -420,15 +421,15 @@ void main() {
     });
 
     test('the prompt has the time, zone, currency, name, the guide and phone formatting', () {
-      final p = agentToolPrompt(now, currency: 'USD', name: 'Georgios');
+      final p = agentToolPrompt(now, currency: 'USD', name: 'Alex');
       expect(p, contains('Friday 30 October 2026, 09:00'));
       expect(p, contains('time zone'));
       expect(p, contains('USD'));
-      expect(p, contains('Georgios'));
+      expect(p, contains('Alex'));
       expect(p, contains('Job also has a work log'));
       expect(p, contains('read on a phone'));
-      final s = agentSystemPrompt(now, name: 'Georgios');
-      expect(s, allOf(contains('"type": "work_day"'), contains('"type": "delete_event"'), contains('Georgios')));
+      final s = agentSystemPrompt(now, name: 'Alex');
+      expect(s, allOf(contains('"type": "work_day"'), contains('"type": "delete_event"'), contains('Alex')));
       final parsed = parseAgentReply(
         '{"reply":"ok","actions":[{"type":"delete_task","id":3},{"type":"habit","name":"Read"},'
         '{"type":"budget_target","amount":900},{"type":"work_day","date":"2026-10-29","status":"sick"}]}',

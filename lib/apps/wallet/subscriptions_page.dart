@@ -13,6 +13,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../../shell/shell.dart' show aboveBar;
 import 'accounts_page.dart';
@@ -56,7 +57,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
           _recompute();
         }),
         // A year and a bit, for price history and for spotting repeats.
-        db.watchEntries(addMonths(dateOnly(now), -13), addDays(dateOnly(now), 1)).listen((v) {
+        whileShown(context, db.watchEntries(addMonths(dateOnly(now), -13), addDays(dateOnly(now), 1))).listen((v) {
           _entries = v;
           _recompute();
         }),

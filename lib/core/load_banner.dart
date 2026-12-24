@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
 import 'format.dart';
+import 'plain_http.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -30,6 +31,7 @@ String friendlyLoadError(Object e) {
     return cause == null ? '$e' : friendlyLoadError(cause);
   }
   if (e is TimeoutException) return "The server didn't answer";
+  if (PlainHttpRefused.isIt(e)) return 'That address is not encrypted';
   if (e is SocketException || e is http.ClientException || e is HandshakeException) return 'No connection';
   if (e is HttpException) return 'The service had a problem';
   if (e is HttpStatusError) {

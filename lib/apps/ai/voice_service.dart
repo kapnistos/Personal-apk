@@ -104,14 +104,15 @@ class VoiceService {
     }
   }
 
-  Future<bool> startDictation() async {
+  /// Listens for [language], such as "en-US"; without one, for the phone's own language.
+  Future<bool> startDictation({String? language}) async {
     if (!_isAndroid) {
       throw const AiException('Free on-device dictation is available on Android. Use Gemini Voice on desktop.');
     }
     _active = this;
     _channel.setMethodCallHandler(_handleNative);
     try {
-      return await _channel.invokeMethod<bool>('startDictation') ?? false;
+      return await _channel.invokeMethod<bool>('startDictation', {'language': ?language}) ?? false;
     } on PlatformException catch (e) {
       throw AiException(e.message ?? 'Could not start dictation');
     }

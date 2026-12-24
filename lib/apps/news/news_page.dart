@@ -4,8 +4,10 @@ import '../../shell/shell.dart' show aboveBar;
 
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/first_start.dart' show startCountryKey;
 import '../../core/format.dart';
 import '../../core/load_banner.dart';
+import '../../core/plain_http.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/snack.dart';
@@ -65,6 +67,11 @@ class _NewsPageState extends State<NewsPage> {
     await _load();
   }
 
+  Future<void> _openSources() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewsSourcesPage()));
+    _refresh();
+  }
+
   Future<void> _load() async {
     try {
       await _news.refresh(context.settings);
@@ -94,18 +101,12 @@ class _NewsPageState extends State<NewsPage> {
                 : () => ClaudeBridge.ask(
                     context,
                     'Give me a short briefing of what matters today, from these headlines. '
-                    'Group by topic and say why each matters to someone living in the Netherlands with ties to Greece.\n\n'
+                    'Group by topic and say why each matters'
+                    '${context.settingsOnce.raw(startCountryKey) == null ? ' to someone living in the Netherlands with ties to Greece' : ''}.\n\n'
                     '${_news.briefing(perTopic: 4, max: 24).map((i) => '- [${i.topic}] ${i.title} (${i.source})').join('\n')}',
                   ),
           ),
-          IconButton(
-            tooltip: 'Sources',
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: () async {
-              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewsSourcesPage()));
-              _refresh();
-            },
-          ),
+          IconButton(tooltip: 'Sources', icon: const Icon(Icons.tune_rounded), onPressed: _openSources),
           const SizedBox(width: 4),
         ],
       ),
@@ -122,7 +123,12 @@ class _NewsPageState extends State<NewsPage> {
                 child: PillTabs<String>(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   options: [
-                    for (final t in ['Briefing', 'Latest', ...newsTopics]) (t, t),
+                    for (final t in [
+                      'Briefing',
+                      'Latest',
+                      ...topicsFor(context.settings, _news.sources(context.settings)),
+                    ])
+                      (t, t),
                   ],
                   value: _topic,
                   onChanged: (t) => setState(() => _topic = t),
@@ -167,15 +173,17 @@ class _NewsPageState extends State<NewsPage> {
                 EmptyState(
                   icon: Icons.newspaper_rounded,
                   title: 'Nothing in $_topic right now',
-                  message: 'Pull down to check again, or add a feed for it under Sources.',
+                  message: 'There may be more later, or you can add a feed for it.',
+                  action: OutlinedButton(onPressed: _openSources, child: const Text('Sources')),
                 )
               else if (items.isEmpty && !_loading && _news.lastError != null)
                 LoadFailedState(what: 'the news', error: _news.lastError!, onRetry: _refresh)
               else if (items.isEmpty && !_loading)
-                const EmptyState(
+                EmptyState(
                   icon: Icons.newspaper_rounded,
                   title: 'No news yet',
-                  message: 'Pull down to load the latest headlines.',
+                  message: 'The latest headlines show here.',
+                  action: OutlinedButton(onPressed: _refresh, child: const Text('Load the news')),
                 ),
             ];
             final storyRows = wide ? (hasLead ? 1 : 0) + (rest.length + 1) ~/ 2 : items.length;
@@ -250,7 +258,7 @@ class _LeadStory extends StatelessWidget {
       aspectRatio: wide ? 16 / 10 : 16 / 9,
       child: LayoutBuilder(
         builder: (context, box) => Image.network(
-          item.image!,
+          preferHttps(item.image!),
           fit: BoxFit.cover,
           cacheWidth: box.maxWidth.isFinite
               ? (box.maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 1600)
@@ -365,7 +373,7 @@ class NewsTile extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: Image.network(
-                    item.image!,
+                    preferHttps(item.image!),
                     width: 84,
                     height: 64,
                     fit: BoxFit.cover,
@@ -435,7 +443,7 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
         title: const Text('News sources'),
         actions: [
           TextButton(
-            onPressed: () => _change(defaultNewsSources, 'Back to the standard feeds'),
+            onPressed: () => _change(standardSources(context.settingsOnce), 'Back to the standard feeds'),
             child: const Text('Reset'),
           ),
         ],

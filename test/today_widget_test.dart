@@ -189,8 +189,8 @@ void main() {
     test('the widget gets the tasks due today by sync id, and none when locked', () async {
       final d = await buildTodayWidget(db, settings: const {}, locked: false, now: now);
       expect(d.toJson()['todo'], [
-        {'id': await gid('Hand in report'), 't': 'Hand in report'},
-        {'id': await gid('Call the bank'), 't': 'Call the bank'},
+        {'id': await gid('Hand in report'), 'n': 1, 't': 'Hand in report'},
+        {'id': await gid('Call the bank'), 'n': 2, 't': 'Call the bank'},
       ]);
       final locked = await buildTodayWidget(db, settings: const {}, locked: true, now: now);
       expect(locked.toJson().containsKey('todo'), isFalse);

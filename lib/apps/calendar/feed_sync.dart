@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/db/database.dart';
 import '../../core/load_banner.dart';
+import '../../core/plain_http.dart';
 import 'ics.dart';
 
 /// Why a subscribed calendar could not be updated. Reads as a whole sentence; [cause] holds the network error.
@@ -66,7 +67,7 @@ class FeedSync {
   /// webcal:// links are plain https underneath.
   static Uri normalize(String url) {
     final u = url.trim().replaceFirst(RegExp(r'^webcals?://', caseSensitive: false), 'https://');
-    return Uri.parse(u);
+    return Uri.parse(preferHttps(u));
   }
 
   /// Downloads the feed and replaces the calendar's events. Throws a [FeedSyncError] that reads as a sentence, and
@@ -91,6 +92,7 @@ class FeedSync {
     try {
       res = await _client.get(normalize(url)).timeout(const Duration(seconds: 20));
     } catch (e) {
+      if (PlainHttpRefused.isIt(e)) throw FeedSyncError('${cal.name}: ${PlainHttpRefused.text}', cause: e);
       throw FeedSyncError('Could not download ${cal.name}. Check your connection.', cause: e);
     }
     if (res.statusCode != 200) {

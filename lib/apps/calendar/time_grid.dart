@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
@@ -14,7 +15,8 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'calendar_model.dart';
 import 'calendar_sheets.dart';
-import '../todo/todo_page.dart' show editTodo;
+import '../todo/plan_task.dart';
+import '../todo/todo_page.dart' show editTodo, showTodoActions;
 import 'event_editor.dart';
 
 const _gutter = 52.0;
@@ -44,6 +46,28 @@ class GridPlace extends ChangeNotifier {
   }
 }
 
+/// A task with a time, as it stands between the events: half an hour, though it has no length of its own.
+class TaskOccurrence extends Occurrence {
+  TaskOccurrence(this.task, DateTime at, Color color)
+    : super(
+        Event(
+          id: -task.id,
+          calendarId: 0,
+          title: task.title,
+          location: '',
+          notes: '',
+          start: at,
+          end: at.add(const Duration(minutes: 30)),
+          allDay: false,
+          repeat: 'none',
+        ),
+        at,
+        at.add(const Duration(minutes: 30)),
+        color,
+      );
+  final Todo task;
+}
+
 enum _Grab { move, stretch, draw }
 
 /// What is under the finger: an event being moved or made longer, or a new one being drawn.
@@ -56,6 +80,12 @@ class _Held {
 
   /// For a move: how far below the event's start it was picked up, in minutes. For a new one: where it began.
   final int offset;
+
+  /// A task that is over the strip of all-day things, where it has no time. One picked up there starts so.
+  bool out = false;
+
+  /// Whether it has been well inside the hours. Before that the upper edge does not scroll.
+  bool entered = true;
 
   /// The day it was picked up on: for an event that goes on past midnight that can be the one after it starts.
   final DateTime day;
@@ -83,6 +113,7 @@ class _TimeGridState extends State<TimeGrid> {
   );
 
   final _area = GlobalKey();
+  final _hours = GlobalKey();
   _Held? _held;
 
   /// The finger, for scrolling on while it waits at an edge.
@@ -160,6 +191,21 @@ class _TimeGridState extends State<TimeGrid> {
     });
   }
 
+  /// A task from the strip above the hours. Its time is where the finger is, so it hangs from there.
+  void _pickTask(Todo task, Offset global) {
+    HapticFeedback.mediumImpact();
+    final at = dateOnly(task.due!);
+    setState(() {
+      _finger = global;
+      _held = _Held(_Grab.move, TaskOccurrence(task, at, Palette.of(context).muted), at, at, 0, at)
+        ..out = true
+        ..entered = false;
+    });
+  }
+
+  /// How far [global] is below the first line of hours that shows.
+  double _below(Offset global) => (_hours.currentContext!.findRenderObject()! as RenderBox).globalToLocal(global).dy;
+
   void _draw(int day, Offset global) {
     final (_, minute) = _at(global);
     final from = ((minute / 15).floor() * 15).clamp(0, 24 * 60 - 15);
@@ -181,6 +227,12 @@ class _TimeGridState extends State<TimeGrid> {
   void _follow() {
     final h = _held;
     if (h == null) return;
+    if (h.o is TaskOccurrence) {
+      final below = _below(_finger), out = below < 0;
+      if (below > 80) h.entered = true;
+      if (out != h.out) setState(() => h.out = out);
+      if (out) return;
+    }
     final (day, minute) = _at(_finger);
     final DateTime start, end;
     switch (h.grab) {
@@ -214,7 +266,7 @@ class _TimeGridState extends State<TimeGrid> {
     final bottom = box.size.height - MediaQuery.paddingOf(context).bottom;
     final near = y > bottom - 56
         ? (y - bottom + 56) / 56
-        : y < 150
+        : y < 150 && !_held!.out && _held!.entered
         ? (y - 150) / 56
         : 0.0;
     if (near == 0) {
@@ -248,6 +300,13 @@ class _TimeGridState extends State<TimeGrid> {
       await openEventEditor(context, start: h.start, end: h.end);
       return;
     }
+    if (o is TaskOccurrence) {
+      final had = timeOfTask(o.task);
+      if (h.out ? had == null : h.start == had) return setState(() => _held = null);
+      await planTask(context.db, ScaffoldMessenger.maybeOf(context), o.task, h.out ? null : h.start);
+      if (mounted) _letGo();
+      return;
+    }
     if (h.start == o.start && h.end == o.end) {
       setState(() => _held = null);
       return;
@@ -255,6 +314,10 @@ class _TimeGridState extends State<TimeGrid> {
     final moved = await moveEvent(context, o, h.start, h.end);
     if (!mounted) return;
     if (!moved) return setState(() => _held = null);
+    _letGo();
+  }
+
+  void _letGo() {
     _settle = Timer(const Duration(milliseconds: 500), () {
       _settle = null;
       if (mounted) setState(() => _held = null);
@@ -307,9 +370,15 @@ class _TimeGridState extends State<TimeGrid> {
     final today = dateOnly(DateTime.now());
     bool long(Occurrence o) => o.allDay || o.end.difference(o.start).inHours >= 24;
     final allDay = widget.occ.where(long).toList();
-    final timed = widget.occ.where((o) => !long(o)).toList();
+    final timed = [
+      ...widget.occ.where((o) => !long(o)),
+      for (final t in widget.tasks)
+        if (timeOfTask(t) case final at?) TaskOccurrence(t, at, p.muted),
+    ];
+    final untimed = widget.tasks.where((t) => timeOfTask(t) == null).toList();
     final n = widget.days.length;
-    final held = _held;
+    // Over the strip it has no place among the hours.
+    final held = _held?.out ?? false ? null : _held;
 
     return Container(
       color: p.background,
@@ -352,10 +421,11 @@ class _TimeGridState extends State<TimeGrid> {
               ],
             ),
           ),
-          if (allDay.isNotEmpty || widget.tasks.isNotEmpty)
-            _AllDay(days: widget.days, occ: allDay, tasks: widget.tasks),
+          if (allDay.isNotEmpty || untimed.isNotEmpty)
+            _AllDay(grid: this, days: widget.days, occ: allDay, tasks: untimed),
           Divider(height: 1, color: p.line),
           Expanded(
+            key: _hours,
             child: Listener(
               onPointerDown: _down,
               onPointerMove: _moved,
@@ -610,7 +680,13 @@ class _DayColumn extends StatelessWidget {
                     left: 2 + col * colW,
                     width: colW - 2,
                     height: height - 2,
-                    child: _EventBlock(grid: grid, o: o, past: o.end.isBefore(now), height: height - 2, width: colW),
+                    child: _EventBlock(
+                      grid: grid,
+                      o: o,
+                      past: o is! TaskOccurrence && o.end.isBefore(now),
+                      height: height - 2,
+                      width: colW,
+                    ),
                   );
                 },
               ),
@@ -661,10 +737,11 @@ class _EventBlock extends StatelessWidget {
     final held = grid._held?.o;
     final lifted = held != null && held.event.id == o.event.id && held.start == o.start;
     // The lower edge makes it longer, when there is room for both.
-    final edge = height < 34 ? 0.0 : math.min(16.0, height / 3);
+    final task = o is TaskOccurrence ? (o as TaskOccurrence).task : null;
+    final edge = height < 34 || task != null ? 0.0 : math.min(16.0, height / 3);
     bool onEdge(Offset local) => local.dy > height - edge;
     final fixed = o.event.fixed;
-    return AnimatedOpacity(
+    final block = AnimatedOpacity(
       duration: Motion.press,
       opacity: lifted
           ? 0.35
@@ -688,7 +765,7 @@ class _EventBlock extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: () => showEventDetails(context, o),
+              onTap: () => task != null ? editTodo(context, task) : showEventDetails(context, o),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -704,7 +781,11 @@ class _EventBlock extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            o.event.title,
+                            // The open circle a task has everywhere else.
+                            '${task == null ? '' : '○ '}${o.event.title}',
+                            semanticsLabel: task == null
+                                ? null
+                                : 'Task, ${o.event.title}, ${DateFormat.Hm().format(o.start)}',
                             maxLines: minutes >= 60 ? 2 : 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -742,12 +823,14 @@ class _EventBlock extends StatelessWidget {
         ),
       ),
     );
+    return task == null ? block : _TaskMenu(task: task, child: block);
   }
 }
 
 /// Events of whole days as bars across the days they last, then the tasks due.
 class _AllDay extends StatelessWidget {
-  const _AllDay({required this.days, required this.occ, required this.tasks});
+  const _AllDay({required this.grid, required this.days, required this.occ, required this.tasks});
+  final _TimeGridState grid;
   final List<DateTime> days;
   final List<Occurrence> occ;
   final List<Todo> tasks;
@@ -850,28 +933,98 @@ class _AllDay extends StatelessWidget {
 
   Widget _task(BuildContext context, Todo t) {
     final p = Palette.of(context);
-    return Material(
-      color: p.raised,
-      borderRadius: BorderRadius.circular(6),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => editTodo(context, t),
-        child: Padding(
-          padding: const EdgeInsets.only(left: 5, right: 4),
-          child: Row(
-            children: [
-              Icon(Icons.circle_outlined, size: 13, color: p.muted),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  t.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.ink, fontSize: 12.5, fontWeight: FontWeight.w500),
+    final held = grid._held?.o;
+    return _TaskHands(
+      task: t,
+      lifted: held is TaskOccurrence && held.task.id == t.id,
+      onPick: (at) => grid._pickTask(t, at),
+      grid: grid,
+      child: Material(
+        color: p.raised,
+        borderRadius: BorderRadius.circular(6),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => editTodo(context, t),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 5, right: 4),
+            child: Row(
+              children: [
+                Icon(Icons.circle_outlined, size: 13, color: p.muted),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.ink, fontSize: 12.5, fontWeight: FontWeight.w500),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lets a task be picked up from the strip, and opens its menu with a right click, the menu key, Shift+F10 or a screen
+/// reader's own actions, for who does not drag.
+class _TaskHands extends StatelessWidget {
+  const _TaskHands({
+    required this.task,
+    required this.lifted,
+    required this.onPick,
+    required this.grid,
+    required this.child,
+  });
+  final Todo task;
+  final bool lifted;
+  final ValueChanged<Offset> onPick;
+  final _TimeGridState grid;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+    duration: Motion.press,
+    opacity: lifted ? 0.35 : 1,
+    child: GestureDetector(
+      supportedDevices: _mouse,
+      onPanStart: (d) => onPick(d.globalPosition),
+      onPanUpdate: (d) => grid._drag(d.globalPosition),
+      onPanEnd: (_) => grid._drop(),
+      onPanCancel: grid._cancel,
+      child: GestureDetector(
+        supportedDevices: _hands,
+        onLongPressStart: (d) => onPick(d.globalPosition),
+        onLongPressMoveUpdate: (d) => grid._drag(d.globalPosition),
+        onLongPressEnd: (_) => grid._drop(),
+        child: _TaskMenu(task: task, child: child),
+      ),
+    ),
+  );
+}
+
+class _TaskMenu extends StatelessWidget {
+  const _TaskMenu({required this.task, required this.child});
+  final Todo task;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    void menu() => showTodoActions(context, task);
+    return MergeSemantics(
+      child: Semantics(
+        customSemanticsActions: {
+          const CustomSemanticsAction(label: 'Set a time'): () => pickTaskTime(context, context.db, task),
+          const CustomSemanticsAction(label: 'More for this task'): menu,
+        },
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.contextMenu): menu,
+            const SingleActivator(LogicalKeyboardKey.f10, shift: true): menu,
+          },
+          child: GestureDetector(onSecondaryTap: menu, child: child),
         ),
       ),
     );

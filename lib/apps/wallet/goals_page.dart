@@ -12,6 +12,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'insights.dart';
 import 'move_history.dart';
@@ -52,10 +53,10 @@ class GoalsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final db = context.db;
     final currency = context.settings.currency;
-    return StreamBuilder<List<SavingsGoal>>(
-      stream: db.watchGoals(),
-      builder: (context, gSnap) => StreamBuilder<List<SavingsMove>>(
-        stream: db.watchMoves(),
+    return WatchBuilder<List<SavingsGoal>>(
+      watch: () => db.watchGoals(),
+      builder: (context, gSnap) => WatchBuilder<List<SavingsMove>>(
+        watch: () => db.watchMoves(),
         builder: (context, mSnap) {
           if (!gSnap.hasData || !mSnap.hasData) return const SizedBox.shrink();
           final goals = gSnap.data!.where(isPurchase).toList();
@@ -488,10 +489,10 @@ void showPurchaseGoal(BuildContext context, SavingsGoal goal) {
     builder: (sheet) => Hub(
       db: db,
       settings: settings,
-      child: StreamBuilder<List<SavingsGoal>>(
-        stream: db.watchGoals(),
-        builder: (sheet, gSnap) => StreamBuilder<List<SavingsMove>>(
-          stream: db.watchMoves(),
+      child: WatchBuilder<List<SavingsGoal>>(
+        watch: () => db.watchGoals(),
+        builder: (sheet, gSnap) => WatchBuilder<List<SavingsMove>>(
+          watch: () => db.watchMoves(),
           builder: (sheet, mSnap) {
             if (!gSnap.hasData || !mSnap.hasData) return const SizedBox(height: 200);
             final g = gSnap.data!.where((x) => x.id == goal.id).firstOrNull;

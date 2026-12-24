@@ -130,7 +130,7 @@ void main() {
     await pc.writeSetting('shell.tabs', 'app:weather,wallet');
     await pc.writeSetting('clock.alarms', '[]');
     await phone.writeSetting('syncMode', 'client');
-    await phone.writeSetting('syncUrl', 'http://10.0.0.197:8787');
+    await phone.writeSetting('syncUrl', 'http://192.168.1.20:8787');
     await phone.writeSetting('shell.tabs', 'calendar');
     await phone.writeSetting('weather.city', 'Eindhoven');
     await restoreBackup(pc, await backupJson(phone), replace: true);

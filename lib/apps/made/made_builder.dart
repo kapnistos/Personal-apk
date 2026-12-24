@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/db/database.dart';
 import '../../core/diagnostics.dart';
 import '../../core/settings.dart';
+import '../ai/agent_activity.dart';
 import '../ai/ai_service.dart';
 import '../ai/ai_usage.dart';
 import '../ai/claude_code.dart' show ClaudePlanUnavailable;
@@ -210,6 +211,10 @@ class MadeBuilds extends ChangeNotifier {
       final provider = choice?.model?.provider ?? (choice == null ? ai.model.provider : null);
       if (provider != null && !provider.keyOptional && (await ai.keyFor(provider)).isEmpty) {
         throw AiException('Add your ${provider.label} key in AI settings first.');
+      }
+      // Changing an app sends its code and what it keeps by name. A new one is made from the owner's words alone.
+      if (j.change && !aiAccessOf(settings).reads('apps')) {
+        throw const AiException('Your apps is switched off for AI. Switch it on under AI settings to change an app.');
       }
       final app = await db.madeApp(j.uid);
       if (app == null) throw const AiException('This app is gone.');

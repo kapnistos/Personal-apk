@@ -1,5 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Lets the background sync wait for Wi-Fi. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Asked for only when you pick a calendar of this phone. -->
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
@@ -19,13 +22,23 @@
     <!-- Building an app goes on while another app is in front (MadeBuildService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- The permissions above would otherwise hide Ember on Google Play from tablets and phones without one of these. -->
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <uses-feature android:name="android.hardware.location" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.network" android:required="false"/>
     <application
         android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:appComponentFactory="app.hub.personal.EmberComponentFactory"
+        tools:replace="android:appComponentFactory"
+        tools:targetApi="28"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false">
+        <!-- usesCleartextTraffic reaches web pages inside Ember and Java code, not Ember's own connections: those
+             follow lib/core/plain_http.dart, which lets sync use http at home. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -61,6 +74,36 @@
         </activity>
         <!-- A task ticked off on the widget. Only Ember's own widget can reach it. -->
         <receiver android:name=".WidgetTickReceiver" android:exported="false"/>
+        <!-- Done and Snooze on a reminder. EmberComponentFactory puts ReminderActionReceiver in its place, so no second
+             Flutter starts. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"
+            android:exported="false"/>
+        <!-- Rings a snoozed reminder again while Ember is closed. -->
+        <receiver android:name=".ReminderRingReceiver" android:exported="false"/>
+        <!-- Sets every reminder and alarm again after a restart or an update, and keeps them right in another time zone.
+             It calls the notifications plugin's own ScheduledNotificationBootReceiver, which is not listed here so that
+             it never runs before this one. -->
+        <receiver android:name=".PlanReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <!-- Rings alarms after a restart in the night, while the phone is still locked. -->
+        <receiver
+            android:name=".LockedAlarmReceiver"
+            android:directBootAware="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
         <!-- The "Today" home screen widget. -->
         <receiver
             android:name=".TodayWidgetProvider"
@@ -121,6 +164,36 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <!-- "Talk to Ember" for Android's accessibility shortcut (hold both volume buttons). Only opens the talk panel. -->
+        <activity
+            android:name=".TalkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/talk_shortcut_label"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.ACCESSIBILITY_SHORTCUT_TARGET"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityshortcut.target"
+                android:resource="@xml/talk_shortcut"/>
+        </activity>
+        <!-- The talk panel over another app: a see-through window that Ember moves into. -->
+        <activity
+            android:name=".TalkOverActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:hardwareAccelerated="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.hub.personal.talk"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+        </activity>
         <!-- The "Add task" tile in Quick Settings. -->
         <service
             android:name=".QuickTileService"
@@ -132,6 +205,11 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE"/>
             </intent-filter>
         </service>
+        <!-- Syncs a few times a day on Wi-Fi, when that is switched on (Settings, Sync). -->
+        <service
+            android:name=".BackgroundSyncJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service
             android:name=".AirPodsService"
             android:exported="false"
@@ -141,14 +219,6 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"/>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
-        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED"/>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
-                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
-            </intent-filter>
-        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

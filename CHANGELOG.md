@@ -4,6 +4,21 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Ready for new people, and what AI may see is your choice (1.1.0)
+**Update every device.** Nothing you had set changes by itself.
+
+- **What AI may read and change**: a switch for each part of Ember, such as mail, wallet, calendar, tasks and notes: Off, Read, or Read and change. Private, Read only and Everything set them all in one tap. Off holds everywhere, also for the agent on your computer and the apps Ember made. Mail is new here and off until you switch it on; AI can then find and open emails and prepare a draft, and only you send it. New installs start with everything off.
+- **First start** for new people: a name, what to use Ember for, currency and city, and one page on privacy. Devices that already have Ember never see it. New installs start empty, and Help is in Settings.
+- **Alarms and reminders** stay right after a restart, an update or in another time zone, and Ember says so when your phone would block them. Done and Snooze work without opening Ember.
+- **Wake me before my first event**, and the Clock page says when the next alarm rings. Drag a task onto the calendar to give it a time.
+- **Sync** asks and writes many rows at a time: setting up a new device takes about a tenth of the time. Optional, off by default: sync in the background on Wi-Fi.
+- **Faster**: Notes, Home, Savings and All transactions open two to eight times faster, and typing in Notes no longer stutters. Pages out of sight no longer work in the background.
+- **Safer connections**: Ember no longer opens unencrypted connections to the internet. Sync with your own computer works as before, with a warning when its address is on the internet. The error log leaves out private values.
+- With AI switched off, the message bar on Home no longer passes what you type to the Claude app.
+
+### Talk to Ember with the volume buttons
+- **Android**: hold both volume buttons and a small panel opens over the app you are in, to type or say what you want. New notes, tasks, events and shopping items are added at once, with Undo; money, changes and deletions still wait for your tap. Turn it on under Android Settings > Accessibility > Talk to Ember.
+
 ### Two rounds of fixes, speed and polish across every app
 **Update every device before you add or reinstall one:** older versions can reset account balances when a new device joins sync.
 

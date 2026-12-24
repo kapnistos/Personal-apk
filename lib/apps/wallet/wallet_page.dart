@@ -225,7 +225,11 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
         controller: _tabs,
         // Sideways swipes inside Spending change the month, so tabs change by tapping.
         physics: const NeverScrollableScrollPhysics(),
-        children: const [_SpendingTab(), SavingsTab(), InvestingTab(), GoalsTab()],
+        children: [
+          for (final (i, tab) in const [_SpendingTab(), SavingsTab(), InvestingTab(), GoalsTab()].indexed)
+            // Spending is kept while another tab is open: it rests then.
+            TickerMode(enabled: i == _tabs.index || (_tabs.indexIsChanging && i == _tabs.previousIndex), child: tab),
+        ],
       ),
     );
   }
@@ -829,9 +833,9 @@ class _TransactionsFeed extends StatelessWidget {
           : sliver
           ? filtered.length
           : _columnCap;
-      final byDay = <DateTime, List<Entry>>{};
+      final byDay = <DateTime, List<Entry>>{}, dayOf = daysOf();
       for (final e in filtered.take(cap)) {
-        (byDay[dateOnly(e.date)] ??= []).add(e);
+        (byDay[dayOf(e.date)] ??= []).add(e);
       }
       final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
 
@@ -843,10 +847,13 @@ class _TransactionsFeed extends StatelessWidget {
             icon: Icons.receipt_long_rounded,
             title: query.isNotEmpty ? 'No matches' : 'No entries',
             message: monthEntries.isEmpty && !allTime
-                ? 'Add an expense, or import a CSV from Revolut, ABN AMRO or Eurobank.'
+                ? 'Add an expense, or import a file from your bank.'
                 : query.isNotEmpty
                 ? 'Nothing matches "$query".${allTime ? '' : ' Try another word or switch to All time.'}'
                 : 'Nothing of this type yet',
+            action: monthEntries.isEmpty && !allTime && query.isEmpty
+                ? OutlinedButton(onPressed: () => editEntry(context), child: const Text('Add an expense'))
+                : null,
           ),
         for (final d in days)
           () => wrap(_DayGroup(key: ValueKey(d), day: d, entries: byDay[d]!, currency: currency), bottom: 8),
@@ -1724,12 +1731,13 @@ class _ForecastCard extends StatelessWidget {
     final now = DateTime.now();
     final since = addMonths(dateOnly(now), -4);
     final until = addDays(dateOnly(now), 2);
-    return StreamBuilder<List<Entry>>(
-      stream: db.watchEntries(since, until),
-      builder: (context, entrySnap) => StreamBuilder<List<Subscription>>(
-        stream: db.watchSubscriptions(),
-        builder: (context, subSnap) => StreamBuilder<List<Account>>(
-          stream: db.watchAccounts(),
+    return WatchBuilder<List<Entry>>(
+      watch: () => db.watchEntries(since, until),
+      args: (since, until),
+      builder: (context, entrySnap) => WatchBuilder<List<Subscription>>(
+        watch: () => db.watchSubscriptions(),
+        builder: (context, subSnap) => WatchBuilder<List<Account>>(
+          watch: () => db.watchAccounts(),
           builder: (context, accSnap) {
             final entries = entrySnap.data ?? const <Entry>[];
             final subs = subSnap.data ?? const <Subscription>[];
@@ -2052,7 +2060,7 @@ class _EntryEditorState extends State<_EntryEditor> {
                 Expanded(
                   child: TextField(
                     controller: _account,
-                    decoration: const InputDecoration(hintText: 'Account (e.g. Revolut)'),
+                    decoration: const InputDecoration(hintText: 'Account (e.g. Current account)'),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -2191,6 +2199,7 @@ void showBankHelp(BuildContext context) {
               'Eurobank',
               'In e-Banking: open the account, Transactions → Export (Excel/CSV). Save as CSV and import it here.',
             ),
+            bank('Another bank', 'Download your transactions as a CSV file with a header row, and import it here.'),
             const SizedBox(height: 4),
             Text(
               'Or let your bank send them by itself: More, Connections and sync links your accounts read-only.',

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io' show HttpOverrides;
 
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
@@ -16,6 +18,7 @@ import 'core/daily.dart';
 import 'core/desk_window.dart';
 import 'core/hide_in_recents.dart';
 import 'core/drive_backup.dart';
+import 'core/first_start.dart';
 import 'core/db/database.dart';
 import 'core/db/demo_seed.dart';
 import 'core/diagnostics.dart';
@@ -27,6 +30,8 @@ import 'core/kept_files.dart';
 import 'core/recently_deleted.dart';
 import 'core/reminders.dart';
 import 'core/last_place.dart';
+import 'core/licences.dart';
+import 'core/plain_http.dart';
 import 'core/launch_actions.dart';
 import 'core/settings.dart';
 import 'core/startup.dart';
@@ -40,7 +45,10 @@ import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
 import 'shell/app_keys.dart';
+import 'shell/background_sync.dart';
+import 'shell/first_start_page.dart';
 import 'shell/open_payload.dart';
+import 'apps/ai/talk_over.dart';
 import 'shell/quick_capture.dart';
 import 'shell/share_in.dart';
 import 'shell/shell.dart';
@@ -48,11 +56,20 @@ import 'shell/today_widget.dart';
 
 import 'package:hub/core/snack.dart';
 
-Future<void> main() async {
+/// [args] holds "over" when Android starts Ember for the talk panel over another app.
+Future<void> main([List<String> args = const []]) async {
   final launch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
+  talkOver.value = args.contains('over');
+  // First, as connections that are already open would not follow it.
+  HttpOverrides.global = PlainHttp();
+  // Errors go to Ember's own log; the phone's log is not the place for what was in them.
+  if (kReleaseMode) debugPrint = (_, {wrapWidth}) {};
+  addFontLicences();
   // The private error log catches errors first, so a problem while starting is caught too.
   final diag = Diagnostics.instance..install();
+  // A background sync that happens to run closes the database first (Android; at once when there is none).
+  await BackgroundSync.claim();
   // The demo build opens on a made-up life the first time; a real build does nothing here.
   await seedDemoDatabase().catchError((Object e, StackTrace s) => diag.record(e, s, where: 'demo'));
   // Snapshot the database right before any schema migration alters tables.
@@ -70,6 +87,8 @@ Future<void> main() async {
     AppLock.instance.load().catchError((Object e, s) => diag.record(e, s, where: 'lock')),
     if (!personalEdition) checkImportedApps(db).catchError((_) {}),
   ]);
+  // Someone who never opened Ember before starts with a few questions; nobody else ever sees them.
+  final firstStart = await needsFirstStart(db, settings);
   DeskWindow.instance.follow(settings);
   DeskWindow.instance.onAction = (id) {
     final action = switch (id) {
@@ -87,7 +106,7 @@ Future<void> main() async {
     );
   };
   hideInRecents(AppLock.instance);
-  runApp(HubApp(db: db, settings: settings));
+  runApp(HubApp(db: db, settings: settings, firstStart: firstStart));
   // How long until something is on screen, for Settings → About → Usage and errors.
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   unawaited(firstFrame.then((_) => diag.startedIn(launch.elapsed)));
@@ -98,6 +117,10 @@ Future<void> main() async {
         .then((_) => _startBackground(db, settings)),
   );
 }
+
+/// What Android runs a few times a day while Ember is closed, in a Flutter without a screen (BackgroundSync.kt).
+@pragma('vm:entry-point')
+Future<void> backgroundSync() => BackgroundSync.runClosed();
 
 /// Once a day: a backup, and clearing out what was deleted long ago.
 Future<void> _daily(AppDatabase db, AppSettings settings) async {
@@ -231,15 +254,24 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // A tapped row on the home screen widget opens its page, the way a tapped notification does.
   // A task ticked off there is done here too, now or when Ember is next opened.
   bool locked() => AppLock.instance.enabled;
-  Future<void> takeTicks() => TodayWidget.takeTicks(db, settings, locked: locked);
-  TodayWidget.listenOpen((page) => Reminders.instance.onOpen?.call(page), onTick: takeTicks);
+  Future<void> takeTicks() async {
+    // A snooze changes no table that is watched below.
+    if (await TodayWidget.takeTicks(db, settings, locked: locked)) await Reminders.instance.resync(db);
+  }
+
+  TodayWidget.listenOpen(
+    (page) => Reminders.instance.onOpen?.call(page),
+    onTick: takeTicks,
+    // Another time zone, or the clock was set back: what rings when is another moment now.
+    onClock: () => unawaited(Reminders.instance.resync(db)),
+  );
   await takeTicks();
   await step(() => Reminders.instance.init(db));
   // The plan reaches a week ahead. A computer left on beside the clock may not open Ember or change anything for that
   // long, so the schedule is made again every new day as well.
   await step(Daily(() => Reminders.instance.resync(db)).start);
-  // Ask for notification permission on first start instead of waiting for a visit to Me.
-  if (settings.raw('asked-notifications') == null) {
+  // A new install asks for nothing until there is something to remind of (below). One from before that asks once.
+  if (asksAsItOpens(settings)) {
     await step(() async {
       await settings.setRaw('asked-notifications', '1', quiet: true);
       await Reminders.instance.requestPermission();
@@ -251,27 +283,46 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   Timer? debounce;
   void later() {
     debounce?.cancel();
-    debounce = Timer(const Duration(seconds: 2), () => Reminders.instance.resync(db));
+    debounce = Timer(const Duration(seconds: 2), () {
+      Reminders.instance.resync(db);
+      unawaited(askWhenReminded(db, settings).catchError((_) {}));
+    });
   }
+
+  unawaited(askWhenReminded(db, settings).catchError((_) {}));
 
   // The "Today" widget on the Android home screen follows the same changes, and the lock and hidden amounts.
   void widgetLater() => TodayWidget.refreshSoon(db, settings, locked: locked);
   unawaited(TodayWidget.refresh(db, settings, locked: locked));
   Timer.periodic(const Duration(minutes: 30), (_) => TodayWidget.refresh(db, settings, locked: locked));
   AppLifecycleListener(
-    onPause: widgetLater,
+    onPause: () {
+      widgetLater();
+      // Closed right after a change, Ember may not live to see the two seconds out.
+      if (debounce?.isActive ?? false) {
+        debounce!.cancel();
+        unawaited(Reminders.instance.resync(db));
+      }
+    },
     onResume: () {
       unawaited(takeTicks());
       widgetLater();
+      // The time zone or a permission may have changed while Ember was away.
+      later();
     },
   );
   settings.addListener(widgetLater);
+  // The lock hides what the widget says, and a background sync goes by what the widget was last told.
+  AppLock.instance.addListener(widgetLater);
+  BackgroundSync.follow(db, settings, locked: locked);
 
   db
       .tableUpdates(
         TableUpdateQuery.onAllTables([
           db.todos,
           db.events,
+          // Hiding one changes which event is the first to wake up for.
+          db.calendars,
           db.applications,
           db.subscriptions,
           db.accounts,
@@ -293,14 +344,29 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   });
 }
 
+/// On a new install, asks once to show notifications when the first reminder is there, however it got there: typed in a
+/// page that did not ask itself, added by the assistant, or brought in by sync or a backup.
+Future<void> askWhenReminded(AppDatabase db, AppSettings settings, {Reminders? reminders}) async {
+  final r = reminders ?? Reminders.instance;
+  if (!startedNew(settings) || settings.raw(askedToNotifyKey) != null) return;
+  if (!await hasReminderToCome(db, DateTime.now())) return;
+  await settings.setRaw(askedToNotifyKey, '1', quiet: true);
+  // The page the reminder was made on may just have asked.
+  if (r.asked) return;
+  await r.ensurePermission();
+}
+
 /// Lets a tapped notification open the right page.
 final navigatorKey = GlobalKey<NavigatorState>();
 
 class HubApp extends StatefulWidget {
-  const HubApp({super.key, required this.db, required this.settings});
+  const HubApp({super.key, required this.db, required this.settings, this.firstStart = false});
 
   final AppDatabase db;
   final AppSettings settings;
+
+  /// Opens on the first start instead of Home (see [needsFirstStart]).
+  final bool firstStart;
 
   @override
   State<HubApp> createState() => _HubAppState();
@@ -322,18 +388,21 @@ class _HubAppState extends State<HubApp> {
     super.initState();
     // Before the app's own, so Back on the lock screen never reaches the page under it.
     WidgetsBinding.instance.addObserver(_lockBack);
+    WidgetsBinding.instance.addObserver(_talkBack);
     widget.settings.addListener(_settingsChanged);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(_lockBack);
+    WidgetsBinding.instance.removeObserver(_talkBack);
     widget.settings.removeListener(_settingsChanged);
     super.dispose();
   }
 
   final _doneTyping = DoneTyping();
   final _lockBack = LockBack();
+  final _talkBack = TalkOverBack();
 
   // Screens that read a setting redraw through Hub; the app itself only cares about the theme.
   void _settingsChanged() {
@@ -379,9 +448,11 @@ class _HubAppState extends State<HubApp> {
         // Escape closes the page on top, as its back button does. Ctrl+K and Ctrl+1 to 9 work on every page.
         builder: (context, child) {
           final gated = LockGate(
-            child: AppKeys(
-              navigator: navigatorKey,
-              child: EscapeToClose(child: child!),
+            child: TalkOver(
+              child: AppKeys(
+                navigator: navigatorKey,
+                child: EscapeToClose(child: child!),
+              ),
             ),
           );
           final mq = MediaQuery.of(context);
@@ -391,7 +462,7 @@ class _HubAppState extends State<HubApp> {
             child: gated,
           );
         },
-        home: const Shell(),
+        home: widget.firstStart ? const FirstStart(then: Shell()) : const Shell(),
       ),
     );
   }

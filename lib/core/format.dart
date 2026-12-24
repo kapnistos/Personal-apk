@@ -2,6 +2,13 @@ import 'package:intl/intl.dart';
 
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
+/// [dateOnly] for a long list. Working out when a day starts here is slow, and years of transactions share a few
+/// hundred days, so each day is worked out once. Make a new one for each list: a phone can change its time zone.
+DateTime Function(DateTime) daysOf() {
+  final known = <int, DateTime>{};
+  return (d) => known[(d.year * 16 + d.month) * 32 + d.day] ??= dateOnly(d);
+}
+
 /// Adds calendar days. Unlike `add(Duration(days: n))` it keeps the clock time
 /// when summer time starts or ends in between.
 DateTime addDays(DateTime d, int days) =>

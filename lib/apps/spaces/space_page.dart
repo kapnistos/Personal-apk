@@ -46,7 +46,7 @@ class SpaceLauncher extends StatefulWidget {
 
 class _SpaceLauncherState extends State<SpaceLauncher> {
   // Looked up once, so a rebuild (theme, text size) does not query again and flash the loading bar.
-  late final Future<Space?> _space = _find();
+  late Future<Space?> _space = _find();
 
   Future<Space?> _find() async {
     final db = context.db;
@@ -58,6 +58,17 @@ class _SpaceLauncherState extends State<SpaceLauncher> {
     final spaces = await db.watchSpaces().first;
     final id = row?.read<int>('id');
     return spaces.where((s) => s.id == id).firstOrNull ?? spaces.where((s) => s.name == fallbackName).firstOrNull;
+  }
+
+  /// Job and University can be set up here at any time, also when they were not picked at the first start.
+  bool get _ready => const {'seed-job', 'seed-uni'}.contains(widget.gid);
+
+  Future<void> _setUp() async {
+    await context.db.addReadySpaces(job: widget.gid == 'seed-job', university: widget.gid == 'seed-uni');
+    if (!mounted) return;
+    setState(() {
+      _space = _find();
+    });
   }
 
   @override
@@ -72,11 +83,20 @@ class _SpaceLauncherState extends State<SpaceLauncher> {
         if (space == null) {
           return Scaffold(
             appBar: HubBar(title: Text(fallbackName)),
-            body: const EmptyState(
-              icon: Icons.folder_off_outlined,
-              title: 'Not found',
-              message: 'This space was removed',
-            ),
+            body: !_ready
+                ? const EmptyState(
+                    icon: Icons.folder_off_outlined,
+                    title: 'Not found',
+                    message: 'This space was removed',
+                  )
+                : EmptyState(
+                    icon: widget.gid == 'seed-job' ? Icons.work_outline_rounded : Icons.school_outlined,
+                    title: '$fallbackName is not set up',
+                    message: widget.gid == 'seed-job'
+                        ? 'A place for your shifts, hours and days off.'
+                        : 'A place for your lectures, exams and study tasks.',
+                    action: FilledButton(onPressed: _setUp, child: Text('Set up $fallbackName')),
+                  ),
           );
         }
         return SpacePage(spaceId: space.id);

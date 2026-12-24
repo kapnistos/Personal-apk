@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../apps/ai/ai_settings_sheet.dart';
 import '../core/app_info.dart';
 import '../core/brand.dart';
+import '../core/links.dart';
+import '../core/first_start.dart' show startCurrencies;
 import '../core/lock/app_lock.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
@@ -15,6 +18,7 @@ import 'recently_deleted_page.dart';
 import 'connectors_page.dart';
 import 'customize.dart';
 import 'dashboard.dart' show homeGreetingKey;
+import 'help_page.dart';
 import 'privacy_page.dart';
 import 'sync_section.dart';
 
@@ -119,7 +123,10 @@ class SettingsPage extends StatelessWidget {
         ),
         GroupCard(
           indent: 68,
-          children: [_Go(Icons.info_outline_rounded, 'About Ember', onTap: () => open(const AboutPage()))],
+          children: [
+            _Go(Icons.help_outline_rounded, 'Help', onTap: () => open(const HelpPage())),
+            _Go(Icons.info_outline_rounded, 'About Ember', onTap: () => open(const AboutPage())),
+          ],
         ),
       ],
     );
@@ -545,7 +552,7 @@ class UnitsPage extends StatelessWidget {
                 underline: const SizedBox.shrink(),
                 items: [
                   // A currency set elsewhere (sync, a restore) is kept in the list so the menu can show it.
-                  for (final c in {'EUR', 'USD', 'GBP', 'CHF', s.currency}) DropdownMenuItem(value: c, child: Text(c)),
+                  for (final c in {...startCurrencies, s.currency}) DropdownMenuItem(value: c, child: Text(c)),
                 ],
                 onChanged: (v) => s.setCurrency(v ?? 'EUR'),
               ),
@@ -639,6 +646,13 @@ class AboutPage extends StatelessWidget {
               title: const Text('Usage and errors'),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DiagnosticsPage())),
+            ),
+          ),
+          Press(
+            child: ListTile(
+              title: const Text('Privacy policy'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => launchUrl(Uri.parse(privacyPolicyUrl), mode: LaunchMode.inAppBrowserView),
             ),
           ),
           Press(

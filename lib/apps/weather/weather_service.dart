@@ -323,11 +323,14 @@ class DayForecast {
 }
 
 class Place {
-  Place({required this.name, required this.region, required this.latitude, required this.longitude});
+  Place({required this.name, required this.region, required this.latitude, required this.longitude, this.country});
   final String name;
   final String region;
   final double latitude;
   final double longitude;
+
+  /// Two letters, as in "NL".
+  final String? country;
 }
 
 class WeatherException implements Exception, CausedError {
@@ -676,6 +679,7 @@ class WeatherService {
         region: region,
         latitude: (m['latitude'] as num).toDouble(),
         longitude: (m['longitude'] as num).toDouble(),
+        country: m['country_code'] as String?,
       );
     }).toList();
   }

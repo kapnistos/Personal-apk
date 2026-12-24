@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import { addDays, dateOnly, day, dayShort, dayTime, money, parseDay, startOfMonth, toDate, type Db } from './db.ts';
+import { closed, type Access } from './access.ts';
 import { daysBetween, occurrences } from './repeat.ts';
 
 export { occurrences };
@@ -33,8 +34,13 @@ export function emberTools(
   proposals: Proposal[],
   blocks: Block[],
   currency = 'EUR',
-  opts: { writes?: boolean; gids?: boolean } = {},
+  opts: { writes?: boolean; gids?: boolean; access?: Access | null } = {},
 ) {
+  /** For an answer put together from several parts: which of them were left out. */
+  const leftOut = () => {
+    const off = opts.access ? closed(opts.access) : [];
+    return off.length ? { switchedOffForYou: off } : {};
+  };
   const m = (cents: number) => money(cents, currency);
 
   // Apps Ember made. A database from before they existed has no such tables.
@@ -837,6 +843,7 @@ export function emberTools(
         const todos = db.prepare('SELECT * FROM todos').all() as Row[];
         const items = db.prepare('SELECT * FROM space_items').all() as Row[];
         return {
+          ...leftOut(),
           count: spaces.length,
           spaces: spaces.map((s) => {
             const id = Number(s.id);
@@ -937,7 +944,7 @@ export function emberTools(
         for (const s of db.prepare('SELECT * FROM shopping_items').all() as Row[]) {
           if (str(s.name).toLowerCase().includes(q)) hits.push({ where: 'shopping', what: str(s.name) });
         }
-        return { query: args.query, count: hits.length, hits: hits.slice(0, 40) };
+        return { query: args.query, count: hits.length, hits: hits.slice(0, 40), ...leftOut() };
       },
     }),
 

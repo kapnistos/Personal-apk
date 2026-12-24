@@ -7,6 +7,7 @@ import '../core/settings.dart';
 import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
+import 'background_sync.dart';
 import 'desk_window_rows.dart';
 import 'sync_details_page.dart';
 
@@ -135,6 +136,19 @@ class _SyncSectionState extends State<SyncSection> {
                 controller: _url,
                 decoration: const InputDecoration(hintText: 'Server address, e.g. 100.101.102.103'),
               ),
+              ListenableBuilder(
+                listenable: _url,
+                builder: (context, _) => SyncService.readableOnTheWay(_url.text)
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          'This address is on the internet and the connection is not encrypted, so others on the way '
+                          'could read along. Your home address or a Tailscale address is safer.',
+                          style: TextStyle(color: p.danger, fontSize: 13),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
               const SizedBox(height: 8),
               TextField(
                 controller: _token,
@@ -165,6 +179,18 @@ class _SyncSectionState extends State<SyncSection> {
                   valueListenable: SyncService.instance.status,
                   builder: (context, v, _) => Text(v, style: TextStyle(color: p.muted, fontSize: 13.5)),
                 ),
+              ),
+            if (BackgroundSync.here && s.syncMode == 'client' && !_pendingClient)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Sync in the background'),
+                subtitle: Text(
+                  'A few times a day, on Wi-Fi, Ember syncs while it is closed, so the widget and your reminders '
+                  'stay up to date.',
+                  style: TextStyle(color: p.muted),
+                ),
+                value: BackgroundSync.on(s),
+                onChanged: (on) => s.setRaw(BackgroundSync.key, on ? 'on' : 'off'),
               ),
             if (s.syncMode != 'off')
               Align(
