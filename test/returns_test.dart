@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -156,6 +157,59 @@ void main() {
       final points = [v(d(2026, 11, 1), 100000), v(d(2026, 11, 2), 149000), v(d(2026, 11, 3), 149000)];
       final flows = [CashFlow(d(2026, 11, 2), 50000), CashFlow(d(2026, 11, 3), 50000)];
       expect(settleFlows(points, flows), flows);
+    });
+
+    test('a loss on the day of a small deposit stays a loss that day', () {
+      // €10,000 with €100 added, and the market 1.5% down: less than the deposit is missing, but it did arrive.
+      final points = [v(d(2026, 11, 1), 1000000), v(d(2026, 11, 2), 995000), v(d(2026, 11, 3), 996000)];
+      final flows = [CashFlow(d(2026, 11, 2), 10000)];
+      expect(settleFlows(points, flows), flows);
+    });
+
+    test('a fall after the first sync is not taken for a withdrawal', () {
+      // €100 taken out before the first sync, 1% down the day after.
+      final r = snapshotTimeWeightedReturn(
+        [snap('2026-11-01', 1000000, 0), snap('2026-11-02', 990000, 0), snap('2026-11-03', 990000, 0)],
+        [act('withdrawal', -10000, d(2026, 11, 1))],
+      );
+      expect(r, closeTo(-0.01, 1e-9));
+    });
+
+    test('the same amount late on two days in a row is seen on both', () {
+      final points = [
+        v(d(2026, 11, 1), 100000),
+        v(d(2026, 11, 2), 100000),
+        v(d(2026, 11, 3), 150000),
+        v(d(2026, 11, 4), 200000),
+      ];
+      final flows = settleFlows(points, [CashFlow(d(2026, 11, 2), 50000), CashFlow(d(2026, 11, 3), 50000)]);
+      expect(flows.map((f) => f.day), [d(2026, 11, 3), d(2026, 11, 4)]);
+    });
+
+    test('ordinary market days with a deposit every week hardly ever fool it', () {
+      // Every deposit is in its day's value, so nothing should move, whatever the market did.
+      final random = math.Random(7);
+      var wrong = 0;
+      for (var run = 0; run < 200; run++) {
+        var cents = 1000000;
+        final points = [v(d(2026, 1, 1), cents)];
+        final flows = <CashFlow>[];
+        for (var day = 2; day <= 120; day++) {
+          cents = (cents * (1 + (random.nextDouble() - 0.5) * 0.03)).round();
+          if (day % 7 == 0) {
+            cents += 10000;
+            flows.add(CashFlow(d(2026, 1, day), 10000));
+          }
+          points.add(v(d(2026, 1, day), cents));
+        }
+        final settled = settleFlows(points, flows);
+        for (final (i, f) in settled.indexed) {
+          if (f.day != flows[i].day) wrong++;
+        }
+        // Even where the market copied the deposit exactly, the return over the whole time is the same.
+        expect(timeWeightedReturn(points, settled), closeTo(timeWeightedReturn(points, flows)!, 0.003));
+      }
+      expect(wrong / (200 * 17), lessThan(0.04));
     });
   });
 
