@@ -399,13 +399,14 @@ void main() {
     final orders = <(String, Map<String, Object?>)>[];
     answer((r) async {
       final now = round++;
-      if (now == 0)
+      if (now == 0) {
         return json(
           _calls([
             ('search_notes', {'id': '$note'}),
             ('get_tasks', {}),
           ]),
         );
+      }
       if (now == 1) return json(_calls(orders));
       // And once more as cards written into the answer itself.
       return json(
