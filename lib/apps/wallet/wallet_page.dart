@@ -833,9 +833,9 @@ class _TransactionsFeed extends StatelessWidget {
           : sliver
           ? filtered.length
           : _columnCap;
-      final byDay = <DateTime, List<Entry>>{};
+      final byDay = <DateTime, List<Entry>>{}, dayOf = daysOf();
       for (final e in filtered.take(cap)) {
-        (byDay[dateOnly(e.date)] ??= []).add(e);
+        (byDay[dayOf(e.date)] ??= []).add(e);
       }
       final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
 

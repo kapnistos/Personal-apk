@@ -14,6 +14,7 @@ import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/core/theme.dart';
 import 'package:hub/shell/search_page.dart';
+import 'package:hub/shell/home_page.dart';
 import 'package:hub/shell/today_view.dart';
 
 import '../perf_data.dart';
@@ -27,6 +28,7 @@ void main() {
 
   final screens = <(String, WidgetBuilder, String?)>[
     ('Today', today, null),
+    ('Home', (_) => HomePage(onOpenTab: (_) {}), null),
     ('Wallet, Spending', (_) => const WalletPage(), null),
     ('Wallet, Savings', (_) => const WalletPage(initialTab: 1), null),
     ('Wallet, Investing', (_) => const WalletPage(initialTab: 2), null),
@@ -50,7 +52,7 @@ void main() {
       });
       await tester.runAsync(() => settings.setRaw(spendTargetKey, '150000'));
 
-      final shown = ValueNotifier(true);
+      final shown = ValueNotifier(true), opened = ValueNotifier(true);
       await tester.pumpWidget(
         Hub(
           db: db,
@@ -59,7 +61,10 @@ void main() {
             theme: buildTheme(Brightness.light),
             home: ValueListenableBuilder(
               valueListenable: shown,
-              child: Builder(builder: page),
+              child: ValueListenableBuilder(
+                valueListenable: opened,
+                builder: (_, open, _) => open ? Builder(builder: page) : const SizedBox(),
+              ),
               builder: (_, on, child) => IndexedStack(
                 index: on ? 0 : 1,
                 children: [
@@ -112,6 +117,17 @@ void main() {
         });
       }
 
+      final opening = <int>[];
+      for (var i = 0; i < 6; i++) {
+        opened.value = false;
+        await settle(2);
+        final watch = Stopwatch()..start();
+        opened.value = true;
+        await settle(12);
+        if (i > 0) opening.add(watch.elapsedMilliseconds);
+      }
+      opening.sort();
+
       final idle = await measure((_) async {});
       final open = await measure(write);
       String key = '-';
@@ -125,7 +141,7 @@ void main() {
       await settle(4);
       final hidden = await measure(write);
       // ignore: avoid_print
-      print('BENCH | $name | idle $idle | write $open | write while hidden $hidden | key $key');
+      print('BENCH | $name | open ${opening[2]} ms | idle $idle | write $open | write while hidden $hidden | key $key');
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));

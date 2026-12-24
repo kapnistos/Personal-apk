@@ -635,11 +635,11 @@ class _TransactionsState extends State<_Transactions> {
 
   List<(DateTime, List<Entry>)> _group(List<Entry> entries, String query) {
     if (identical(entries, _for) && query == _query) return _days;
-    final out = <(DateTime, List<Entry>)>[];
+    final out = <(DateTime, List<Entry>)>[], dayOf = daysOf();
     final wanted = EntrySearch(query);
     for (final e in entries) {
       if (!wanted.matches(e)) continue;
-      final d = dateOnly(e.date);
+      final d = dayOf(e.date);
       if (out.isNotEmpty && out.last.$1 == d) {
         out.last.$2.add(e);
       } else {
