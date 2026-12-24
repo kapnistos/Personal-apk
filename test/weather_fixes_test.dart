@@ -59,7 +59,7 @@ void main() {
       final down = Forecast.fromJson(
         answer(
           sunrise: List.filled(3, '1970-01-01T00:00'),
-          sunset: List.filled(3, '1970-01-01T00:00'),
+          sunset: List.filled(3, '1970-01-01T01:00'),
           lit: (_) => false,
         ),
       );
@@ -117,6 +117,8 @@ void main() {
         }),
       );
       final both = [s.forecast(1, 2), s.forecast(1, 2)];
+      // Both have read what was saved and want a request, before the first answer is in.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       gate.complete();
       await Future.wait(both);
       expect(asked, 1);
