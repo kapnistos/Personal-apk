@@ -14,7 +14,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
-import '../claude/claude_bridge.dart';
+import '../ai/ai_access_page.dart';
 import 'account_setup.dart';
 import 'mail_attachments.dart';
 import 'mail_body.dart';
@@ -292,7 +292,11 @@ class _MailRow extends StatelessWidget {
     return Press(
       child: InkWell(
         onTap: () async {
-          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _MessagePage(item: item, own: own)));
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => _MessagePage(item: item, own: own),
+            ),
+          );
           onClosed();
         },
         child: Padding(
@@ -416,10 +420,12 @@ class _MessagePageState extends State<_MessagePage> {
             IconButton(
               tooltip: 'Ask Claude about this email',
               icon: const Icon(Icons.chat_bubble_outline_rounded),
-              onPressed: () => ClaudeBridge.ask(
+              onPressed: () => handOver(
                 context,
+                'mail',
+                'this email',
                 'Summarise this email and suggest a short reply.\n\nFrom: ${item.sender}\nSubject: ${item.subject}\n\n'
-                '${text.length > 3000 ? '${text.substring(0, 3000)}…' : text}',
+                    '${text.length > 3000 ? '${text.substring(0, 3000)}…' : text}',
               ),
             ),
           if (_full != null)
@@ -500,26 +506,41 @@ class _MessagePageState extends State<_MessagePage> {
   }
 }
 
-/// A new email, to [to] when given, or a reply to [replyTo]: to its sender, or to [all] who got it. [own] are the
+/// A new email, to [to] when given and starting with [subject] and [body], or a reply to [replyTo]: to its sender, or to [all] who got it. [own] are the
 /// owner's addresses, which a reply leaves out.
 Future<void> openCompose(
   BuildContext context,
   List<MailboxAccount> accounts, {
   MimeMessage? replyTo,
   String? to,
+  String subject = '',
+  String body = '',
   bool all = false,
   Set<String> own = const {},
 }) {
   return Navigator.of(context).push(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => _Compose(accounts: accounts, replyTo: replyTo, to: to, all: all, own: own),
+      builder: (_) =>
+          _Compose(accounts: accounts, replyTo: replyTo, to: to, subject: subject, body: body, all: all, own: own),
     ),
   );
 }
 
 class _Compose extends StatefulWidget {
-  const _Compose({required this.accounts, this.replyTo, this.to, this.all = false, this.own = const {}});
+  const _Compose({
+    required this.accounts,
+    this.replyTo,
+    this.to,
+    this.subject = '',
+    this.body = '',
+    this.all = false,
+    this.own = const {},
+  });
+
+  /// What a new email starts with, such as a draft the assistant prepared.
+  final String subject;
+  final String body;
   final bool all;
   final Set<String> own;
   final List<MailboxAccount> accounts;
@@ -593,6 +614,8 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     final r = widget.replyTo;
     if (r == null) {
       _to.text = widget.to ?? '';
+      _subject.text = widget.subject;
+      _body.text = widget.body;
     } else {
       final sender = r.replyTo?.firstOrNull ?? r.from?.firstOrNull;
       final (to, cc) = replyRecipients(r, _from.email, all: widget.all, own: widget.own);
@@ -781,7 +804,10 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
                 decoration: line.copyWith(prefixText: 'From  '),
                 items: [
                   for (final a in widget.accounts)
-                    DropdownMenuItem(value: a.id, child: Text(a.email, overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(
+                      value: a.id,
+                      child: Text(a.email, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (v) => setState(() => _from = widget.accounts.firstWhere((a) => a.id == v)),
               )

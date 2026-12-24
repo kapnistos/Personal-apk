@@ -15,6 +15,7 @@ import 'package:hub/apps/made/made_model.dart';
 import 'package:hub/apps/made/made_page.dart';
 import 'package:hub/apps/made/made_refresh.dart';
 import 'package:hub/apps/made/made_runner.dart';
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/main.dart';
@@ -267,12 +268,15 @@ void main() {
     });
 
     test('the assistant proposes, builds, changes, adds a record and takes each back', () async {
-      final tools = HubTools(db);
+      final tools = HubTools(db, access: AiAccess.legacy({}));
       Future<Map<String, dynamic>> run(String name, Map<String, dynamic> a) async =>
           jsonDecode(await tools.run(name, a)) as Map<String, dynamic>;
       const offered = ['propose_app', 'propose_edit_app', 'propose_app_record'];
       expect(tools.tools.map((t) => t.name), containsAll(offered));
-      expect(HubTools(db, blocked: {'apps'}).tools.map((t) => t.name).toSet().intersection(offered.toSet()), isEmpty);
+      expect(
+        HubTools(db, access: AiAccess.legacy({'apps'})).tools.map((t) => t.name).toSet().intersection(offered.toSet()),
+        isEmpty,
+      );
 
       expect((await run('propose_app', {'name': 'Gym log', 'what': 'Sets and weights'}))['proposed'], isTrue);
       final build = tools.proposals.single;

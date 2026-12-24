@@ -6,6 +6,7 @@ import 'package:hub/apps/ai/agent_activity.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
 import 'package:hub/apps/clock/alarms.dart';
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
 
@@ -20,8 +21,8 @@ void main() {
   tearDown(() => db.close());
 
   test('a switched-off area takes its tools away and refuses proposals', () async {
-    await setAgentArea(s, 'money', false);
-    final tools = HubTools(db, blocked: blockedAgentAreas(s));
+    await setAiLevel(s, 'money', AiLevel.read);
+    final tools = HubTools(db, access: aiAccessOf(s));
     final names = tools.tools.map((t) => t.name).toSet();
     expect(names, isNot(contains('propose_expense')));
     expect(names, contains('propose_task'));
@@ -30,8 +31,8 @@ void main() {
     final r = jsonDecode(await tools.run('propose_expense', {'amount': 5, 'category': 'Food'}));
     expect(r['proposed'], isFalse);
     expect(tools.proposals, isEmpty);
-    await setAgentArea(s, 'money', true);
-    expect(blockedAgentAreas(s), isEmpty);
+    await setAiLevel(s, 'money', AiLevel.change);
+    expect(aiAccessOf(s).changes('money'), isTrue);
   });
 
   test('confirmed cards are logged newest first, at most 60', () async {

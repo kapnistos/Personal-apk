@@ -11,6 +11,7 @@ import 'package:hub/apps/ai/ai_service.dart';
 import 'package:hub/apps/ai/chat_memory.dart';
 import 'package:hub/core/app_info.dart';
 import 'package:hub/core/automations.dart';
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/main.dart';
@@ -53,7 +54,7 @@ void main() {
       EntriesCompanion.insert(amountCents: 1250, kind: EntryKind.expense, category: 'Eating out', date: now),
     );
     await db.saveNote(title: 'Ideas', body: 'Paint the hallway');
-    final text = await hubContext(db, now: now);
+    final text = await hubContext(db, access: AiAccess.legacy({}), now: now);
     expect(text, contains('Tasks due today: Hand in report.'));
     expect(text, contains('Overdue tasks: Old thing.'));
     expect(text, contains('Spent this week (since Monday): €12.50'));

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
 import 'package:hub/apps/notes/notes_page.dart';
 import 'package:hub/core/backup.dart';
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/edition.dart';
 import 'package:hub/core/sync/sync_engine.dart';
@@ -44,7 +45,7 @@ void main() {
       await db.saveNote(title: 'Boiler', body: 'serviced in March');
       final away = await db.saveNote(title: 'Old boiler', body: 'the one before');
       await db.setNoteArchived(away, true);
-      final tools = HubTools(db);
+      final tools = HubTools(db, access: AiAccess.legacy({}));
       final list = (await tools.notes())['notes'] as List;
       expect(list.map((n) => (n as Map)['title']), ['Boiler']);
       final found = (await tools.notes(query: 'boiler'))['notes'] as List;

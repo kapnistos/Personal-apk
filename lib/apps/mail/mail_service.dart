@@ -437,8 +437,39 @@ class MailService {
   /// Connections that have the inbox open. A new one has to open it before it can read a message.
   static final _selected = Expando<bool>();
 
-  /// The whole message. Throws a [MailProblem], or a plain sentence.
-  Future<MimeMessage> open(MailItem item) async {
+  /// Emails in the inbox of [accounts] whose sender or subject holds [query], newest first. Changes nothing there.
+  Future<(List<MailItem>, List<MailError>)> search(
+    List<MailboxAccount> accounts,
+    String query, {
+    DateTime? since,
+    int perAccount = 20,
+  }) async {
+    final found = <MailItem>[], errors = <MailError>[];
+    await Future.wait(
+      accounts.map((a) async {
+        try {
+          final msgs = await _with(a, const Duration(seconds: 40), (client) async {
+            await client.selectInbox();
+            _selected[client] = true;
+            final r = await client.searchMessages(
+              MailSearch(query, SearchQueryType.fromOrSubject, since: since, pageSize: perAccount),
+            );
+            return r.messages;
+          }).timeout(const Duration(seconds: 80));
+          found.addAll([for (final m in msgs) MailItem(a, m)]);
+        } on TimeoutException {
+          errors.add(MailError(a, 'The server took too long to answer. Try again.', passing: true));
+        } catch (e) {
+          final p = e is String ? null : _problem(e, a);
+          errors.add(MailError(a, p?.text ?? '$e', passing: p?.passing ?? false));
+        }
+      }),
+    );
+    return (found..sort((x, y) => y.date.compareTo(x.date)), errors);
+  }
+
+  /// The whole message. Throws a [MailProblem], or a plain sentence. Without [markSeen] it stays as unread as it was.
+  Future<MimeMessage> open(MailItem item, {bool markSeen = true}) async {
     final MimeMessage full;
     try {
       full = await _with(item.account, const Duration(seconds: 90), (client) async {
@@ -446,14 +477,14 @@ class MailService {
           await client.selectInbox();
           _selected[client] = true;
         }
-        return client.fetchMessageContents(item.message, markAsSeen: true);
+        return client.fetchMessageContents(item.message, markAsSeen: markSeen);
       });
     } catch (e) {
       if (e is String) rethrow;
       throw _problem(e, item.account);
     }
     // The server marks it read; the row in the list holds its own copy of the message.
-    item.message.isSeen = true;
+    if (markSeen) item.message.isSeen = true;
     return full;
   }
 

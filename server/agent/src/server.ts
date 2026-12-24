@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { openDb, resolveDbPath } from './db.ts';
 import { runAgent, modelName, modelConfig, type AgentMode, type ChatMessage } from './agent.ts';
+import { parseAccess, restrict } from './access.ts';
 import { refusal } from './guard.ts';
 import { Turns } from './turns.ts';
 
@@ -28,7 +29,8 @@ if (!dbPath) {
   process.exit(2);
 }
 
-const db = openDb(dbPath);
+// Opened once now, to say at the start when it can't be read. Each question gets a connection of its own.
+openDb(dbPath).close();
 const model = modelConfig();
 console.log(`Ember agent: ${typeof model === 'string' ? model : `${model.modelId} at ${model.url}`}`);
 console.log(`Reading ${dbPath}`);
@@ -91,7 +93,8 @@ const server = createServer(async (req, res) => {
     // The user pressed Stop, or the phone gave up waiting.
     if (typeof body.stop === 'string') {
       turns.stop(body.stop);
-      json(res, 200, { stopped: true });
+      // The app asks this first, to know that what it switched off is kept to.
+      json(res, 200, { stopped: true, obeys_access: true });
       return;
     }
 
@@ -114,22 +117,33 @@ const server = createServer(async (req, res) => {
     }
 
     const mode: AgentMode = body.mode === 'plain' || body.mode === 'chat' ? body.mode : 'agent';
-    const answer = await turns.take(typeof body.ask === 'string' ? body.ask : '', (signal) =>
-      runAgent(db, recent, {
-        currency: typeof body.currency === 'string' ? body.currency : undefined,
-        name: typeof body.name === 'string' ? body.name : undefined,
-        system: typeof body.system === 'string' ? body.system : undefined,
-        gids: body.gids === true,
-        mode,
-        signal,
-      }),
-    );
+    const access = parseAccess(body.access);
+    const answer = await turns.take(typeof body.ask === 'string' ? body.ask : '', async (signal) => {
+      const db = openDb(dbPath);
+      try {
+        if (access) restrict(db, access);
+        return await runAgent(db, recent, {
+          currency: typeof body.currency === 'string' ? body.currency : undefined,
+          name: typeof body.name === 'string' ? body.name : undefined,
+          system: typeof body.system === 'string' ? body.system : undefined,
+          gids: body.gids === true,
+          access,
+          mail: typeof body.mail === 'string' ? body.mail.slice(0, 20_000) : undefined,
+          mode,
+          signal,
+        });
+      } finally {
+        // A question that was given up on may still be running: without its connection it can read nothing more.
+        db.close();
+      }
+    });
     if (answer == null) {
       json(res, 429, { error: 'The agent is answering another question. Try again in a moment.' });
       return;
     }
     json(res, 200, {
       mode,
+      ...(access ? { obeys_access: true } : {}),
       text: answer.text,
       actions: answer.actions,
       ui: answer.blocks,

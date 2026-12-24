@@ -16,6 +16,7 @@ import 'package:hub/apps/made/made_follow.dart';
 import 'package:hub/apps/made/made_model.dart';
 import 'package:hub/apps/made/made_prompt.dart';
 import 'package:hub/apps/made/made_runner.dart';
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/format.dart';
 import 'package:hub/core/settings.dart';
@@ -504,9 +505,9 @@ void main() {
       for (final type in ['delete_task', 'edit_event', 'app', 'edit_app', 'airpods', 'budget_target']) {
         expect(await b.handle('propose', {'type': type, 'fields': {}}), _refused, reason: type);
       }
-      await setAgentArea(settings, 'tasks', false);
+      await setAiLevel(settings, 'tasks', AiLevel.read);
       expect((await b.handle('propose', task))['error'], contains('switched off'));
-      await setAgentArea(settings, 'tasks', true);
+      await setAiLevel(settings, 'tasks', AiLevel.change);
       expect(await bridge(withScreen: false).handle('propose', task), _refused);
     });
 
