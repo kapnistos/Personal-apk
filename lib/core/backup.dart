@@ -456,16 +456,39 @@ Future<File?> autoBackup(
     for (final old in all.skip(keep)) {
       await old.delete();
     }
+    await _clearHalfWritten(dir);
     return file;
   } catch (_) {
     return null;
   }
 }
 
-/// Backups in [dir], newest first.
-List<File> listBackupsSync(Directory dir) =>
-    dir.listSync().whereType<File>().where((f) => f.path.endsWith('.json')).toList()
-      ..sort((a, b) => b.path.compareTo(a.path));
+/// Backups in [dir], newest first. The reason stands before the time in a name, so the name alone would put a copy
+/// from this evening behind another kind from this morning, and clearing out old ones would take it straight away.
+List<File> listBackupsSync(Directory dir) {
+  String when(File f) {
+    final m = RegExp(r'(\d{4}-\d{2}-\d{2})(?:-.*-(\d{6}))?\.json$').firstMatch(f.path);
+    // The daily one has no time and goes first, as the copy to pick when in doubt.
+    return m == null ? '' : '${m[1]} ${m[2] ?? 'daily'}';
+  }
+
+  return dir.listSync().whereType<File>().where((f) => f.path.endsWith('.json')).toList()..sort((a, b) {
+    final byTime = when(b).compareTo(when(a));
+    return byTime != 0 ? byTime : b.path.compareTo(a.path);
+  });
+}
+
+/// Half-written copies left by an app that was closed while writing one. Nothing reads them, and each can be as big as
+/// a backup.
+Future<void> _clearHalfWritten(Directory dir) async {
+  final before = DateTime.now().subtract(const Duration(hours: 24));
+  await for (final f in dir.list()) {
+    if (f is! File || !f.path.endsWith('.json.part')) continue;
+    try {
+      if ((await f.lastModified()).isBefore(before)) await f.delete();
+    } catch (_) {}
+  }
+}
 
 String backupFileName([DateTime? at]) => 'ember-backup-${AppDatabase.dayKey(at ?? DateTime.now())}.json';
 
