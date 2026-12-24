@@ -797,7 +797,7 @@ class _DaySheetState extends State<_DaySheet> {
       context: context,
       initialTime: TimeOfDay(hour: (current ~/ 60) % 24, minute: current % 60),
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     final m = picked.hour * 60 + picked.minute;
     _setTimes(start: start ? m : null, end: start ? null : m);
   }
@@ -1090,7 +1090,7 @@ class _JobSettingsSheetState extends State<_JobSettingsSheet> {
           _Stepper(
             value: _weekly,
             unit: 'h',
-            max: 80,
+            max: _days.isEmpty ? 80 : (_days.length * 24.0).clamp(0, 80),
             step: 1,
             caption: _days.isEmpty
                 ? 'Pick the days you work'

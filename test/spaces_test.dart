@@ -7,6 +7,7 @@ import 'package:hub/apps/spaces/my_spaces.dart';
 import 'package:hub/apps/spaces/space_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/edition.dart';
+import 'package:hub/core/format.dart';
 
 import 'calendar_test.dart' show background;
 import 'flows_test.dart' show done, pumpPage, settle;
@@ -49,6 +50,101 @@ void main() {
     expect(apps.map((a) => a.title), ['Gym']);
     expect(apps.single.id, startsWith('space:'));
     await db.close();
+  });
+
+  group('a space with a lot in it', () {
+    late int id;
+    Future<AppDatabase> start(WidgetTester t, {int items = 40, double scale = 1}) async {
+      late Widget page;
+      final db = await pumpPage(
+        t,
+        (const Size(360, 740), false, scale),
+        () => Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page)),
+            child: const Text('open'),
+          ),
+        ),
+        demo: false,
+      );
+      await t.runAsync(() async {
+        final cal = await db.saveCalendar(CalendarsCompanion.insert(name: 'Trips', color: 0xFF1F9D6B));
+        id = await db.saveSpace(SpacesCompanion.insert(name: 'Trips', color: 0xFF1F9D6B, calendarId: Value(cal)));
+        final today = dateOnly(DateTime.now());
+        await db.saveEvent(
+          EventsCompanion.insert(
+            title: 'Long trip',
+            start: addDays(today, -3),
+            end: addDays(today, 3),
+            allDay: const Value(true),
+            calendarId: cal,
+          ),
+        );
+        for (var i = 0; i < items; i++) {
+          await db.saveSpaceItem(
+            SpaceItemsCompanion.insert(
+              spaceId: id,
+              kind: 'note',
+              title: Value('Item $i.'),
+              body: Value(i == 0 ? 'Ferry to the island' : ''),
+            ),
+          );
+          await db.customStatement('UPDATE space_items SET updated_at = $i WHERE id = (SELECT MAX(id) FROM space_items)');
+        }
+      });
+      page = SpacePage(spaceId: id);
+      await t.tap(find.text('open'));
+      await settle(t);
+      return db;
+    }
+
+    Future<void> down(WidgetTester t, Finder f) async {
+      await t.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(f);
+      await settle(t);
+    }
+
+    testWidgets('a trip that is going on says so instead of a negative count', (t) async {
+      final db = await start(t, items: 0);
+      expect(find.text('Long trip'), findsOneWidget);
+      expect(find.text('Now'), findsOneWidget);
+      expect(find.text('-3'), findsNothing);
+      await done(t, db);
+    });
+
+    testWidgets('shows the first saved items, finds any of them, and all on request', (t) async {
+      final db = await start(t, scale: 2);
+      await down(t, find.text('Find in 40 saved'));
+      expect(find.text('Item 39.'), findsOneWidget);
+      expect(find.text('Item 0.'), findsNothing);
+      await t.enterText(find.widgetWithText(TextField, 'Find in 40 saved'), 'ISLAND ferry');
+      await settle(t);
+      expect(find.text('Item 0.'), findsOneWidget);
+      expect(find.text('Item 39.'), findsNothing);
+      await t.enterText(find.widgetWithText(TextField, 'Find in 40 saved'), 'nowhere');
+      await settle(t);
+      expect(find.text('Nothing saved here matches.'), findsOneWidget);
+      await t.tap(find.byTooltip('Clear search'));
+      await settle(t);
+      await down(t, find.text('Show all 40'));
+      await t.tap(find.text('Show all 40'));
+      await settle(t);
+      expect(find.text('Item 0.'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await done(t, db);
+    });
+
+    testWidgets('two taps on the arrow add one task', (t) async {
+      final db = await start(t, items: 0);
+      final field = find.widgetWithText(TextField, 'Things to do');
+      await down(t, field);
+      await t.enterText(field, 'Pack bags');
+      await t.tap(find.byIcon(Icons.arrow_upward_rounded));
+      await t.tap(find.byIcon(Icons.arrow_upward_rounded));
+      await settle(t);
+      expect(await t.runAsync(() => db.watchSpaceTodos(id).first), hasLength(1));
+      await done(t, db);
+    });
   });
 
   group('saved notes and links in a space', () {
