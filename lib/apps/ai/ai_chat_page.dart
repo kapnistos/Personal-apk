@@ -1007,8 +1007,6 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       _input.clear();
       _keepDraft();
     }
-    // Deleted from the side menu while it was open here. It is never saved again, so this starts a chat of its own.
-    if (_conv case final c? when _convSaved && !_memory.has(c.id)) _openConv(null);
     _ensureConv();
     // Busy from here on: a second tap while the key is being read would ask twice.
     setState(() {
