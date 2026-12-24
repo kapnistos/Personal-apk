@@ -20,6 +20,7 @@ import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'category_change.dart';
 import 'duplicates_page.dart';
+import 'entry_undo.dart';
 import 'wallet_logic.dart';
 import 'own_transfers_page.dart';
 import 'wallet_model.dart';
@@ -704,11 +705,8 @@ class _QuickCategorySheetState extends State<_QuickCategorySheet> {
               child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: p.danger),
                 onPressed: () {
-                  final db = context.db;
-                  final e = widget.entry;
-                  db.deleteEntry(e.id);
+                  deleteEntryWithUndo(context, widget.entry);
                   Navigator.pop(context);
-                  showUndo(context, 'Entry deleted', () => db.restoreEntry(e));
                 },
                 icon: const Icon(Icons.delete_outline_rounded, size: 18),
                 label: const Text('Delete entry'),

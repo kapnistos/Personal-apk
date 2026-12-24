@@ -28,6 +28,7 @@ import 'analysis_page.dart';
 import 'bank_import.dart';
 import 'connections_page.dart';
 import 'duplicates_page.dart';
+import 'entry_undo.dart';
 import 'goals_page.dart';
 import 'import_preview.dart';
 import 'insights.dart';
@@ -1822,10 +1823,8 @@ class _SwipeToDelete extends StatelessWidget {
         child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
       ),
       onDismissed: (_) {
-        final db = context.db;
-        db.deleteEntry(entry.id);
         final label = entry.note.isEmpty ? entry.category : entry.note;
-        showUndo(context, '$label deleted', () => db.restoreEntry(entry));
+        deleteEntryWithUndo(context, entry, message: '$label deleted');
       },
       child: child,
     );
@@ -2003,11 +2002,8 @@ class _EntryEditorState extends State<_EntryEditor> {
                   TextButton.icon(
                     style: TextButton.styleFrom(foregroundColor: p.danger),
                     onPressed: () {
-                      final db = context.db;
-                      final e = widget.entry!;
-                      db.deleteEntry(e.id);
+                      deleteEntryWithUndo(context, widget.entry!);
                       Navigator.pop(context);
-                      showUndo(context, 'Entry deleted', () => db.restoreEntry(e));
                     },
                     icon: const Icon(Icons.delete_outline_rounded),
                     label: const Text('Delete'),
