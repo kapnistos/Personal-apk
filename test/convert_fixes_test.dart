@@ -94,6 +94,9 @@ void main() {
     await settle(t);
     expect(find.textContaining('Offline: showing the last rates.'), findsOneWidget);
     expect(find.textContaining('Mon 5 Jan'), findsOneWidget);
+    // The request itself also tries a second source before it gives up, a little after the page has.
+    await t.pump(const Duration(seconds: 21));
+    await settle(t);
     expect(t.takeException(), isNull);
     await done(t, db);
   });
