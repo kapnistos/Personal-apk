@@ -1,9 +1,22 @@
+import 'package:drift/drift.dart' show BooleanExpressionOperators, NullsOrder, OrderingTerm;
 import 'package:intl/intl.dart';
 
 import '../apps/calendar/calendar_model.dart';
 import '../apps/todo/todo_page.dart' show isTodayTask;
 import '../core/db/database.dart';
 import '../core/format.dart';
+
+/// Every open task, in the order of the to-do list. Finished ones pile up for years and Home never shows them, so they
+/// are not read again with every tick.
+Stream<List<Todo>> watchOpenTodos(AppDatabase db) =>
+    (db.select(db.todos)
+          ..where((t) => t.done.not())
+          ..orderBy([
+            (t) => OrderingTerm(expression: t.due, nulls: NullsOrder.last),
+            (t) => OrderingTerm.desc(t.important),
+            (t) => OrderingTerm.desc(t.createdAt),
+          ]))
+        .watch();
 
 /// Something with a time on it today: an event, or a task with a reminder.
 class DayItem {

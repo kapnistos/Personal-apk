@@ -232,6 +232,7 @@ class _BalanceChartState extends State<BalanceChart> {
                       muted: p.muted,
                       surface: p.surface,
                       currency: widget.currency,
+                      hidden: hideMoneyAmounts,
                     ),
                   ),
                 ),
@@ -265,6 +266,7 @@ class _ChartPainter extends CustomPainter {
     required this.muted,
     required this.surface,
     required this.currency,
+    required this.hidden,
   }) : super(repaint: selected);
 
   final List<List<int>> layers;
@@ -276,6 +278,9 @@ class _ChartPainter extends CustomPainter {
   final Color muted;
   final Color surface;
   final String currency;
+
+  /// The chart keeps its picture between builds, so hiding amounts has to redraw the labels in it.
+  final bool hidden;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -370,7 +375,7 @@ class _ChartPainter extends CustomPainter {
   }
 
   String _short(int cents) {
-    if (hideMoneyAmounts) return '••••';
+    if (hidden) return '••••';
     final f = NumberFormat.compactSimpleCurrency(name: currency);
     return f.format(cents / 100);
   }
@@ -379,6 +384,8 @@ class _ChartPainter extends CustomPainter {
   bool shouldRepaint(_ChartPainter old) =>
       !identical(old.layers, layers) ||
       !identical(old.totals, totals) ||
+      old.hidden != hidden ||
+      old.currency != currency ||
       old.grid != grid ||
       old.ink != ink ||
       old.surface != surface ||

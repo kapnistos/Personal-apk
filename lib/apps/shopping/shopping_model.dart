@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../core/db/database.dart';
+import '../../core/fold.dart';
+import '../../core/format.dart';
 import '../../core/settings.dart';
 
 const shoppingColor = Color(0xFF2F8F5B);
@@ -43,7 +45,7 @@ class ShopCategory {
   final List<String> words;
 }
 
-/// Categories, checked in order; the first that matches wins.
+/// Categories with the words that belong to them. [categorize] says which word decides.
 const shopCategories = [
   ShopCategory('Personal care', Icons.spa_outlined, [
     'deo',
@@ -114,6 +116,8 @@ const shopCategories = [
     'bakpapier',
     'dishwasher',
     'vaatwas',
+    'dish soap',
+    'paper towel',
   ]),
   ShopCategory('Home & other', Icons.home_repair_service_outlined, [
     'batter',
@@ -181,6 +185,16 @@ const shopCategories = [
     'veg',
     'groente',
     'salad',
+    'eggplant',
+    'aubergine',
+    'radish',
+    'radijs',
+    'melon',
+    'meloen',
+    'pineapple',
+    'ananas',
+    'green beans',
+    'sperziebonen',
   ]),
   ShopCategory('Dairy & eggs', Icons.egg_outlined, [
     'milk',
@@ -222,6 +236,9 @@ const shopCategories = [
     'meat',
     'vlees',
     'turkey',
+    'steak',
+    'biefstuk',
+    'burger',
   ]),
   ShopCategory('Bakery', Icons.bakery_dining_outlined, [
     'bread',
@@ -279,6 +296,10 @@ const shopCategories = [
     'soep',
     'tomato paste',
     'passata',
+    'baking soda',
+    'baking powder',
+    'black pepper',
+    'cornflakes',
     'couscous',
     'quinoa',
   ]),
@@ -298,6 +319,12 @@ const shopCategories = [
     'wijn',
     'energy',
     'frisdrank',
+    'appelsap',
+    'sinaasappelsap',
+    'coffee beans',
+    'koffiebonen',
+    'coffee pads',
+    'koffiepads',
   ]),
   ShopCategory('Snacks & frozen', Icons.icecream_outlined, [
     'chips',
@@ -317,14 +344,37 @@ const shopCategories = [
     'diepvries',
     'pizza',
     'popcorn',
+    'donut',
     'snack',
   ]),
 ];
 
 const otherCategory = 'Other';
 
-/// Names a word in them would put in the wrong place: "can" in candy, "butter" in peanut butter.
+/// The order you usually walk past them in a shop.
+const aisleOrder = [
+  'Fruit & veg',
+  'Bakery',
+  'Meat & fish',
+  'Dairy & eggs',
+  'Pantry',
+  'Snacks & frozen',
+  'Drinks',
+  'Paper & cleaning',
+  'Personal care',
+  'Home & other',
+  otherCategory,
+];
+
+int aisleRank(String category) {
+  final i = aisleOrder.indexOf(category);
+  return i < 0 ? aisleOrder.length - 1 : i;
+}
+
+/// Names whose last word says little about where they are.
 const _exceptions = {
+  'frozen': 'Snacks & frozen',
+  'diepvries': 'Snacks & frozen',
   'ice cream': 'Snacks & frozen',
   'icecream': 'Snacks & frozen',
   'candy': 'Snacks & frozen',
@@ -333,20 +383,29 @@ const _exceptions = {
   'pindakaas': 'Pantry',
 };
 
+/// Short words only count at the start of a word ("ei" in "eieren" yes, in "reiger" no).
+final _categoryWords = [
+  for (final c in shopCategories)
+    for (final w in c.words) (c.name, RegExp('${w.length <= 3 ? '(?<![a-z])' : ''}${RegExp.escape(w)}')),
+];
+
+/// The kind of [item]. The word that ends last decides, as the thing itself comes last in a name: "apple juice" is a
+/// drink, "tomato sauce" is not a vegetable. Of two that end together the longer one does: "chocolate" has "cola" in
+/// it, and "eggplant" ends in "plant".
 String categorize(String item) {
   final s = item.toLowerCase();
   for (final MapEntry(:key, :value) in _exceptions.entries) {
     if (s.contains(key)) return value;
   }
-  for (final c in shopCategories) {
-    for (final w in c.words) {
-      // Short words must match a whole word ("ei" in "eieren" yes, in "reiger" no).
-      if (w.length <= 3 ? RegExp('(^|[^a-z])${RegExp.escape(w)}').hasMatch(s) : s.contains(w)) {
-        return c.name;
-      }
+  var kind = otherCategory;
+  var end = -1, length = 0;
+  for (final (name, word) in _categoryWords) {
+    for (final m in word.allMatches(s)) {
+      final n = m.end - m.start;
+      if (m.end > end || m.end == end && n > length) (kind, end, length) = (name, m.end, n);
     }
   }
-  return otherCategory;
+  return kind;
 }
 
 IconData categoryIcon(String name) =>
@@ -390,30 +449,93 @@ Map<String, String> rememberedStores(AppSettings s) {
   }
 }
 
-Future<void> rememberStore(AppSettings s, String item, String store) {
-  final m = rememberedStores(s)..[item.trim().toLowerCase()] = store;
-  return s.setRaw('shopping.remembered', jsonEncode(m));
+Future<void> rememberStore(AppSettings s, String item, String store) => rememberStores(s, {item: store});
+
+Future<void> rememberStores(AppSettings s, Map<String, String> stores) async {
+  if (stores.isEmpty) return;
+  final m = rememberedStores(s)..addAll({for (final e in stores.entries) e.key.trim().toLowerCase(): e.value});
+  await s.setRaw('shopping.remembered', jsonEncode(m));
+}
+
+/// What you put on the list before, by name in lower case: the name as typed, how often, and when last.
+const usualItemsKey = 'shopping.usual';
+const _usualMost = 150;
+
+Map<String, (String, int, DateTime)> usualItems(AppSettings s) {
+  try {
+    return {
+      for (final MapEntry(:key, :value) in (jsonDecode(s.raw(usualItemsKey) ?? '{}') as Map).entries)
+        if (value case [final String name, final int times, final int at])
+          key as String: (name, times, DateTime.fromMillisecondsSinceEpoch(at)),
+    };
+  } catch (_) {
+    return {};
+  }
+}
+
+/// Counts [names] as bought once more. What was not on the list for half a year is forgotten.
+Future<void> countUsualItems(AppSettings s, Iterable<String> names, {DateTime? now}) async {
+  final at = now ?? DateTime.now();
+  final all = usualItems(s);
+  for (final n in names) {
+    final key = n.trim().toLowerCase();
+    if (key.isEmpty) continue;
+    all[key] = (n.trim(), (all[key]?.$2 ?? 0) + 1, at);
+  }
+  final since = addDays(at, -183);
+  final kept = all.entries.where((e) => e.value.$3.isAfter(since)).toList()
+    ..sort((a, b) => b.value.$3.compareTo(a.value.$3));
+  await s.setRaw(
+    usualItemsKey,
+    jsonEncode({
+      for (final e in kept.take(_usualMost)) e.key: [e.value.$1, e.value.$2, e.value.$3.millisecondsSinceEpoch],
+    }),
+    quiet: true,
+  );
+}
+
+/// What to offer while [typed] is in the box: things that start with its last part, or with nothing typed the ones
+/// bought at least twice. Most often bought first, without what is on the list already.
+List<String> suggestItems(Map<String, (String, int, DateTime)> usual, String typed, Iterable<String> open) {
+  final part = foldText(typed.split(_itemGaps).last.trim());
+  final there = {for (final o in open) o.trim().toLowerCase()};
+  final found = [
+    for (final e in usual.entries)
+      if (!there.contains(e.key) && (part.isEmpty ? e.value.$2 >= 2 : foldText(e.key).startsWith(part))) e.value,
+  ]..sort((a, b) => a.$2 != b.$2 ? b.$2.compareTo(a.$2) : b.$3.compareTo(a.$3));
+  return [for (final f in found.take(8)) f.$1];
+}
+
+/// [typed] without the part after the last comma, which a suggestion takes the place of.
+String withoutLastPart(String typed) {
+  final gaps = _itemGaps.allMatches(typed);
+  return gaps.isEmpty ? '' : '${typed.substring(0, gaps.last.end)} ';
 }
 
 /// The shop to buy [item] at: where you put it before, otherwise the cheapest for its kind.
 String suggestStore(String item, Map<String, String> cheapest, Map<String, String> remembered) =>
     remembered[item.trim().toLowerCase()] ?? cheapest[categorize(item)] ?? cheapest[otherCategory] ?? '';
 
+const _amountUnits = r'x|×|kg|kilo|gram|gr|g|liter|l|ml|cl|pcs|stuks|pack|packs';
+
+/// Between two items. The comma of an amount, as in "1,5 l milk", is not one.
+final _itemGaps = RegExp(r'[;\n]|,(?!(?<=(?<![\d,.])\d+,)\d+\s*(?:' + _amountUnits + r')(?![a-z]))', caseSensitive: false);
+
+final _amountFirst = RegExp(r'^(\d+(?:[.,]\d+)?\s*(?:' + _amountUnits + r')?)\s+(.+)$', caseSensitive: false);
+final _amountLast = RegExp(r'^(.+?)\s+(\d+(?:[.,]\d+)?\s*(?:' + _amountUnits + r'))$', caseSensitive: false);
+
 /// Splits "pasta, 2x toilet paper; deodorant" into names with quantities.
 List<(String, String)> parseShoppingInput(String input) {
   final out = <(String, String)>[];
-  for (var part in input.split(RegExp(r'[,;\n]'))) {
+  for (var part in input.split(_itemGaps)) {
     part = part.trim();
     if (part.isEmpty) continue;
-    final m =
-        RegExp(r'^(\d+(?:[.,]\d+)?\s*(?:x|×|kg|g|l|ml|pcs|stuks)?)\s+(.+)$', caseSensitive: false).firstMatch(part) ??
-        RegExp(r'^(.+?)\s+(\d+(?:[.,]\d+)?\s*(?:x|×|kg|g|l|ml|pcs|stuks))$', caseSensitive: false).firstMatch(part);
-    if (m == null) {
-      out.add((part, ''));
-    } else if (RegExp(r'^\d').hasMatch(m[1]!)) {
+    if (_amountFirst.firstMatch(part) case final m?) {
       out.add((m[2]!.trim(), m[1]!.replaceAll(RegExp(r'\s+'), '')));
-    } else {
+    } else if (_amountLast.firstMatch(part) case final m?) {
       out.add((m[1]!.trim(), m[2]!.replaceAll(RegExp(r'\s+'), '')));
+    } else {
+      out.add((part, ''));
     }
   }
   return out;
@@ -497,17 +619,10 @@ String formatShoppingList(List<ShoppingItem> items) {
     (groups[category] ??= []).add(item);
   }
 
-  final order = [for (final c in shopCategories) c.name];
   final keys = groups.keys.toList()
     ..sort((a, b) {
-      if (a == otherCategory) return b == otherCategory ? 0 : 1;
-      if (b == otherCategory) return -1;
-      final ai = order.indexOf(a);
-      final bi = order.indexOf(b);
-      if (ai != -1 && bi != -1) return ai.compareTo(bi);
-      if (ai != -1) return -1;
-      if (bi != -1) return 1;
-      return a.compareTo(b);
+      final by = aisleRank(a).compareTo(aisleRank(b));
+      return by != 0 ? by : a.compareTo(b);
     });
 
   return keys

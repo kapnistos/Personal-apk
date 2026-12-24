@@ -9,6 +9,64 @@ void main() {
   final morning = DateTime(2026, 6, 15, 9, 15);
 
   group('buildDayOutlook', () {
+    group('beside the rain card', () {
+      final now = DateTime(2026, 6, 15, 9, 50);
+      // The hours say dry until one.
+      final hours = [for (var h = 9; h <= 22; h++) _hour(h, temp: 16, code: h < 13 ? 3 : 61)];
+      final dry = [for (var h = 9; h <= 22; h++) _hour(h, temp: 16, code: 3)];
+
+      /// Steps of five minutes from 9:50 for [minutes], wet from [from] up to [to] minutes later.
+      Nowcast rain(int from, int to, {int minutes = 240}) => Nowcast(
+        source: 'test',
+        points: [
+          for (var m = 0; m < minutes; m += 5)
+            RainPoint(DateTime(2026, 6, 15, 9, 50 + m), m >= from && m < to ? 1.2 : 0),
+        ],
+      );
+
+      test('the radar says when rain starts and stops', () {
+        expect(buildDayOutlook(hours, now), 'Dry until 13:00');
+        expect(buildDayOutlook(hours, now, rain: rain(65, 90)), 'Rain likely from 10:55');
+        expect(buildDayOutlook(dry, now, rain: rain(65, 90)), 'Rain likely from 10:55');
+        expect(buildDayOutlook(dry, now, rain: rain(150, 170)), 'Dry until 12:20');
+        expect(buildDayOutlook(dry, now, rain: rain(0, 25)), 'Rain clearing around 10:15');
+        // Wet to the end of what the radar sees; the hours after that are dry.
+        expect(buildDayOutlook(dry, now, rain: rain(0, 240)), 'Rain clearing around 13:50');
+        // It dries up, and the hours bring more after the four that are known.
+        expect(buildDayOutlook(hours, now, rain: rain(0, 25)), 'Rain clearing around 10:15 · Dry until 13:50');
+      });
+
+      test('a dry radar holds back rain the hours expected sooner', () {
+        expect(buildDayOutlook(hours, now, rain: rain(0, 0)), 'Dry until 13:50');
+        expect(buildDayOutlook([_hour(9, code: 61), ...dry.skip(1)], now, rain: rain(0, 0)), 'Dry all day');
+      });
+
+      test('nothing known, or steps that have passed, leaves the hours as they are', () {
+        expect(
+          buildDayOutlook(
+            hours,
+            now,
+            rain: Nowcast(points: const [], source: 'test'),
+          ),
+          'Dry until 13:00',
+        );
+        expect(buildDayOutlook(hours, DateTime(2026, 6, 15, 11), rain: rain(0, 30, minutes: 30)), 'Dry until 13:00');
+      });
+
+      test('late in the evening the steps after midnight do not count', () {
+        final late = DateTime(2026, 6, 15, 21, 30);
+        final points = [for (var m = 0; m < 240; m += 5) RainPoint(DateTime(2026, 6, 15, 21, 30 + m), m > 150 ? 2 : 0)];
+        expect(
+          buildDayOutlook(
+            dry,
+            late,
+            rain: Nowcast(points: points, source: 'test'),
+          ),
+          'Dry for the rest of the day',
+        );
+      });
+    });
+
     test('returns null for empty list', () {
       expect(buildDayOutlook(const [], morning), isNull);
     });

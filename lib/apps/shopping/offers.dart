@@ -269,9 +269,24 @@ const _dutch = {
 /// Offers found last time, by item name, so the list shows them without asking again.
 const offersKey = 'shopping.offers';
 
-Map<String, Offer> savedOffers(AppSettings s) {
+Map<String, Offer> savedOffers(AppSettings s) => {...offersNow(s)};
+
+String? _readFrom;
+Map<String, Offer> _read = const {};
+
+/// The saved offers, not to be changed. Every row of the list asks for them, so the text is read once per version.
+Map<String, Offer> offersNow(AppSettings s) {
+  final raw = s.raw(offersKey) ?? '{}';
+  if (raw != _readFrom) {
+    _readFrom = raw;
+    _read = Map.unmodifiable(_parseOffers(raw));
+  }
+  return _read;
+}
+
+Map<String, Offer> _parseOffers(String raw) {
   try {
-    final m = jsonDecode(s.raw(offersKey) ?? '{}') as Map;
+    final m = jsonDecode(raw) as Map;
     final out = <String, Offer>{};
     for (final e in m.entries) {
       final o = Offer.fromJson(e.value);
@@ -289,7 +304,15 @@ const offersAtKey = 'shopping.offersAt';
 DateTime? offersCheckedAt(AppSettings s) => DateTime.tryParse(s.raw(offersAtKey) ?? '');
 
 Future<void> saveOffers(AppSettings s, Map<String, Offer> offers, {DateTime? now}) async {
-  await s.setRaw(offersKey, jsonEncode({for (final e in offers.entries) e.key: e.value.toJson()}));
+  final today = dateOnly(now ?? DateTime.now());
+  await s.setRaw(
+    offersKey,
+    jsonEncode({
+      for (final e in offers.entries)
+        // Ended offers never show again; without this they would pile up.
+        if (e.value.until == null || !dateOnly(e.value.until!).isBefore(today)) e.key: e.value.toJson(),
+    }),
+  );
   await s.setRaw(offersAtKey, (now ?? DateTime.now()).toIso8601String(), quiet: true);
 }
 
@@ -322,11 +345,19 @@ Future<Map<String, Offer?>> fetchOffers(PrijsProfeet api, List<String> items, {D
 
 /// The better of this week's offer and the cheapest regular shelf price for [item]. An offer wins unless a shop's
 /// everyday price is lower still.
-Offer? cheapestOf(Offer? deal, ShelfPrices? shelf, String item) {
-  final matches = shelf?.compare(dutchQuery(item)) ?? const <ShelfMatch>[];
+Offer? cheapestOf(Offer? deal, ShelfPrices? shelf, String item) =>
+    betterOf(deal, shelf?.compare(dutchQuery(item)) ?? const []);
+
+/// [cheapestOf] with the shelf matches already looked up, cheapest first. Compared per kilo, litre or piece when both
+/// say so: a kilo on offer for €1.60 is cheaper than half a kilo for €1.
+Offer? betterOf(Offer? deal, List<ShelfMatch> matches) {
   if (matches.isEmpty) return deal;
   final m = matches.first;
-  if (deal != null && deal.price <= m.product.price) return deal;
+  if (deal != null) {
+    final (ours, theirs) = (deal.unitPrice, m.perUnit);
+    final same = ours != null && ours > 0 && theirs != null && _unitName(deal.unit) == _unitName(m.unit);
+    if (same ? ours <= theirs : deal.price <= m.product.price) return deal;
+  }
   return Offer(
     store: m.shop,
     price: m.product.price,
@@ -336,3 +367,10 @@ Offer? cheapestOf(Offer? deal, ShelfPrices? shelf, String item) {
     onOffer: false,
   );
 }
+
+String? _unitName(String? unit) => switch (unit?.toLowerCase()) {
+  'kilo' || 'kilogram' => 'kg',
+  'liter' || 'litre' => 'l',
+  'stuk' || 'stuks' || 'st' => 'piece',
+  final u => u,
+};

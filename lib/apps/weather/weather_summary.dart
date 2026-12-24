@@ -2,32 +2,50 @@ import 'dart:math' as math;
 
 import 'weather_service.dart';
 
+/// A stretch of time from [at] until the next one, and whether it is wet.
+typedef _Step = ({DateTime at, bool wet});
+
 /// Builds a calm, one-line plain-English summary of what is left of today's
 /// weather from [now] through 22:00. Returns null when there are no remaining
 /// daytime hours to summarize (for example late at night or with an empty list).
-String? buildDayOutlook(List<HourForecast> hourly, DateTime now) {
+///
+/// For the time [rain] covers it decides what is wet and when, so this never says "Dry until 13:00" above a radar that
+/// has rain at 10:55. The hours of [hourly] tell the rest.
+String? buildDayOutlook(List<HourForecast> hourly, DateTime now, {Nowcast? rain}) {
   if (hourly.isEmpty || now.hour >= 22) return null;
 
-  final remaining =
-      hourly
-          .where(
-            (h) =>
-                h.time.year == now.year &&
-                h.time.month == now.month &&
-                h.time.day == now.day &&
-                h.time.hour >= now.hour &&
-                h.time.hour <= 22,
-          )
-          .toList()
-        ..sort((a, b) => a.time.compareTo(b.time));
-
+  bool today(DateTime t) => t.year == now.year && t.month == now.month && t.day == now.day && t.hour <= 22;
+  final remaining = hourly.where((h) => today(h.time) && h.time.hour >= now.hour).toList()
+    ..sort((a, b) => a.time.compareTo(b.time));
   if (remaining.isEmpty) return null;
 
-  final wet = remaining.where(_isWet).toList();
-  final dry = remaining.where((h) => !_isWet(h)).toList();
+  final near = rain?.upcoming(now);
+  final until = near == null || near.points.isEmpty ? null : near.end;
+  final steps = <_Step>[
+    if (until != null)
+      for (final p in near!.points)
+        if (today(p.time)) (at: p.time, wet: p.mmPerHour >= RainLevel.wet),
+    for (final h in remaining)
+      if (until == null)
+        (at: h.time, wet: _isWet(h))
+      else if (h.time.add(const Duration(hours: 1)).isAfter(until) && today(until))
+        (at: h.time.isBefore(until) ? until : h.time, wet: _isWet(h)),
+  ];
+  if (steps.isEmpty) return null;
+
+  // Whole hours between two moments, for the best window in them.
+  List<HourForecast> hoursIn(DateTime from, DateTime? to) => [
+    for (final h in remaining)
+      if ((h.time.hour == now.hour ? !now.isBefore(from) : !h.time.isBefore(from)) &&
+          (to == null || !h.time.add(const Duration(hours: 1)).isAfter(to)))
+        h,
+  ];
+  HourForecast? hourOf(DateTime t) => remaining.where((h) => h.time.hour == t.hour).firstOrNull;
+
+  final firstWet = steps.indexWhere((s) => s.wet);
 
   // Case 1: dry for the rest of the day.
-  if (wet.isEmpty) {
+  if (firstWet < 0) {
     final allClear = remaining.every((h) => h.code <= 1);
     final lead = allClear
         ? (now.hour < 15 ? 'Clear all day' : 'Clear for the rest of the day')
@@ -40,46 +58,44 @@ String? buildDayOutlook(List<HourForecast> hourly, DateTime now) {
     return lead;
   }
 
-  final precipWord = _precipWord(wet);
+  final precipWord = _precipWord([
+    for (final s in steps)
+      if (s.wet) ?hourOf(s.at),
+  ]);
 
   // Case 2: wet right now.
-  if (_isWet(remaining.first)) {
-    if (dry.isEmpty) return '$precipWord for the rest of the day';
+  if (firstWet == 0) {
+    final clearIdx = steps.indexWhere((s) => !s.wet);
+    if (clearIdx < 0) return '$precipWord for the rest of the day';
 
-    final clearIdx = remaining.indexWhere((h) => !_isWet(h));
-    final clearHour = remaining[clearIdx].time.hour;
-    final afterClear = remaining.sublist(clearIdx);
-    final nextWetIdx = afterClear.indexWhere(_isWet);
-
-    if (nextWetIdx != -1) {
-      final nextWetHour = afterClear[nextWetIdx].time.hour;
-      if (nextWetHour > clearHour) {
-        return '$precipWord clearing around ${_hh(clearHour)} · Dry until ${_hh(nextWetHour)}';
-      }
-      return '$precipWord clearing around ${_hh(clearHour)}';
+    final clear = steps[clearIdx].at;
+    final lead = '$precipWord clearing around ${_hm(clear)}';
+    final nextWet = steps.skip(clearIdx).where((s) => s.wet).firstOrNull;
+    if (nextWet != null) {
+      // Between two showers it is not worth calling dry.
+      return nextWet.at.difference(clear) >= const Duration(hours: 1) ? '$lead · Dry until ${_hm(nextWet.at)}' : lead;
     }
 
+    final afterClear = hoursIn(clear, null);
     final window = _bestWindow(afterClear);
     if (window != null && _hasDistinctPeak(afterClear, window)) {
-      return '$precipWord clearing around ${_hh(clearHour)} · Best window ${_hh(window.start)}–${_hh(window.end)}';
+      return '$lead · Best window ${_hh(window.start)}–${_hh(window.end)}';
     }
-    return '$precipWord clearing around ${_hh(clearHour)}';
+    return lead;
   }
 
   // Case 3: dry now, precipitation later today.
-  final firstWetIdx = remaining.indexWhere(_isWet);
-  final firstWetHour = remaining[firstWetIdx].time.hour;
-  final dryBeforeRain = remaining.sublist(0, firstWetIdx);
-
-  if (firstWetHour <= remaining.first.time.hour + 1) {
-    return '$precipWord likely from ${_hh(firstWetHour)}';
+  final wetAt = steps[firstWet].at;
+  if (wetAt.hour <= remaining.first.time.hour + 1) {
+    return '$precipWord likely from ${_hm(wetAt)}';
   }
 
-  final lead = 'Dry until ${_hh(firstWetHour)}';
+  final lead = 'Dry until ${_hm(wetAt)}';
+  final dryBeforeRain = hoursIn(remaining.first.time, wetAt);
   final window = _bestWindow(dryBeforeRain);
   if (window != null &&
       _hasDistinctPeak(dryBeforeRain, window) &&
-      (window.start > remaining.first.time.hour || window.end < firstWetHour)) {
+      (window.start > remaining.first.time.hour || window.end < wetAt.hour)) {
     return '$lead · Best window ${_hh(window.start)}–${_hh(window.end)}';
   }
   return lead;
@@ -96,6 +112,8 @@ String _precipWord(List<HourForecast> wetHours) {
   final hasRain = wetHours.any((h) => (_isPrecipCode(h.code) && !_isSnowCode(h.code)) || !_isPrecipCode(h.code));
   return hasSnow && !hasRain ? 'Snow' : 'Rain';
 }
+
+String _hm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
 String _hh(int hour) => '${hour.toString().padLeft(2, '0')}:00';
 

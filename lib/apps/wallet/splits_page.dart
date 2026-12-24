@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -7,6 +7,7 @@ import '../../core/db/database.dart';
 import '../../core/finance/splits.dart';
 import '../../core/finance/splits_store.dart';
 import '../../core/format.dart';
+import '../../core/recently_deleted.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
@@ -461,7 +462,7 @@ class _PaymentRow extends StatelessWidget {
             IconButton(
               tooltip: 'Undo payment',
               icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
-              onPressed: () => store.update((b) => b.removeSettlement(s.id)),
+              onPressed: () => removePayment(context, s),
             )
           else
             const SizedBox(width: 16),
@@ -469,6 +470,42 @@ class _PaymentRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Takes payment [s] back out of the book, and with it the "paid back" entry that saving it put in the wallet:
+/// left behind, that money would stay in the account's balance. Undo brings both back.
+Future<void> removePayment(BuildContext context, SplitSettlement s) async {
+  final db = context.db;
+  final store = SplitsStore.of(db);
+  final messenger = ScaffoldMessenger.of(context);
+  Entry? booked;
+  if (s.entryGid case final gid?) {
+    final row = await db
+        .customSelect('SELECT id FROM entries WHERE gid = ?', variables: [Variable<String>(gid)])
+        .getSingleOrNull();
+    if (row != null) {
+      booked = await (db.select(db.entries)..where((e) => e.id.equals(row.read<int>('id')))).getSingleOrNull();
+    }
+    // A payment the bank reported really came in: it stays.
+    if (booked != null && (booked.source != 'manual' || !booked.note.endsWith(' paid back'))) booked = null;
+  }
+  final gone = booked == null ? null : await db.deletedBy(() => db.deleteEntry(booked!.id));
+  await store.update((b) => b.removeSettlement(s.id));
+  messenger.showOnly(
+    SnackBar(
+      persist: false,
+      content: const Text('Payment removed'),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          if (gone != null) await db.bringBackAll(gone);
+          await store.update(
+            (b) => b.copyWith(settlements: [s, ...b.settlements]..sort((x, y) => y.date.compareTo(x.date))),
+          );
+        },
+      ),
+    ),
+  );
 }
 
 Future<String?> _askName(BuildContext context, {String title = 'Add person', String initial = ''}) async {

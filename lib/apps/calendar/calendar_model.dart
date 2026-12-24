@@ -112,6 +112,8 @@ const reminderOptions = <int?, String>{
   9540: 'A week before at 9:00',
 };
 
+/// What [calendarColors] are called, in the same order.
+const calendarColorNames = ['Blue', 'Green', 'Terracotta', 'Purple', 'Amber', 'Pink', 'Teal', 'Stone'];
 const calendarColors = [0xFF3A78C9, 0xFF1F7A5A, 0xFFC0563F, 0xFF6650AE, 0xFFCF9418, 0xFFB5487A, 0xFF2D8C9E, 0xFF6F6A60];
 
 /// Where a new event starts: the next full hour today, or 9:00 on any other day.
@@ -146,6 +148,19 @@ int? reminderAfterAllDayToggle(int? current, {required bool allDay}) {
   if (current == null) return null;
   if (reminderChoices(allDay: allDay).containsKey(current)) return current;
   return allDay ? -540 : 15;
+}
+
+/// When there is next room for something of [length], at [start] or later that day. Null when the day is full.
+DateTime? nextFree(Iterable<Occurrence> busy, DateTime start, Duration length) {
+  var at = start;
+  final timed = busy.where((o) => !o.allDay && o.end.isAfter(o.start)).toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+  for (final o in timed) {
+    if (!o.end.isAfter(at)) continue;
+    if (!o.start.isBefore(at.add(length))) break;
+    at = o.end;
+  }
+  return dateOnly(at) == dateOnly(start) ? at : null;
 }
 
 /// The time line for [o] as it shows on [day]: "10:00 – 11:00", "All day",

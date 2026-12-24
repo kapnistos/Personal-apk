@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import 'settings.dart';
 
@@ -21,7 +22,7 @@ class DeskWindow {
   void Function(String action)? _onAction;
   bool _listening = false;
 
-  /// Called when a quick-capture item is picked from the Windows tray menu
+  /// Called when a quick-capture item is picked from the Windows tray menu or the menu of the taskbar button
   /// (`'task'`, `'note'`, or `'expense'`).
   void Function(String action)? get onAction => _onAction;
   set onAction(void Function(String action)? handler) {
@@ -32,6 +33,12 @@ class DeskWindow {
       if (call.method == 'trayAction' && call.arguments is String) {
         _onAction?.call(call.arguments as String);
       }
+    });
+    // One picked before Ember was ready, such as from the taskbar menu while it was closed. Asked for once there is a
+    // page to open it on; Windows holds it, and any later one, until then.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final action = await _call<String>('takeAction');
+      if (action != null) _onAction?.call(action);
     });
   }
 

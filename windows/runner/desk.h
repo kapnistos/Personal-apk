@@ -18,6 +18,17 @@ constexpr WPARAM kNewTask = 2;
 constexpr WPARAM kNewNote = 3;
 constexpr WPARAM kAddExpense = 4;
 
+// The name the app knows a quick-capture command by ("task", "note" or
+// "expense"), or nullptr for the other commands.
+const char* ActionOf(WPARAM command);
+
+// The command a --new-task, --new-note or --add-expense asks for, or kShow.
+WPARAM CommandOf(const std::string& argument);
+
+// Puts the quick-capture items in the menu of the taskbar button and the Start
+// menu. They start Ember with one of the arguments above.
+void SetJumpList();
+
 // The icon beside the clock.
 class TrayIcon {
  public:

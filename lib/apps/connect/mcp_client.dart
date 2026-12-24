@@ -59,6 +59,11 @@ class McpException implements Exception {
   String toString() => message;
 }
 
+/// The request left, and no answer came back.
+class McpNoAnswer extends McpException {
+  const McpNoAnswer(super.message);
+}
+
 /// The app wants the owner to sign in, or to do it again. [challenge] is its WWW-Authenticate header.
 class McpNeedsSignIn extends McpException {
   const McpNeedsSignIn([this.challenge = '']) : super('Sign in again to keep using it.');
@@ -114,6 +119,7 @@ class McpClient {
   var _id = 0;
   String? _spoken;
   String? _session;
+  String? _newKey;
 
   void close() => _http.close();
 
@@ -203,7 +209,8 @@ class McpClient {
   }) async {
     final id = ++_id;
     final stateless = _spoken == _stateless;
-    final key = await token?.call(fresh: fresh);
+    // Once for this piece of work: asking anew for each request would renew the key every time.
+    final key = fresh ? _newKey ??= await token?.call(fresh: true) : await token?.call();
     final http.StreamedResponse r;
     try {
       r = await mcpSend(
@@ -228,7 +235,7 @@ class McpClient {
         }),
       );
     } on TimeoutException {
-      throw const McpException('It took too long to answer.');
+      throw const McpNoAnswer('It took too long to answer.');
     } catch (_) {
       throw const McpException('It could not be reached. Check your connection.');
     }
@@ -244,7 +251,7 @@ class McpClient {
     final answer = await _answer(
       r,
       id,
-    ).timeout(timeout, onTimeout: () => throw const McpException('It took too long to answer.'));
+    ).timeout(timeout, onTimeout: () => throw const McpNoAnswer('It took too long to answer.'));
     final error = answer?['error'];
     if (error is Map) throw McpException(_short('${error['message'] ?? 'It could not do that.'}'));
     final result = answer?['result'];

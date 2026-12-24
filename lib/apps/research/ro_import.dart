@@ -85,9 +85,13 @@ int? _secs(Object? v) {
   return ms > 0 ? ms ~/ 1000 : null;
 }
 
+/// Ids Ember gives out itself. A backup made by Ember on another device carries them, and that device's rows can come
+/// in through sync as well: with a prefix they would be different rows, and everything would be there twice.
+final _emberId = RegExp(r'^[0-9a-f]{32}$');
+
 String _gidForRoId(Object id) {
   final raw = '$id';
-  return raw.startsWith('ember-') ? raw : 'ro-$raw';
+  return raw.startsWith('ember-') || _emberId.hasMatch(raw) ? raw : 'ro-$raw';
 }
 
 String _tombKeyForGid(String gid) => gid.startsWith('ro-') ? gid.substring(3) : gid;
@@ -162,7 +166,7 @@ Map<String, dynamic> _normalizeDocData(Map<String, dynamic> it) {
   rest['category'] = '${it['category'] ?? it['cat'] ?? 'Paper'}';
   final paper = '${it['paperId'] ?? it['paper'] ?? ''}'.trim();
   if (paper.isNotEmpty) {
-    rest['paperId'] = (paper.startsWith('ro-') || paper.startsWith('ember-')) ? paper : 'ro-$paper';
+    rest['paperId'] = paper.startsWith('ro-') ? paper : _gidForRoId(paper);
   }
   return rest;
 }
@@ -262,9 +266,9 @@ Future<void> _materializeRoFiles(
     final section = row['section'];
     final gid = row['gid'] as String;
     if (section == 'tests') {
-      final src = rawTests[gid];
+      final src = rawTests[gid] ?? rawTests['ro-$gid'] ?? rawTests[_tombKeyForGid(gid)];
       if (src == null) continue;
-      final srcFiles = (src['attachments'] as List?) ?? (src['files'] as List?) ?? const [];
+      final srcFiles = ((src['attachments'] as List?) ?? (src['files'] as List?) ?? const []).whereType<Map>().toList();
       if (srcFiles.isEmpty) continue;
       final data = (jsonDecode(row['data'] as String) as Map).cast<String, dynamic>();
       final attachments = ((data['attachments'] as List?) ?? const [])
@@ -273,9 +277,7 @@ Future<void> _materializeRoFiles(
           .toList();
       var touched = false;
       for (var i = 0; i < srcFiles.length && i < attachments.length; i++) {
-        final f = srcFiles[i];
-        if (f is! Map) continue;
-        final b64 = f['b64'];
+        final b64 = srcFiles[i]['b64'];
         if (b64 is String && b64.isNotEmpty) {
           try {
             final bytes = base64Decode(b64);
@@ -297,7 +299,7 @@ Future<void> _materializeRoFiles(
         row['data'] = jsonEncode(data);
       }
     } else if (section == 'pdfs') {
-      final src = rawDocs[gid];
+      final src = rawDocs[gid] ?? rawDocs['ro-$gid'] ?? rawDocs[_tombKeyForGid(gid)];
       final b64 = src?['b64'];
       if (b64 is String && b64.isNotEmpty) {
         try {
@@ -346,12 +348,35 @@ Future<RoImportResult> importRoBackup(
       if (_ms(v) > (tomb['$k'] ?? 0)) tomb['$k'] = _ms(v);
     });
   }
+  // Found here with or without the prefix, they are the same rows, not new ones. Earlier versions gave Ember's own
+  // ids the prefix too.
+  final have = {
+    for (final r in await db.customSelect('SELECT gid, modified FROM research_items WHERE gid IS NOT NULL').get())
+      r.read<String>('gid'): r.read<int>('modified'),
+  };
+  String own(String gid) {
+    final other = gid.startsWith('ro-') ? gid.substring(3) : 'ro-$gid';
+    return !have.containsKey(gid) && have.containsKey(other) ? other : gid;
+  }
+
+  final all = roRows(d);
+  for (final r in all) {
+    r['gid'] = own(r['gid'] as String);
+    if (r['section'] != 'pdfs') continue;
+    final data = (jsonDecode(r['data'] as String) as Map).cast<String, dynamic>();
+    final paper = data['paperId'];
+    if (paper is String && own(paper) != paper) r['data'] = jsonEncode({...data, 'paperId': own(paper)});
+  }
   final rows = [
-    for (final r in roRows(d))
+    for (final r in all)
       if ((tomb[_tombKeyForGid(r['gid'] as String)] ?? -1) < (r['modified'] as int)) r,
   ];
   if (filesDir != null) {
-    await _materializeRoFiles(rows, d, filesDir);
+    // Only for rows that go in: the same backup imported again would write every file once more for nothing.
+    await _materializeRoFiles([
+      for (final r in rows)
+        if ((have[r['gid']] ?? -1) < (r['modified'] as int)) r,
+    ], d, filesDir);
   }
 
   final engine = SyncEngine(db);
@@ -365,7 +390,7 @@ Future<RoImportResult> importRoBackup(
     changed = await engine.apply({
       'rows': {'research_items': rows},
       'tombstones': [
-        for (final e in tomb.entries) {'gid': _gidForRoId(e.key), 'tbl': 'research_items', 'at': e.value},
+        for (final e in tomb.entries) {'gid': own(_gidForRoId(e.key)), 'tbl': 'research_items', 'at': e.value},
       ],
     });
   } finally {

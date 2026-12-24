@@ -5,15 +5,34 @@ typedef QuickAnswer = ({String title, String subtitle, String copyValue});
 final _isoDateRe = RegExp(r'^\d{4}-\d{1,2}-\d{1,2}$');
 final _percentOfRe = RegExp(r'^(.+?)%\s+of\s+(.+)$', caseSensitive: false);
 final _unitConversionRe = RegExp(
-  r'^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*([a-zA-Z°]+)(?:\s+(?:to|in)\s+|\s*->\s*)([a-zA-Z°]+)$',
+  r'^([+-]?(?:\d[\d.,]*|\.\d+))\s*([a-zA-Z°]+)(?:\s+(?:to|in)\s+|\s*->\s*)([a-zA-Z°]+)$',
   caseSensitive: false,
 );
 
-/// Evaluates a math expression (e.g. "42 * 1.19", "(120 + 35) / 3", "15% of 240", "2^10")
+final _percentOffRe = RegExp(r'^(.+?)%\s+off\s+(.+)$', caseSensitive: false);
+final _groupedRe = RegExp(r'^\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*$');
+
+/// A number as people type it: "12.5", "12,50", "1,250.50" or "1.250,50". Null when the marks make no sense. One comma
+/// is a decimal comma, as in Wallet's amount fields.
+double? _number(String s) {
+  final comma = s.lastIndexOf(','), dot = s.lastIndexOf('.');
+  if (comma < 0 && '.'.allMatches(s).length <= 1) return double.tryParse(s);
+  if (dot < 0 && ','.allMatches(s).length == 1) return double.tryParse(s.replaceAll(',', '.'));
+  // Both, or one of them more than once: the last is the decimal mark when there are both, the others group by three.
+  if (comma < 0 || dot < 0) return _groupedRe.hasMatch(s) ? double.tryParse(s.replaceAll(RegExp('[.,]'), '')) : null;
+  final at = comma > dot ? comma : dot;
+  final whole = s.substring(0, at), rest = s.substring(at + 1);
+  if (whole.contains(s[at]) || !_groupedRe.hasMatch(whole)) return null;
+  return double.tryParse('${whole.replaceAll(RegExp('[.,]'), '')}.$rest');
+}
+
+/// Evaluates a math expression (e.g. "42 * 1.19", "(120 + 35) / 3", "15% of 240", "20% off 80",
+/// "80 + 21%", "€12,50 * 3", "2^10")
 /// or unit conversion (e.g. "5 km to mi", "72 f to c", "80 kg in lb").
 /// Returns null if [query] is not a calculation or conversion, or if it's just a plain number.
 QuickAnswer? tryQuickAnswer(String query) {
-  final trimmed = query.trim();
+  // "12 * 3 =", as on a calculator.
+  final trimmed = query.trim().replaceFirst(RegExp(r'\s*=$'), '');
   if (trimmed.isEmpty || trimmed.length > 200) return null;
   if (_isoDateRe.hasMatch(trimmed)) return null;
 
@@ -27,7 +46,8 @@ QuickAnswer? tryQuickAnswer(String query) {
 }
 
 QuickAnswer? _tryPercentOf(String input) {
-  final match = _percentOfRe.firstMatch(input);
+  final off = _percentOffRe.firstMatch(input);
+  final match = off ?? _percentOfRe.firstMatch(input);
   if (match == null) return null;
 
   final leftExpr = match.group(1)!.trim();
@@ -38,7 +58,7 @@ QuickAnswer? _tryPercentOf(String input) {
   final right = _evalMath(rightExpr, requireBinaryOp: false);
   if (left == null || right == null) return null;
 
-  final result = (left / 100.0) * right;
+  final result = off == null ? (left / 100.0) * right : right * (1 - left / 100.0);
   if (!result.isFinite) return null;
 
   final formatted = _formatNumber(result);
@@ -142,7 +162,9 @@ QuickAnswer? _tryUnitConversion(String input) {
   final match = _unitConversionRe.firstMatch(input);
   if (match == null) return null;
 
-  final value = double.tryParse(match.group(1)!);
+  final typed = match.group(1)!, sign = typed.startsWith('-') ? -1 : 1;
+  final size = _number(typed.replaceFirst(RegExp('^[+-]'), ''));
+  final value = size == null ? null : size * sign;
   if (value == null || !value.isFinite) return null;
 
   final fromKey = match.group(2)!.toLowerCase();
@@ -189,7 +211,7 @@ double _convertTemperature(double value, String fromLabel, String toLabel) {
 // Recursive-descent math parser
 // ---------------------------------------------------------------------------
 
-enum _TokenKind { number, plus, minus, multiply, divide, power, lParen, rParen }
+enum _TokenKind { number, percent, plus, minus, multiply, divide, power, lParen, rParen }
 
 class _Token {
   const _Token(this.kind, [this.numberValue = 0]);
@@ -210,23 +232,27 @@ List<_Token>? _tokenize(String input) {
       continue;
     }
 
+    // The sign of an amount says nothing about the sum.
+    if ((ch == '€' || ch == r'$' || ch == '£') && RegExp(r'^\s*\d').hasMatch(input.substring(i + 1))) {
+      i++;
+      continue;
+    }
+
     if (_isDigit(ch) || ch == '.') {
       final start = i;
-      var dotCount = 0;
-      while (i < len && (_isDigit(input[i]) || input[i] == '.')) {
-        if (input[i] == '.') dotCount++;
+      while (i < len && (_isDigit(input[i]) || input[i] == '.' || input[i] == ',')) {
         i++;
       }
-      if (dotCount > 1) return null;
-      final slice = input.substring(start, i);
-      if (slice == '.') return null;
-      final value = double.tryParse(slice);
+      final value = _number(input.substring(start, i));
       if (value == null || !value.isFinite) return null;
       tokens.add(_Token(_TokenKind.number, value));
       continue;
     }
 
     switch (ch) {
+      case '%':
+        tokens.add(const _Token(_TokenKind.percent));
+        i++;
       case '+':
         tokens.add(const _Token(_TokenKind.plus));
         i++;
@@ -320,8 +346,11 @@ class _MathParser {
       final op = _current!.kind;
       _pos++;
       hasBinaryOp = true;
-      final right = _parseTerm();
+      final start = _pos;
+      var right = _parseTerm();
       if (right == null) return null;
+      // "80 + 21%" is 21% of the 80, as on every pocket calculator.
+      if (_pos == start + 2 && _tokens[start + 1].kind == _TokenKind.percent) right *= left;
       left = op == _TokenKind.plus ? left + right : left - right;
       if (!left.isFinite) return null;
     }
@@ -389,6 +418,10 @@ class _MathParser {
 
     if (tok.kind == _TokenKind.number) {
       _pos++;
+      if (_current?.kind == _TokenKind.percent) {
+        _pos++;
+        return tok.numberValue / 100;
+      }
       return tok.numberValue;
     }
 

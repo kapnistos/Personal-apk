@@ -14,7 +14,7 @@ import '../../core/widgets.dart';
 import 'accounts_page.dart';
 import 'balance_chart.dart';
 import 'connections_page.dart';
-import 'wallet_logic.dart' show entryMatches;
+import 'wallet_logic.dart' show EntrySearch;
 import 'wallet_model.dart';
 import 'wallet_page.dart' show EntryTile, WalletPage, editEntry;
 
@@ -634,8 +634,9 @@ class _TransactionsState extends State<_Transactions> {
   List<(DateTime, List<Entry>)> _group(List<Entry> entries, String query) {
     if (identical(entries, _for) && query == _query) return _days;
     final out = <(DateTime, List<Entry>)>[];
+    final wanted = EntrySearch(query);
     for (final e in entries) {
-      if (!entryMatches(e, query) && !e.counterparty.toLowerCase().contains(query.trim().toLowerCase())) continue;
+      if (!wanted.matches(e)) continue;
       final d = dateOnly(e.date);
       if (out.isNotEmpty && out.last.$1 == d) {
         out.last.$2.add(e);

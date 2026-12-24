@@ -93,6 +93,37 @@ void main() {
     );
   });
 
+  testWidgets('what was picked in the taskbar menu while Ember was closed opens after the first page', (tester) async {
+    const channel = MethodChannel('app.hub.personal/window');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (c) async {
+      calls.add(c.method);
+      return c.method == 'takeAction' ? 'note' : null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      channel.setMethodCallHandler(null);
+    });
+    final got = <String>[];
+    DeskWindow(here: true).onAction = got.add;
+    // Nothing to open it on yet.
+    await tester.idle();
+    expect(calls, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.idle();
+    expect(calls, ['takeAction']);
+    expect(got, ['note']);
+
+    // A later one comes straight in.
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('trayAction', 'task')),
+      null,
+    );
+    expect(got, ['note', 'task']);
+  });
+
   testWidgets('a notification opens the task or event itself', (tester) async {
     size(tester, const Size(412, 915));
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {

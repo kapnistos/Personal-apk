@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show IOException;
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' show ClientException;
 
 import '../db/database.dart';
 import '../format.dart';
@@ -70,7 +72,11 @@ class FinanceSync {
                 ..orderBy([(r) => OrderingTerm.desc(r.startedAt)])
                 ..limit(1))
               .getSingleOrNull();
-      if (last != null && _now().difference(last.startedAt) < after) return null;
+      if (last != null) {
+        final ago = _now().difference(last.startedAt);
+        // A run dated in the future comes from a clock that was wrong; waiting for that day would stop syncing.
+        if (!ago.isNegative && ago < after) return null;
+      }
       return await run();
     } catch (e) {
       debugPrint('finance sync: $e');
@@ -148,7 +154,12 @@ class FinanceSync {
         SyncRunsCompanion(finishedAt: Value(_now()), ok: const Value(true), added: Value(added)),
       );
     } catch (e) {
-      final msg = e is BankException || e is Trading212Exception ? e.toString() : 'Failed: $e';
+      final msg = switch (e) {
+        BankException() || Trading212Exception() => '$e',
+        TimeoutException() => 'No answer in time. It will be tried again later.',
+        ClientException() || IOException() => 'No connection. It will be tried again later.',
+        _ => 'Failed: $e',
+      };
       if (!quietFailure) r.errors.add('$source: $msg');
       await (db.update(db.syncRuns)..where((x) => x.id.equals(id))).write(
         SyncRunsCompanion(finishedAt: Value(_now()), ok: const Value(false), message: Value(_short(msg))),
@@ -333,54 +344,19 @@ class FinanceSync {
     var added = 0;
     try {
       final categorizer = await Categorizer.load(db);
+      BankException? failed;
       for (final acc in accounts) {
         final ext = acc.externalId;
         if (ext == null) continue;
-        final bal = pickBalance(await provider.balances(ext));
-        final from = acc.syncedAt == null
-            ? now.subtract(const Duration(days: 365))
-            : acc.syncedAt!.subtract(const Duration(days: 7));
-        List<BankTransaction> txs;
         try {
-          txs = await provider.transactions(ext, from: from);
+          added += await _syncAccount(provider, acc, ext, categorizer, now);
         } on BankException catch (e) {
-          // Many banks give only 90 days after the first hour; ask again for less.
-          if (acc.syncedAt != null || e.consentGone || e.rateLimited) rethrow;
-          txs = await provider.transactions(ext, from: now.subtract(const Duration(days: 89)));
+          // One account the bank won't show (a closed card) must not keep the others from syncing.
+          if (e.consentGone || e.rateLimited) rethrow;
+          failed ??= e;
         }
-        final stored = await _storeTransactions(acc, txs, categorizer);
-        added += stored.added;
-        // Payments still waiting for an exchange rate have to come by again, so the next sync asks from the same day.
-        final syncedAt = stored.held > 0 ? const Value<DateTime?>.absent() : Value<DateTime?>(now);
-        final eur = bal == null ? null : await _eur(bal.cents, bal.currency, now);
-        await db.transaction(() async {
-          if (bal != null) {
-            await (db.update(db.accounts)..where((a) => a.id.equals(acc.id))).write(
-              eur == null
-                  ? AccountsCompanion(syncedAt: syncedAt)
-                  : AccountsCompanion(balanceCents: Value(eur), balanceAt: Value(now), syncedAt: syncedAt),
-            );
-            await db
-                .into(db.balanceSnapshots)
-                .insert(
-                  BalanceSnapshotsCompanion.insert(
-                    account: acc.name,
-                    day: dayKey(now),
-                    cents: bal.cents,
-                    currency: Value(bal.currency),
-                  ),
-                  onConflict: DoUpdate(
-                    (_) => BalanceSnapshotsCompanion(cents: Value(bal.cents)),
-                    target: [db.balanceSnapshots.account, db.balanceSnapshots.day],
-                  ),
-                );
-          } else {
-            await (db.update(
-              db.accounts,
-            )..where((a) => a.id.equals(acc.id))).write(AccountsCompanion(syncedAt: syncedAt));
-          }
-        });
       }
+      if (failed != null) throw failed;
       await (db.update(db.finConnections)..where((c) => c.id.equals(conn.id))).write(
         FinConnectionsCompanion(status: const Value('active'), lastSyncAt: Value(now), lastError: const Value('')),
       );
@@ -394,6 +370,62 @@ class FinanceSync {
       rethrow;
     }
     return added;
+  }
+
+  /// One account's balance and booked transactions. Returns new transactions.
+  Future<int> _syncAccount(
+    BankProvider provider,
+    Account acc,
+    String ext,
+    Categorizer categorizer,
+    DateTime now,
+  ) async {
+    final bal = pickBalance(await provider.balances(ext));
+    final from = acc.syncedAt == null
+        ? now.subtract(const Duration(days: 365))
+        : acc.syncedAt!.subtract(const Duration(days: 7));
+    final recent = now.subtract(const Duration(days: 89));
+    List<BankTransaction> txs;
+    try {
+      txs = await provider.transactions(ext, from: from);
+    } on BankException catch (e) {
+      // Many banks give only 90 days after the first hour; ask again for less. That also goes for an account
+      // linked again after months without: it would otherwise fail at every sync from then on.
+      if (!from.isBefore(recent) || e.consentGone || e.rateLimited) rethrow;
+      txs = await provider.transactions(ext, from: recent);
+    }
+    final stored = await _storeTransactions(acc, txs, categorizer);
+    // Payments still waiting for an exchange rate have to come by again, so the next sync asks from the same day.
+    final syncedAt = stored.held > 0 ? const Value<DateTime?>.absent() : Value<DateTime?>(now);
+    final eur = bal == null ? null : await _eur(bal.cents, bal.currency, now);
+    await db.transaction(() async {
+      if (bal != null) {
+        await (db.update(db.accounts)..where((a) => a.id.equals(acc.id))).write(
+          eur == null
+              ? AccountsCompanion(syncedAt: syncedAt)
+              : AccountsCompanion(balanceCents: Value(eur), balanceAt: Value(now), syncedAt: syncedAt),
+        );
+        await db
+            .into(db.balanceSnapshots)
+            .insert(
+              BalanceSnapshotsCompanion.insert(
+                account: acc.name,
+                day: dayKey(now),
+                cents: bal.cents,
+                currency: Value(bal.currency),
+              ),
+              onConflict: DoUpdate(
+                (_) => BalanceSnapshotsCompanion(cents: Value(bal.cents)),
+                target: [db.balanceSnapshots.account, db.balanceSnapshots.day],
+              ),
+            );
+      } else {
+        await (db.update(
+          db.accounts,
+        )..where((a) => a.id.equals(acc.id))).write(AccountsCompanion(syncedAt: syncedAt));
+      }
+    });
+    return stored.added;
   }
 
   /// Saves new booked transactions as wallet entries, skipping ones already there: synced earlier (same import key,

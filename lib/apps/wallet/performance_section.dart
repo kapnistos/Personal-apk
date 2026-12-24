@@ -423,6 +423,7 @@ class _ValueLineChartState extends State<ValueLineChart> {
                       grid: p.line,
                       ink: p.ink,
                       label: small,
+                      hidden: hideMoneyAmounts,
                       format: (v) => compactMoney(v, widget.currency),
                     ),
                   ),
@@ -469,6 +470,7 @@ class ValueLinePainter extends CustomPainter {
     required this.ink,
     required this.label,
     required this.format,
+    this.hidden = false,
   });
   final List<double> x;
   final List<int> values;
@@ -482,6 +484,9 @@ class ValueLinePainter extends CustomPainter {
   final Color ink;
   final TextStyle label;
   final String Function(int cents) format;
+
+  /// Whether [format] masks amounts, so the label is drawn again when that changes.
+  final bool hidden;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -576,6 +581,7 @@ class ValueLinePainter extends CustomPainter {
   @override
   bool shouldRepaint(ValueLinePainter old) =>
       old.values != values ||
+      old.hidden != hidden ||
       old.baseline != baseline ||
       old.selected != selected ||
       old.line != line ||

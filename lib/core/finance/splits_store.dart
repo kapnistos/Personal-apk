@@ -6,10 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../db/database.dart';
 import 'splits.dart';
 
-/// Where the split book is saved. It lives in the small key-value table that already syncs
-/// between devices (research_meta), so the phone and the laptop see the same balances
-/// without a schema change. App settings stay on each device, so they are not used here.
-const splitsKey = 'wallet.splits';
+export 'splits.dart' show splitsKey;
 
 /// The split book for one database, kept in memory and refreshed whenever the saved
 /// value changes (including when sync brings in a change from another device).
@@ -70,14 +67,19 @@ class SplitsStore {
   /// Changes the book and saves it. Reads the saved copy first so a change that just
   /// arrived from another device is not overwritten.
   Future<SplitBook> update(SplitBook Function(SplitBook book) change) async {
-    final next = change(await read());
-    final raw = next.encode();
+    // In one transaction: two changes at the same moment would otherwise both start from the old book, and the
+    // second would wipe the first.
+    final (next, raw) = await db.transaction(() async {
+      final next = change(await read());
+      final raw = next.encode();
+      await db
+          .into(db.researchMeta)
+          .insertOnConflictUpdate(ResearchMetaCompanion.insert(key: splitsKey, value: Value(raw)));
+      return (next, raw);
+    });
     _lastRaw = raw;
     book.value = next;
     _resolveEntries();
-    await db
-        .into(db.researchMeta)
-        .insertOnConflictUpdate(ResearchMetaCompanion.insert(key: splitsKey, value: Value(raw)));
     return next;
   }
 
