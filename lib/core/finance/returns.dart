@@ -53,12 +53,17 @@ List<ValuePoint> snapshotValues(Iterable<PortfolioSnapshot> snapshots) {
   return out..sort((a, b) => a.day.compareTo(b.day));
 }
 
+/// More than this in one step is no ordinary day on the market.
+const _ordinaryMove = 0.05;
+
 /// [flows] with a deposit or withdrawal that came after its day's last sync moved to the next day.
 ///
 /// The value stored for a day is from the last sync of that day. Money put in later that day is not in it, and
-/// counting it there reads as the money vanishing: €1,000 added to €1,000 would be a return of -100%. Which of the
-/// two it was shows in the value: did it move by the flow or not? A wrong guess, on a day the market moved about as
-/// much as the flow, shifts that bit of return by one day and changes no totals.
+/// counting it there reads as the money vanishing: €1,000 added to €1,000 would be a return of -100%.
+///
+/// The market moves too, and a loss must never be explained away. So the value has to show it twice: it did not move
+/// by the flow on the day itself, and it did by the next point, both clearly. The flow is only moved, never dropped, so the return
+/// over both days stays what it was.
 ///
 /// Flows on the last day stay: nothing is known after it yet. [points] are oldest first.
 List<CashFlow> settleFlows(List<ValuePoint> points, List<CashFlow> flows) {
@@ -67,31 +72,29 @@ List<CashFlow> settleFlows(List<ValuePoint> points, List<CashFlow> flows) {
   for (final f in flows) {
     perDay[f.day] = (perDay[f.day] ?? 0) + f.cents;
   }
+  // What came in after [a] up to and including [b].
+  int between(DateTime a, DateTime b) =>
+      perDay.entries.where((e) => e.key.isAfter(a) && !e.key.isAfter(b)).fold(0, (s, e) => s + e.value);
   final late = <DateTime>{};
   for (var i = 0; i < points.length - 1; i++) {
-    final p = points[i];
+    final p = points[i], next = points[i + 1];
     final net = perDay[p.day];
     if (net == null || net == 0 || p.approximate) continue;
+    // Close enough to say so: what is left over is at most a quarter of the money itself.
+    bool clear(int rest) => rest.abs() * 4 <= net.abs();
+    final after = next.cents - p.cents - between(p.day, next.day);
+    // The next day's own money may be late as well.
+    final nextNet = perDay[next.day] ?? 0;
+    final arrives = clear(after - net) || clear(after + nextNet - net);
     final bool missing;
-    if (i > 0) {
+    if (i > 0 && !points[i - 1].approximate) {
       final before = points[i - 1];
-      var known = 0;
-      // What else is to explain the move since the last point, with the day before's own late flows.
-      for (final MapEntry(key: day, value: cents) in perDay.entries) {
-        if (day.isBefore(p.day) && (day.isAfter(before.day) || (day == before.day && late.contains(day)))) {
-          known += cents;
-        }
-      }
-      final moved = p.cents - before.cents - known;
-      missing = (moved - net).abs() > moved.abs();
+      final known = between(before.day, p.day) - net + (late.contains(before.day) ? perDay[before.day]! : 0);
+      missing = clear(p.cents - before.cents - known) && arrives;
     } else {
-      // The very first sync: the next one tells whether the money was still to come.
-      final next = points[1];
-      final between = perDay.entries
-          .where((e) => e.key.isAfter(p.day) && !e.key.isAfter(next.day))
-          .fold(0, (s, e) => s + e.value);
-      final moved = next.cents - p.cents - between;
-      missing = (moved - net).abs() < moved.abs();
+      // The very first sync has no day before it, and what happened on it is not part of any return: moving money out
+      // of it does change the total. Only when no ordinary day can explain the step.
+      missing = arrives && math.min(after.abs(), (after + nextNet).abs()) > p.cents * _ordinaryMove;
     }
     if (missing) late.add(p.day);
   }
@@ -215,11 +218,7 @@ class ValueHistory {
     final firstSync = real.isEmpty ? null : real.first.day;
     final before = firstSync ?? DateTime.now().add(const Duration(days: 1));
     final points = [...approximateHistory(activity, before), ...real];
-    return ValueHistory(
-      points: points,
-      flows: settleFlows(points, externalFlows(activity)),
-      firstSync: firstSync,
-    );
+    return ValueHistory(points: points, flows: settleFlows(points, externalFlows(activity)), firstSync: firstSync);
   }
 
   /// Net deposits up to the end of [day].

@@ -77,7 +77,7 @@ class _QuickTaskSheetState extends State<QuickTaskSheet> {
     );
     if (q.remindAt != null) await Reminders.instance.ensurePermission();
     if (!mounted) return;
-    Navigator.pop(context, (id, 'Added "${q.title}"${q.due == null ? '' : ', ${friendlyDay(q.due!).toLowerCase()}'}'));
+    Navigator.pop(context, (id, 'Added "${q.title}"${q.due == null ? '' : ', ${dayInSentence(q.due!)}'}'));
   }
 
   @override

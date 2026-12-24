@@ -2,14 +2,54 @@
 // Only for tests. Do not improve it.
 // ignore_for_file: annotate_overrides, unused_element
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:http/http.dart' as http;
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/sync/sync_engine.dart';
 import 'package:hub/core/sync/sync_schema.dart';
 
 /// Something that went away with the [parent] it belongs to, as it was.
 typedef _Part = ({String table, String gid, String column, String parent, String parentGid, Map<String, Object?> row});
+
+/// How the computer answered /sync until December 2026: it did not say which computer it is, and knew nothing of rows
+/// that came to it by sync when it was a client itself.
+Future<void> oldHandle(HttpRequest req, SyncEngine engine, String token) async {
+  final res = req.response..headers.contentType = ContentType.json;
+  try {
+    if (req.headers.value('authorization') != 'Bearer $token') {
+      res.statusCode = HttpStatus.unauthorized;
+    } else if (req.method == 'POST' && req.uri.path == '/sync') {
+      final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;
+      await engine.apply((body['changes'] as Map).cast<String, dynamic>());
+      final now = await engine.serve();
+      final changes = await engine.collect((body['since'] as num?)?.toInt() ?? 0);
+      res.write(jsonEncode({'now': now, 'changes': changes, 'addresses': <String>[], 'joins': true}));
+    } else {
+      res.statusCode = HttpStatus.notFound;
+    }
+  } finally {
+    await res.close();
+  }
+}
+
+/// One round trip of a phone until December 2026.
+Future<void> oldRoundTrip(SyncEngine engine, String url, String token) async {
+  final state = await engine.state();
+  final pushStart = SyncEngine.now();
+  final changes = await engine.collect(state['lastPush']!);
+  final res = await http.post(
+    Uri.parse('$url/sync'),
+    headers: {'authorization': 'Bearer $token', 'content-type': 'application/json'},
+    body: jsonEncode({'since': state['lastPull'], 'changes': changes}),
+  );
+  if (res.statusCode != 200) throw 'Server answered ${res.statusCode}.';
+  final body = jsonDecode(res.body) as Map<String, dynamic>;
+  await engine.apply((body['changes'] as Map).cast<String, dynamic>());
+  await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
+  if (body['joins'] == true && await engine.recheckOnce()) await oldRoundTrip(engine, url, token);
+}
 
 /// Reads local changes and applies remote ones. Shared by the server and the client.
 class OldSyncEngine extends SyncEngine {

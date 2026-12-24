@@ -39,6 +39,15 @@ void main() {
       expect(parseMoney('1,234.56'), 123456);
       expect(parseMoney('abc'), isNull);
     });
+    test('a day in a sentence is small only when it is today, tomorrow or yesterday', () {
+      final now = DateTime(2026, 12, 24, 12);
+      String on(int days) => dayInSentence(addDays(now, days), now: now);
+      expect([on(-1), on(0), on(1)], ['yesterday', 'today', 'tomorrow']);
+      expect(on(3), 'Sunday');
+      expect(on(-10), '14 Dec');
+      expect(dayInSentence(DateTime(2027, 1, 1), now: DateTime(2026, 12, 20)), '1 Jan 2027');
+    });
+
     test('parseMoney reads one group of three as thousands', () {
       expect(parseMoney('1.500'), 150000);
       expect(parseMoney('€ 12,500'), 1250000);

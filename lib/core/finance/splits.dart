@@ -370,29 +370,14 @@ class SplitBook {
   ).tidy();
 
   /// Marks one person's share of one split as paid (or not).
-  ///
-  /// Part of it may have been paid before. When this was the last open share between us, those payments were for it:
-  /// they are closed too, or €4 paid of €10 would come back as €4 I owe them.
-  SplitBook setShareSettled(String recordId, String person, bool settled) {
-    final next = copyWith(
-      records: [
-        for (final r in records)
-          r.id == recordId
-              ? r.copyWith(shares: [for (final s in r.shares) s.person == person ? s.copyWith(settled: settled) : s])
-              : r,
-      ],
-    );
-    final record = records.where((r) => r.id == recordId).firstOrNull;
-    if (!settled || record == null) return next.tidy();
-    final other = person == splitMe ? record.paidBy : person;
-    final before = balanceWith(this, other), after = balanceWith(next, other);
-    if (other == splitMe || before.sign * after.sign >= 0 || next.records.any((r) => r.openWith(other) != 0)) {
-      return next.tidy();
-    }
-    return next
-        .copyWith(settlements: [for (final s in next.settlements) s.person == other && !s.closed ? s.close() : s])
-        .tidy();
-  }
+  SplitBook setShareSettled(String recordId, String person, bool settled) => copyWith(
+    records: [
+      for (final r in records)
+        r.id == recordId
+            ? r.copyWith(shares: [for (final s in r.shares) s.person == person ? s.copyWith(settled: settled) : s])
+            : r,
+    ],
+  ).tidy();
 
   /// Records money moving between me and [person], in whichever direction clears the balance.
   /// Leaving [cents] out settles all of it; a smaller amount is a partial payment.

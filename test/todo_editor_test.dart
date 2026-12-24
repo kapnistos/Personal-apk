@@ -42,10 +42,10 @@ void main() {
       for (final t in await db.select(db.todos).get())
         if (t.title == 'Clean') t,
     ];
-    await setTodoDoneFresh(db, id, true);
+    await db.setTodoDone(id, true);
     expect((await all()).singleWhere((t) => !t.done).details, 'Both floors\n- [ ] kitchen\n- [ ] bath');
     expect((await all()).singleWhere((t) => t.done).details, contains('- [x] kitchen'));
-    await setTodoDoneFresh(db, id, false);
+    await db.setTodoDone(id, false);
     expect((await all()).single.id, id);
   });
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/core/backup.dart';
 import 'package:hub/core/backup_crypto.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/edition.dart';
 import 'package:hub/core/lock/app_lock.dart';
 import 'package:hub/core/lock/lock_screen.dart';
 
@@ -265,6 +267,32 @@ void main() {
       t.cancel();
       expect(ticks, greaterThan(5));
       expect(await decryptBackupJson(secret, 'pw'), startsWith('{"x"'));
+    });
+
+    test('checking a backup does not hold up the app or change anything in it', () async {
+      await db.batch(
+        (b) => b.insertAll(db.notes, [
+          for (var i = 0; i < 4000; i++) NotesCompanion.insert(title: Value('note $i'), body: const Value('text')),
+        ]),
+      );
+      await db.into(db.applications).insert(ApplicationsCompanion.insert(company: 'Acme'));
+      final copy = await backupJson(db);
+      hasInternshipData = false;
+      final before = DateTime.now();
+      var last = before, longest = Duration.zero;
+      final t = Timer.periodic(const Duration(milliseconds: 5), (_) {
+        final now = DateTime.now();
+        if (now.difference(last) > longest) longest = now.difference(last);
+        last = now;
+      });
+      final res = await verifyBackup(copy);
+      final took = DateTime.now().difference(before);
+      t.cancel();
+      expect(res.ok, isTrue, reason: res.error);
+      expect(res.rows, greaterThan(4000));
+      expect(last, isNot(before), reason: 'the app got its turn');
+      expect(longest, lessThan(took * 0.5));
+      expect(hasInternshipData, isFalse);
     });
 
     test('an import stops when the copy of before can\'t be written', () async {

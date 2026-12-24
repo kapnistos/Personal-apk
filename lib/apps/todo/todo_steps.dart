@@ -2,10 +2,6 @@
 /// no table of their own, so they sync, back up and come back from Recently deleted with the task.
 library;
 
-import 'package:drift/drift.dart' show BooleanExpressionOperators;
-
-import '../../core/db/database.dart';
-
 class TaskStep {
   const TaskStep(this.text, {this.done = false});
   final String text;
@@ -43,27 +39,3 @@ String joinSteps(String text, List<TaskStep> steps) => [
     // A step is one line; a pasted line break must not turn its rest into plain text.
     if (s.text.trim().isNotEmpty) '- [${s.done ? 'x' : ' '}] ${s.text.trim().replaceAll(RegExp(r'\s*\n\s*'), ' ')}',
 ].join('\n');
-
-/// Ticks a task off, or back on. The next round of a repeating task starts with all its steps open.
-Future<void> setTodoDoneFresh(AppDatabase db, int id, bool done) => db.transaction(() async {
-  await db.setTodoDone(id, done);
-  if (!done) return;
-  final t = await db.todoById(id);
-  if (t == null || t.repeat == 'none') return;
-  final (text, steps) = splitSteps(t.details);
-  if (!steps.any((s) => s.done)) return;
-  final copies =
-      await (db.select(db.todos)..where(
-            (x) =>
-                x.id.isNotValue(id) &
-                x.done.equals(false) &
-                x.title.equals(t.title) &
-                x.repeat.equals(t.repeat) &
-                x.details.equals(t.details),
-          ))
-          .get();
-  if (copies.isEmpty) return;
-  // The newest is the one this tick made.
-  final next = copies.reduce((a, b) => a.id > b.id ? a : b);
-  await db.updateTodo(next.copyWith(details: joinSteps(text, [for (final s in steps) TaskStep(s.text)])));
-});

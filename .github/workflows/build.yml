@@ -60,6 +60,16 @@ jobs:
           test -s "$RUNNER_TEMP/tests.txt"
           wc -l < "$RUNNER_TEMP/tests.txt"
           xargs flutter test < "$RUNNER_TEMP/tests.txt"
+      # The machines run on UTC, where the clocks never change and a test about that can only pass.
+      - name: The ones about clock changes, in a time zone that has them
+        if: ${{ !cancelled() }}
+        env:
+          TZ: Europe/Amsterdam
+        run: |
+          test "$(date -d '2026-07-01 12:00' +%z)" = +0200
+          xargs grep -lE 'TZ=Europe|[Ss]ummer[ -]time|[Cc]locks? changes?|timeZoneOffset' < "$RUNNER_TEMP/tests.txt" \
+            > "$RUNNER_TEMP/clock.txt" || true
+          xargs -r flutter test < "$RUNNER_TEMP/clock.txt"
 
   # What the builds wait for: green only when the analysis and every part of the tests are.
   test:

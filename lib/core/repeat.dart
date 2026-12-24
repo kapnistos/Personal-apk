@@ -248,7 +248,8 @@ class RepeatRule {
 /// made; an hour further west that is 23:00 the evening before, and it would show on two days.
 Event atHome(Event e) {
   if (!e.allDay || e.start == dateOnly(e.start)) return e;
-  DateTime nearest(DateTime d) => dateOnly(d.add(const Duration(hours: 12)));
+  // Noon is as far from both midnights: it stays on its own day, as for one made in Amsterdam and seen in Auckland.
+  DateTime nearest(DateTime d) => dateOnly(d.add(const Duration(hours: 11, minutes: 59)));
   return e.copyWith(start: nearest(e.start), end: nearest(e.end));
 }
 

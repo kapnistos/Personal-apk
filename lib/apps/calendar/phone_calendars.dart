@@ -218,6 +218,9 @@ class PhoneCalendars {
         } else if ('${seen.facts}' != base.there || e.uid != seen.uid(calendarId)) {
           await _keep(e, (e) => _pulled(e, seen, calendarId));
           changed = true;
+        } else if (e.allDay && facts.start != atHome(e).start) {
+          // Too far from where it was read for [atHome] to find its day. Put right here, with nothing to send.
+          await db.replaceEvent(e.copyWith(start: facts.start, end: facts.end));
         }
       } else if (id != null && (known.contains(id.key) || id.fixed)) {
         // Deleted on the phone, or too long ago to follow.
@@ -339,12 +342,15 @@ class PhoneCalendars {
   /// Sends only what changed since both sides agreed, so nothing Ember does not know about is touched.
   Future<void> _push(_Seen s, _Facts now, _Facts before) async {
     final id = int.parse(s.key);
-    final moved = now.start != before.start || now.allDay != before.allDay;
+    // Times the phone has already are not sent. What an older version remembered was the clock's time without a zone, and
+    // reads as a move when the first start after the update is in another one.
+    final there = s.facts.start == now.start && s.facts.end == now.end && s.facts.allDay == now.allDay;
+    final moved = !there && (now.start != before.start || now.allDay != before.allDay);
     final values = {
       if (now.title != before.title) 'title': now.title,
       if (now.place != before.place) 'place': now.place,
       if (now.notes != before.notes) 'notes': now.notes,
-      if (moved || now.end != before.end || now.rrule != before.rrule)
+      if (moved || !there && now.end != before.end || now.rrule != before.rrule)
         ..._time(now, now.allDay == before.allDay && now.rrule == before.rrule ? s.zone : null),
     };
     final alerts = listEquals(now.alerts, before.alerts) ? null : now.alerts;
@@ -443,7 +449,7 @@ class _Facts {
 
   static _Facts of(Event event) {
     // In another time zone a whole day starts at another hour, which is no change to send.
-    final e = atHome(event);
+    final e = _onItsDay(event);
     return _Facts(
       title: e.title,
       place: e.location,
@@ -459,6 +465,21 @@ class _Facts {
           if (m != null && m >= 0) m,
       }.toList()..sort(),
     );
+  }
+
+  /// [atHome], but sure of the day also half the world away, where the nearest midnight can be the next one: a wrong day
+  /// would go to the phone's own calendar. An event that still starts at the midnight of its last known day somewhere on
+  /// earth was not moved.
+  static Event _onItsDay(Event e) {
+    if (!e.allDay || e.start == dateOnly(e.start)) return e;
+    final near = atHome(e), base = read(_Base.read(e.phoneBase).here);
+    if (base == null || !base.allDay) return near;
+    DateTime settle(DateTime at, DateTime day, DateTime nearest) {
+      final hours = DateTime.utc(day.year, day.month, day.day).difference(at).inHours;
+      return hours >= -12 && hours <= 14 ? day : nearest;
+    }
+
+    return e.copyWith(start: settle(e.start, base.start, near.start), end: settle(e.end, base.end, near.end));
   }
 
   static _Facts? read(String text) {
@@ -575,7 +596,8 @@ class _Seen {
   String uid(int calendarId) => '${_Id(calendarId, key, fixed: fixed)}';
 
   static DateTime _time(int ms, {required bool allDay}) {
-    if (!allDay) return DateTime.fromMillisecondsSinceEpoch(ms);
+    // Whole seconds, as the database keeps them: the rest would look like a change made here.
+    if (!allDay) return DateTime.fromMillisecondsSinceEpoch((ms / 1000).floor() * 1000);
     final d = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
     return DateTime(d.year, d.month, d.day);
   }

@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart'; // ignore: depend_on_referenced_packages
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -24,6 +26,7 @@ class _Bank implements BankProvider {
   int maxDays = 9999;
   final asked = <DateTime>[];
   int links = 0;
+  bool offline = false;
 
   @override
   String get id => 'enablebanking';
@@ -35,9 +38,17 @@ class _Bank implements BankProvider {
     required String redirectUrl,
     required String state,
     required DateTime validUntil,
-  }) async => const BankLinkStart('https://bank.example', 'a');
+  }) async {
+    states.add(state);
+    return const BankLinkStart('https://bank.example', 'a');
+  }
+
+  /// The states sent along with each attempt.
+  final states = <String>[];
+
   @override
   Future<BankSession> completeLink(String code) async {
+    if (offline) throw http.ClientException('no route', Uri.parse('https://x/sessions'));
     links++;
     return BankSession(
       id: 's',
@@ -142,9 +153,12 @@ void main() {
         now: () => _now,
       );
       Object? error;
-      client.summary().then((_) {}, onError: (Object e) {
-        error = e;
-      });
+      client.summary().then(
+        (_) {},
+        onError: (Object e) {
+          error = e;
+        },
+      );
       async.elapse(const Duration(minutes: 2));
       expect(error, isA<TimeoutException>());
     });
@@ -159,13 +173,95 @@ void main() {
 
     test('is only accepted with the state of the attempt started here', () async {
       await secrets.setEnableBanking('app', 'pem');
-      expect(await open('ember://eb-callback?code=someoneelse&state=x'), contains('does not belong'));
+      expect(
+        await open('ember://eb-callback?code=someoneelse&state=x'),
+        contains('No bank link is waiting on this device'),
+      );
       await secrets.setPendingLink('{"state":"mine"}');
-      expect(await open('ember://eb-callback?code=someoneelse'), contains('does not belong'));
+      expect(await open('ember://eb-callback?code=someoneelse'), contains('older attempt'));
       expect(bank.links, 0);
       expect(await secrets.pendingLink(), isNotNull);
       expect(await open('ember://eb-callback?code=right-code&state=mine'), contains('is linked'));
       expect(bank.links, 1);
+    });
+
+    const picked = BankInstitution(name: 'Test Bank', country: 'NL');
+
+    test('still finishes the link after Android closed Ember behind the browser', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      FlutterSecureStorage.setMockInitialValues({});
+      final dir = Directory.systemTemp.createTempSync('ember-link');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/hub.sqlite');
+
+      // The first life: the phone's own secure storage and a database file.
+      final first = AppDatabase(NativeDatabase(file));
+      await FinanceSecrets().setEnableBanking('app', 'pem');
+      final old = await first
+          .into(first.finConnections)
+          .insert(FinConnectionsCompanion.insert(provider: 'enablebanking', institution: 'Test Bank (old name)'));
+      await BankLinker(first, providerFactory: (_, _) => bank).start(picked, reconnect: old);
+      await first.close();
+
+      // The second one knows nothing but what was stored, and starts with the bank's answer.
+      final second = AppDatabase(NativeDatabase(file));
+      addTearDown(second.close);
+      BankLinker.lastResult.value = null;
+      final back = Uri.parse('ember://eb-callback?code=right-code&state=${bank.states.single}');
+      await finishBankLink(second, back, providerFactory: (_, _) => bank);
+      expect(BankLinker.lastResult.value, contains('is linked'));
+      expect((await second.select(second.finConnections).getSingle()).id, old);
+
+      // Started from memory days later, Android hands over the same address: not an error.
+      await finishBankLink(second, back, providerFactory: (_, _) => bank);
+      expect(BankLinker.lastResult.value, isNull);
+      expect(bank.links, 1);
+    });
+
+    test('says what to do with an older page, each time it is opened', () async {
+      await secrets.setEnableBanking('app', 'pem');
+      final linker = BankLinker(db, secrets: secrets, providerFactory: (_, _) => bank);
+      await linker.start(picked);
+      await linker.start(picked);
+      final seen = <String>[];
+      void listen() {
+        if (BankLinker.lastResult.value case final m?) seen.add(m);
+      }
+
+      BankLinker.lastResult.value = null;
+      BankLinker.lastResult.addListener(listen);
+      addTearDown(() => BankLinker.lastResult.removeListener(listen));
+      final stale = Uri.parse('ember://eb-callback?code=first-code&state=${bank.states.first}');
+      for (var i = 0; i < 2; i++) {
+        await finishBankLink(db, stale, secrets: secrets, providerFactory: (_, _) => bank);
+      }
+      expect(seen, [contains('older attempt'), contains('older attempt')]);
+      expect(await open('ember://eb-callback?code=second-code&state=${bank.states.last}'), contains('is linked'));
+    });
+
+    test('opened twice at once uses the code once, and without internet it can be opened again', () async {
+      await secrets.setEnableBanking('app', 'pem');
+      await BankLinker(db, secrets: secrets, providerFactory: (_, _) => bank).start(picked);
+      final back = 'ember://eb-callback?code=right-code&state=${bank.states.single}';
+      bank.offline = true;
+      expect(await open(back), contains('tap Open Ember to try again'));
+      bank.offline = false;
+      await Future.wait([open(back), open(back)]);
+      expect(bank.links, 1);
+      expect(BankLinker.lastResult.value, contains('is linked'));
+    });
+
+    test('works when the connection is gone, or there are two for the bank', () async {
+      final linker = BankLinker(db, secrets: secrets, providerFactory: (_, _) => bank);
+      final session = await bank.completeLink('x');
+      final id = await linker.applySession(session, reconnect: 99);
+      expect((await db.select(db.finConnections).getSingle()).id, id);
+      final linked = await (db.select(db.accounts)..where((a) => a.externalId.equals('one'))).getSingle();
+      expect(linked.connectionId, id);
+      await db
+          .into(db.finConnections)
+          .insert(FinConnectionsCompanion.insert(provider: 'enablebanking', institution: 'Test Bank'));
+      expect(await linker.applySession(session), id);
     });
   });
 }

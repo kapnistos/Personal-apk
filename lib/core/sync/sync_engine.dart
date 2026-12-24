@@ -65,7 +65,8 @@ class SyncEngine {
   /// also what came from the old computer.
   Future<bool> meet({required String? id, required String mark}) => db.transaction(() async {
     final [knownId, knownMark] = ((await db.readSettings())[syncWithKey] ?? '|').split('|');
-    final now = '${id ?? ''}|$mark';
+    // An answer without a name says nothing about which computer it is, so the name it had stays known.
+    final now = '${id ?? (mark == knownMark ? knownId : '')}|$mark';
     if (now == '$knownId|$knownMark') return false;
     await db.writeSetting(syncWithKey, now);
     final other = id != null && knownId.isNotEmpty ? id != knownId : knownMark.isNotEmpty && mark != knownMark;
@@ -75,6 +76,7 @@ class SyncEngine {
 
   /// Before every row, also the ones that came by sync on a client (they have `srv` 0).
   static const _everything = -1;
+
   /// The time to give a device with an answer: it asks for what changed after it the next time. Never earlier than the
   /// one before, and what is written here from now on comes after it (see [syncSrvNow]), whatever the clock does.
   Future<int> serve() => db.transaction(() async {
@@ -251,6 +253,7 @@ class SyncEngine {
           );
         }
         touched.addAll(await _bringAlong(returning, client: client));
+        if (madeTables.any(rows.containsKey) || touched.contains('made_apps')) touched.addAll(await _leaveNoMadeData());
       } finally {
         await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
       }
@@ -285,6 +288,32 @@ class SyncEngine {
         if (n > 0) changed.add(child);
       }
     }
+    return changed;
+  }
+
+  /// One device deleted an app Ember made while another still saved something in it: that has no page to show it any
+  /// more. Deleted as a change of this device, as the others may have it too. Returns the tables that changed.
+  Future<Set<String>> _leaveNoMadeData() async {
+    final changed = <String>{};
+    final gone = await db
+        .customSelect(
+          "SELECT gid FROM sync_tombstones WHERE tbl = 'made_apps' AND gid NOT IN (SELECT uid FROM made_apps)",
+        )
+        .get();
+    if (gone.isEmpty) return changed;
+    await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
+    for (final r in gone) {
+      final uid = r.read<String>('gid');
+      // By path, which has an index: "0" comes after "/".
+      for (final (t, letter) in [('made_versions', 'v'), ('made_data', 'd')]) {
+        final n = await db.customUpdate(
+          'DELETE FROM $t WHERE path > ? AND path < ?',
+          variables: [Variable.withString('$letter:$uid/'), Variable.withString('$letter:${uid}0')],
+        );
+        if (n > 0) changed.add(t);
+      }
+    }
+    await db.customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
     return changed;
   }
 

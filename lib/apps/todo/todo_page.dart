@@ -398,7 +398,7 @@ Future<void> toggleTodoDone(BuildContext context, Todo todo) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final done = !todo.done;
   if (done) HapticFeedback.lightImpact();
-  await setTodoDoneFresh(db, todo.id, done);
+  await db.setTodoDone(todo.id, done);
   if (!done || messenger == null) return;
   messenger
     ..removeCurrentSnackBar()
@@ -495,7 +495,7 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
         ..showOnly(
           SnackBar(
             persist: false,
-            content: Text(day == null ? 'Date removed' : 'Moved to ${friendlyDay(day).toLowerCase()}'),
+            content: Text(day == null ? 'Date removed' : 'Moved to ${dayInSentence(day)}'),
             action: SnackBarAction(label: 'Undo', onPressed: () => db.updateTodo(todo)),
           ),
         );
@@ -827,8 +827,10 @@ int? _weekday(String w) {
 /// The minutes in "in 30 minutes", "in 2 hours", "in an hour" and "in half an hour" at the end of [words], and how
 /// many words that takes.
 (int, int)? _minutesAtEnd(List<String> words) {
-  final m = RegExp(r' in (?:(half an)|an?|(\d{1,3})) (?:(min|mins|minutes?)|(?:h|hrs?|hours?))$')
-      .firstMatch(words.join(' ').toLowerCase());
+  // "Run 5 km in 30 minutes" says how fast, not when.
+  final m = RegExp(
+    r'(?<!\d ?(?:k|km|miles?|laps?)) in (?:(half an)|an?|(\d{1,3})) (?:(min|mins|minutes?)|(?:h|hrs?|hours?))$',
+  ).firstMatch(words.join(' ').toLowerCase());
   if (m == null) return null;
   final n = int.parse(m[2] ?? '1');
   if (m[1] != null && m[3] != null) return null;
@@ -837,10 +839,12 @@ int? _weekday(String w) {
 }
 
 /// Takes the "on" of "on friday", the "by" of "by friday" and the "this" of "this friday" out of the title, now that
-/// the day is known. "Stop by tomorrow" and "Carry on tomorrow" keep theirs.
-void _dropPreposition(List<String> words) {
-  if (words.length > 1 && words.last.toLowerCase() == 'this') words.removeLast();
+/// the day is known: [said] was the word for it. "Stop by friday" and "Carry on friday" keep theirs, and so do "Finish
+/// this tomorrow" and "Lights on tomorrow", as nobody says "this tomorrow" or "on tomorrow".
+void _dropPreposition(List<String> words, String said) {
+  if (words.length > 1 && words.last.toLowerCase() == 'this' && _weekday(said) != null) words.removeLast();
   if (words.length < 2) return;
+  if (words.last.toLowerCase() == 'on' && _nearDays.contains(said)) return;
   final before = words[words.length - 2].toLowerCase();
   const verbs = {
     'by': {'stop', 'drop', 'come', 'pass', 'swing', 'go', 'stand'},
@@ -848,6 +852,50 @@ void _dropPreposition(List<String> words) {
   };
   final kept = verbs[words.last.toLowerCase()];
   if (kept != null && !kept.contains(before)) words.removeLast();
+}
+
+const _nearDays = {'today', 'tonight', 'tomorrow', 'tmrw', 'tmr'};
+
+/// Whether "sun", "sat" or "wed" after [prev] is a word and not a day: "get some sun", "study for the SAT".
+bool _shortDayIsWord(String word, String? prev) => switch (word.toLowerCase()) {
+  'sun' => const {'the', 'some', 'more', 'in', 'get', 'midnight'}.contains(prev),
+  'wed' => const {'get', 'be'}.contains(prev),
+  'sat' => word == 'SAT',
+  _ => false,
+};
+
+/// How the title is left when the words after it ([said] the last of them) are taken as a day or time.
+enum _Left {
+  /// It still reads right: "Dentist | friday".
+  whole,
+
+  /// The words belong in it, but the day is meant too: "Slides for | monday", "Call before | noon".
+  cut,
+
+  /// They do not say when: "Notes from | monday", "Black | friday", "Mom's | 60th".
+  elsewhere,
+}
+
+_Left _leftBy(List<String> words, String said, {required bool timed, required bool repeats}) {
+  final last = words.last.toLowerCase();
+  if (const {'for', 'before', 'is', 'are'}.contains(last)) return repeats ? _Left.elsewhere : _Left.cut;
+  // "Plan the sat"
+  if (last == 'the' && _weekday(said) != null) return _Left.cut;
+  if (timed && const {'until', 'till', 'after', 'around', 'to'}.contains(last)) return _Left.cut;
+  if (const {
+    'from', 'until', 'till', 'since', 'after', 'to', 'of', 'about', 'than', 'between', 'and', 'or', 'last', //
+    'the', 'a', 'my', "it's", 'it’s',
+  }.contains(last)) {
+    return _Left.elsewhere;
+  }
+  if (_weekday(said) != null && const {'black', 'good', 'palm', 'easter', 'ash', 'cyber'}.contains(last)) {
+    return _Left.elsewhere;
+  }
+  if (RegExp(r"^\d+(st|nd|rd|th)$").hasMatch(said) &&
+      (RegExp(r"['’]s$").hasMatch(last) || const {'in', 'his', 'her', 'our', 'your', 'their'}.contains(last))) {
+    return _Left.elsewhere;
+  }
+  return _Left.whole;
 }
 
 /// Understands trailing words like "tomorrow", "fri 18:00", "at 9am", "every week" and "!", and also
@@ -867,8 +915,26 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
   // Whole-number words, so "in a week" and "every two weeks" read like "in 1 week" and "every 2 weeks".
   bool everyOther(String? w) => w == 'other' || w == '2' || w == 'two';
   int? count(String w) => w == 'a' || w == 'an' ? 1 : (RegExp(r'^\d{1,3}$').hasMatch(w) ? int.parse(w) : null);
+  // As it was before the last words were taken, for when they turn out to belong to the title.
+  var before = (words: [...words], day: day, time: time, repeat: repeat);
   // Eat recognised words from the end, keeping at least one word of title.
-  while (words.length > 1) {
+  while (true) {
+    if (words.length < before.words.length) {
+      final said = before.words.last.toLowerCase();
+      final timed = before.time == null && time != null && day == before.day;
+      // "Lunch from 12:00"
+      if (timed && words.length > 1 && words.last.toLowerCase() == 'from') words.removeLast();
+      final left = _leftBy(words, said, timed: timed, repeats: repeat != before.repeat);
+      if (left == _Left.elsewhere) (day, time, repeat) = (before.day, before.time, before.repeat);
+      if (left != _Left.whole) {
+        words
+          ..clear()
+          ..addAll(before.words);
+        break;
+      }
+    }
+    if (words.length < 2) break;
+    before = (words: [...words], day: day, time: time, repeat: repeat);
     final w = words.last.toLowerCase();
     final prev = words.length > 2 ? words[words.length - 2].toLowerCase() : null;
     final prev2 = words.length > 3 ? words[words.length - 3].toLowerCase() : null;
@@ -907,7 +973,7 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
         repeat = 'yearly';
         words.removeLast();
       }
-      _dropPreposition(words);
+      _dropPreposition(words, w);
       continue;
     } else if (repeat == 'none' && prev2 == 'every' && everyOther(prev) && (w == 'week' || w == 'weeks')) {
       // "every other week", "every 2 weeks"
@@ -925,7 +991,8 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
       // "in 3 days", "in 2 weeks", "in a month"
       final n = count(prev)!;
       final d = switch (w) {
-        'day' || 'days' => addDays(today, n),
+        // "Rome in a day" says how long, not when.
+        'day' || 'days' when prev == '$n' => addDays(today, n),
         'week' || 'weeks' => addDays(today, 7 * n),
         'month' || 'months' => addMonths(today, n),
         _ => null,
@@ -983,9 +1050,11 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
     } else if (day == null && (w == 'today' || w == 'tonight')) {
       day = today;
       tonight = w == 'tonight';
-    } else if (day == null && const {'tomorrow', 'tmrw', 'tmr'}.contains(w)) {
+    } else if (day == null && _nearDays.contains(w)) {
       day = addDays(today, 1);
-    } else if (day == null && _weekday(w) != null && !(w == 'sun' && prev == 'the')) {
+    } else if (day == null &&
+        _weekday(w) != null &&
+        !_shortDayIsWord(words.last, words[words.length - 2].toLowerCase())) {
       var delta = _weekday(w)! - today.weekday;
       if (delta <= 0) delta += 7;
       day = addDays(today, delta);
@@ -993,7 +1062,7 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
       break;
     }
     words.removeLast();
-    if (!hadDay && day != null) _dropPreposition(words);
+    if (!hadDay && day != null) _dropPreposition(words, w);
   }
   // "tonight at 8" is not eight in the morning.
   if (tonight && time != null && time.$1 >= 1 && time.$1 < 12) time = (time.$1 + 12, time.$2);
