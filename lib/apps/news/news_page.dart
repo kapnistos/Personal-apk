@@ -16,8 +16,26 @@ import 'news_service.dart';
 
 const newsColor = Color(0xFF8A5A44);
 
-Future<void> openArticle(String link) =>
-    launchUrl(Uri.parse(link), mode: LaunchMode.inAppBrowserView).catchError((_) => false);
+/// Opens a story. A feed is anyone's to write, so only pages on the web open, never a file or another app.
+Future<bool> openArticle(String link) async {
+  final u = Uri.tryParse(link);
+  if (u == null || !(u.isScheme('http') || u.isScheme('https'))) return false;
+  try {
+    return await launchUrl(u, mode: LaunchMode.inAppBrowserView);
+  } catch (_) {
+    return false;
+  }
+}
+
+/// The address of a feed as typed, with https in front when that was left out. Null when it is none.
+String? feedAddress(String typed) {
+  var t = typed.trim();
+  if (t.isEmpty || t.contains(RegExp(r'\s'))) return null;
+  if (!t.contains('://')) t = 'https://$t';
+  final u = Uri.tryParse(t);
+  if (u == null || !(u.isScheme('http') || u.isScheme('https')) || !u.host.contains('.')) return null;
+  return '$u';
+}
 
 class NewsPage extends StatefulWidget {
   const NewsPage({super.key});
@@ -400,56 +418,13 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
   }
 
   Future<void> _add() async {
-    final name = TextEditingController();
-    final url = TextEditingController();
-    var topic = newsTopics.first;
-    final ok = await showDialog<bool>(
+    final added = await showDialog<NewsSource>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('Add a feed'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'Name'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: url,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(labelText: 'RSS or Atom link'),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: topic,
-                decoration: const InputDecoration(labelText: 'Topic'),
-                items: [for (final t in newsTopics) DropdownMenuItem(value: t, child: Text(t))],
-                onChanged: (v) => setState(() => topic = v ?? topic),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Add')),
-          ],
-        ),
-      ),
+      builder: (_) => _AddFeed(taken: {for (final s in _list) s.url}),
     );
-    if (ok == true && url.text.trim().isNotEmpty) {
-      setState(
-        () => _list = [
-          ..._list,
-          NewsSource(
-            name.text.trim().isEmpty ? Uri.parse(url.text.trim()).host : name.text.trim(),
-            url.text.trim(),
-            topic,
-          ),
-        ],
-      );
-      await _save();
-    }
+    if (added == null || !mounted) return;
+    setState(() => _list = [..._list, added]);
+    await _save();
   }
 
   @override
@@ -510,4 +485,68 @@ class _NewsSourcesPageState extends State<NewsSourcesPage> {
       ),
     );
   }
+}
+
+class _AddFeed extends StatefulWidget {
+  const _AddFeed({required this.taken});
+  final Set<String> taken;
+
+  @override
+  State<_AddFeed> createState() => _AddFeedState();
+}
+
+class _AddFeedState extends State<_AddFeed> {
+  final _name = TextEditingController(), _url = TextEditingController();
+  String _topic = newsTopics.first;
+  String? _wrong;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _url.dispose();
+    super.dispose();
+  }
+
+  void _go() {
+    final url = feedAddress(_url.text);
+    if (url == null) return setState(() => _wrong = 'Enter a web address, like example.com/feed');
+    if (widget.taken.contains(url)) return setState(() => _wrong = 'This feed is already in your list');
+    final name = _name.text.trim();
+    Navigator.pop(context, NewsSource(name.isEmpty ? Uri.parse(url).host : name, url, _topic));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Add a feed'),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _name,
+          decoration: const InputDecoration(labelText: 'Name'),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _url,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          decoration: InputDecoration(labelText: 'RSS or Atom link', errorText: _wrong, errorMaxLines: 3),
+          onChanged: (_) => _wrong == null ? null : setState(() => _wrong = null),
+          onSubmitted: (_) => _go(),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          initialValue: _topic,
+          decoration: const InputDecoration(labelText: 'Topic'),
+          items: [for (final t in newsTopics) DropdownMenuItem(value: t, child: Text(t))],
+          onChanged: (v) => _topic = v ?? _topic,
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(onPressed: _go, child: const Text('Add')),
+    ],
+  );
 }

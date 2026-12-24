@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:typed_data';
 
+import 'package:enough_mail/enough_mail.dart' show MailCodec;
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
@@ -120,26 +122,38 @@ DateTime? parseFeedDate(String? raw) {
   final iso = DateTime.tryParse(s);
   if (iso != null) return iso.toLocal();
   final m = RegExp(
-    r'(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([+-]\d{4}|[A-Z]{1,4})?',
+    r'(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4}|\d{2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([+-]\d{2}:?\d{2}|[A-Z]{1,4})?',
   ).firstMatch(s);
   if (m == null) return null;
   final month = _months[m[2]!.toLowerCase()];
   if (month == null) return null;
   var d = DateTime.utc(
-    int.parse(m[3]!),
+    m[3]!.length == 2 ? 2000 + int.parse(m[3]!) : int.parse(m[3]!),
     month,
     int.parse(m[1]!),
     int.parse(m[4]!),
     int.parse(m[5]!),
     int.parse(m[6] ?? '0'),
   );
-  final zone = m[7];
+  final zone = m[7]?.replaceAll(':', '');
   if (zone != null && (zone.startsWith('+') || zone.startsWith('-'))) {
     final sign = zone.startsWith('-') ? -1 : 1;
     final mins = int.parse(zone.substring(1, 3)) * 60 + int.parse(zone.substring(3, 5));
     d = d.subtract(Duration(minutes: sign * mins));
   } else if (zone != null) {
-    const zones = {'EST': -5, 'EDT': -4, 'CST': -6, 'CDT': -5, 'PST': -8, 'PDT': -7, 'CET': 1, 'CEST': 2};
+    const zones = {
+      'EST': -5,
+      'EDT': -4,
+      'CST': -6,
+      'CDT': -5,
+      'PST': -8,
+      'PDT': -7,
+      'BST': 1,
+      'CET': 1,
+      'CEST': 2,
+      'EET': 2,
+      'EEST': 3,
+    };
     d = d.subtract(Duration(hours: zones[zone] ?? 0));
   }
   return d.toLocal();
@@ -148,6 +162,42 @@ DateTime? parseFeedDate(String? raw) {
 String _plain(String html) =>
     decodeEntities(html.replaceAll(RegExp(r'<[^>]+>'), ' ')).replaceAll(RegExp(r'\s+'), ' ').trim();
 
+/// The text of a feed. UTF-8 when it is that, whatever it claims; otherwise the alphabet it names, as some older
+/// Greek and Dutch sites still use their own.
+String decodeFeed(Uint8List bytes, [String? contentType]) {
+  if (bytes.length >= 2 && (bytes[0] == 0xFF && bytes[1] == 0xFE || bytes[0] == 0xFE && bytes[1] == 0xFF)) {
+    final low = bytes[0] == 0xFF ? 0 : 1;
+    return String.fromCharCodes([
+      for (var i = 2; i + 1 < bytes.length; i += 2) bytes[i + low] | bytes[i + 1 - low] << 8,
+    ]);
+  }
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    final start = latin1.decode(bytes.sublist(0, bytes.length < 200 ? bytes.length : 200));
+    var named =
+        (RegExp(r'''encoding\s*=\s*["']([^"']+)''').firstMatch(start) ??
+                RegExp(r'charset\s*=\s*"?([^";\s]+)', caseSensitive: false).firstMatch(contentType ?? ''))
+            ?.group(1)
+            ?.toLowerCase();
+    // Browsers read it this way too: what calls itself Latin 1 is nearly always the Windows version of it.
+    if (named == 'iso-8859-1' || named == 'latin1') named = 'windows-1252';
+    return MailCodec.decodeAsText(bytes, '8bit', named ?? 'utf-8');
+  }
+}
+
+/// Where [raw] in a feed from [source] leads, or null when that is no page on the web.
+String? _webLink(String? raw, NewsSource source) {
+  final link = raw?.trim() ?? '';
+  if (link.isEmpty) return null;
+  try {
+    final u = Uri.parse(source.url).resolve(link);
+    return !u.hasScheme || u.isScheme('http') || u.isScheme('https') ? '$u' : null;
+  } on FormatException {
+    return null;
+  }
+}
+
 /// Items from an RSS 2.0 or Atom document.
 List<NewsItem> parseFeed(String body, NewsSource source) {
   final doc = XmlDocument.parse(body);
@@ -155,7 +205,13 @@ List<NewsItem> parseFeed(String body, NewsSource source) {
   final out = <NewsItem>[];
   for (final item in doc.findAllElements('item')) {
     final title = text(item, 'title');
-    final link = text(item, 'link');
+    final guid = item.findElements('guid').firstOrNull;
+    // Some feeds leave the link out, because the story's name is its address.
+    final link =
+        _webLink(text(item, 'link'), source) ??
+        (guid?.getAttribute('isPermaLink') != 'false' && (guid?.innerText.trim().startsWith('http') ?? false)
+            ? _webLink(guid!.innerText, source)
+            : null);
     if (title == null || link == null || title.isEmpty) continue;
     final image =
         item.findElements('media:thumbnail').firstOrNull?.getAttribute('url') ??
@@ -173,16 +229,17 @@ List<NewsItem> parseFeed(String body, NewsSource source) {
         topic: source.topic,
         summary: _plain(text(item, 'description') ?? ''),
         published: parseFeedDate(text(item, 'pubDate') ?? text(item, 'dc:date')),
-        image: image,
+        image: _webLink(image, source),
       ),
     );
   }
   for (final entry in doc.findAllElements('entry')) {
     final title = text(entry, 'title');
     final links = entry.findElements('link').toList();
-    final link =
+    final href =
         (links.where((l) => (l.getAttribute('rel') ?? 'alternate') == 'alternate').firstOrNull ?? links.firstOrNull)
             ?.getAttribute('href');
+    final link = _webLink(href, source);
     if (title == null || link == null) continue;
     out.add(
       NewsItem(
@@ -199,12 +256,12 @@ List<NewsItem> parseFeed(String body, NewsSource source) {
 }
 
 /// Parses fetched feeds on a background isolate. Null marks a feed that could not be read.
-Future<List<List<NewsItem>?>> _parseInBackground(List<(NewsSource, String)> feeds) => Isolate.run(
+Future<List<List<NewsItem>?>> _parseInBackground(List<(NewsSource, Uint8List, String?)> feeds) => Isolate.run(
   () => [
-    for (final (src, body) in feeds)
+    for (final (src, bytes, type) in feeds)
       () {
         try {
-          return parseFeed(body, src).take(25).toList();
+          return parseFeed(decodeFeed(bytes, type), src).take(25).toList();
         } catch (_) {
           return null;
         }
@@ -264,8 +321,24 @@ class NewsService {
 
   Future<void>? _refreshing;
 
-  /// Fetches every enabled feed. Calls made while one is running share it.
-  Future<void> refresh(AppSettings s) => _refreshing ??= _refresh(s).whenComplete(() => _refreshing = null);
+  /// The feeds the running refresh is about.
+  String? _asked;
+  static String _about(List<NewsSource> all) => [
+    for (final x in all)
+      if (x.on) '${x.url} ${x.topic} ${x.name}',
+  ].join('\n');
+
+  /// Fetches every enabled feed. Calls made while one is running share it, unless the feeds changed since it began:
+  /// then a new one follows, or a feed just added would stay out for half an hour.
+  Future<void> refresh(AppSettings s) async {
+    while (_refreshing != null) {
+      final running = _refreshing!, same = _asked == _about(sources(s));
+      await running;
+      if (same) return;
+    }
+    _asked = _about(sources(s));
+    await (_refreshing = _refresh(s).whenComplete(() => _refreshing = null));
+  }
 
   Future<void> _refresh(AppSettings s) async {
     final enabled = sources(s).where((x) => x.on).toList();
@@ -278,7 +351,7 @@ class NewsService {
               .get(Uri.parse(src.url), headers: {'User-Agent': 'Mozilla/5.0 (Ember news reader)'})
               .timeout(const Duration(seconds: 12));
           if (res.statusCode != 200) throw HttpStatusError(res.statusCode);
-          return (src, utf8.decode(res.bodyBytes, allowMalformed: true));
+          return (src, res.bodyBytes, res.headers['content-type']);
         } catch (e) {
           firstError ??= e;
           failedNow.add(src.name);
@@ -305,6 +378,13 @@ class NewsService {
     // A feed that failed this time keeps the stories it had, for up to a week.
     final weekAgo = DateTime.now().subtract(const Duration(days: 7));
     all.addAll(items.where((i) => failedNow.contains(i.source) && (i.published?.isAfter(weekAgo) ?? true)));
+    // A clock or time zone that is off would keep a story on top, "in the future", for hours.
+    final now = DateTime.now();
+    for (final (i, x) in all.indexed) {
+      if (x.published?.isAfter(now) ?? false) {
+        all[i] = NewsItem.fromJson({...x.toJson(), 'published': now.millisecondsSinceEpoch});
+      }
+    }
     // The same story from two feeds shows once. Letters of every alphabet count, so Greek titles stay apart.
     final seen = <String>{};
     all.removeWhere((i) {

@@ -1,5 +1,6 @@
 // The news list: every alphabet, feeds that fail for a moment, and the list of sources.
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -104,6 +105,29 @@ void main() {
       expect(titles(), ['New one']);
     });
 
+    test('a feed added while the news loads is loaded too', () async {
+      feeds = {
+        'one.example': _rss(['First']),
+        'two.example': _rss(['Second']),
+      };
+      final off = [for (final d in defaultNewsSources) d.copyWith(on: false)];
+      await news.saveSources(settings, [one, ...off]);
+      final running = refresh();
+      await news.saveSources(settings, [one, two, ...off]);
+      await refresh();
+      await running;
+      expect(titles(), unorderedEquals(['First', 'Second']));
+    });
+
+    test('a story dated later than now counts as new, not as the future', () async {
+      feeds = {
+        'one.example': _rss(['Tomorrow'], DateTime.now().add(const Duration(hours: 9))),
+        'two.example': _rss(['Now']),
+      };
+      await refresh();
+      expect(news.items.every((i) => !i.published!.isAfter(DateTime.now())), isTrue);
+    });
+
     test('a feed that is gone for good does not leave its last stories forever', () async {
       feeds = {
         'one.example': _rss(['Fresh']),
@@ -115,6 +139,44 @@ void main() {
       await refresh();
       expect(titles(), ['Fresh']);
     });
+  });
+
+  test('a feed in an older alphabet reads as it should', () {
+    List<int> greek(String s) => [for (final c in s.runes) c < 128 ? c : c - 0x0370 + 0xA0];
+    final body = greek(
+      '<?xml version="1.0" encoding="ISO-8859-7"?><rss><channel><item><title>Αθήνα</title><link>/a</link></item></channel></rss>',
+    );
+    final text = decodeFeed(Uint8List.fromList(body));
+    expect(parseFeed(text, const NewsSource('T', 'https://n.example/feed', 'Greece')).single.title, 'Αθήνα');
+    expect(decodeFeed(Uint8List.fromList([0x63, 0x61, 0x66, 0xE9]), 'text/xml; charset=iso-8859-1'), 'café');
+    // Says one thing and is another: what it is counts.
+    expect(decodeFeed(utf8.encode('<?xml encoding="iso-8859-1"?>é')), endsWith('é'));
+    expect(decodeFeed(Uint8List.fromList([0xFF, 0xFE, 0xB1, 0x03])), 'α');
+  });
+
+  test('links: relative ones work, a missing one is the name of the story, and only web pages count', () {
+    final items = parseFeed(
+      '<rss><channel><item><title>A</title><link>/news/a</link></item>'
+      '<item><title>B</title><link/><guid>https://n.example/b</guid></item>'
+      '<item><title>C</title><link>intent://x#Intent;end</link></item>'
+      '<item><title>D</title><link>javascript:alert(1)</link></item></channel></rss>',
+      const NewsSource('T', 'https://n.example/feed', 'Tech'),
+    );
+    expect(items.map((i) => i.link), ['https://n.example/news/a', 'https://n.example/b']);
+  });
+
+  test('dates as feeds write them', () {
+    DateTime at(String s) => parseFeedDate(s)!.toUtc();
+    expect(at('Fri, 30 Oct 26 10:00:00 +01:00'), DateTime.utc(2026, 10, 30, 9));
+    expect(at('Fri, 30 Oct 2026 10:00:00 EET'), DateTime.utc(2026, 10, 30, 8));
+    expect(at('30 Oct 2026 10:00 GMT'), DateTime.utc(2026, 10, 30, 10));
+  });
+
+  test('addresses of feeds as people type them', () {
+    expect(feedAddress(' example.com/feed '), 'https://example.com/feed');
+    for (final bad in ['', 'not a link', 'http://[bad', 'file:///x', 'feed']) {
+      expect(feedAddress(bad), isNull, reason: bad);
+    }
   });
 
   test('codes in titles and summaries read as characters', () {
