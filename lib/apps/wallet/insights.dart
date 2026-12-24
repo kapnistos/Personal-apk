@@ -1294,7 +1294,7 @@ class PaydayTile extends StatelessWidget {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            'Salary came in ${friendlyDay(payday).toLowerCase()}.',
+                            'Salary came in ${dayInSentence(payday)}.',
                             style: TextStyle(color: p.muted, fontSize: 13.5),
                           ),
                           FilledButton(

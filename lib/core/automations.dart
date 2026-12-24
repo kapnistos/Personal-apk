@@ -268,7 +268,7 @@ Future<List<PlannedNote>> planAutomations(
         if (overdue > 0) '$overdue overdue',
         for (final x in bills) hidden ? '${x.name} due' : '${x.name} ${_euro(x.amountCents)} due',
         for (final x in income) hidden ? '${x.name} comes in' : '${x.name} +${_euro(x.amountCents)}',
-        for (final a in deadlines) 'apply to ${a.company} by ${friendlyDay(a.deadline!, now: day).toLowerCase()}',
+        for (final a in deadlines) 'apply to ${a.company} by ${dayInSentence(a.deadline!, now: day)}',
         if (habitCount > 0) '$habitCount ${habitCount == 1 ? 'habit' : 'habits'}',
       ];
       out.add(PlannedNote(briefingIds + i, at, 'Your ${i == 0 ? 'day' : _weekday(day)}', parts.join(' · '), 'today'));
@@ -380,7 +380,7 @@ Future<List<PlannedNote>> planAutomations(
               lowBalanceIds + i++,
               at,
               '${a.name} may run low',
-              'After $name on ${friendlyDay(d, now: dateOnly(at)).toLowerCase()}'
+              'After $name on ${dayInSentence(d, now: dateOnly(at))}'
                   '${hidden ? '' : ' it would be at ${balance < 0 ? '-' : ''}${_euro(balance)}'}',
               'wallet',
             ),
