@@ -33,6 +33,9 @@ class EnableBanking implements BankProvider {
   final String apiBase;
   final DateTime Function() _now;
 
+  /// How long one request may take. Banks can be slow, but a connection that hangs must not stop syncing for good.
+  static const patience = Duration(seconds: 60);
+
   (String, int)? _token;
 
   @override
@@ -61,7 +64,7 @@ class EnableBanking implements BankProvider {
       req.headers['Content-Type'] = 'application/json';
       req.body = jsonEncode(body);
     }
-    final res = await http.Response.fromStream(await _client.send(req));
+    final res = await _client.send(req).then(http.Response.fromStream).timeout(patience);
     if (res.statusCode < 200 || res.statusCode >= 300) throw _error(res);
     return res.body.isEmpty ? null : jsonDecode(res.body);
   }
