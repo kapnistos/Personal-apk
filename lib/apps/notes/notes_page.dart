@@ -42,6 +42,8 @@ const _noteDots = <Color>[
   Color(0xFF7B61D1),
 ];
 
+const _colorNames = ['No colour', 'Amber', 'Green', 'Blue', 'Red', 'Violet'];
+
 /// A note's colour as a flat circle colour, or null for none. Cards and the editor stay neutral.
 Color? noteColor(BuildContext context, int i) {
   if (i <= 0 || i >= _noteDots.length) return null;
@@ -123,6 +125,44 @@ String moveChecklistItem(String body, int from, int to) {
     lines[slots[k]] = items[k];
   }
   return lines.join('\n');
+}
+
+/// Adds an open item with [text] below the last checklist item, as deep as that one.
+String addChecklistItem(String body, String text) {
+  final slots = checklistLines(body);
+  if (slots.isEmpty) return '${body.trimRight()}${body.trim().isEmpty ? '' : '\n'}- [ ] $text';
+  final lines = body.split('\n');
+  final last = lines[slots.last];
+  final item = '${_checkLine.firstMatch(last)![1]}- [ ] $text';
+  // An empty item waiting for its words gets them.
+  if (_checkLine.firstMatch(last)![3]!.trim().isEmpty) {
+    lines[slots.last] = item;
+  } else {
+    lines.insert(slots.last + 1, item);
+  }
+  return lines.join('\n');
+}
+
+final _linePrefix = RegExp(r'^\s*([-*•] \[( |x|X)\] ?|[-*•] )');
+
+/// Gives every line from [start] to [end] in [text] the [prefix] ("- [ ] " or "- "), or takes it off when they all have
+/// one of that kind. Empty lines between others are left alone.
+({String text, int end}) toggleLines(String text, int start, int end, String prefix) {
+  // At the very start the line starts there too. Looking back from 0 would find a new line that sits right after the
+  // cursor, and the line would end before it starts.
+  final from = start == 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+  // A selection that ends right behind a new line does not reach into the next line.
+  final last = end > start && text[end - 1] == '\n' ? end - 1 : end;
+  final to = text.indexOf('\n', last) < 0 ? text.length : text.indexOf('\n', last);
+  final lines = text.substring(from, to).split('\n');
+  bool counts(String l) => lines.length == 1 || l.trim().isNotEmpty;
+  bool has(String l) => prefix == '- ' ? _linePrefix.hasMatch(l) && !_checkLine.hasMatch(l) : _checkLine.hasMatch(l);
+  final off = lines.where(counts).every(has);
+  final next = [
+    for (final l in lines)
+      if (!counts(l)) l else '${off ? '' : prefix}${l.replaceFirst(_linePrefix, '')}',
+  ].join('\n');
+  return (text: text.replaceRange(from, to, next), end: from + next.length);
 }
 
 /// Moves ticked items below the unticked ones in each run of checklist lines, keeping their order otherwise.
@@ -622,7 +662,7 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
                       Semantics(
                         button: true,
                         selected: note.color == i,
-                        label: i == 0 ? 'No colour' : 'Colour $i',
+                        label: _colorNames[i],
                         child: GestureDetector(
                           onTap: () => Navigator.pop(context, 'color$i'),
                           child: Container(
@@ -776,6 +816,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // The phone can close a backgrounded app at any time: save what was just typed right away.
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      // Not on inactive: that also comes when a notification panel is pulled down over someone typing.
+      if (state == AppLifecycleState.paused) _addItem();
       _debounce?.cancel();
       _save();
     }
@@ -1062,7 +1104,15 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _row?.cancel();
     _debounce?.cancel();
     _countSoon?.cancel();
+    _title.removeListener(_changed);
+    _body.removeListener(_bodyChanged);
+    if (_newItem.text.trim().isNotEmpty) {
+      _addItem();
+      _dirty = true;
+    }
     _save();
+    _newItem.dispose();
+    _newItemFocus.dispose();
     _stats.dispose();
     _title.dispose();
     _body.dispose();
@@ -1094,24 +1144,36 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
   }
 
-  /// Turns the current line into a checklist or bullet item, or back to text.
+  /// Turns the current line, or every selected one, into checklist or bullet items, or back to text.
   void _toggleLinePrefix(String prefix) {
-    final text = _body.text;
-    final at = _body.selection.isValid ? _body.selection.start : text.length;
-    // At the very start the line starts there too. Looking back from 0 would find a new line that sits right after
-    // the cursor, and the line would end before it starts.
-    final lineStart = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
-    final lineEnd = text.indexOf('\n', at) < 0 ? text.length : text.indexOf('\n', at);
-    final line = text.substring(lineStart, lineEnd);
-    final stripped = line.replaceFirst(RegExp(r'^\s*([-*•] \[( |x|X)\] |[-*•] )'), '');
-    final next = line.startsWith(prefix) ? stripped : prefix + stripped;
-    final updated = text.substring(0, lineStart) + next + text.substring(lineEnd);
-    _lastBody = updated;
+    final sel = _body.selection;
+    final len = _body.text.length;
+    final next = toggleLines(_body.text, sel.isValid ? sel.start : len, sel.isValid ? sel.end : len, prefix);
+    _lastBody = next.text;
     _body.value = TextEditingValue(
-      text: updated,
-      selection: TextSelection.collapsed(offset: lineStart + next.length),
+      text: next.text,
+      selection: TextSelection.collapsed(offset: next.end),
     );
-    _changed();
+  }
+
+  final _newItem = TextEditingController();
+  final _newItemFocus = FocusNode();
+
+  /// Adds what is in the box below the checklist. Also called when the box goes away, so words left in it are kept.
+  void _addItem() {
+    final text = _newItem.text.trim();
+    _newItem.clear();
+    if (text.isNotEmpty) _setBody(addChecklistItem(_body.text, text));
+  }
+
+  /// A change to many items at once, with a way back as long as nothing else was typed.
+  void _bulk(String next, String message) {
+    final before = _body.text;
+    if (next == before) return;
+    _setBody(next);
+    showUndo(context, message, () {
+      if (mounted && _body.text == next) _setBody(before);
+    });
   }
 
   /// Replaces the whole body, as the checklist view and the menu do. The cursor goes to the end.
@@ -1201,6 +1263,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final others = lines.length - slots.length - lines.where((l) => l.trim().isEmpty).length;
     // Keys follow the words, so a row keeps its place in the animation after a drop. Repeated items are counted.
     final seen = <String, int>{};
+    final keys = [for (final i in slots) '${lines[i]}#${seen[lines[i]] = (seen[lines[i]] ?? 0) + 1}'];
     return ReorderableListView.builder(
       padding: const EdgeInsets.fromLTRB(20, 4, 8, 48),
       buildDefaultDragHandles: false,
@@ -1221,6 +1284,35 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ],
         ),
       ),
+      footer: Row(
+        children: [
+          Icon(Icons.add_rounded, size: 22, color: p.muted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: _newItem,
+              focusNode: _newItemFocus,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
+              style: const TextStyle(fontSize: 16, height: 1.35),
+              decoration: InputDecoration(
+                hintText: 'Add an item',
+                hintStyle: TextStyle(color: p.muted),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              onSubmitted: (_) {
+                _addItem();
+                // Ready for the next one.
+                _newItemFocus.requestFocus();
+              },
+            ),
+          ),
+        ],
+      ),
       proxyDecorator: (child, _, _) => Material(
         color: p.surface,
         shape: RoundedRectangleBorder(
@@ -1239,9 +1331,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         final line = lines[slots[k]];
         final m = _checkLine.firstMatch(line)!;
         final ticked = m[2]!.toLowerCase() == 'x';
-        final n = seen[line] = (seen[line] ?? 0) + 1;
         return Row(
-          key: ValueKey('$line#$n'),
+          key: ValueKey(keys[k]),
           children: [
             Expanded(
               child: InkWell(
@@ -1348,6 +1439,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               icon: Icon(checklist ? Icons.notes_rounded : Icons.checklist_rtl_rounded),
               onPressed: () {
                 FocusScope.of(context).unfocus();
+                _addItem();
                 _count();
                 setState(() => _checklistView = !checklist);
               },
@@ -1376,8 +1468,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                   ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
                 }
               }
-              if (v == 'untick') _setBody(untickAll(_body.text));
-              if (v == 'ticked') _setBody(moveTickedToBottom(_body.text));
+              if (v == 'untick') _bulk(untickAll(_body.text), 'All items unticked');
+              if (v == 'ticked') _bulk(moveTickedToBottom(_body.text), 'Ticked items moved to the bottom');
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'copy', child: Text('Copy text')),
@@ -1474,6 +1566,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                           Semantics(
                             button: true,
                             selected: _color == i,
+                            label: _colorNames[i],
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: () => _setColor(i),
