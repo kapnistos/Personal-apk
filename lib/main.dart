@@ -275,7 +275,14 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   unawaited(TodayWidget.refresh(db, settings, locked: locked));
   Timer.periodic(const Duration(minutes: 30), (_) => TodayWidget.refresh(db, settings, locked: locked));
   AppLifecycleListener(
-    onPause: widgetLater,
+    onPause: () {
+      widgetLater();
+      // Closed right after a change, Ember may not live to see the two seconds out.
+      if (debounce?.isActive ?? false) {
+        debounce!.cancel();
+        unawaited(Reminders.instance.resync(db));
+      }
+    },
     onResume: () {
       unawaited(takeTicks());
       widgetLater();

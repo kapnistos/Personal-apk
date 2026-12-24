@@ -12,6 +12,10 @@ class WidgetPlugin(context: Context, engine: FlutterEngine, private val backgrou
     private val app = context.applicationContext
     private val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "app.hub.personal/widget")
 
+    /// Made and gone with this one, so wherever Ember's Flutter is made, a background sync hears of it before any Dart
+    /// runs, and closes the database before Ember opens it.
+    private val sync = if (background) null else BackgroundPlugin(context, engine)
+
     companion object {
         /// The running Ember, if there is one.
         var live: WidgetPlugin? = null
@@ -79,6 +83,7 @@ class WidgetPlugin(context: Context, engine: FlutterEngine, private val backgrou
 
     fun dispose() {
         if (live === this) live = null
+        sync?.dispose()
         channel.setMethodCallHandler(null)
     }
 }

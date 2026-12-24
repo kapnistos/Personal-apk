@@ -17,7 +17,6 @@ class MainActivity : FlutterFragmentActivity() {
     private var quick: QuickPlugin? = null
     private var widget: WidgetPlugin? = null
     private var files: FilesPlugin? = null
-    private var background: BackgroundPlugin? = null
 
     /// True when Android re-creates the activity (rotation, coming back after being closed in the background):
     /// its starting intent was handled already, so shared text is not offered twice.
@@ -45,8 +44,6 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        // First: a background sync that runs now has to close the database before Ember opens it.
-        background = BackgroundPlugin(this, flutterEngine)
         airPods = AirPodsPlugin(this, flutterEngine)
         calendars = PhoneCalendarPlugin(this, flutterEngine)
         voice = VoicePlugin(this, flutterEngine)
@@ -100,8 +97,6 @@ class MainActivity : FlutterFragmentActivity() {
         widget = null
         files?.dispose()
         files = null
-        background?.dispose()
-        background = null
         // The build runs in this engine, which goes with the activity.
         if (isFinishing) MadeBuildService.show(this, null)
         super.onDestroy()
