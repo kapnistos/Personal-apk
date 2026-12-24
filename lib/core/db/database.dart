@@ -452,6 +452,11 @@ class AppDatabase extends _$AppDatabase {
   /// snapshot the database before any migration runs (without coupling database.dart to Flutter plugins).
   static Future<void> Function(AppDatabase db, int from, int to)? onBeforeUpgrade;
 
+  /// Whether a new database begins with what installs before the launch began with: Amsterdam, three calendars, Job
+  /// and University, and three bank cards. A new install now begins with one calendar, and the first start adds what
+  /// the person picked (first_start.dart). Tests that need rows to work with turn it on; the app never does.
+  static bool oldStarterRows = false;
+
   @override
   int get schemaVersion => 16;
 
@@ -459,23 +464,29 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
-      await into(cities).insert(
-        CitiesCompanion.insert(
-          name: 'Amsterdam',
-          region: const Value('North Holland, Netherlands'),
-          latitude: 52.37403,
-          longitude: 4.88969,
-        ),
-      );
+      if (oldStarterRows) {
+        await into(cities).insert(
+          CitiesCompanion.insert(
+            name: 'Amsterdam',
+            region: const Value('North Holland, Netherlands'),
+            latitude: 52.37403,
+            longitude: 4.88969,
+          ),
+        );
+      }
       await batch(
         (b) => b.insertAll(calendars, [
           CalendarsCompanion.insert(name: 'Personal', color: 0xFF3A78C9),
-          CalendarsCompanion.insert(name: 'Work', color: 0xFF1F7A5A),
-          CalendarsCompanion.insert(name: 'Study', color: 0xFFC0563F),
+          if (oldStarterRows) ...[
+            CalendarsCompanion.insert(name: 'Work', color: 0xFF1F7A5A),
+            CalendarsCompanion.insert(name: 'Study', color: 0xFFC0563F),
+          ],
         ]),
       );
-      await _seedSpaces();
-      await _seedAccounts();
+      if (oldStarterRows) {
+        await _seedSpaces();
+        await _seedAccounts();
+      }
       await restoreRecurring();
       await restoreTasks();
       await _installSync();
@@ -748,6 +759,49 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// The ready-made spaces someone picked at the first start, or set up again later: Job with a Work calendar and
+  /// University with a Study one. One that is there already is left alone.
+  ///
+  /// They get the ids every install shares, so two devices merge them. An id that was deleted before is not used
+  /// again: the space would then be taken for the deleted one on another device.
+  Future<void> addReadySpaces({bool job = false, bool university = false}) => transaction(() async {
+    for (final (on, name, icon, color, gid, calName, calGid) in [
+      (job, 'Job', 'work', 0xFF1F7A5A, 'seed-job', 'Work', 'seed-work'),
+      (university, 'University', 'school', 0xFFC0563F, 'seed-uni', 'Study', 'seed-study'),
+    ]) {
+      if (!on) continue;
+      final all = await select(spaces).get();
+      final has = await customSelect('SELECT 1 FROM spaces WHERE gid = ?', variables: [Variable.withString(gid)]).get();
+      if (has.isNotEmpty || all.any((s) => s.name == name)) continue;
+      final cal = await (select(
+        calendars,
+      )..where((c) => c.name.equals(calName) & c.icsUrl.isNull() & c.phone.isNull())).get();
+      final calId =
+          cal.firstOrNull?.id ?? await into(calendars).insert(CalendarsCompanion.insert(name: calName, color: color));
+      if (cal.isEmpty) await _shareId('calendars', calId, calGid);
+      final id = await into(spaces).insert(
+        SpacesCompanion.insert(
+          name: name,
+          icon: Value(icon),
+          color: color,
+          calendarId: Value(calId),
+          position: Value(all.length),
+        ),
+      );
+      await _shareId('spaces', id, gid);
+    }
+  });
+
+  Future<void> _shareId(String table, int id, String gid) async {
+    final taken = await customSelect(
+      'SELECT gid FROM sync_tombstones WHERE gid = ?1 UNION ALL SELECT gid FROM "$table" WHERE gid = ?1',
+      variables: [Variable.withString(gid)],
+    ).get();
+    if (taken.isNotEmpty) return;
+    // As old as what every install began with, so a rename on another device wins (see [_asOld]).
+    await _asOld(() => customStatement('UPDATE "$table" SET gid = ?, modified = 1 WHERE id = ?', [gid, id]));
+  }
+
   /// The three cards: ABN AMRO, Revolut and Eurobank.
   Future<void> _seedAccounts() async {
     if ((await select(accounts).get()).isNotEmpty) return;
@@ -977,9 +1031,7 @@ class AppDatabase extends _$AppDatabase {
     await into(todos).insert(
       TodosCompanion.insert(
         title: t.title,
-        details: Value(
-          t.details.replaceAllMapped(RegExp(r'^(\s*[-*] \[)[xX]\]', multiLine: true), (m) => '${m[1]} ]'),
-        ),
+        details: Value(t.details.replaceAllMapped(RegExp(r'^(\s*[-*] \[)[xX]\]', multiLine: true), (m) => '${m[1]} ]')),
         important: Value(t.important),
         repeat: Value(t.repeat),
         spaceId: Value(t.spaceId),
@@ -1065,8 +1117,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Adds [rows], leaving out any whose import key is already there. Returns how many were added.
   Future<int> insertEntries(List<EntriesCompanion> rows) => transaction(() async {
-    Future<int> count() async =>
-        (await customSelect('SELECT COUNT(*) AS n FROM entries').getSingle()).read<int>('n');
+    Future<int> count() async => (await customSelect('SELECT COUNT(*) AS n FROM entries').getSingle()).read<int>('n');
     final before = await count();
     await batch((b) => b.insertAll(entries, rows, mode: InsertMode.insertOrIgnore));
     return await count() - before;

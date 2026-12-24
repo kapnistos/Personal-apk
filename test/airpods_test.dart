@@ -20,7 +20,7 @@ class FakePods implements PodsBackend {
     'enabled': true,
     'permission': true,
     'devices': [
-      {'name': "Georgios's AirPods Pro", 'address': 'AA:BB', 'connected': true},
+      {'name': "Alex's AirPods Pro", 'address': 'AA:BB', 'connected': true},
     ],
     'saved': null,
     'background': false,
@@ -291,8 +291,8 @@ void main() {
 
     testWidgets('not connected: picks from paired AirPods', (tester) async {
       final (fake, _) = await open(tester, connected: false);
-      expect(find.text("Georgios's AirPods Pro"), findsOneWidget);
-      await tester.tap(find.text("Georgios's AirPods Pro"));
+      expect(find.text("Alex's AirPods Pro"), findsOneWidget);
+      await tester.tap(find.text("Alex's AirPods Pro"));
       await tester.pump();
       expect(fake.connectedTo, 'AA:BB');
       expect(find.byType(CircularProgressIndicator), findsOneWidget);

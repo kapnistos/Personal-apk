@@ -147,7 +147,7 @@ bool _namesMatch(String counterparty, List<String> ownNames) {
     if (surname.length < 3 || !cp.contains(surname)) continue;
     if (own.length == 1) return true;
     final first = own.first;
-    // Banks write "G KAPNISTOS", "Georgios Kapnistos" or "KAPNISTOS G.". A relative with the
+    // Banks write "A JANSEN", "Alex Jansen" or "JANSEN A.". A relative with the
     // same surname but another first name is not the person.
     final others = cp.where((w) => w != surname);
     if (others.isEmpty) continue;

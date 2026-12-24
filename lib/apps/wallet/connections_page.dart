@@ -12,6 +12,7 @@ import '../../core/finance/enable_banking.dart';
 import '../../core/finance/finance_sync.dart';
 import '../../core/finance/secrets.dart';
 import '../../core/finance/trading212.dart';
+import '../../core/first_start.dart' show startCountryKey;
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -187,7 +188,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                           ),
                           title: Text(banks.isEmpty ? 'Link a bank' : 'Link another bank'),
                           subtitle: Text(
-                            'ABN AMRO, Revolut, Eurobank and 2,500 more. Read-only.',
+                            'More than 2,500 banks in Europe. Read-only.',
                             style: TextStyle(color: p.muted),
                           ),
                           onTap: () => linkBank(context, _secrets),
@@ -196,7 +197,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
                           child: Text(
-                            'Set up the Enable Banking key first, then link ABN AMRO, Revolut and Eurobank here.',
+                            'Set up the Enable Banking key first, then link your banks here.',
                             style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.35),
                           ),
                         ),
@@ -469,7 +470,7 @@ class _BankPicker extends StatefulWidget {
 }
 
 class _BankPickerState extends State<_BankPicker> {
-  String _country = 'NL';
+  late String _country = _countries.keys.first;
   Future<List<BankInstitution>>? _banks;
   final _search = TextEditingController();
 
@@ -484,6 +485,13 @@ class _BankPickerState extends State<_BankPicker> {
     _search.dispose();
     super.dispose();
   }
+
+  /// The person's own country first, when Ember knows it.
+  late final Map<String, String> _countries = () {
+    const all = BankLinker.countries;
+    final own = context.settingsOnce.raw(startCountryKey);
+    return {if (all.containsKey(own)) own!: all[own]!, ...all};
+  }();
 
   void _load() => setState(() => _banks = widget.linker.institutions(_country));
 
@@ -507,7 +515,7 @@ class _BankPickerState extends State<_BankPicker> {
             child: Wrap(
               spacing: 8,
               children: [
-                for (final MapEntry(key: code, value: name) in BankLinker.countries.entries)
+                for (final MapEntry(key: code, value: name) in _countries.entries)
                   ChoiceChip(
                     label: Text(name),
                     selected: _country == code,

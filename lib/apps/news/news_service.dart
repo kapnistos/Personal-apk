@@ -7,6 +7,7 @@ import 'package:enough_mail/enough_mail.dart' show MailCodec;
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import '../../core/first_start.dart' show startCountryKey;
 import '../../core/html_entities.dart';
 import '../../core/load_banner.dart' show HttpStatusError;
 import '../../core/settings.dart';
@@ -65,6 +66,25 @@ const defaultNewsSources = [
   NewsSource('BBC Sport', 'https://feeds.bbci.co.uk/sport/rss.xml', 'Sports'),
   NewsSource('BBC Athletics', 'https://feeds.bbci.co.uk/sport/athletics/rss.xml', 'Sports'),
   NewsSource('BBC Science', 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml', 'Science'),
+];
+
+/// Topics about one country, for the people who live there.
+const _countryTopics = {'NL': 'Netherlands', 'GR': 'Greece'};
+
+/// The feeds [s] starts with. A new install only gets the news of its own country; one from before keeps them all.
+List<NewsSource> standardSources(AppSettings s) {
+  final country = s.raw(startCountryKey);
+  if (country == null) return defaultNewsSources;
+  return [
+    for (final d in defaultNewsSources)
+      if (!_countryTopics.containsValue(d.topic) || d.topic == _countryTopics[country]) d,
+  ];
+}
+
+/// The topics to offer: every one, but another country's only once there is a feed for it.
+List<String> topicsFor(AppSettings s, List<NewsSource> sources) => [
+  for (final t in newsTopics)
+    if (s.raw(startCountryKey) == null || !_countryTopics.containsValue(t) || sources.any((x) => x.topic == t)) t,
 ];
 
 /// Older topic names, so feeds saved before the topics changed still land somewhere.
@@ -283,7 +303,8 @@ class NewsService {
 
   List<NewsSource> sources(AppSettings s) {
     final raw = s.raw('news.sources');
-    if (raw == null) return defaultNewsSources;
+    final standard = standardSources(s);
+    if (raw == null) return standard;
     try {
       final saved = [
         for (final j in jsonDecode(raw) as List)
@@ -295,9 +316,9 @@ class NewsService {
       ];
       // Feeds added to the defaults later appear for everyone, switched on.
       final known = {for (final x in saved) x.url};
-      return [...saved, ...defaultNewsSources.where((d) => !known.contains(d.url))];
+      return [...saved, ...standard.where((d) => !known.contains(d.url))];
     } catch (_) {
-      return defaultNewsSources;
+      return standard;
     }
   }
 

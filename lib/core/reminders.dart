@@ -258,9 +258,13 @@ class Reminders {
     return true;
   }
 
+  /// Whether permission was asked since Ember was opened, so nothing asks a second time right after a "no".
+  bool asked = false;
+
   /// Asks Android 13+ for permission to post notifications and to ring on time.
   Future<void> requestPermission() async {
     if (!_ready) return;
+    asked = true;
     if (Platform.isIOS) {
       await _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()?.requestPermissions(
         alert: true,

@@ -16,6 +16,7 @@ import 'core/daily.dart';
 import 'core/desk_window.dart';
 import 'core/hide_in_recents.dart';
 import 'core/drive_backup.dart';
+import 'core/first_start.dart';
 import 'core/db/database.dart';
 import 'core/db/demo_seed.dart';
 import 'core/diagnostics.dart';
@@ -40,6 +41,7 @@ import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
 import 'shell/app_keys.dart';
+import 'shell/first_start_page.dart';
 import 'shell/open_payload.dart';
 import 'shell/quick_capture.dart';
 import 'shell/share_in.dart';
@@ -70,6 +72,8 @@ Future<void> main() async {
     AppLock.instance.load().catchError((Object e, s) => diag.record(e, s, where: 'lock')),
     if (!personalEdition) checkImportedApps(db).catchError((_) {}),
   ]);
+  // Someone who never opened Ember before starts with a few questions; nobody else ever sees them.
+  final firstStart = await needsFirstStart(db, settings);
   DeskWindow.instance.follow(settings);
   DeskWindow.instance.onAction = (id) {
     final action = switch (id) {
@@ -87,7 +91,7 @@ Future<void> main() async {
     );
   };
   hideInRecents(AppLock.instance);
-  runApp(HubApp(db: db, settings: settings));
+  runApp(HubApp(db: db, settings: settings, firstStart: firstStart));
   // How long until something is on screen, for Settings → About → Usage and errors.
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   unawaited(firstFrame.then((_) => diag.startedIn(launch.elapsed)));
@@ -238,8 +242,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // The plan reaches a week ahead. A computer left on beside the clock may not open Ember or change anything for that
   // long, so the schedule is made again every new day as well.
   await step(Daily(() => Reminders.instance.resync(db)).start);
-  // Ask for notification permission on first start instead of waiting for a visit to Me.
-  if (settings.raw('asked-notifications') == null) {
+  // A new install asks for nothing until there is something to remind of (below). One from before that asks once.
+  if (!startedNew(settings) && settings.raw('asked-notifications') == null) {
     await step(() async {
       await settings.setRaw('asked-notifications', '1', quiet: true);
       await Reminders.instance.requestPermission();
@@ -251,8 +255,13 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   Timer? debounce;
   void later() {
     debounce?.cancel();
-    debounce = Timer(const Duration(seconds: 2), () => Reminders.instance.resync(db));
+    debounce = Timer(const Duration(seconds: 2), () {
+      Reminders.instance.resync(db);
+      unawaited(askWhenReminded(db, settings).catchError((_) {}));
+    });
   }
+
+  unawaited(askWhenReminded(db, settings).catchError((_) {}));
 
   // The "Today" widget on the Android home screen follows the same changes, and the lock and hidden amounts.
   void widgetLater() => TodayWidget.refreshSoon(db, settings, locked: locked);
@@ -293,14 +302,29 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   });
 }
 
+/// On a new install, asks once to show notifications when the first reminder is there, however it got there: typed in a
+/// page that did not ask itself, added by the assistant, or brought in by sync or a backup.
+Future<void> askWhenReminded(AppDatabase db, AppSettings settings, {Reminders? reminders}) async {
+  final r = reminders ?? Reminders.instance;
+  if (!startedNew(settings) || settings.raw(askedToNotifyKey) != null) return;
+  if (!await hasReminderToCome(db, DateTime.now())) return;
+  await settings.setRaw(askedToNotifyKey, '1', quiet: true);
+  // The page the reminder was made on may just have asked.
+  if (r.asked) return;
+  await r.ensurePermission();
+}
+
 /// Lets a tapped notification open the right page.
 final navigatorKey = GlobalKey<NavigatorState>();
 
 class HubApp extends StatefulWidget {
-  const HubApp({super.key, required this.db, required this.settings});
+  const HubApp({super.key, required this.db, required this.settings, this.firstStart = false});
 
   final AppDatabase db;
   final AppSettings settings;
+
+  /// Opens on the first start instead of Home (see [needsFirstStart]).
+  final bool firstStart;
 
   @override
   State<HubApp> createState() => _HubAppState();
@@ -391,7 +415,7 @@ class _HubAppState extends State<HubApp> {
             child: gated,
           );
         },
-        home: const Shell(),
+        home: widget.firstStart ? const FirstStart(then: Shell()) : const Shell(),
       ),
     );
   }

@@ -8,6 +8,7 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'account_page.dart';
+import 'accounts_page.dart' show editAccount;
 import 'balance_chart.dart';
 import 'pace.dart' show isBought;
 
@@ -202,10 +203,11 @@ class _NetWorthPageState extends State<NetWorthPage> {
               ],
               if (v.assets.isEmpty && v.owed.isEmpty) ...[
                 const SizedBox(height: 12),
-                const EmptyState(
+                EmptyState(
                   icon: Icons.account_balance_outlined,
                   title: 'Nothing counted yet',
                   message: 'Set the balance of an account, link a bank or add a savings goal to see your net worth.',
+                  action: OutlinedButton(onPressed: () => editAccount(context), child: const Text('Add an account')),
                 ),
               ],
             ],
