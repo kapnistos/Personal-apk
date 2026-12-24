@@ -331,7 +331,12 @@ class _CurvePainter extends CustomPainter {
     final gridPaint = Paint()
       ..color = line
       ..strokeWidth = 1;
-    final axisStyle = TextStyle(fontSize: 11, color: muted, fontFeatures: const [FontFeature.tabularFigures()]);
+    final axisStyle = TextStyle(
+      fontFamily: 'Inter',
+      fontSize: 11,
+      color: muted,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
     for (final v in _ticks(bounds.yMin, bounds.yMax)) {
       final y = mapY(v);
