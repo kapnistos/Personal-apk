@@ -58,6 +58,42 @@ void main() {
     await db.close();
   });
 
+  test('a low balance is warned about once, however often the schedule is made again', () async {
+    final db = await seeded();
+    Future<List<DateTime>> low(DateTime at) async => [
+      for (final p in await planAutomations(db, now: at))
+        if (p.title.endsWith('may run low')) p.at,
+    ];
+    expect(await low(now), [DateTime(2026, 10, 30, 9)]);
+    // Still ahead: the same warning, not dropped by the second look.
+    expect(await low(DateTime(2026, 10, 30, 8, 30)), [DateTime(2026, 10, 30, 9)]);
+    // It rang. Opening Ember later must not plan another for tomorrow.
+    expect(await low(DateTime(2026, 10, 30, 12)), isEmpty);
+    expect(await low(DateTime(2026, 10, 31, 8)), isEmpty);
+    await db.close();
+  });
+
+  test('a low balance found out late is still said the next morning', () async {
+    final db = await seeded();
+    final plan = await planAutomations(db, now: DateTime(2026, 10, 30, 12));
+    expect(plan.singleWhere((p) => p.title == 'ABN AMRO may run low').at, DateTime(2026, 10, 31, 9));
+    await db.close();
+  });
+
+  test('alerts held by quiet hours survive a schedule made again during them', () async {
+    final db = await seeded();
+    await db.writeSetting('auto.quiet', '17:00-07:00');
+    // Saturday evening: the bill reminder (18:00) and the overdue nudge (20:00) both wait for the morning.
+    final plan = await planAutomations(db, now: DateTime(2026, 10, 31, 22));
+    final bill = plan.singleWhere((p) => p.id == billIds);
+    expect(bill.at, DateTime(2026, 11, 1, 7));
+    expect(bill.title, startsWith('Today: Rent'));
+    expect(plan.where((p) => p.payload == 'todo').first.at, DateTime(2026, 11, 1, 7));
+    final ids = plan.map((p) => p.id);
+    expect(ids.toSet().length, ids.length);
+    await db.close();
+  });
+
   test('automations can be switched off', () async {
     final db = await seeded();
     for (final k in ['auto.briefing', 'auto.bills', 'auto.lowBalance', 'auto.weekly', 'auto.overdue']) {

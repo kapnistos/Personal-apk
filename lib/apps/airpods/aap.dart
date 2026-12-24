@@ -49,9 +49,22 @@ class Aap {
 
   /// Renames the AirPods. Android keeps showing the old name until they are paired again.
   static Uint8List rename(String name) {
-    final bytes = utf8.encode(name);
-    final clipped = bytes.length > 32 ? bytes.sublist(0, 32) : bytes;
+    final clipped = utf8.encode(clipName(name));
     return message(opRename, [0x01, clipped.length, 0x00, ...clipped]);
+  }
+
+  /// [name] as far as it fits in the 32 bytes the AirPods keep. Cut between letters: a Greek letter takes two
+  /// bytes, and half of one would show as a broken sign.
+  static String clipName(String name) {
+    final out = StringBuffer();
+    var used = 0;
+    for (final rune in name.runes) {
+      final letter = String.fromCharCode(rune);
+      used += utf8.encode(letter).length;
+      if (used > 32) break;
+      out.write(letter);
+    }
+    return out.toString();
   }
 
   /// Reads one message. Returns null for anything the app does not use.
@@ -89,6 +102,7 @@ class Aap {
     if (p.isEmpty) return null;
     final count = p[0];
     final out = <BudPart, BatteryLevel>{};
+    final away = <BudPart>{};
     var o = 1;
     for (var i = 0; i < count && o + 3 < p.length; i++, o += 5) {
       final part = switch (p[o]) {
@@ -102,10 +116,11 @@ class Aap {
       final status = p[o + 3];
       if (part == null) continue;
       // Status 4 means that part is not connected: its level is stale, so it is left out.
+      if (status == 0x04) away.add(part);
       if (status == 0x04 || level > 100) continue;
       out[part] = BatteryLevel(level, charging: status == 0x01 || status == 0x05);
     }
-    return BatteryEvent(out);
+    return BatteryEvent(out, away: away);
   }
 
   static InfoEvent? _info(List<int> p) {
@@ -196,14 +211,21 @@ enum PodPlace {
 enum BudPart { left, right, caseBox, headset }
 
 class BatteryLevel {
-  const BatteryLevel(this.percent, {this.charging = false});
+  const BatteryLevel(this.percent, {this.charging = false, this.lastSeen = false});
   final int percent;
   final bool charging;
 
+  /// From before this part went out of reach, such as the case once its lid is closed.
+  final bool lastSeen;
+
   @override
-  bool operator ==(Object other) => other is BatteryLevel && other.percent == percent && other.charging == charging;
+  bool operator ==(Object other) =>
+      other is BatteryLevel &&
+      other.percent == percent &&
+      other.charging == charging &&
+      other.lastSeen == lastSeen;
   @override
-  int get hashCode => Object.hash(percent, charging);
+  int get hashCode => Object.hash(percent, charging, lastSeen);
 }
 
 sealed class AapEvent {
@@ -211,8 +233,11 @@ sealed class AapEvent {
 }
 
 class BatteryEvent extends AapEvent {
-  const BatteryEvent(this.parts);
+  const BatteryEvent(this.parts, {this.away = const {}});
   final Map<BudPart, BatteryLevel> parts;
+
+  /// The parts the AirPods say they can't reach right now.
+  final Set<BudPart> away;
 }
 
 /// Ear detection, as primary bud then secondary bud. [AirPodsState] maps it to left and right.

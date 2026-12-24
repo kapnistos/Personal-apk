@@ -52,7 +52,7 @@ Future<void> openPayload(NavigatorState nav, AppDatabase db, String payload) asy
     // For one that repeats, the time the notification was about: the one that goes on now or comes next.
     final now = DateTime.now();
     final times = event.repeat == 'none' ? const <DateTime>[] : occurrences(event, now, addDays(now, 400));
-    final start = times.firstOrNull ?? event.start;
+    final start = times.firstOrNull ?? atHome(event).start;
     occurrence = Occurrence(event, start, occurrenceEnd(event, start), Color(color));
   }
   final Widget? page = switch (parts.first) {

@@ -44,7 +44,10 @@ class FeedSync {
   FeedSync._();
   static final instance = FeedSync._();
 
-  final _client = http.Client();
+  http.Client _client = http.Client();
+
+  @visibleForTesting
+  set client(http.Client c) => _client = c;
 
   /// The first subscribed calendar whose last update failed, or null when all are up to date. The calendar shows
   /// it as a banner above its (older) events.
@@ -105,10 +108,30 @@ class FeedSync {
     }
     final now = DateTime.now();
     final events = parseIcs(body, from: now.subtract(const Duration(days: 92)), to: now.add(const Duration(days: 400)));
-    await db.replaceFeedEvents(cal.id, [
-      for (final e in events)
+    await _store(db, cal.id, events);
+    return events.length;
+  }
+
+  /// Writes only what differs from last time: most updates change nothing, and rewriting a full timetable every hour
+  /// would redraw every page with events and plan every alert again.
+  static Future<void> _store(AppDatabase db, int calendarId, List<IcsEvent> events) => db.transaction(() async {
+    // Removed while it loaded: its events would belong to nothing.
+    final cal = (await db.feedCalendars()).where((c) => c.id == calendarId).firstOrNull;
+    if (cal == null) return;
+    final stored = <Object, List<int>>{};
+    for (final e in await db.eventsOf(calendarId)) {
+      (stored[(e.uid, e.title, e.start, e.end, e.allDay, e.location, e.notes)] ??= []).add(e.id);
+    }
+    final added = <EventsCompanion>[];
+    for (final e in events) {
+      final same = stored[(e.uid, e.title, e.start, e.end, e.allDay, e.location, e.notes)];
+      if (same != null && same.isNotEmpty) {
+        same.removeLast();
+        continue;
+      }
+      added.add(
         EventsCompanion.insert(
-          calendarId: cal.id,
+          calendarId: calendarId,
           title: e.title,
           start: e.start,
           end: e.end,
@@ -117,9 +140,19 @@ class FeedSync {
           notes: Value(e.notes),
           uid: Value(e.uid),
         ),
-    ]);
-    return events.length;
-  }
+      );
+    }
+    final gone = [for (final ids in stored.values) ...ids];
+    if (gone.isNotEmpty || added.isNotEmpty) {
+      await db.batch((b) {
+        for (final id in gone) {
+          b.deleteWhere(db.events, (e) => e.id.equals(id));
+        }
+        b.insertAll(db.events, added);
+      });
+    }
+    await db.updateCalendar(cal.copyWith(syncedAt: Value(DateTime.now())));
+  });
 
   /// Syncs every subscribed calendar now, for pull to refresh. Returns the first problem, or null when all
   /// went well (or there is nothing to sync).

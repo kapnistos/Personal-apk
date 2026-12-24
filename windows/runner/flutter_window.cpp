@@ -18,8 +18,11 @@ constexpr UINT kQuitTimeout = 5000;
 
 }  // namespace
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool hidden)
-    : project_(project), hidden_(hidden) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool hidden,
+                             const char* action)
+    : project_(project),
+      hidden_(hidden),
+      waiting_action_(action ? action : "") {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -51,10 +54,7 @@ bool FlutterWindow::OnCreate() {
   });
   tray_.SetActionHandler([this](const std::string& action) {
     ComeForward();
-    if (channel_) {
-      channel_->InvokeMethod(
-          "trayAction", std::make_unique<flutter::EncodableValue>(action));
-    }
+    SendAction(action);
   });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -63,6 +63,7 @@ bool FlutterWindow::OnCreate() {
     }
   });
   UpdateTray();
+  desk::SetJumpList();
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the
@@ -88,6 +89,15 @@ void FlutterWindow::ComeForward() {
   ::ShowWindow(window, how);
   ::SetForegroundWindow(window);
   UpdateTray();
+}
+
+void FlutterWindow::SendAction(const std::string& action) {
+  if (!takes_actions_) {
+    waiting_action_ = action;
+  } else if (channel_) {
+    channel_->InvokeMethod("trayAction",
+                           std::make_unique<flutter::EncodableValue>(action));
+  }
 }
 
 void FlutterWindow::Quit() {
@@ -117,6 +127,15 @@ void FlutterWindow::HandleCall(
   if (name == "show") {
     ComeForward();
     result->Success();
+  } else if (name == "takeAction") {
+    // The app has its first page and can open things from now on.
+    takes_actions_ = true;
+    if (waiting_action_.empty()) {
+      result->Success();
+    } else {
+      result->Success(flutter::EncodableValue(waiting_action_));
+      waiting_action_.clear();
+    }
   } else if (name == "closeToTray") {
     const bool* on =
         call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
@@ -165,6 +184,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       Quit();
     } else {
       ComeForward();
+      if (const char* action = desk::ActionOf(wparam)) {
+        SendAction(action);
+      }
     }
     return 0;
   }

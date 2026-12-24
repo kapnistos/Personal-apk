@@ -57,6 +57,13 @@ class FinanceSecrets {
 
   Future<void> setPendingLink(String? json) => json == null ? _s.delete(_pending) : _s.write(_pending, json);
 
+  static const _finished = 'fin.eb.finished';
+
+  /// The state of the last bank link that went through. Android can hand the same address over again later.
+  Future<String?> finishedLink() => _s.read(_finished);
+
+  Future<void> setFinishedLink(String state) => _s.write(_finished, state);
+
   /// True when this device holds any finance key, so it is the one that syncs.
   Future<bool> isSyncDevice() async => (await trading212()) != null || (await enableBanking()) != null;
 }

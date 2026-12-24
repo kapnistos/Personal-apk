@@ -803,8 +803,17 @@ class AppDatabase extends _$AppDatabase {
     return added;
   }
 
+  /// Runs [job] without the sync triggers taking its writes for the person's own. What a new install starts with has
+  /// to count as older than anything on another device: joining one would otherwise put the balance of every account
+  /// back to 0 there, and calendars renamed or deleted long ago back to how they came.
+  Future<void> _asOld(Future<void> Function() job) => transaction(() async {
+    await customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
+    await job();
+    await customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
+  });
+
   /// Starter spaces and the Lab calendar get fixed ids so devices merge them.
-  Future<void> _fixSpaceGids() async {
+  Future<void> _fixSpaceGids() => _asOld(() async {
     for (final (name, gid) in [('Job', 'seed-job'), ('Lab research', 'seed-lab'), ('University', 'seed-uni')]) {
       await customStatement('UPDATE spaces SET gid = ?, modified = 1 WHERE name = ? AND id <= 3', [gid, name]);
     }
@@ -815,7 +824,7 @@ class AppDatabase extends _$AppDatabase {
       "UPDATE calendars SET gid = 'seed-lab-cal', modified = 1 WHERE name = 'Lab' AND ics_url IS NULL "
       "AND id = (SELECT min(id) FROM calendars WHERE name = 'Lab' AND ics_url IS NULL)",
     );
-  }
+  });
 
   Future<void> _installSync({List<String>? only}) async {
     for (final sql in syncInstallStatements(only: only)) {
@@ -823,15 +832,36 @@ class AppDatabase extends _$AppDatabase {
     }
     // The rows every install starts with get fixed ids, so two devices merge
     // them instead of each showing the other's copy.
-    await customStatement("UPDATE cities SET gid = 'seed-amsterdam' WHERE id = 1 AND name = 'Amsterdam'");
-    for (final (id, name) in [(1, 'Personal'), (2, 'Work'), (3, 'Study')]) {
+    await _asOld(() async {
       await customStatement(
-        "UPDATE calendars SET gid = 'seed-${name.toLowerCase()}', modified = 1 WHERE id = ? AND name = ?",
-        [id, name],
+        "UPDATE cities SET gid = 'seed-amsterdam', modified = 1 WHERE id = 1 AND name = 'Amsterdam'",
       );
-    }
-    await customStatement("UPDATE cities SET modified = 1 WHERE gid = 'seed-amsterdam'");
+      for (final (id, name) in [(1, 'Personal'), (2, 'Work'), (3, 'Study')]) {
+        await customStatement(
+          "UPDATE calendars SET gid = 'seed-${name.toLowerCase()}', modified = 1 WHERE id = ? AND name = ?",
+          [id, name],
+        );
+      }
+    });
   }
+
+  /// Puts [row] back for Undo as the same thing it was, whether it was deleted or is still there. It keeps its sync id:
+  /// under a new one, another device would show it twice, or not know it as the one a split or a file belongs to.
+  Future<void> _putBack<T extends Table, D>(TableInfo<T, D> table, int id, Insertable<D> row) => transaction(() async {
+    final t = table.actualTableName;
+    final known = await customSelect(
+      'SELECT gid FROM (SELECT gid, 1 AS here, 0 AS n FROM "$t" WHERE id = ?1 UNION ALL '
+      'SELECT gid, 0, id FROM deleted_items WHERE tbl = ?2 AND row_number = ?1) ORDER BY here DESC, n DESC LIMIT 1',
+      variables: [Variable.withInt(id), Variable.withString(t)],
+    ).getSingleOrNull();
+    await into(table).insert(row, mode: InsertMode.insertOrReplace);
+    final gid = known?.read<String?>('gid');
+    if (gid == null) return;
+    // In this order: coming back then counts as newer than the deletion, whatever clock that was written with.
+    await customStatement('UPDATE OR IGNORE "$t" SET gid = ? WHERE id = ?', [gid, id]);
+    await customStatement('DELETE FROM sync_tombstones WHERE gid = ?', [gid]);
+    await customStatement('DELETE FROM deleted_items WHERE tbl = ? AND gid = ?', [t, gid]);
+  });
 
   // Notes
 
@@ -871,7 +901,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteNote(int id) => (delete(notes)..where((n) => n.id.equals(id))).go();
 
-  Future<void> restoreNote(Note note) => into(notes).insert(note, mode: InsertMode.insertOrReplace);
+  Future<void> restoreNote(Note note) => _putBack(notes, note.id, note);
 
   // To-do
 
@@ -919,6 +949,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> updateTodo(Todo todo) => update(todos).replace(todo);
 
   /// Ticks a task off. A repeating task gets its next copy, moved on by one period.
+  /// Its steps ("- [x] milk" in the details, see apps/todo/todo_steps.dart) are all open again in that copy.
   /// Unticking it again takes that copy away, so ticking twice never leaves two.
   Future<void> setTodoDone(int id, bool done) => transaction(() async {
     final t = await todoById(id);
@@ -950,7 +981,9 @@ class AppDatabase extends _$AppDatabase {
     await into(todos).insert(
       TodosCompanion.insert(
         title: t.title,
-        details: Value(t.details),
+        details: Value(
+          t.details.replaceAllMapped(RegExp(r'^(\s*[-*] \[)[xX]\]', multiLine: true), (m) => '${m[1]} ]'),
+        ),
         important: Value(t.important),
         repeat: Value(t.repeat),
         spaceId: Value(t.spaceId),
@@ -983,7 +1016,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteTodo(int id) => (delete(todos)..where((t) => t.id.equals(id))).go();
 
-  Future<void> restoreTodo(Todo todo) => into(todos).insert(todo, mode: InsertMode.insertOrReplace);
+  Future<void> restoreTodo(Todo todo) => _putBack(todos, todo.id, todo);
 
   Future<int> clearCompletedTodos() => (delete(todos)..where((t) => t.done.equals(true))).go();
 
@@ -1004,7 +1037,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> deleteCity(int id) => (delete(cities)..where((c) => c.id.equals(id))).go();
 
   /// Puts a removed city back where it was, for Undo.
-  Future<void> restoreCity(City c) => into(cities).insert(c, mode: InsertMode.insertOrReplace);
+  Future<void> restoreCity(City c) => _putBack(cities, c.id, c);
 
   Future<void> reorderCities(List<City> ordered) => batch((b) {
     for (var i = 0; i < ordered.length; i++) {
@@ -1032,7 +1065,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteEntry(int id) => (delete(entries)..where((e) => e.id.equals(id))).go();
 
-  Future<void> restoreEntry(Entry entry) => into(entries).insert(entry, mode: InsertMode.insertOrReplace);
+  Future<void> restoreEntry(Entry entry) => _putBack(entries, entry.id, entry);
 
   /// Adds [rows], leaving out any whose import key is already there. Returns how many were added.
   Future<int> insertEntries(List<EntriesCompanion> rows) => transaction(() async {
@@ -1293,7 +1326,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteEvent(int id) => (delete(events)..where((e) => e.id.equals(id))).go();
 
-  Future<void> restoreEvent(Event e) => into(events).insert(e, mode: InsertMode.insertOrReplace);
+  Future<void> restoreEvent(Event e) => _putBack(events, e.id, e);
 
   Future<List<Todo>> todosWithReminders() =>
       (select(todos)..where((t) => t.remindAt.isNotNull() & t.done.equals(false))).get();
@@ -1323,7 +1356,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteSpaceItem(int id) => (delete(spaceItems)..where((i) => i.id.equals(id))).go();
 
-  Future<void> restoreSpaceItem(SpaceItem i) => into(spaceItems).insert(i, mode: InsertMode.insertOrReplace);
+  Future<void> restoreSpaceItem(SpaceItem i) => _putBack(spaceItems, i.id, i);
 
   Stream<List<Todo>> watchSpaceTodos(int spaceId) => todosOfSpace(spaceId).watch();
 
@@ -1349,7 +1382,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteApplication(int id) => (delete(applications)..where((a) => a.id.equals(id))).go();
 
-  Future<void> restoreApplication(Application a) => into(applications).insert(a, mode: InsertMode.insertOrReplace);
+  Future<void> restoreApplication(Application a) => _putBack(applications, a.id, a);
 
   Future<List<Application>> applicationsWithReminders() =>
       (select(applications)..where((a) => a.remindAt.isNotNull() | a.deadline.isNotNull())).get();
@@ -1446,7 +1479,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteShoppingItem(int id) => (delete(shoppingItems)..where((i) => i.id.equals(id))).go();
 
-  Future<void> restoreShoppingItem(ShoppingItem i) => into(shoppingItems).insert(i, mode: InsertMode.insertOrReplace);
+  Future<void> restoreShoppingItem(ShoppingItem i) => _putBack(shoppingItems, i.id, i);
 
   Future<int> clearBoughtShopping() => (delete(shoppingItems)..where((i) => i.done.equals(true))).go();
 
@@ -1500,7 +1533,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> deleteMove(int id) => (delete(savingsMoves)..where((m) => m.id.equals(id))).go();
 
   /// Puts a removed move back, for Undo.
-  Future<void> restoreMove(SavingsMove m) => into(savingsMoves).insert(m, mode: InsertMode.insertOrReplace);
+  Future<void> restoreMove(SavingsMove m) => _putBack(savingsMoves, m.id, m);
 
   /// Marks a purchase goal bought (archived, with the day) or puts it back on the list.
   Future<void> setGoalBought(int id, bool bought, {DateTime? at}) =>
@@ -1510,9 +1543,9 @@ class AppDatabase extends _$AppDatabase {
 
   /// Puts a deleted goal back with its history, for Undo.
   Future<void> restoreGoal(SavingsGoal goal, List<SavingsMove> moves) => transaction(() async {
-    await into(savingsGoals).insert(goal, mode: InsertMode.insertOrReplace);
+    await _putBack(savingsGoals, goal.id, goal);
     for (final m in moves) {
-      await into(savingsMoves).insert(m, mode: InsertMode.insertOrReplace);
+      await restoreMove(m);
     }
   });
 
@@ -1524,7 +1557,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> deleteHolding(int id) => (delete(holdings)..where((h) => h.id.equals(id))).go();
 
-  Future<void> restoreHolding(Holding h) => into(holdings).insert(h, mode: InsertMode.insertOrReplace);
+  Future<void> restoreHolding(Holding h) => _putBack(holdings, h.id, h);
 
   Future<void> setHoldingPrice(int id, double price) => (update(
     holdings,

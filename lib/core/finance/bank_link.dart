@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show IOException;
 import 'dart:math';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' show ClientException;
 
 import '../db/database.dart';
 import 'bank_provider.dart';
@@ -191,6 +194,7 @@ class BankLinker {
     final provider = await _provider();
     final session = await provider.completeLink(code);
     final conn = await applySession(session, reconnect: pending['reconnect'] as int?);
+    if (pending['state'] case final String done) await secrets.setFinishedLink(done);
     await secrets.setPendingLink(null);
     final row = await (db.select(db.finConnections)..where((c) => c.id.equals(conn))).getSingle();
     var added = 0;
@@ -198,6 +202,8 @@ class BankLinker {
       added = await FinanceSync(db, secrets: secrets).syncBank(provider, row);
     } on BankException catch (e) {
       return '${session.institution} is linked, but the first sync failed: ${e.message}';
+    } catch (_) {
+      return '${session.institution} is linked. The first sync did not get through; it will be tried again later.';
     }
     final n = session.accounts.length;
     return '${session.institution} is linked: $n ${n == 1 ? 'account' : 'accounts'}, $added transactions.';
@@ -218,13 +224,13 @@ class BankLinker {
         status: const Value('active'),
         lastError: const Value(''),
       );
-      var connId = reconnect;
-      if (connId == null) {
-        final same = await (db.select(
-          db.finConnections,
-        )..where((c) => c.provider.equals('enablebanking') & c.institution.equals(s.institution))).getSingleOrNull();
-        connId = same?.id;
-      }
+      // The one being renewed may be gone by now: disconnected here or on another device while the bank's page was
+      // open. And sync can bring in a second one for the same bank, so there may be more than one to pick from.
+      final linked = await (db.select(db.finConnections)..where((c) => c.provider.equals('enablebanking'))).get();
+      final same =
+          linked.where((c) => c.id == reconnect).firstOrNull ??
+          linked.where((c) => c.institution == s.institution).firstOrNull;
+      var connId = same?.id;
       if (connId == null) {
         connId = await db.into(db.finConnections).insert(row.copyWith(createdAt: Value(now)));
       } else {
@@ -334,17 +340,56 @@ class BankLinker {
   }
 }
 
+/// The state of the link being finished right now.
+String? _finishing;
+
 /// Handles ember://eb-callback?code=...&state=... when the bank's return page opens the app.
-Future<void> finishBankLink(AppDatabase db, Uri uri) async {
+///
+/// [secrets] and [providerFactory] are for tests.
+Future<void> finishBankLink(
+  AppDatabase db,
+  Uri uri, {
+  FinanceSecrets? secrets,
+  BankProvider Function(String, String)? providerFactory,
+}) async {
   if (uri.scheme != 'ember' || uri.host != 'eb-callback') return;
+  // Cleared first: the same sentence twice in a row is still news to who listens.
+  BankLinker.lastResult.value = null;
   final parsed = BankLinker.parseReturn(uri.toString());
   if (parsed == null) {
     BankLinker.lastResult.value = 'The bank did not send an approval. Try again.';
     return;
   }
   try {
-    BankLinker.lastResult.value = await BankLinker(db).complete(parsed.$1, state: parsed.$2);
+    final linker = BankLinker(db, secrets: secrets, providerFactory: providerFactory);
+    // Any app or web page can open this address. Only the answer to the attempt started here counts, or someone
+    // could file their own bank account in this wallet.
+    final pending = await linker.secrets.pendingLink();
+    final expected = pending == null ? null : (jsonDecode(pending) as Map)['state'];
+    if (expected == null || parsed.$2 != expected) {
+      // Android gives the address to Ember again when it restarts it from memory, and the browser page keeps its
+      // button. That link is done: nothing to say.
+      if (parsed.$2 != null && parsed.$2 == await linker.secrets.finishedLink()) return;
+      BankLinker.lastResult.value = expected == null
+          ? 'No bank link is waiting on this device. If you started it on another device, copy the code from the '
+                'browser page and paste it there. Otherwise start the link again.'
+          : 'This approval belongs to an older attempt. Use the newest page from your bank, or start the link again.';
+      return;
+    }
+    // The page opens Ember by itself and has a button too. A code works once: the second tap waits for the first.
+    if (_finishing == expected) return;
+    _finishing = parsed.$2;
+    try {
+      BankLinker.lastResult.value = await linker.complete(parsed.$1, state: parsed.$2);
+    } finally {
+      _finishing = null;
+    }
   } catch (e) {
-    BankLinker.lastResult.value = e is BankException ? e.message : 'Linking failed: $e';
+    BankLinker.lastResult.value = switch (e) {
+      BankException() => e.message,
+      TimeoutException() || ClientException() || IOException() =>
+        'No connection, so the link is not finished. Go back to the browser page and tap Open Ember to try again.',
+      _ => 'Linking failed: $e',
+    };
   }
 }

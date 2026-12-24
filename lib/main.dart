@@ -142,11 +142,14 @@ Future<void> _startHeavy(AppDatabase db, AppSettings settings, Daily daily) asyn
 
 /// Work that should not delay the first frame: it starts once the first frame is drawn.
 Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
+  // One step that fails (a database another program holds for a moment) must not take the later ones with it.
+  Future<void> step(FutureOr<void> Function() run) =>
+      attempt(run, onError: (e, s) => Diagnostics.instance.record(e, s, where: 'startup'));
   // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
   settings.watchOwnTransfers();
   // Reading the time zone table takes tens of milliseconds; only reminders and calendar feeds need it.
   tzdata.initializeTimeZones();
-  await settings.startSync();
+  await step(settings.startSync);
   final sync = SyncService.instance;
   final daily = Daily(() => _daily(db, settings));
   final booking = Daily(
@@ -182,10 +185,10 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     },
   );
   // A device that follows the computer waits for its first sync, so nothing else waits with it.
-  final booked = booking.start();
-  settings.syncMode == 'client' ? unawaited(booked.catchError((_) {})) : await booked;
+  final booked = step(booking.start);
+  settings.syncMode == 'client' ? unawaited(booked) : await booked;
   // Banks and the broker, on the device that holds their keys.
-  FinanceSync.start(db);
+  await step(() => FinanceSync.start(db));
   // A bank consent coming back from the browser (ember://eb-callback?code=...).
   try {
     AppLinks().uriLinkStream.listen((uri) => finishBankLink(db, uri));
@@ -242,13 +245,17 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
 
   TodayWidget.listenOpen((page) => Reminders.instance.onOpen?.call(page), onTick: takeTicks);
   await takeTicks();
-  await Reminders.instance.init(db);
-  await Reminders.instance.resync(db);
+  await step(() => Reminders.instance.init(db));
+  // The plan reaches a week ahead. A computer left on beside the clock may not open Ember or change anything for that
+  // long, so the schedule is made again every new day as well.
+  await step(Daily(() => Reminders.instance.resync(db)).start);
   // Ask for notification permission on first start instead of waiting for a visit to Me.
   if (settings.raw('asked-notifications') == null) {
-    await settings.setRaw('asked-notifications', '1', quiet: true);
-    await Reminders.instance.requestPermission();
-    await Reminders.instance.resync(db);
+    await step(() async {
+      await settings.setRaw('asked-notifications', '1', quiet: true);
+      await Reminders.instance.requestPermission();
+      await Reminders.instance.resync(db);
+    });
   }
   // Rebuild the schedule a moment after data changes. Settings only count when
   // an automation setting changed, so caches and layout tweaks don't trigger it.

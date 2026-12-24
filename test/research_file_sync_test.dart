@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/research/research_file_sync.dart';
+import 'package:hub/apps/research/research_files.dart';
 import 'package:hub/apps/research/research_store.dart';
 import 'package:hub/core/backup.dart';
 import 'package:hub/core/db/database.dart';
@@ -101,6 +102,75 @@ void main() {
     expect(r.failed, 1);
     expect(await File('${pcDir.path}/research_files/T-003/data.csv').exists(), isFalse);
     expect(await File('${pcDir.path}/research_files/T-003/data.csv.part').exists(), isFalse);
+  });
+
+  test('a list of files that is far too long is refused, and one that is no list as well', () async {
+    Future<int> ask(List<int> body) async {
+      final req = await HttpClient().postUrl(endpointFor(server)('/files/missing'));
+      req.headers.set('authorization', 'Bearer k');
+      req.contentLength = body.length;
+      req.add(body);
+      final res = await req.close();
+      await res.drain<void>();
+      return res.statusCode;
+    }
+
+    expect(await ask(utf8.encode(jsonEncode({'paths': ['a/b.csv']}))), 200);
+    expect(await ask(utf8.encode(jsonEncode({'paths': ['${'x' * (9 * 1024 * 1024)}/b.csv']}))), 413);
+    // Still there for the next one.
+    expect(await ask(utf8.encode(jsonEncode({'paths': ['a/b.csv']}))), 200);
+  });
+
+  test('a download that stalls is given up, so later syncs still run', () async {
+    final was = researchStall;
+    researchStall = const Duration(milliseconds: 200);
+    addTearDown(() => researchStall = was);
+    final stalling = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => stalling.close(force: true));
+    stalling.listen((req) async {
+      req.response
+        ..contentLength = 10
+        ..add([1, 2, 3]);
+      await req.response.flush(); // The rest never comes.
+    });
+    await pc.saveResearch('tests', testRow('T-004/data.csv', 10));
+    final r = await syncResearchFiles(
+      pc,
+      endpointFor(stalling),
+      'k',
+      baseDir: pcDir,
+    ).timeout(const Duration(seconds: 10));
+    expect(r.failed, 1);
+    expect(await File('${pcDir.path}/research_files/T-004/data.csv.part').exists(), isFalse);
+  });
+
+  test('a file that breaks off while it is copied leaves nothing behind', () async {
+    Stream<List<int>> broken() async* {
+      yield [1, 2, 3];
+      throw const FileSystemException('gone');
+    }
+
+    await expectLater(
+      savePdfFile(fileName: 'Paper.pdf', bytes: broken(), baseDir: phoneDir),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(Directory('${phoneDir.path}/research_files/pdfs').listSync(), isEmpty);
+    final ok = await savePdfFile(
+      fileName: 'Paper.pdf',
+      bytes: Stream.fromIterable([
+        [1, 2],
+        [3],
+      ]),
+      baseDir: phoneDir,
+    );
+    expect(ok['size'], 3);
+  });
+
+  test('a stored path is read the same way when a file is opened', () async {
+    final f = await fileIn(phoneDir, 'T-005/a.csv');
+    await f.writeAsBytes([1]);
+    expect((await resolveResearchFile(r'T-005\a.csv', baseDir: phoneDir))?.path, f.path);
+    expect(await resolveResearchFile(r'C:\T-005\a.csv', baseDir: phoneDir), isNull);
   });
 
   test('paths cannot leave the research folder', () async {

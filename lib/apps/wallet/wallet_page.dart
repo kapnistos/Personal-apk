@@ -28,6 +28,8 @@ import 'analysis_page.dart';
 import 'bank_import.dart';
 import 'connections_page.dart';
 import 'duplicates_page.dart';
+import 'entry_suggest.dart';
+import 'entry_undo.dart';
 import 'goals_page.dart';
 import 'import_preview.dart';
 import 'insights.dart';
@@ -38,8 +40,10 @@ import 'monthly_report_page.dart';
 import 'net_worth_page.dart';
 import 'own_transfers_page.dart';
 import 'pace_card.dart';
+import 'performance_section.dart' show compactMoney;
 import 'planner_page.dart';
 import 'savings_page.dart';
+import 'split_follow.dart';
 import 'splits_page.dart';
 import 'transactions_page.dart';
 import 'year_page.dart';
@@ -607,16 +611,15 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
           ),
         );
 
-        Widget transactionsFeed({double horizontalPadding = 16}) => RepaintBoundary(
-          child: _TransactionsFeed(
-            monthEntries: all,
-            allTime: _allTime,
-            filter: _filter,
-            search: _search,
-            currency: currency,
-            hasAnyInMonth: all.isNotEmpty,
-            horizontalPadding: horizontalPadding,
-          ),
+        Widget transactionsFeed({required bool sliver}) => _TransactionsFeed(
+          month: _month,
+          monthEntries: all,
+          allTime: _allTime,
+          filter: _filter,
+          search: _search,
+          currency: currency,
+          maxWidth: maxWidth,
+          sliver: sliver,
         );
 
         final paceCard = PaceCard(month: _month, monthEntries: all, currency: currency);
@@ -685,7 +688,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                             if (_searching) _searchField(p, horizontalPadding: 0),
                             filterStrip(horizontalPadding: 0),
                             if (showOwnTransfers) ownTransfersBanner(horizontalPadding: 0),
-                            transactionsFeed(horizontalPadding: 0),
+                            RepaintBoundary(child: transactionsFeed(sliver: false)),
                           ],
                         ),
                       ),
@@ -719,9 +722,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
                   SliverToBoxAdapter(
                     child: ContentWidth(maxWidth: maxWidth, child: ownTransfersBanner()),
                   ),
-                SliverToBoxAdapter(
-                  child: ContentWidth(maxWidth: maxWidth, child: transactionsFeed()),
-                ),
+                transactionsFeed(sliver: true),
                 block(paceCard, bottom: 14),
                 block(moreInsights, bottom: 24),
               ],
@@ -777,144 +778,166 @@ class _ScopeSwitch extends StatelessWidget {
   }
 }
 
+/// The transactions under the month, one card per day. On a phone it is a lazy sliver, so a search through
+/// years builds only the days on screen; beside the insights on a wide window it is a plain column, cut at
+/// [_columnCap] rows.
 class _TransactionsFeed extends StatelessWidget {
   const _TransactionsFeed({
+    required this.month,
     required this.monthEntries,
     required this.allTime,
     required this.filter,
     required this.search,
     required this.currency,
-    required this.hasAnyInMonth,
-    this.horizontalPadding = 16,
+    required this.maxWidth,
+    required this.sliver,
   });
 
+  final DateTime month;
   final List<Entry> monthEntries;
   final bool allTime;
   final EntryKind? filter;
   final TextEditingController search;
   final String currency;
-  final bool hasAnyInMonth;
-  final double horizontalPadding;
+  final double maxWidth;
+  final bool sliver;
 
   static const _allTimePreviewCap = 80;
+  static const _columnCap = 200;
 
   @override
   Widget build(BuildContext context) {
-    if (!allTime) {
-      return _buildList(context, monthEntries, isCombined: false);
-    }
+    if (!allTime) return _feed(monthEntries);
     return WatchBuilder<List<Entry>>(
       watch: () => context.db.watchAllEntries(),
-      builder: (context, snap) => _buildList(context, snap.data ?? monthEntries, isCombined: true),
+      builder: (context, snap) => _feed(snap.data ?? monthEntries),
     );
   }
 
-  Widget _buildList(BuildContext context, List<Entry> source, {required bool isCombined}) {
-    final p = Palette.of(context);
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: search,
-      builder: (context, searchVal, _) {
-        final query = searchVal.text;
-        final filtered = source.where((e) => (filter == null || e.kind == filter) && entryMatches(e, query)).toList();
-        final capped = isCombined && query.trim().isEmpty && filtered.length > _allTimePreviewCap;
-        final shown = capped ? filtered.take(_allTimePreviewCap).toList() : filtered;
+  Widget _feed(List<Entry> source) => ValueListenableBuilder<TextEditingValue>(
+    valueListenable: search,
+    builder: (context, value, _) {
+      final query = value.text.trim();
+      final wanted = EntrySearch(query);
+      final filtered = [
+        for (final e in source)
+          if ((filter == null || e.kind == filter) && wanted.matches(e)) e,
+      ];
+      // All time without a search is a preview above the insights; the full list has its own page.
+      final cap = allTime && query.isEmpty
+          ? _allTimePreviewCap
+          : sliver
+          ? filtered.length
+          : _columnCap;
+      final byDay = <DateTime, List<Entry>>{};
+      for (final e in filtered.take(cap)) {
+        (byDay[dateOnly(e.date)] ??= []).add(e);
+      }
+      final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
 
-        final byDay = <DateTime, List<Entry>>{};
-        for (final e in shown) {
-          (byDay[dateOnly(e.date)] ??= []).add(e);
-        }
-        final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
-
-        if (days.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: EmptyState(
-              icon: Icons.receipt_long_rounded,
-              title: query.trim().isNotEmpty ? 'No matches' : 'No entries',
-              message: !hasAnyInMonth && !isCombined
-                  ? 'Add an expense, or import a CSV from Revolut, ABN AMRO or Eurobank.'
-                  : query.trim().isNotEmpty
-                  ? 'Nothing matches "${query.trim()}". Try another word or switch to All.'
-                  : 'Nothing of this type yet',
+      Widget wrap(Widget child, {double bottom = 0}) =>
+          Padding(padding: EdgeInsets.fromLTRB(sliver ? 16 : 0, 4, sliver ? 16 : 0, bottom), child: child);
+      final rows = <Widget Function()>[
+        if (days.isEmpty)
+          () => EmptyState(
+            icon: Icons.receipt_long_rounded,
+            title: query.isNotEmpty ? 'No matches' : 'No entries',
+            message: monthEntries.isEmpty && !allTime
+                ? 'Add an expense, or import a CSV from Revolut, ABN AMRO or Eurobank.'
+                : query.isNotEmpty
+                ? 'Nothing matches "$query".${allTime ? '' : ' Try another word or switch to All time.'}'
+                : 'Nothing of this type yet',
+          ),
+        for (final d in days)
+          () => wrap(_DayGroup(key: ValueKey(d), day: d, entries: byDay[d]!, currency: currency), bottom: 8),
+        if (filtered.length > cap)
+          () => wrap(
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => TransactionsPage(initialMonth: allTime ? null : month, initialQuery: query),
+                ),
+              ),
+              child: Text('View all ${filtered.length} transactions'),
             ),
-          );
-        }
+          ),
+        () => const SizedBox(height: 14),
+      ];
+      Widget column() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final r in rows) r()]);
+      if (!sliver) return column();
+      // A usual month is built in one go and scrolls smoothest; longer lists come in day by day.
+      if (filtered.length <= _allTimePreviewCap || cap == _allTimePreviewCap) {
+        return SliverToBoxAdapter(
+          child: ContentWidth(maxWidth: maxWidth, child: column()),
+        );
+      }
+      return SliverList.builder(
+        itemCount: rows.length,
+        itemBuilder: (context, i) => ContentWidth(maxWidth: maxWidth, child: rows[i]()),
+      );
+    },
+  );
+}
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+/// What a day came to: only the person's share of a split bill, and nothing for money moved between their own
+/// accounts, the same as the month's totals above the list.
+int dayTotal(Iterable<Entry> entries, {required bool leaveOutOwn}) =>
+    entries.fold(0, (t, e) => leaveOutOwn && isOwnTransfer(e) ? t : t + e.kind.sign * countedCents(e));
+
+class _DayGroup extends StatelessWidget {
+  const _DayGroup({super.key, required this.day, required this.entries, required this.currency});
+  final DateTime day;
+  final List<Entry> entries;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final total = dayTotal(entries, leaveOutOwn: context.settings.leaveOutOwnTransfers);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+          child: Row(
             children: [
-              for (final d in days)
-                Padding(
-                  key: ValueKey(d),
-                  padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+              Expanded(
+                child: Text(
+                  friendlyDay(day),
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
+                ),
+              ),
+              Text(money(total, currency, signed: true), style: TextStyle(fontSize: 13, color: p.muted)),
+            ],
+          ),
+        ),
+        RepaintBoundary(
+          child: Material(
+            color: p.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: p.line),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (j, e) in entries.indexed)
+                  Column(
+                    key: ValueKey(e.id),
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                friendlyDay(d),
-                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.muted),
-                              ),
-                            ),
-                            Text(
-                              money(
-                                byDay[d]!.fold<int>(0, (s, e) => s + e.kind.sign * e.amountCents),
-                                currency,
-                                signed: true,
-                              ),
-                              style: TextStyle(fontSize: 13, color: p.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                      RepaintBoundary(
-                        child: Material(
-                          color: p.surface,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(color: p.line),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            children: [
-                              for (final (j, e) in byDay[d]!.indexed)
-                                Column(
-                                  key: ValueKey(e.id),
-                                  children: [
-                                    if (j > 0) const Divider(indent: 68, height: 1),
-                                    _SwipeToDelete(
-                                      key: const ValueKey('entry'),
-                                      entry: e,
-                                      child: EntryTile(entry: e, currency: currency),
-                                    ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                        ),
+                      if (j > 0) const Divider(indent: 68, height: 1),
+                      _SwipeToDelete(
+                        key: const ValueKey('entry'),
+                        entry: e,
+                        child: EntryTile(entry: e, currency: currency),
                       ),
                     ],
                   ),
-                ),
-              if (capped)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(horizontalPadding, 4, horizontalPadding, 0),
-                  child: OutlinedButton(
-                    onPressed: () =>
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TransactionsPage())),
-                    child: Text('View all ${filtered.length} transactions'),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
@@ -1098,7 +1121,7 @@ class _AccountsList extends StatelessWidget {
                           minimumSize: const Size(0, 34),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                          textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 13, fontWeight: FontWeight.w500),
                         ),
                         onPressed: () =>
                             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NetWorthPage())),
@@ -1111,7 +1134,7 @@ class _AccountsList extends StatelessWidget {
                           minimumSize: const Size(0, 34),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                          textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 13.5, fontWeight: FontWeight.w600),
                         ),
                         onPressed: () => editAccount(context),
                         icon: const Icon(Icons.add_rounded, size: 17),
@@ -1285,43 +1308,48 @@ class _Trend extends StatelessWidget {
                     children: [
                       for (final m in months)
                         Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => onPick(m),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                if (m == month && out[m]! > 0)
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      NumberFormat.compactSimpleCurrency(name: currency).format(out[m]! / 100),
-                                      maxLines: 1,
-                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          child: Semantics(
+                            button: true,
+                            label: '${DateFormat.MMMM().format(m)}, ${money(out[m]!, currency)} spent',
+                            excludeSemantics: true,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => onPick(m),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  if (m == month && out[m]! > 0)
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        compactMoney(out[m]!, currency),
+                                        maxLines: 1,
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    height: math.max(3, 64 * out[m]! / maxV),
+                                    margin: const EdgeInsets.symmetric(horizontal: 8),
+                                    decoration: BoxDecoration(
+                                      color: m == month ? p.accent : p.accent.withValues(alpha: 0.28),
+                                      borderRadius: BorderRadius.circular(5),
                                     ),
                                   ),
-                                const SizedBox(height: 4),
-                                Container(
-                                  height: math.max(3, 64 * out[m]! / maxV),
-                                  margin: const EdgeInsets.symmetric(horizontal: 8),
-                                  decoration: BoxDecoration(
-                                    color: m == month ? p.accent : p.accent.withValues(alpha: 0.28),
-                                    borderRadius: BorderRadius.circular(5),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    DateFormat.MMM().format(m),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.clip,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: m == month ? p.ink : p.muted,
+                                      fontWeight: m == month ? FontWeight.w600 : FontWeight.w400,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  DateFormat.MMM().format(m),
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.clip,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: m == month ? p.ink : p.muted,
-                                    fontWeight: m == month ? FontWeight.w600 : FontWeight.w400,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -1822,10 +1850,8 @@ class _SwipeToDelete extends StatelessWidget {
         child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
       ),
       onDismissed: (_) {
-        final db = context.db;
-        db.deleteEntry(entry.id);
         final label = entry.note.isEmpty ? entry.category : entry.note;
-        showUndo(context, '$label deleted', () => db.restoreEntry(entry));
+        deleteEntryWithUndo(context, entry, message: '$label deleted');
       },
       child: child,
     );
@@ -1858,8 +1884,28 @@ class _EntryEditorState extends State<_EntryEditor> {
   late final _note = TextEditingController(text: widget.entry?.note ?? '');
   late final _account = TextEditingController(text: widget.entry?.account ?? widget.account ?? '');
   late DateTime _date = widget.entry?.date ?? DateTime.now();
-  late String? _mark = widget.entry?.transferMark;
   bool _saving = false;
+  String? _amountError;
+
+  /// Names used before, to fill in the category and account along with the note. Only for a new entry.
+  List<KnownNote> _known = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.entry != null) return;
+    knownNotes(context.db).then((v) {
+      if (mounted) setState(() => _known = v);
+    }, onError: (_) {});
+  }
+
+  void _fill(KnownNote k) => setState(() {
+    _note.text = k.note;
+    _note.selection = TextSelection.collapsed(offset: k.note.length);
+    _kind = k.kind;
+    _category = k.category;
+    if (_account.text.trim().isEmpty) _account.text = k.account;
+  });
 
   @override
   void dispose() {
@@ -1871,9 +1917,14 @@ class _EntryEditorState extends State<_EntryEditor> {
 
   Future<void> _save() async {
     final cents = parseMoney(_amount.text)?.abs();
-    if (cents == null || cents == 0 || _saving) return;
+    if (_saving) return;
+    if (cents == null || cents == 0) {
+      setState(() => _amountError = 'Enter an amount');
+      return;
+    }
     // A second tap while saving would book the entry (and its round-up) twice.
     _saving = true;
+    final messenger = ScaffoldMessenger.of(context);
     final db = context.db;
     final roundUp = context.settings.raw(roundUpKey);
     final companion = EntriesCompanion(
@@ -1891,17 +1942,17 @@ class _EntryEditorState extends State<_EntryEditor> {
         await applyRoundUp(db, roundUp, cents, label);
       }
     } else {
-      await db.updateEntry(
-        widget.entry!.copyWith(
-          amountCents: cents,
-          kind: _kind,
-          category: _category,
-          note: _note.text.trim(),
-          account: _account.text.trim(),
-          date: _date,
-          transferMark: Value(_mark),
-        ),
+      final was = widget.entry!;
+      // Only what this sheet shows: a bank sync may have filled in the rest while it was open. A category
+      // picked here is the person's choice, so rules and later syncs leave it alone.
+      final refiled = _category != was.category || _kind != was.kind;
+      await (db.update(db.entries)..where((e) => e.id.equals(was.id))).write(
+        companion.copyWith(categoryLocked: refiled ? const Value(true) : const Value.absent()),
       );
+      if (cents != was.amountCents) {
+        final said = await followSplit(db, was.id, cents);
+        if (said != null) messenger.showOnly(SnackBar(persist: false, content: Text(said)));
+      }
     }
     if (mounted) Navigator.pop(context);
   }
@@ -1933,10 +1984,14 @@ class _EntryEditorState extends State<_EntryEditor> {
             TextField(
               controller: _amount,
               autofocus: widget.entry == null,
+              onChanged: (_) {
+                if (_amountError != null) setState(() => _amountError = null);
+              },
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w600),
               decoration: InputDecoration(
                 hintText: '0.00',
+                errorText: _amountError,
                 prefixText: '${NumberFormat.simpleCurrency(name: context.settings.currency).currencySymbol} ',
               ),
             ),
@@ -1961,6 +2016,35 @@ class _EntryEditorState extends State<_EntryEditor> {
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(hintText: 'Note (shop, who, what)'),
             ),
+            if (_known.isNotEmpty)
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _note,
+                builder: (context, value, _) {
+                  final found = suggestNotes(_known, value.text);
+                  if (found.isEmpty) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final k in found)
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: Icon(
+                              categoryInfo(k.category).icon,
+                              size: 16,
+                              color: categoryInfo(k.category).color,
+                            ),
+                            label: Text(k.note, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            tooltip: '${k.note}, ${k.category}',
+                            onPressed: () => _fill(k),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             AccountChips(controller: _account),
             const SizedBox(height: 10),
             Row(
@@ -1994,7 +2078,7 @@ class _EntryEditorState extends State<_EntryEditor> {
             ),
             if (widget.entry != null && _kind != EntryKind.transfer) ...[
               const SizedBox(height: 8),
-              OwnTransferTile(entry: widget.entry!, padding: EdgeInsets.zero, onChanged: (m) => _mark = m),
+              OwnTransferTile(entry: widget.entry!, padding: EdgeInsets.zero),
             ],
             const SizedBox(height: 18),
             Row(
@@ -2003,11 +2087,8 @@ class _EntryEditorState extends State<_EntryEditor> {
                   TextButton.icon(
                     style: TextButton.styleFrom(foregroundColor: p.danger),
                     onPressed: () {
-                      final db = context.db;
-                      final e = widget.entry!;
-                      db.deleteEntry(e.id);
+                      deleteEntryWithUndo(context, widget.entry!);
                       Navigator.pop(context);
-                      showUndo(context, 'Entry deleted', () => db.restoreEntry(e));
                     },
                     icon: const Icon(Icons.delete_outline_rounded),
                     label: const Text('Delete'),
@@ -2112,8 +2193,7 @@ void showBankHelp(BuildContext context) {
             ),
             const SizedBox(height: 4),
             Text(
-              'Automatic sync is planned through Enable Banking, an EU open-banking service with a free mode for your own accounts. '
-              'It needs a small always-on server for the bank login redirect, which your laptop server will provide.',
+              'Or let your bank send them by itself: More, Connections and sync links your accounts read-only.',
               style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.45),
             ),
           ],

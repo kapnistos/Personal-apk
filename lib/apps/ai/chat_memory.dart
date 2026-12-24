@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
+import '../../core/fold.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../calendar/calendar_model.dart' show Occurrence, expand;
@@ -314,6 +315,41 @@ class ChatMemory {
     return out;
   }
 
+  /// The name the owner gave a saved chat; empty when it is named after its first question.
+  String titleOf(String id) {
+    final t = _index().where((r) => r['id'] == id).firstOrNull?['t'];
+    return t is String ? t : '';
+  }
+
+  /// Where [query] is said in a saved chat, with a few words around it, or null when it is not. Accents and capitals do
+  /// not matter. [folded] keeps what was read between two letters typed.
+  String? passage(String id, String query, {Map<String, List<(String, String)>>? folded}) {
+    final q = foldText(query.trim());
+    if (q.isEmpty) return null;
+    final texts =
+        folded?[id] ??
+        [
+          for (final t in decode(settings.raw(turnsKey(id))))
+            if (t.role != 'note' && !t.error)
+              () {
+                final text = t.text.replaceAll(RegExp(r'[*_#`>]'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
+                return (text, foldText(text));
+              }(),
+        ];
+    folded?[id] = texts;
+    for (final (text, plain) in texts.reversed) {
+      final at = plain.indexOf(q);
+      if (at < 0) continue;
+      // Folding can change the length by a letter or two (ß), which only moves the cut a little.
+      var from = math.max(0, math.min(at, text.length) - 30);
+      final gap = text.indexOf(' ', from);
+      if (from > 0 && gap >= 0 && gap < at) from = gap + 1;
+      final to = math.min(text.length, from + 160);
+      return '${from > 0 ? '…' : ''}${text.substring(from, to)}${to < text.length ? '…' : ''}';
+    }
+    return null;
+  }
+
   Conversation? open(String id) {
     final meta = _index().where((r) => r['id'] == id).firstOrNull;
     final s = meta == null ? null : ChatSummary.fromJson(meta);
@@ -363,8 +399,11 @@ class ChatMemory {
     // Keep the newest per mode.
     final mine = rows.where((r) => (r['a'] == true) == c.agent).toList();
     if (mine.length > maxConversations) {
+      // Pinned means keep this one.
+      final pins = pinnedIds();
       mine.sort((a, b) => '${b['u']}'.compareTo('${a['u']}'));
       for (final old in mine.skip(maxConversations)) {
+        if (pins.contains(old['id'])) continue;
         rows.remove(old);
         pending.add(settings.setRaw(turnsKey(old['id'] as String), '', quiet: true));
       }

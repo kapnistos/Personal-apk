@@ -56,6 +56,29 @@ class ShelfPrices {
 
   /// The file on the device, fetched again when older than a day. Falls back to the old copy when offline.
   static Future<ShelfPrices> load({http.Client? client, Directory? dir, DateTime? now}) async {
+    final body = await _file(client, dir, now);
+    // Ten megabytes of JSON: parsed off the main thread so the list keeps scrolling.
+    return compute(ShelfPrices.parse, body);
+  }
+
+  /// [compare] for each of [queries]. Going through a hundred thousand products for every item takes seconds on a
+  /// phone, so that happens off the main thread too and only the matches come back.
+  static Future<Map<String, List<ShelfMatch>>> compareAll(
+    Iterable<String> queries, {
+    http.Client? client,
+    Directory? dir,
+    DateTime? now,
+  }) async {
+    final body = await _file(client, dir, now);
+    return compute(_compareAll, (body, queries.toSet().toList()));
+  }
+
+  static Map<String, List<ShelfMatch>> _compareAll((String, List<String>) job) {
+    final shelf = parse(job.$1);
+    return {for (final q in job.$2) q: shelf.compare(q)};
+  }
+
+  static Future<String> _file(http.Client? client, Directory? dir, DateTime? now) async {
     final folder = dir ?? await getApplicationSupportDirectory();
     final file = File('${folder.path}/shelf-prices.json');
     final fresh = file.existsSync() && (now ?? DateTime.now()).difference(file.lastModifiedSync()).inHours < 24;
@@ -66,7 +89,10 @@ class ShelfPrices {
           try {
             final res = await c.get(Uri.parse(url)).timeout(const Duration(seconds: 60));
             if (res.statusCode == 200 && res.bodyBytes.isNotEmpty && res.bodyBytes.first == 0x5B) {
-              await file.writeAsBytes(res.bodyBytes, flush: true);
+              // Under another name first: a download cut short by the phone closing the app must not count as today's.
+              final part = File('${file.path}.part');
+              await part.writeAsBytes(res.bodyBytes, flush: true);
+              await part.rename(file.path);
               break;
             }
           } catch (_) {
@@ -78,9 +104,7 @@ class ShelfPrices {
       }
     }
     if (!file.existsSync()) throw const HttpException('Shelf prices could not be downloaded');
-    final body = await file.readAsString();
-    // Ten megabytes of JSON: parsed off the main thread so the list keeps scrolling.
-    return compute(ShelfPrices.parse, body);
+    return file.readAsString();
   }
 
   /// The cheapest match for [query] at each shop, compared per kilo, litre or piece where the pack size says.
@@ -90,7 +114,10 @@ class ShelfPrices {
     final found = <(String, ShelfProduct, Size?)>[];
     for (final e in chains.entries) {
       for (final p in e.value) {
-        if (p.price < 0.2 || !_matches(p.name.toLowerCase(), words, query.toLowerCase())) continue;
+        if (p.price < 0.2) continue;
+        final name = p.name.toLowerCase();
+        // Most products fall off here, before the slower look at whole words.
+        if (!name.contains(words.last) || !_matches(name, words, query.toLowerCase())) continue;
         found.add((e.key, p, packSize(p.size, p.name)));
       }
     }
@@ -121,10 +148,11 @@ const _otherProducts = [
   'deeg', 'gratin', 'knabbel', 'zonnebloem', 'vochtig', 'cracker', 'stengel',
 ];
 
+final _token = RegExp(r"[a-z0-9à-ÿ'-]+");
 final _sizeWord = RegExp(r'^(\d.*|g|gr|gram|kg|kilo|ml|cl|l|lt|liter|st|stuks?|x|per)$');
 
 bool _matches(String name, List<String> words, String query) {
-  final tokens = RegExp(r"[a-z0-9à-ÿ'-]+").allMatches(name).map((m) => m.group(0)!).toList();
+  final tokens = _token.allMatches(name).map((m) => m.group(0)!).toList();
   if (!words.every(tokens.contains)) return false;
   // The item is the product itself when it is one of the last words: "AH Halfvolle melk", not "melk hazelnoot".
   final core = tokens.where((t) => !_sizeWord.hasMatch(t)).toList();

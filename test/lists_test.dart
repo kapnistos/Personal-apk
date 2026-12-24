@@ -143,7 +143,8 @@ void main() {
     final handle = find.byIcon(Icons.drag_indicator_rounded).first;
     final g = await t.startGesture(t.getCenter(handle));
     await t.pump(const Duration(milliseconds: 100));
-    for (var i = 0; i < 12; i++) {
+    // Rows are 44 high: a little over one row down. It used to take almost three, as rows lost their keys on the way.
+    for (var i = 0; i < 6; i++) {
       await g.moveBy(const Offset(0, 10));
       await t.pump(const Duration(milliseconds: 16));
     }

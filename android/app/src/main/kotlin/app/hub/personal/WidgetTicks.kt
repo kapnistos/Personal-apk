@@ -105,6 +105,13 @@ object WidgetTicks {
         null
     }
 
+    /// When that offer ends, or null when nothing was ticked.
+    fun undoUntil(context: Context): Long? = try {
+        prefs(context).getString(KEY_LAST, null)?.let { JSONObject(it).getLong("at") + UNDO_MS }
+    } catch (_: Throwable) {
+        null
+    }
+
     fun intent(context: Context, gid: String, title: String, done: Boolean): PendingIntent =
         PendingIntent.getBroadcast(
             context,

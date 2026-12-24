@@ -35,7 +35,8 @@ Forecast _forecast(DateTime at) {
     isDay: true,
     hours: [
       for (var i = 0; i < 24; i++)
-        HourForecast(time: h0.add(Duration(hours: i)), temperature: 10, code: 3, rainChance: 0),
+        // The third hour stands out: it is the running one for a forecast of two hours ago.
+        HourForecast(time: h0.add(Duration(hours: i)), temperature: i == 2 ? 17 : 10, code: 3, rainChance: 0),
     ],
     days: [
       DayForecast(
@@ -154,8 +155,9 @@ void main() {
     expect(find.textContaining("Couldn't update the weather. The service had a problem."), findsOneWidget);
     expect(find.textContaining('Showing what was loaded ${loadedWhen(at)}'), findsOneWidget);
     expect(find.text('Try again'), findsWidgets);
-    // The old forecast is still there below it.
-    expect(find.text('23°'), findsWidgets);
+    // The old forecast is still there below it: what it said for this hour, not what was measured back then.
+    expect(find.text('17°'), findsWidgets);
+    expect(find.text('23°'), findsNothing);
     expect(find.text("Couldn't load the forecast"), findsNothing);
     await done(t, db);
   });

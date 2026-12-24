@@ -22,7 +22,7 @@ function wrap(html, data = {}) {
   const json = JSON.stringify(boot).replace(/</g, '\\u003c');
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${read('kit.css')}</style><script>${read('runtime.js').replace('/*BOOT*/', () => json)}</script>${html}`;
 }
-async function run(browser, html, { data, tell } = {}) {
+async function run(browser, html, { data, tell, early } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
   const page = await ctx.newPage();
   const calls = [];
@@ -36,7 +36,7 @@ async function run(browser, html, { data, tell } = {}) {
   });
   await page.route('http://host.test/', (r) => r.fulfill({ contentType: 'text/html', body: read('host.html') }));
   await page.goto('http://host.test/');
-  await page.evaluate((d) => window.emberOpen(d), wrap(html, data));
+  await page.evaluate(([d, e]) => { window.emberOpen(d); if (e) window.emberTell(e[0], e[1]); }, [wrap(html, data), early]);
   await page.waitForTimeout(500);
   if (tell) { await page.evaluate((t) => window.emberTell(t), tell); await page.waitForTimeout(3500); }
   else await page.waitForTimeout(700);
@@ -97,6 +97,13 @@ for (const engine of (process.argv[2] || 'chromium,webkit').split(',')) {
     ember.store.set('got',got);</script></body>`);
   const got = r.calls.find((c) => c[0] === 'set')?.[1].value;
   check(JSON.stringify(got) === '["denied","denied","undefined"]', 'cannot reach the host page', JSON.stringify(got));
+  await r.page.context().close();
+  r = await run(browser, `</head><body><script>parent.postMessage({ember:1,id:99,method:'hostReady'},'*')</script></body>`);
+  check(r.calls.filter((c) => c[0] === 'hostReady').length === 1, 'cannot speak for the host page');
+  await r.page.context().close();
+  // Data that arrives by sync while the app is still loading is not missed.
+  r = await run(browser, `</head><body><script>ember.onChange(()=>ember.toast(ember.store.get('x')))</script></body>`, { data: { x: 'old' }, early: ['data', { x: 'new' }] });
+  check(r.calls.some((c) => c[0] === 'toast' && c[1] === 'new'), 'hears what came in while it was loading', JSON.stringify(r.calls));
   await r.page.context().close();
   // Data: what was saved comes back; a </script> in it is harmless.
   r = await run(browser, `</head><body><button id=b>Add</button><script>

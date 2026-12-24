@@ -38,9 +38,17 @@ class _NodeRunner implements MadeRunner {
     required AppSettings settings,
     required String uid,
     required String html,
+    Map<String, Object?> data = const {},
   }) async {
     final f = File('$_out/try-${tries.length}-$uid.html')..writeAsStringSync(html);
-    final r = await Process.run('node', ['tool/made/try_page.mjs', 'try', f.path], stdoutEncoding: utf8);
+    // What the app saved goes along, as in Ember itself.
+    final saved = File('${f.path}.json')..writeAsStringSync(jsonEncode(data));
+    final r = await Process.run(
+      'node',
+      ['tool/made/try_page.mjs', 'try', f.path],
+      environment: {'MADE_DATA': saved.path},
+      stdoutEncoding: utf8,
+    );
     if (r.exitCode != 0) throw StateError('${r.stderr}');
     final problems = ((jsonDecode('${r.stdout}') as Map)['problems'] as List).cast<String>();
     tries.add(problems);

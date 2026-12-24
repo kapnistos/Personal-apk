@@ -13,6 +13,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import 'category_change.dart';
 import 'category_page.dart';
 import 'wallet_model.dart';
 
@@ -27,21 +28,35 @@ Future<int> applyMerchantCategory(
   required String name,
   required String key,
   required String category,
+}) async => (await moveMerchant(db, name: name, key: key, category: category)).changed;
+
+/// [applyMerchantCategory], with what is needed to put it all back: the past payments and the rule.
+Future<({int changed, CategoryEdit? edit})> moveMerchant(
+  AppDatabase db, {
+  required String name,
+  required String key,
+  required String category,
 }) async {
-  if (name.trim().isEmpty || category.trim().isEmpty) return 0;
-  await learnCategoryRule(db, merchant: name, category: category, recategorizeExisting: false);
-  var changed = 0;
-  await db.transaction(() async {
+  if (name.trim().isEmpty || category.trim().isEmpty) return (changed: 0, edit: null);
+  return db.transaction(() async {
+    final rules = {for (final r in await db.select(db.categoryRules).get()) r.id: r};
+    final ruleId = (await learnCategoryRule(
+      db,
+      merchant: name,
+      category: category,
+      recategorizeExisting: false,
+    )).ruleId;
+    final moved = <Entry>[];
     final rows = await (db.select(
       db.entries,
     )..where((e) => e.categoryLocked.equals(false) & e.source.equals('manual').not())).get();
     for (final e in rows) {
       if (!isSpending(e) || e.category == category || merchantKey(e) != key) continue;
       await (db.update(db.entries)..where((x) => x.id.equals(e.id))).write(EntriesCompanion(category: Value(category)));
-      changed++;
+      moved.add(e);
     }
+    return (changed: moved.length, edit: CategoryEdit(moved, ruleId, rules[ruleId]));
   });
-  return changed;
 }
 
 /// One merchant: what is spent there each month, how often and how much, and its transactions.
@@ -123,7 +138,7 @@ class _MerchantPageState extends State<MerchantPage> {
     if (picked == null || !mounted) return;
     final db = context.db;
     final messenger = ScaffoldMessenger.of(context);
-    final changed = await applyMerchantCategory(db, name: s.name, key: s.key, category: picked);
+    final (:changed, :edit) = await moveMerchant(db, name: s.name, key: s.key, category: picked);
     messenger.showOnly(
       SnackBar(
         persist: false,
@@ -132,6 +147,7 @@ class _MerchantPageState extends State<MerchantPage> {
               ? 'New payments to ${s.name} will go to $picked'
               : '$changed ${changed == 1 ? 'payment' : 'payments'} moved to $picked',
         ),
+        action: edit == null ? null : SnackBarAction(label: 'Undo', onPressed: () => edit.undo(db)),
       ),
     );
   }

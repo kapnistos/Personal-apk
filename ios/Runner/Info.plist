@@ -12,6 +12,14 @@
 	<string>Ember uses Face ID to unlock the app when you turn on the app lock.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ember uses your location to show the weather where you are.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Ember syncs with your own computer when both are on the same network.</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>nl</string>
+		<string>el</string>
+	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>https</string>

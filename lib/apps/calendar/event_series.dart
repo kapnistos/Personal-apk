@@ -19,6 +19,7 @@ Future<Undo> changeOccurrence(
   EventsCompanion to, {
   SeriesPart part = SeriesPart.all,
 }) async {
+  e = atHome(e);
   // A repeat taken away from one date on ends the series there.
   if (e.repeat == 'none' || part == SeriesPart.following && at == e.start) part = SeriesPart.all;
   switch (part) {
@@ -51,7 +52,7 @@ Future<Undo> changeOccurrence(
           id: const Value.absent(),
           uid: const Value.absent(),
           phoneBase: const Value.absent(),
-          rule: Value(_rest(e, at, moved)),
+          rule: Value(ruleReaching(_rest(e, at, moved), to.start.value)),
           skips: Value(
             _shifted(
               [
@@ -86,7 +87,7 @@ Future<Undo> changeOccurrence(
           end: allDay ? addDays(first, daysBetween(start, end)) : first.add(end.difference(start)),
           allDay: allDay,
           repeat: to.repeat.value,
-          rule: Value(_rule(to.repeat.value, to.rule.value, sameRule ? days : 0, at)),
+          rule: Value(ruleReaching(_rule(to.repeat.value, to.rule.value, sameRule ? days : 0, at), first)),
           skips: Value(sameRule ? _shifted(skipsOf(e), at, start) : null),
           remindMinutes: Value(to.remindMinutes.value),
           remindAgain: Value(to.remindAgain.value),
@@ -99,6 +100,7 @@ Future<Undo> changeOccurrence(
 
 /// Takes the occurrence of [e] at [at] away, or it and the ones after it, or all.
 Future<Undo> removeOccurrence(AppDatabase db, Event e, DateTime at, {SeriesPart part = SeriesPart.all}) async {
+  e = atHome(e);
   if (e.repeat == 'none' || part == SeriesPart.following && at == e.start) part = SeriesPart.all;
   switch (part) {
     case SeriesPart.one:
@@ -127,9 +129,20 @@ Future<void> _endBefore(AppDatabase db, Event e, DateTime at) {
 
 String? _rule(String repeat, String? rule, int days, DateTime at) {
   if (repeat == 'none') return null;
-  if (repeat != 'custom' || days == 0) return rule;
   final r = RepeatRule.parse(rule);
-  return r == null ? rule : '${r.movedBy(days, at)}';
+  if (r == null || days == 0) return rule;
+  final moved = r.movedBy(days, at);
+  // A plain repeat keeps only its end.
+  return repeat == 'custom' ? '$moved' : moved.endPart;
+}
+
+/// [rule], ending no earlier than the day of [start]: a series that is over before it begins shows nowhere, so the event
+/// would be lost.
+String? ruleReaching(String? rule, DateTime start) {
+  final r = RepeatRule.parse(rule);
+  if (r?.until == null || !r!.until!.isBefore(start)) return rule;
+  final ended = r.ending(until: DateTime(start.year, start.month, start.day, 23, 59, 59));
+  return rule!.contains('FREQ=') ? '$ended' : ended.endPart;
 }
 
 /// What is left of a series that ends after a number of times, counted from [at].

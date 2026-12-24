@@ -1,5 +1,7 @@
 #include "desk.h"
 
+#include <objectarray.h>
+#include <propsys.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <strsafe.h>
@@ -61,7 +63,108 @@ std::wstring StartupLink() {
   return path;
 }
 
+struct QuickItem {
+  WPARAM command;
+  const char* action;
+  const char* argument;
+  const wchar_t* wide_argument;
+  const wchar_t* title;
+};
+
+constexpr QuickItem kQuickItems[] = {
+    {kNewTask, "task", "--new-task", L"--new-task", L"New task"},
+    {kNewNote, "note", "--new-note", L"--new-note", L"New note"},
+    {kAddExpense, "expense", "--add-expense", L"--add-expense", L"Add expense"},
+};
+
+// A shortcut to |exe| that shows as |item| in the jump list, or nullptr.
+IShellLink* QuickLink(const wchar_t* exe, const QuickItem& item) {
+  IShellLink* link = nullptr;
+  if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&link)))) {
+    return nullptr;
+  }
+  // PKEY_Title, which is where a jump list reads the name.
+  static const PROPERTYKEY title_key = {
+      {0xF29F85E0,
+       0x4FF9,
+       0x1068,
+       {0xAB, 0x91, 0x08, 0x00, 0x2B, 0x27, 0xB3, 0xD9}},
+      2};
+  bool done = false;
+  IPropertyStore* store = nullptr;
+  if (SUCCEEDED(link->SetPath(exe)) &&
+      SUCCEEDED(link->SetArguments(item.wide_argument)) &&
+      SUCCEEDED(link->SetIconLocation(exe, 0)) &&
+      SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store)))) {
+    // The store makes its own copy of the text.
+    PROPVARIANT title{};
+    title.vt = VT_LPWSTR;
+    title.pwszVal = const_cast<wchar_t*>(item.title);
+    done = SUCCEEDED(store->SetValue(title_key, title)) &&
+           SUCCEEDED(store->Commit());
+    store->Release();
+  }
+  if (!done) {
+    link->Release();
+    return nullptr;
+  }
+  return link;
+}
+
 }  // namespace
+
+const char* ActionOf(WPARAM command) {
+  for (const QuickItem& item : kQuickItems) {
+    if (item.command == command) {
+      return item.action;
+    }
+  }
+  return nullptr;
+}
+
+WPARAM CommandOf(const std::string& argument) {
+  for (const QuickItem& item : kQuickItems) {
+    if (argument == item.argument) {
+      return item.command;
+    }
+  }
+  return kShow;
+}
+
+void SetJumpList() {
+  wchar_t exe[MAX_PATH] = L"";
+  const DWORD length = ::GetModuleFileName(nullptr, exe, MAX_PATH);
+  if (length == 0 || length == MAX_PATH) {
+    return;
+  }
+  ICustomDestinationList* list = nullptr;
+  if (FAILED(::CoCreateInstance(__uuidof(DestinationList), nullptr,
+                                CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&list)))) {
+    return;
+  }
+  UINT slots = 0;
+  IObjectArray* removed = nullptr;
+  IObjectCollection* tasks = nullptr;
+  if (SUCCEEDED(list->BeginList(&slots, IID_PPV_ARGS(&removed)))) {
+    removed->Release();
+    if (SUCCEEDED(::CoCreateInstance(__uuidof(EnumerableObjectCollection),
+                                     nullptr, CLSCTX_INPROC_SERVER,
+                                     IID_PPV_ARGS(&tasks)))) {
+      for (const QuickItem& item : kQuickItems) {
+        if (IShellLink* link = QuickLink(exe, item)) {
+          tasks->AddObject(link);
+          link->Release();
+        }
+      }
+      if (SUCCEEDED(list->AddUserTasks(tasks))) {
+        list->CommitList();
+      }
+      tasks->Release();
+    }
+  }
+  list->Release();
+}
 
 UINT CommandMessage() {
   static const UINT message =
@@ -118,15 +221,9 @@ void TrayIcon::SetActionHandler(
 
 int TrayIcon::ShowMenu(HWND window) const {
   const int picked = Menu(window);
-  std::string action;
-  if (picked == static_cast<int>(kNewTask)) {
-    action = "task";
-  } else if (picked == static_cast<int>(kNewNote)) {
-    action = "note";
-  } else if (picked == static_cast<int>(kAddExpense)) {
-    action = "expense";
-  }
-  if (!action.empty()) {
+  const char* action =
+      picked < 0 ? nullptr : ActionOf(static_cast<WPARAM>(picked));
+  if (action) {
     ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
     ::SetForegroundWindow(window);
     if (on_action_) {

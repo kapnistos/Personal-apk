@@ -1074,7 +1074,7 @@ void main() {
 
     tearDown(() => db.close());
 
-    test('handles initialize, notifications/initialized, and lists all 9 tools', () async {
+    test('handles initialize, notifications/initialized, and lists every tool', () async {
       final init = await mcp.handleRequest({
         'jsonrpc': '2.0',
         'id': 1,
@@ -1098,11 +1098,12 @@ void main() {
         'list_recurring',
         'get_portfolio',
         'get_cashflow_forecast',
+        'get_payday_plan',
         'get_sync_status',
       ]);
     });
 
-    test('executes all 9 read-only tools and returns valid JSON without secrets', () async {
+    test('executes the read-only tools and returns valid JSON without secrets', () async {
       Future<Map<String, dynamic>> call(String name, [Map<String, dynamic> args = const {}]) async {
         final res = await mcp.handleRequest({
           'jsonrpc': '2.0',

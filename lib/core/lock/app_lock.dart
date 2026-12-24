@@ -366,9 +366,13 @@ class AppLock extends ChangeNotifier {
     }
   }
 
+  /// Whether a system prompt was up as the app went to the background.
+  bool _leftForPrompt = false;
+
   /// The app went to the background.
   void paused() {
-    if (_prompting || !enabled || _locked) return;
+    if (!enabled || _locked) return;
+    if (_leftAt == null) _leftForPrompt = _prompting;
     _leftAt ??= _clock();
   }
 
@@ -377,7 +381,11 @@ class AppLock extends ChangeNotifier {
     final left = _leftAt;
     _leftAt = null;
     if (left == null || !enabled || _locked) return;
-    if (_clock().difference(left) >= Duration(minutes: lockAfterMinutes)) {
+    // The prompt itself sends the app away for a moment, but it also stays up when the phone is put down.
+    final minutes = _leftForPrompt ? max(1, lockAfterMinutes) : lockAfterMinutes;
+    final away = _clock().difference(left);
+    // Less than nothing: the clock was set back, so nobody knows how long it was.
+    if (away.isNegative || away >= Duration(minutes: minutes)) {
       _locked = true;
       notifyListeners();
     }

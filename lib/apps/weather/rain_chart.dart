@@ -52,6 +52,13 @@ class RainChart extends StatefulWidget {
 
 class _RainChartState extends State<RainChart> {
   int? _selected;
+  final _labels = _Labels();
+
+  @override
+  void dispose() {
+    _labels.clear();
+    super.dispose();
+  }
 
   static const _labelWidth = 70.0;
 
@@ -103,11 +110,34 @@ class _RainChartState extends State<RainChart> {
               ink: p.ink,
               labelStyle: base.copyWith(fontSize: 11.5, color: p.muted, height: 1.1),
               labelWidth: _labelWidth,
+              labels: _labels,
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// The chart's words, laid out once. A finger moving across the chart repaints it many times a second, and
+/// measuring the same dozen words again each time was most of that work.
+class _Labels {
+  final _painters = <(String, TextStyle), TextPainter>{};
+
+  TextPainter get(String text, TextStyle style) {
+    // Times move on while the page stays open; start over now and then instead of keeping every one.
+    if (_painters.length > 40 && !_painters.containsKey((text, style))) clear();
+    return _painters[(text, style)] ??= TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  }
+
+  void clear() {
+    for (final p in _painters.values) {
+      p.dispose();
+    }
+    _painters.clear();
   }
 }
 
@@ -121,6 +151,7 @@ class _RainPainter extends CustomPainter {
     required this.ink,
     required this.labelStyle,
     required this.labelWidth,
+    required this.labels,
   });
 
   final Nowcast nowcast;
@@ -131,13 +162,11 @@ class _RainPainter extends CustomPainter {
   final Color ink;
   final TextStyle labelStyle;
   final double labelWidth;
+  final _Labels labels;
 
   static const _axis = 24.0;
 
-  TextPainter _text(String s, {TextStyle? style}) => TextPainter(
-    text: TextSpan(text: s, style: style ?? labelStyle),
-    textDirection: TextDirection.ltr,
-  )..layout();
+  TextPainter _text(String s, {TextStyle? style}) => labels.get(s, style ?? labelStyle);
 
   @override
   void paint(Canvas canvas, Size size) {

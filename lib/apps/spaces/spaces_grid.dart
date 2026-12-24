@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show lerpDouble;
 
-import 'package:drift/drift.dart' show TableInfo;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, NullsOrder, OrderingTerm, TableInfo;
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart' show SpringSimulation;
@@ -135,22 +135,41 @@ FROM spaces s''').get())
   };
   String count(int n, String one, String more) => '$n ${n == 1 ? one : more}';
   final out = <SpaceCard>[];
+  // One question for all spaces, and only the lines a card shows: a big space holds whole notes.
+  final tasks = <int, List<Todo>>{};
+  for (final t
+      in await (db.select(db.todos)
+            ..where((t) => t.spaceId.isIn([for (final s in spaces) s.id]) & t.done.equals(false))
+            ..orderBy([
+              (t) => OrderingTerm(expression: t.due, nulls: NullsOrder.last),
+              (t) => OrderingTerm.desc(t.createdAt),
+            ]))
+          .get()) {
+    (tasks[t.spaceId!] ??= []).add(t);
+  }
+  final saved = <int, (int, List<String>)>{};
+  for (final r in await db.customSelect('''
+SELECT space_id, total, CASE WHEN title = '' THEN substr(ltrim(body, char(32, 10, 13, 9)), 1, 200) ELSE title END AS line
+FROM (SELECT space_id, title, body, COUNT(*) OVER (PARTITION BY space_id) AS total,
+  ROW_NUMBER() OVER (PARTITION BY space_id ORDER BY pinned DESC, updated_at DESC) AS place FROM space_items)
+WHERE place <= 3 ORDER BY space_id, place''').get()) {
+    (saved[r.read<int>('space_id')] ??= (r.read<int>('total'), [])).$2.add(r.read<String>('line').trim());
+  }
   for (final s in spaces) {
-    final open = (await db.todosOfSpace(s.id).get()).where((t) => !t.done).toList();
-    final items = await db.itemsOfSpace(s.id).get();
+    final open = tasks[s.id] ?? const <Todo>[];
+    final (itemCount, lines) = saved[s.id] ?? (0, const <String>[]);
     final dates = coming.where((o) => s.calendarId != null && o.event.calendarId == s.calendarId).toList();
     // What is coming first, then what is open, then what was saved last.
     final rows = [
       for (final o in dates.take(2)) (text: o.event.title, value: _when(o, today), done: null),
       for (final t in open.take(3)) (text: t.title, value: t.due == null ? '' : _day(t.due!, today), done: false),
-      for (final i in items.take(3))
-        if ((i.title.isEmpty ? i.body : i.title).trim() case final text when text.isNotEmpty)
-          (text: text.split('\n').first, value: '', done: null),
+      for (final text in lines)
+        if (text.isNotEmpty) (text: text.split('\n').first, value: '', done: null),
     ];
     final totals = [
       if (dates.isNotEmpty) count(dates.length, 'date', 'dates'),
       if (open.isNotEmpty) count(open.length, 'task', 'tasks'),
-      if (items.isNotEmpty) '${items.length} saved',
+      if (itemCount > 0) '$itemCount saved',
     ];
     out.add(
       SpaceCard(

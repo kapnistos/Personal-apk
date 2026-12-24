@@ -12,6 +12,8 @@ import 'savings_page.dart' show confirmDelete;
 import 'wallet_model.dart';
 import 'account_page.dart';
 
+import 'package:hub/core/snack.dart';
+
 const accountColors = [
   0xFF00716B, 0xFF2F55D4, 0xFFB3122E, 0xFF1F1F24, 0xFF7A5BC0, 0xFFCF7A18, 0xFF2F8F5B, 0xFF8A5A44, //
 ];
@@ -349,6 +351,7 @@ Future<void> setAccountBalance(BuildContext context, Account a) async {
 
 Future<void> editAccount(BuildContext context, {Account? account}) async {
   final db = context.db;
+  final messenger = ScaffoldMessenger.of(context);
   final name = TextEditingController(text: account?.name ?? '');
   final number = TextEditingController(text: account?.number ?? '');
   var color = account?.color ?? accountColors[3];
@@ -413,18 +416,32 @@ Future<void> editAccount(BuildContext context, {Account? account}) async {
   }
   final n = name.text.trim();
   if (result != 'save' || n.isEmpty) return;
-  if (account != null && account.name != n) {
-    await renameAccountEverywhere(db, account.name, n);
+  // Entries belong to an account by its name: two with one name would each count the same money, and renaming
+  // one to the other would mix their transactions for good.
+  // Two that already share a name can still get another colour or number.
+  final taken =
+      account?.name != n &&
+      (await db.select(db.accounts).get()).any(
+        (a) => a.id != account?.id && a.name.trim().toLowerCase() == n.toLowerCase(),
+      );
+  if (taken) {
+    messenger.showOnly(SnackBar(persist: false, content: Text('You already have an account called $n')));
+    return;
+  }
+  if (account != null) {
+    if (account.name != n) await renameAccountEverywhere(db, account.name, n);
+    // The balance is left as it is now: a bank sync may have moved it while the dialog was open.
+    await (db.update(db.accounts)..where((a) => a.id.equals(account.id))).write(
+      AccountsCompanion(name: Value(n), color: Value(color), number: Value(number.text.trim())),
+    );
+    return;
   }
   await db.saveAccount(
     AccountsCompanion(
-      id: account == null ? const Value.absent() : Value(account.id),
       name: Value(n),
       color: Value(color),
       number: Value(number.text.trim()),
-      balanceCents: Value(account?.balanceCents ?? 0),
-      balanceAt: Value(account?.balanceAt),
-      position: Value(account?.position ?? 99),
+      position: const Value(99),
     ),
   );
 }

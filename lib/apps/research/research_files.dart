@@ -12,7 +12,10 @@ import 'package:hub/core/snack.dart';
 String sanitizeResearchName(String raw, {String fallback = 'file'}) {
   final cleaned = raw.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_').replaceAll(RegExp(r'\s+'), ' ').trim();
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') return fallback;
-  return cleaned.length > 80 ? cleaned.substring(0, 80).trim() : cleaned;
+  if (cleaned.length <= 80) return cleaned;
+  // Not through the middle of an emoji: half of one is no valid file name.
+  final cut = (cleaned.codeUnitAt(79) & 0xFC00) == 0xD800 ? 79 : 80;
+  return cleaned.substring(0, cut).trim();
 }
 
 /// Generates a compact unique id for attachments/records without external packages.
@@ -60,8 +63,52 @@ String _storedFileName(String desiredName) {
 
 final _random = Random.secure();
 
+/// Writes [bytes] to a new file in [dir] as they come in, so a large file never has to fit in memory. A copy that
+/// stops halfway leaves nothing behind.
+Future<(String, int)> _store(Directory dir, String fileName, Stream<List<int>> bytes) async {
+  final storedName = _storedFileName(fileName);
+  final file = File('${dir.path}${Platform.pathSeparator}$storedName');
+  final sink = file.openWrite();
+  var size = 0;
+  try {
+    await sink.addStream(
+      bytes.map((chunk) {
+        size += chunk.length;
+        return chunk;
+      }),
+    );
+    await sink.flush();
+    await sink.close();
+  } catch (_) {
+    await sink.close().catchError((_) {});
+    if (await file.exists()) await file.delete();
+    rethrow;
+  }
+  return (storedName, size);
+}
+
 /// Writes an attachment to `<appDocs>/research_files/<testKey>/<filename>` and returns
 /// the metadata map `{id, name, mime, size, relPath}` for SQLite JSON storage.
+Future<Map<String, dynamic>> saveTestAttachment({
+  required String testKey,
+  required String fileName,
+  required Stream<List<int>> bytes,
+  String? mime,
+  String? id,
+  Directory? baseDir,
+}) async {
+  final safeKey = sanitizeResearchName(testKey, fallback: 'test');
+  final dir = await researchTestFilesDir(safeKey, baseDir: baseDir);
+  final (storedName, size) = await _store(dir, fileName, bytes);
+  return {
+    'id': id ?? newResearchUid('f'),
+    'name': fileName,
+    'mime': (mime != null && mime.isNotEmpty) ? mime : guessResearchMime(fileName),
+    'size': size,
+    'relPath': '$safeKey/$storedName',
+  };
+}
+
 Future<Map<String, dynamic>> saveTestAttachmentBytes({
   required String testKey,
   required String fileName,
@@ -69,47 +116,57 @@ Future<Map<String, dynamic>> saveTestAttachmentBytes({
   String? mime,
   String? id,
   Directory? baseDir,
-}) async {
-  final safeKey = sanitizeResearchName(testKey, fallback: 'test');
-  final dir = await researchTestFilesDir(safeKey, baseDir: baseDir);
-  final storedName = _storedFileName(fileName);
-  final file = File('${dir.path}${Platform.pathSeparator}$storedName');
-  await file.writeAsBytes(bytes, flush: true);
-  return {
-    'id': id ?? newResearchUid('f'),
-    'name': fileName,
-    'mime': (mime != null && mime.isNotEmpty) ? mime : guessResearchMime(fileName),
-    'size': bytes.length,
-    'relPath': '$safeKey/$storedName',
-  };
-}
+}) => saveTestAttachment(
+  testKey: testKey,
+  fileName: fileName,
+  bytes: Stream.value(bytes),
+  mime: mime,
+  id: id,
+  baseDir: baseDir,
+);
 
 /// Writes a PDF (or document) into `<appDocs>/research_files/pdfs/<filename>` and
 /// returns `{name, mime, size, relPath}`.
+Future<Map<String, dynamic>> savePdfFile({
+  required String fileName,
+  required Stream<List<int>> bytes,
+  String? mime,
+  Directory? baseDir,
+}) async {
+  final dir = await researchPdfFilesDir(baseDir: baseDir);
+  final (storedName, size) = await _store(dir, fileName, bytes);
+  return {
+    'name': fileName,
+    'mime': (mime != null && mime.isNotEmpty) ? mime : guessResearchMime(fileName),
+    'size': size,
+    'relPath': 'pdfs/$storedName',
+  };
+}
+
 Future<Map<String, dynamic>> savePdfFileBytes({
   required String fileName,
   required Uint8List bytes,
   String? mime,
   Directory? baseDir,
-}) async {
-  final dir = await researchPdfFilesDir(baseDir: baseDir);
-  final storedName = _storedFileName(fileName);
-  final file = File('${dir.path}${Platform.pathSeparator}$storedName');
-  await file.writeAsBytes(bytes, flush: true);
-  return {
-    'name': fileName,
-    'mime': (mime != null && mime.isNotEmpty) ? mime : guessResearchMime(fileName),
-    'size': bytes.length,
-    'relPath': 'pdfs/$storedName',
-  };
+}) => savePdfFile(fileName: fileName, bytes: Stream.value(bytes), mime: mime, baseDir: baseDir);
+
+/// Largest single file that travels between devices (a long video would not).
+const researchFileMaxBytes = 300 * 1024 * 1024;
+
+/// A relPath with nothing that could climb out of the research folder, or null.
+String? cleanResearchPath(String? raw) {
+  if (raw == null) return null;
+  final parts = raw.replaceAll('\\', '/').split('/').where((p) => p.isNotEmpty && p != '.' && p != '..').toList();
+  if (parts.isEmpty || parts.any((p) => p.contains(':'))) return null;
+  return parts.join('/');
 }
 
 /// Resolves a stored `relPath` (relative to `<appDocs>/research_files`) to a [File],
 /// rejecting any path traversal attempts.
 Future<File?> resolveResearchFile(String? relPath, {Directory? baseDir}) async {
-  if (relPath == null || relPath.trim().isEmpty) return null;
-  final parts = relPath.split('/').where((p) => p.isNotEmpty && p != '.' && p != '..').toList();
-  if (parts.isEmpty) return null;
+  // The same reading as sync, which also knows the backslashes and drive letters Windows would follow.
+  final parts = cleanResearchPath(relPath)?.split('/');
+  if (parts == null) return null;
   final root = await researchFilesRoot(baseDir);
   final file = File('${root.path}${Platform.pathSeparator}${parts.join(Platform.pathSeparator)}');
   return await file.exists() ? file : null;
@@ -145,7 +202,9 @@ String guessResearchMime(String fileName) {
   return 'application/octet-stream';
 }
 
-String formatResearchBytes(int? bytes) {
+/// [bytes] comes out of imported data, so it can be anything.
+String formatResearchBytes(Object? raw) {
+  final bytes = raw is num ? raw.toInt() : int.tryParse('${raw ?? ''}');
   if (bytes == null || bytes <= 0) return '';
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
