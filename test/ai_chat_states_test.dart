@@ -231,6 +231,10 @@ void main() {
       slow.complete();
       await settle(tester);
       expect(memory.has(id), isFalse);
+      // What is asked next is a chat of its own, and is kept.
+      await _ask(tester, 'fourth');
+      expect(memory.has(id), isFalse);
+      expect(memory.current(true)!.turns.map((t) => t.text), ['fourth', 'Late.']);
       await tester.pump(const Duration(seconds: 5));
     });
   });
