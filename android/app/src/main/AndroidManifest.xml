@@ -19,13 +19,20 @@
     <!-- Building an app goes on while another app is in front (MadeBuildService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- The permissions above would otherwise hide Ember on Google Play from tablets and phones without one of these. -->
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <uses-feature android:name="android.hardware.location" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.network" android:required="false"/>
     <application
         android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false">
+        <!-- usesCleartextTraffic reaches web pages inside Ember and Java code, not Ember's own connections: those
+             follow lib/core/plain_http.dart, which lets sync use http at home. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

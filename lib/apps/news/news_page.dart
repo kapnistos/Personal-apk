@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/format.dart';
 import '../../core/load_banner.dart';
+import '../../core/plain_http.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/snack.dart';
@@ -250,7 +251,7 @@ class _LeadStory extends StatelessWidget {
       aspectRatio: wide ? 16 / 10 : 16 / 9,
       child: LayoutBuilder(
         builder: (context, box) => Image.network(
-          item.image!,
+          preferHttps(item.image!),
           fit: BoxFit.cover,
           cacheWidth: box.maxWidth.isFinite
               ? (box.maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 1600)
@@ -365,7 +366,7 @@ class NewsTile extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: Image.network(
-                    item.image!,
+                    preferHttps(item.image!),
                     width: 84,
                     height: 64,
                     fit: BoxFit.cover,

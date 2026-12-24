@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io' show HttpOverrides;
 
 import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
@@ -27,6 +29,8 @@ import 'core/kept_files.dart';
 import 'core/recently_deleted.dart';
 import 'core/reminders.dart';
 import 'core/last_place.dart';
+import 'core/licences.dart';
+import 'core/plain_http.dart';
 import 'core/launch_actions.dart';
 import 'core/settings.dart';
 import 'core/startup.dart';
@@ -51,6 +55,11 @@ import 'package:hub/core/snack.dart';
 Future<void> main() async {
   final launch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
+  // First, as connections that are already open would not follow it.
+  HttpOverrides.global = PlainHttp();
+  // Errors go to Ember's own log; the phone's log is not the place for what was in them.
+  if (kReleaseMode) debugPrint = (_, {wrapWidth}) {};
+  addFontLicences();
   // The private error log catches errors first, so a problem while starting is caught too.
   final diag = Diagnostics.instance..install();
   // The demo build opens on a made-up life the first time; a real build does nothing here.
