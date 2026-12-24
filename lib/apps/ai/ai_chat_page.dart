@@ -1110,6 +1110,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _carryTry = null;
     final text = (preset ?? _input.text).trim();
     if (text.isEmpty || _busy || _offering) return;
+    // With AI off nothing goes to one, also not to the Claude app. What was typed stays in the field.
+    if (!context.settingsOnce.aiEnabled) {
+      _snack('AI is off. You can turn it on in Settings, Privacy.');
+      return;
+    }
     // A new install: nothing is read until the owner chose, and the first question is the moment to ask.
     if (aiAccessToAsk(context.settingsOnce)) {
       _offering = true;
