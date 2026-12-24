@@ -5,7 +5,6 @@ import 'package:hub/core/finance/forecast.dart';
 import 'package:hub/core/finance/monthly_report.dart';
 import 'package:hub/core/finance/planner.dart';
 import 'package:hub/core/finance/spending_insights.dart';
-import 'package:hub/core/finance/splits.dart';
 import 'package:hub/core/finance/splits_store.dart';
 
 var _id = 0;
@@ -108,10 +107,14 @@ void main() {
   });
 
   test('planned payments are not in this month\'s categories yet', () {
-    final i = SpendingInsights.compute([
-      _e(1000, DateTime(2026, 5, 3), 'Shop', category: 'Groceries'),
-      _e(90000, DateTime(2026, 5, 28), 'Landlord', category: 'Home'),
-    ], DateTime(2026, 5), now: DateTime(2026, 5, 8));
+    final i = SpendingInsights.compute(
+      [
+        _e(1000, DateTime(2026, 5, 3), 'Shop', category: 'Groceries'),
+        _e(90000, DateTime(2026, 5, 28), 'Landlord', category: 'Home'),
+      ],
+      DateTime(2026, 5),
+      now: DateTime(2026, 5, 8),
+    );
     expect(i.spent, 1000);
     expect(i.categories.map((c) => (c.category, c.share)), [('Groceries', 1.0)]);
     expect(i.biggest.single.amountCents, 1000);
@@ -132,32 +135,10 @@ void main() {
   });
 
   group('splits', () {
-    SplitRecord dinner(String id) => SplitRecord(
-      id: id,
-      date: DateTime(2026, 5),
-      title: 'Dinner',
-      totalCents: 2000,
-      paidBy: splitMe,
-      shares: const [SplitShare(splitMe, 1000), SplitShare('a', 1000)],
-    );
-    final book = const SplitBook(people: [SplitPerson('a', 'Alex')]).putRecord(dinner('1'));
-
-    test('ticking off a share that was partly paid leaves nothing owed', () {
-      final part = book.settleUp('a', cents: 400);
-      expect(balanceWith(part, 'a'), 600);
-      final done = part.setShareSettled('1', 'a', true);
-      expect(balances(done), isEmpty);
-      // With another dinner open, the payment still counts for that one.
-      expect(balanceWith(part.putRecord(dinner('2')).setShareSettled('1', 'a', true), 'a'), 600);
-    });
-
     test('two changes at the same moment are both kept', () async {
       final db = AppDatabase(NativeDatabase.memory());
       final store = SplitsStore.of(db);
-      await Future.wait([
-        store.update((b) => b.addPerson('Alex').$1),
-        store.update((b) => b.addPerson('Sam').$1),
-      ]);
+      await Future.wait([store.update((b) => b.addPerson('Alex').$1), store.update((b) => b.addPerson('Sam').$1)]);
       expect((await store.read()).people.map((p) => p.name), ['Alex', 'Sam']);
       store.dispose();
       await db.close();

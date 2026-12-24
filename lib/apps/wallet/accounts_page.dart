@@ -418,9 +418,12 @@ Future<void> editAccount(BuildContext context, {Account? account}) async {
   if (result != 'save' || n.isEmpty) return;
   // Entries belong to an account by its name: two with one name would each count the same money, and renaming
   // one to the other would mix their transactions for good.
-  final taken = (await db.select(db.accounts).get()).any(
-    (a) => a.id != account?.id && a.name.trim().toLowerCase() == n.toLowerCase(),
-  );
+  // Two that already share a name can still get another colour or number.
+  final taken =
+      account?.name != n &&
+      (await db.select(db.accounts).get()).any(
+        (a) => a.id != account?.id && a.name.trim().toLowerCase() == n.toLowerCase(),
+      );
   if (taken) {
     messenger.showOnly(SnackBar(persist: false, content: Text('You already have an account called $n')));
     return;
