@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Listed under Settings, Accessibility, where the volume buttons can be linked to it. -->
+<accessibility-shortcut-target xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/talk_shortcut_description"
+    android:summary="@string/talk_shortcut_summary"/>

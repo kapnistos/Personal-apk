@@ -2,7 +2,7 @@ package app.hub.personal
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
+import android.content.Context
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
@@ -18,7 +18,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 /** The bridge between lib/apps/airpods/airpods_link.dart and [AirPodsLink]. */
-class AirPodsPlugin(private val activity: Activity, engine: FlutterEngine) :
+class AirPodsPlugin(context: Context, engine: FlutterEngine) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler, AirPodsLink.Listener {
 
     companion object {
@@ -26,6 +26,7 @@ class AirPodsPlugin(private val activity: Activity, engine: FlutterEngine) :
         private val AAP_UUID: ParcelUuid = ParcelUuid.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a")
     }
 
+    private val ctx = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
     private var pendingPermission: MethodChannel.Result? = null
@@ -34,16 +35,14 @@ class AirPodsPlugin(private val activity: Activity, engine: FlutterEngine) :
     init {
         MethodChannel(engine.dartExecutor.binaryMessenger, "ember/airpods").setMethodCallHandler(this)
         EventChannel(engine.dartExecutor.binaryMessenger, "ember/airpods/events").setStreamHandler(this)
-        AirPodsLink.appContext = activity.applicationContext
-        AirPodsLink.autoPause = AirPodsService.prefs(activity).getBoolean("autoPause", true)
+        AirPodsLink.appContext = ctx
+        AirPodsLink.autoPause = AirPodsService.prefs(ctx).getBoolean("autoPause", true)
         watchConnected()
     }
 
-    private val ctx get() = activity.applicationContext
-
     private fun hasPermission(): Boolean =
         Build.VERSION.SDK_INT < 31 ||
-            activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
     /** Which paired devices are connected for audio right now, so the page can pick the AirPods in use. */
     @SuppressLint("MissingPermission")
@@ -114,6 +113,9 @@ class AirPodsPlugin(private val activity: Activity, engine: FlutterEngine) :
             "requestPermission" -> {
                 if (hasPermission()) return result.success(true)
                 pendingPermission?.success(false)
+                pendingPermission = null
+                // Out of sight there is nobody to ask.
+                val activity = EmberEngine.activity ?: return result.success(false)
                 pendingPermission = result
                 activity.requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), PERMISSION_CODE)
             }
