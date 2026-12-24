@@ -932,7 +932,6 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// Saves asked for and not finished. While there are any, the words on screen are ahead of the database.
   int _queued = 0;
-  int _failed = 0;
 
   /// Saves run one after another, so a save on close can't insert the note a second time
   /// while the first insert is still running.
@@ -949,7 +948,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final previous = _saving;
     return _saving = () async {
       try {
-        await previous;
+        // Whatever went wrong before this one is no reason to leave these words out.
+        await previous?.catchError((_) {});
         if (_deleted) return;
         if (_id == null && title.trim().isEmpty && (body.trim().isEmpty || body == widget.startWith)) return;
         if (_id != null && title == _savedTitle && body == _savedBody) return;
@@ -965,15 +965,13 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   }
 
   Future<void> _store(String title, String body, {required bool pinned, required int color}) async {
-    while (true) {
+    for (var tries = 1; ; tries++) {
       try {
         await _write(title, body, pinned: pinned, color: color);
-        _failed = 0;
         return;
       } catch (e) {
         // One failed save must not stop the next ones: the words are still here and are tried again.
         debugPrint('Note: $e');
-        _failed++;
       }
       if (mounted) {
         _dirty = true;
@@ -985,7 +983,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         return;
       }
       // The page is closed, so nothing else will try: keep at it here for a while.
-      if (_failed > 5) return;
+      if (tries > 5) return;
       await Future<void>.delayed(const Duration(seconds: 2));
     }
   }
@@ -1019,7 +1017,10 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       return id;
     });
     _id = id;
-    if (_mineBody == null) _before = _savedBody.split('\n').toSet();
+    if (_mineBody == null) {
+      _before = _savedBody.split('\n').toSet();
+      _beforeTitle = _savedTitle;
+    }
     _savedTitle = _mineTitle = title;
     _savedBody = _mineBody = body;
     if (_editedAt != null) _editedAt = DateTime.now();
@@ -1072,31 +1073,96 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _changed();
   }
 
-  /// The words this page saved last, and the lines the note had before they were typed.
+  /// The words this page saved last, and what the note held before they were typed.
   String? _mineTitle, _mineBody;
   Set<String> _before = const {};
+  String _beforeTitle = '';
 
-  /// The newest edit wins when the same note changes on two devices, and the other device may never have seen what was
-  /// typed here. When lines typed here are gone from the version that came in, they can be had back as a note.
-  void _offerMine(Note now) {
+  /// Words typed here that another device replaced, until the owner says what to do with them. Not a message that goes
+  /// away by itself: they are nowhere else.
+  (String, String)? _replaced;
+
+  /// Whether something typed here is missing from [now]. The newest edit wins when the same note changes on two
+  /// devices, and the other device may never have seen what was typed here.
+  bool _lostIn(Note now) {
     final title = _mineTitle, body = _mineBody;
-    _mineTitle = _mineBody = null;
-    if (title == null || body == null) return;
+    if (title == null || body == null) return false;
+    if (title.trim().isNotEmpty && title != now.title && title != _beforeTitle) return true;
     final theirs = now.body.split('\n').toSet();
-    if (!body.split('\n').any((l) => l.trim().isNotEmpty && !theirs.contains(l) && !_before.contains(l))) return;
-    final db = _db;
-    ScaffoldMessenger.of(context).showOnly(
-      SnackBar(
-        persist: false,
-        duration: const Duration(seconds: 12),
-        content: const Text('Another device changed this note and replaced what you typed here.'),
-        action: SnackBarAction(
-          label: 'Keep mine too',
-          onPressed: () => db.saveNote(title: title.isEmpty ? 'My version' : '$title (my version)', body: body),
-        ),
-      ),
-    );
+    return body.split('\n').any((l) => l.trim().isNotEmpty && !theirs.contains(l) && !_before.contains(l));
   }
+
+  void _offerMine(Note now) {
+    if (_lostIn(now)) {
+      // Asked before and not answered yet: those words are kept, so that this question has only one answer.
+      if (_replaced != null) unawaited(_keepReplaced());
+      setState(() => _replaced = (_mineTitle!, _mineBody!));
+    }
+    _mineTitle = _mineBody = null;
+  }
+
+  static Future<void> _keep(AppDatabase db, (String, String) words) async {
+    final (title, body) = words;
+    try {
+      await db.saveNote(title: title.trim().isEmpty ? 'My version' : '$title (my version)', body: body);
+    } catch (e) {
+      debugPrint('Note: $e');
+    }
+  }
+
+  Future<void> _keepReplaced() {
+    final words = _replaced;
+    if (words == null) return Future.value();
+    _replaced = null;
+    return _keep(_db, words);
+  }
+
+  /// The page is closing: a question nobody answered means keep, and a change that came in just now, too late to be
+  /// asked about, is looked at once more.
+  Future<void> _keepOnClose() async {
+    if (_deleted) return;
+    await _keepReplaced();
+    try {
+      await _saving;
+      final id = _id;
+      if (id == null || _mineBody == null) return;
+      final now = await _read(id);
+      if (now != null && _lostIn(now)) await _keep(_db, (_mineTitle!, _mineBody!));
+    } catch (e) {
+      debugPrint('Note: $e');
+    }
+  }
+
+  Widget _replacedNotice(Palette p) => ContentWidth(
+    child: Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 4),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Another device changed this note and replaced what you typed here.'),
+          Wrap(
+            alignment: WrapAlignment.end,
+            children: [
+              TextButton(onPressed: () => setState(() => _replaced = null), child: const Text('Use theirs')),
+              TextButton(
+                onPressed: () {
+                  _keepReplaced();
+                  setState(() {});
+                },
+                child: const Text('Keep mine too'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   void dispose() {
@@ -1111,6 +1177,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _dirty = true;
     }
     _save();
+    unawaited(_keepOnClose());
     _newItem.dispose();
     _newItemFocus.dispose();
     _stats.dispose();
@@ -1207,6 +1274,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   Future<void> _delete() async {
     _debounce?.cancel();
+    // Undo has to bring this back too.
+    _addItem();
     _deleted = true;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -1510,6 +1579,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       ),
       body: Column(
         children: [
+          if (_replaced != null) _replacedNotice(p),
           Expanded(
             child: ContentWidth(
               child: checklist

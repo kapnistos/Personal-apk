@@ -8,6 +8,15 @@ import 'package:hub/core/db/database.dart';
 
 import 'flows_test.dart' show done, pumpPage, settle;
 
+/// Every different order of [of].
+Set<List<String>> _orders(List<String> of) {
+  if (of.length < 2) return {of};
+  return {
+    for (final first in of.toSet())
+      for (final rest in _orders([...of]..remove(first))) [first, ...rest],
+  };
+}
+
 const _phone = (Size(412, 915), false, 1.0);
 
 void main() {
@@ -76,6 +85,102 @@ void main() {
     ]);
     await done(t, db);
   });
+
+  testWidgets('a title typed here that sync replaced can be kept too', (t) async {
+    final db = await open(t);
+    await t.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Title'), 'For Sunday');
+    await t.pump(const Duration(seconds: 1));
+    await settle(t, 6);
+    await elsewhere(t, db, "UPDATE notes SET title = 'Shop', body = 'milk' || char(10) || 'bread'");
+    await t.tap(find.text('Keep mine too'));
+    await settle(t, 6);
+    expect((await notes(t, db)).map((n) => n.title), ['Shop', 'For Sunday (my version)']);
+    expect(find.text('Keep mine too'), findsNothing);
+    await done(t, db);
+  });
+
+  testWidgets('replaced words nobody decided about are kept, however long it took and whatever came next', (t) async {
+    final db = await open(t);
+    await t.enterText(bodyField, 'milk\ntea');
+    await t.pump(const Duration(seconds: 1));
+    await settle(t, 6);
+    await elsewhere(t, db, "UPDATE notes SET body = 'bread'");
+    // Longer than any message at the bottom stays, and with other messages in between.
+    await t.tap(find.byTooltip('Copy note'));
+    await t.pump(const Duration(seconds: 30));
+    await settle(t, 6);
+    expect(find.text('Keep mine too'), findsOneWidget);
+    // Typed on, and replaced again.
+    await t.enterText(bodyField, 'bread\nhoney');
+    await t.pump(const Duration(seconds: 1));
+    await settle(t, 6);
+    await elsewhere(t, db, "UPDATE notes SET body = 'bread and jam'");
+    await t.pageBack();
+    await settle(t, 6);
+    expect((await notes(t, db)).map((n) => n.body), ['bread and jam', 'milk\ntea', 'bread\nhoney']);
+    await done(t, db);
+  });
+
+  testWidgets('their version can be taken, and then nothing extra is kept', (t) async {
+    final db = await open(t);
+    await t.enterText(bodyField, 'milk\ntea');
+    await t.pump(const Duration(seconds: 1));
+    await settle(t, 6);
+    await elsewhere(t, db, "UPDATE notes SET body = 'bread'");
+    await t.tap(find.text('Use theirs'));
+    await settle(t, 6);
+    await t.pageBack();
+    await settle(t, 6);
+    expect((await notes(t, db)).map((n) => n.body), ['bread']);
+    await done(t, db);
+  });
+
+  testWidgets('a change that lands just as the page closes does not take the words typed there', (t) async {
+    final db = await open(t);
+    await t.enterText(bodyField, 'milk\ntea');
+    await t.pump(const Duration(seconds: 1));
+    await settle(t, 6);
+    // Without a notice yet: the page has not heard of it when it closes.
+    await t.runAsync(() => db.customStatement("UPDATE notes SET body = 'bread'"));
+    await t.pageBack();
+    await settle(t, 6);
+    expect((await notes(t, db)).map((n) => n.body), ['bread', 'milk\ntea']);
+    await done(t, db);
+  });
+
+  // Every order of typing, a change by sync, waiting for the save, and closing: each word typed has to be in some note.
+  for (final steps in _orders(['type', 'type', 'sync', 'sync', 'wait'])) {
+    testWidgets('no word is lost: ${steps.join(', ')}, close', (t) async {
+      final db = await open(t);
+      final typed = <String>[];
+      var n = 0;
+      for (final s in steps) {
+        n++;
+        switch (s) {
+          case 'type':
+            typed.add('here$n');
+            final now = t.widget<TextField>(bodyField).controller!.text;
+            await t.enterText(bodyField, '$now\nhere$n');
+          case 'sync':
+            typed.add('there$n');
+            await elsewhere(t, db, "UPDATE notes SET body = 'milk' || char(10) || 'there$n' WHERE id = 1");
+          case 'wait':
+            await t.pump(const Duration(seconds: 1));
+            await settle(t, 6);
+        }
+      }
+      await t.pageBack();
+      await settle(t, 8);
+      final all = (await notes(t, db)).map((n) => n.body).join('\n');
+      final last = steps.lastIndexOf('sync') + 1;
+      for (final w in typed) {
+        // What sync itself replaces with its next change was never typed here.
+        if (w.startsWith('there') && w != 'there$last') continue;
+        expect(all, contains(w));
+      }
+      await done(t, db);
+    });
+  }
 
   testWidgets('a change that kept the words typed here asks nothing', (t) async {
     final db = await open(t);
