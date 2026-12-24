@@ -441,21 +441,25 @@ class _Facts {
   final Set<String> skips;
   final List<int> alerts;
 
-  static _Facts of(Event e) => _Facts(
-    title: e.title,
-    place: e.location,
-    notes: e.notes,
-    start: e.start,
-    end: e.end,
-    allDay: e.allDay,
-    repeat: e.repeat,
-    rule: e.rule,
-    skips: skipsOf(e),
-    alerts: {
-      for (final m in [e.remindMinutes, e.remindAgain])
-        if (m != null && m >= 0) m,
-    }.toList()..sort(),
-  );
+  static _Facts of(Event event) {
+    // In another time zone a whole day starts at another hour, which is no change to send.
+    final e = atHome(event);
+    return _Facts(
+      title: e.title,
+      place: e.location,
+      notes: e.notes,
+      start: e.start,
+      end: e.end,
+      allDay: e.allDay,
+      repeat: e.repeat,
+      rule: e.rule,
+      skips: skipsOf(e),
+      alerts: {
+        for (final m in [e.remindMinutes, e.remindAgain])
+          if (m != null && m >= 0) m,
+      }.toList()..sort(),
+    );
+  }
 
   static _Facts? read(String text) {
     if (text.isEmpty) return null;
@@ -464,8 +468,8 @@ class _Facts {
       title: j[0] as String,
       place: j[1] as String,
       notes: j[2] as String,
-      start: DateTime.parse(j[3] as String),
-      end: DateTime.parse(j[4] as String),
+      start: DateTime.parse(j[3] as String).toLocal(),
+      end: DateTime.parse(j[4] as String).toLocal(),
       allDay: j[5] as bool,
       repeat: j[6] as String,
       rule: j[7] as String?,
@@ -497,19 +501,13 @@ class _Facts {
     ].join(';');
   }();
 
+  /// A moment reads the same in every time zone, a whole day is a date. Before December 2026 both were kept as the clock
+  /// said here, which [read] still understands.
+  String _mark(DateTime d) => (allDay ? d : d.toUtc()).toIso8601String();
+
   @override
-  String toString() => jsonEncode([
-    title,
-    place,
-    notes,
-    start.toIso8601String(),
-    end.toIso8601String(),
-    allDay,
-    repeat,
-    rule,
-    skips.toList()..sort(),
-    alerts,
-  ]);
+  String toString() =>
+      jsonEncode([title, place, notes, _mark(start), _mark(end), allDay, repeat, rule, skips.toList()..sort(), alerts]);
 }
 
 /// What an event looked like in Ember and on the phone when they last agreed.

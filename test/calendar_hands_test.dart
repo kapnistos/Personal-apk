@@ -1,6 +1,9 @@
+import 'dart:async';
+
 // The calendar under a finger: moving and drawing events, pulling the month open, one date of a series.
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/calendar/calendar_model.dart';
 import 'package:hub/apps/calendar/calendar_page.dart';
@@ -91,6 +94,96 @@ void main() {
     final e = (await all(t, db)).single;
     expect(e.start, ten);
     expect(e.end, ten.add(const Duration(hours: 2)));
+    await done(t, db);
+  });
+
+  testWidgets('an event from the evening before moves and grows by its part after midnight', (t) async {
+    final db = await pumpPage(t, _phone, () => const CalendarPage(), demo: false);
+    final start = DateTime(today.year, today.month, today.day - 1, 22);
+    await add(t, db, start, length: ten.add(const Duration(hours: 1)).difference(start));
+    await view(t, 'Day');
+    Offset lowerEdge() =>
+        t.getRect(find.ancestor(of: find.text('Gym'), matching: find.byType(InkWell)).first).bottomCenter;
+    await holdAndDrag(t, lowerEdge() - const Offset(0, 40), const Offset(0, 52));
+    var e = (await all(t, db)).single;
+    expect(e.start, start.add(const Duration(hours: 1)));
+    expect(e.end, ten.add(const Duration(hours: 2)));
+    await t.pump(const Duration(seconds: 1));
+    await holdAndDrag(t, lowerEdge() - const Offset(0, 4), const Offset(0, -52));
+    e = (await all(t, db)).single;
+    expect(e.start, start.add(const Duration(hours: 1)));
+    expect(e.end, ten.add(const Duration(hours: 1)));
+    await done(t, db);
+  });
+
+  testWidgets('the agenda lists what began yesterday and still goes on under today', (t) async {
+    final db = await pumpPage(t, _phone, () => const CalendarPage(), demo: false);
+    await t.runAsync(() async {
+      final cal = (await db.allCalendars().get()).first;
+      await db.saveEvent(
+        EventsCompanion.insert(
+          calendarId: cal.id,
+          title: 'Fair',
+          start: addDays(today, -1),
+          end: addDays(today, 2),
+          allDay: const Value(true),
+        ),
+      );
+    });
+    await view(t, 'Agenda');
+    await t.tap(find.text('Show earlier'));
+    await settle(t);
+    expect(find.text('Day 1 of 3'), findsOneWidget);
+    expect(find.text('Day 2 of 3'), findsOneWidget);
+    expect(find.text('Nothing planned today'), findsNothing);
+    await done(t, db);
+  });
+
+  testWidgets('a clash offers the next free time that day', (t) async {
+    final db = await pumpPage(t, _phone, () => const CalendarPage(), demo: false);
+    await add(t, db, ten);
+    await add(t, db, ten.add(const Duration(minutes: 90)));
+    unawaited(openEventEditor(t.element(find.byType(CalendarPage)), start: ten, title: 'Read'));
+    await settle(t);
+    final free = DateFormat.Hm().format(ten.add(const Duration(minutes: 150)));
+    await t.tap(find.text('Free at $free'));
+    await settle(t);
+    expect(find.textContaining('At the same time'), findsNothing);
+    await t.tap(find.text('Save'));
+    await settle(t);
+    final e = (await all(t, db)).firstWhere((e) => e.title == 'Read');
+    expect(e.start, ten.add(const Duration(minutes: 150)));
+    expect(e.end.difference(e.start), const Duration(hours: 1));
+    await done(t, db);
+  });
+
+  testWidgets('a day in the month says what is on it to a screen reader', (t) async {
+    final handle = t.ensureSemantics();
+    final db = await pumpPage(t, _phone, () => const CalendarPage(), demo: false);
+    await add(t, db, ten);
+    expect(find.bySemanticsLabel('${DateFormat('EEEE d MMMM').format(today)}, today, 1 event'), findsOneWidget);
+    handle.dispose();
+    await done(t, db);
+  });
+
+  testWidgets('the details of an event can be copied', (t) async {
+    final copied = <Object?>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add((call.arguments as Map)['text']);
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final db = await pumpPage(t, (const Size(320, 640), false, 2.0), () => const CalendarPage(), demo: false);
+    await add(t, db, ten);
+    final e = (await all(t, db)).single;
+    final o = Occurrence(e, e.start, e.end, const Color(0xFF3A78C9));
+    unawaited(showEventDetails(t.element(find.byType(CalendarPage)), o));
+    await settle(t);
+    await t.ensureVisible(find.byTooltip('Copy details'));
+    await t.tap(find.byTooltip('Copy details'));
+    await settle(t);
+    expect(copied, [eventText(o)]);
+    expect(copied.single, startsWith('Gym\n${DateFormat('EEEE d MMMM').format(today)}, '));
     await done(t, db);
   });
 
