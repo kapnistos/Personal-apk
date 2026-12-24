@@ -10,6 +10,12 @@ import io.flutter.plugin.common.MethodChannel
 
 // A FragmentActivity so the app lock can show the system fingerprint and face prompt (local_auth).
 class MainActivity : FlutterFragmentActivity() {
+    companion object {
+        /// Whether Ember is on screen, so TalkActivity knows if it was used from another app.
+        var visible = false
+            private set
+    }
+
     private var airPods: AirPodsPlugin? = null
     private var calendars: PhoneCalendarPlugin? = null
     private var voice: VoicePlugin? = null
@@ -31,6 +37,16 @@ class MainActivity : FlutterFragmentActivity() {
             setIntent(Intent(intent).setAction(Intent.ACTION_MAIN).setDataAndType(null, null))
         }
         super.onCreate(savedInstanceState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -57,7 +73,7 @@ class MainActivity : FlutterFragmentActivity() {
             setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
         }
         // A long-press shortcut or the Quick Settings tile that started Ember ("New task", "New note", ...).
-        quick = QuickPlugin(flutterEngine).also { if (fresh) it.handle(intent) }
+        quick = QuickPlugin(this, flutterEngine).also { if (fresh) it.handle(intent) }
         QuickPlugin.publishShortcuts(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.hub.personal/recents")
             .setMethodCallHandler { call, result ->

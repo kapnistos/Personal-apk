@@ -42,7 +42,10 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "isDictationAvailable" -> result.success(SpeechRecognizer.isRecognitionAvailable(activity))
-            "startDictation" -> runWithPermission("startDictation", result) { startDictationNow(result) }
+            "startDictation" -> {
+                dictationLanguage = call.argument<String>("language")
+                runWithPermission("startDictation", result) { startDictationNow(result) }
+            }
             "stopDictation" -> {
                 main.post {
                     try {
@@ -107,6 +110,9 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
         return true
     }
 
+    /// The language to listen for, such as "en-US"; null is the phone's own.
+    private var dictationLanguage: String? = null
+
     private fun startDictationNow(result: MethodChannel.Result) {
         main.post {
             try {
@@ -165,6 +171,7 @@ class VoicePlugin(private val activity: Activity, engine: FlutterEngine) : Metho
                 })
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    dictationLanguage?.let { putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                     putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)

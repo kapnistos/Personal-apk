@@ -163,6 +163,7 @@ class AiChatPage extends StatefulWidget {
     this.inTab = false,
     this.museHome = false,
     this.onOpenTab,
+    this.talk = false,
   });
   final bool agent;
 
@@ -177,6 +178,16 @@ class AiChatPage extends StatefulWidget {
 
   /// Callback to switch shell tabs from the inline Muse summary card / inspector.
   final ValueChanged<int>? onOpenTab;
+
+  /// The talk panel (see talk_panel.dart): a new conversation that listens at once, sends after a pause, and adds
+  /// simple new things ([addedByVoice]) without a tap.
+  final bool talk;
+
+  /// What the talk panel adds at once. Money, changes, deletions and other apps always wait for a tap.
+  static const addedByVoice = {'note', 'task', 'event', 'shopping'};
+
+  /// More cards than this in one answer wait for a tap: that is more likely misheard than meant.
+  static const mostByVoice = 5;
 
   /// The mode the AI tab last showed: 'agent' or 'chat'. No longer read: the tab always opens the agent.
   static const modeKey = 'ai.mode';
@@ -235,6 +246,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// here and the next round starts quietly, so a voice message only ends when the user lets go.
   String _voiceHeard = '';
   bool _voiceStopping = false;
+
+  /// Started by the talk panel: a pause after something was said sends it, and long silence stops listening.
+  bool _handsFree = false;
+  int _quietRounds = 0;
   bool _roundLive = false;
   DateTime _roundStartedAt = DateTime.now();
   int _fastFails = 0;
@@ -294,7 +309,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (_voiceStopping) {
         _completeVoiceDone();
       } else if (!again) {
-        _nextRound();
+        _roundOver();
       }
     };
     _voice.onError = (msg, code) {
@@ -313,7 +328,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         return;
       }
       if (VoiceService.isRoundEnded(code)) {
-        _nextRound(code: code);
+        _roundOver(code: code);
         return;
       }
       // A real problem (no permission, no network and no offline pack): stop, keep what was heard.
@@ -328,6 +343,25 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _voiceDone = null;
     if (c != null && !c.isCompleted) c.complete();
   }
+
+  /// A listening round ended by itself, after a pause. Holding or locked, the next one starts; hands-free, what was
+  /// said goes out now.
+  void _roundOver({int? code}) {
+    if (!_handsFree) {
+      _nextRound(code: code);
+    } else if (_voiceText.isNotEmpty) {
+      _finishVoice();
+    } else if (++_quietRounds >= 2) {
+      _endVoiceUi();
+      _snack("Didn't hear anything. Hold the mic to talk.");
+    } else {
+      _nextRound(code: code);
+    }
+  }
+
+  /// The talk panel always types what it hears on the phone itself, in English.
+  String get _voiceKind => widget.talk ? 'device' : voiceMode(context.settingsOnce);
+  String? get _voiceLanguage => widget.talk ? 'en-US' : null;
 
   /// Starts the next listening round while the user is still holding or has locked the mic.
   Future<void> _nextRound({int? code}) async {
@@ -349,7 +383,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     try {
       _roundStartedAt = DateTime.now();
       _roundLive = true;
-      await _voice.startDictation();
+      await _voice.startDictation(language: _voiceLanguage);
     } on AiException catch (e) {
       _roundLive = false;
       if (!mounted || run != _voiceRun) return;
@@ -365,6 +399,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _voiceDrag.value = Offset.zero;
     _voice.level.value = 0;
     _voiceStopping = false;
+    _handsFree = false;
     _roundLive = false;
     _completeVoiceDone();
     if (!mounted) return;
@@ -399,10 +434,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _putInInput(transcript);
   }
 
-  Future<void> _startVoice({bool locked = false}) async {
+  Future<void> _startVoice({bool locked = false, bool handsFree = false}) async {
     if (_busy || _voiceActive || _voiceBusy || _voiceStarting) return;
-    final settings = context.settings;
-    final mode = voiceMode(settings);
+    final mode = _voiceKind;
+    _handsFree = handsFree;
+    _quietRounds = 0;
     _voiceStarting = true;
     _voiceReleasedEarly = false;
     _voiceDrag.value = Offset.zero;
@@ -416,7 +452,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (mode == 'device') {
         _roundStartedAt = DateTime.now();
         _roundLive = true;
-        await _voice.startDictation();
+        await _voice.startDictation(language: _voiceLanguage);
       } else {
         await _voice.startRecording();
       }
@@ -472,7 +508,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<void> _finishVoice({bool forceSend = true}) async {
     if (!_voiceActive) return;
     final settings = context.settings;
-    final mode = voiceMode(settings);
+    final mode = _voiceKind;
     _stopVoiceTimer();
     _voiceDrag.value = Offset.zero;
     HapticFeedback.selectionClick();
@@ -554,7 +590,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     // The list is updated in memory at once; the database catches up in the background.
     _memory.migrate();
     // A quick ask from Home starts its own conversation.
-    if (first.isNotEmpty) _memory.clear(_agent);
+    if (first.isNotEmpty || widget.talk) _memory.clear(_agent);
     _openConv(_memory.current(_agent));
     _toBottom(jump: true);
     if (widget.inTab) {
@@ -567,6 +603,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       _lifecycle = AppLifecycleListener(onInactive: _keepDraft, onHide: _keepDraft, onPause: _keepDraft);
     }
     if (first.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _send(first) : null);
+    if (widget.talk) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _startVoice(locked: true, handsFree: true) : null);
+    }
   }
 
   ChatMemory get _memory => ChatMemory(context.settings);
@@ -732,6 +771,14 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       'You are a helpful assistant inside Ember, the user\'s personal app. Answer plainly and briefly, '
       'like a knowledgeable friend. Avoid headings and filler.';
 
+  /// What the agent is told on top in the talk panel.
+  String get _spoken => widget.talk
+      ? '\n\nThe user is speaking and their words were typed by speech recognition, so expect misheard words. New '
+            'notes, tasks, events and shopping items you propose are added at once, without a tap; anything else still '
+            'waits for one. Propose only what was clearly asked for, and ask when something important is unclear. '
+            'Answer in one or two short sentences.'
+      : '';
+
   /// The system prompt for a model that reads the app with tools, in two parts: the fixed instructions, which
   /// the provider can cache, and the time and today at a glance, which change on every call.
   Future<(String, String)> _toolSystem(bool agent, String apps) async {
@@ -740,7 +787,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final name = context.settings.name;
     final glance = await hubContext(context.db, now: now, currency: currency);
     final base = agent
-        ? agentToolPrompt(now, currency: currency, name: name, withWhen: false)
+        ? '${agentToolPrompt(now, currency: currency, name: name, withWhen: false)}$_spoken'
         : '$_chatIntro\n$phoneStyle\nYou can read the user\'s calendar, tasks, money, notes, habits, spaces and '
               'more with the tools. Look before answering questions about their life. You cannot change anything '
               'from Chat; for that the user switches to Ember agent.\n\n$drawnFence';
@@ -757,7 +804,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (!agent && !_memory.shareContext) return null;
     final db = context.db;
     final currency = context.settings.currency;
-    final base = agent ? agentSystemPrompt(now, currency: currency, name: context.settings.name) : _chatBase(now);
+    final base = agent
+        ? '${agentSystemPrompt(now, currency: currency, name: context.settings.name)}$_spoken'
+        : _chatBase(now);
     final data = await HubTools(db, currency: currency).snapshot();
     return '$base\n\nThe user\'s data in Ember right now (${HubTools.day(now)}):\n$data';
   }
@@ -1123,6 +1172,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         if (!turn.error) _turns.removeWhere((t) => t.error);
         _turns.add(turn);
       });
+      if (widget.talk) await _addSpoken(turn);
     } on ClaudePlanUnavailable catch (e) {
       // Claude Code could not be reached: ask in the Claude app instead.
       if (mounted && gen == _gen) await _handOff(text, agent, why: e.note);
@@ -1306,6 +1356,32 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         action: done.isEmpty ? null : SnackBarAction(label: 'Undo', onPressed: () => _undo(t, done, memory, conv)),
       ),
     );
+    await _saveCard(memory, conv, t);
+  }
+
+  /// The talk panel: adds the simple new things of an answer at once. Each card then says so and offers Undo; one that
+  /// could not be added keeps its button.
+  Future<void> _addSpoken(_Turn t) async {
+    final simple = [
+      for (final i in t.pending)
+        if (AiChatPage.addedByVoice.contains(t.actions[i].type)) i,
+    ];
+    if (simple.isEmpty || simple.length > AiChatPage.mostByVoice) return;
+    final memory = _memory, conv = _conv;
+    for (final i in simple) {
+      if (!_applying.add((t.at, i))) continue;
+      try {
+        await _apply(t, i);
+      } finally {
+        _applying.remove((t.at, i));
+      }
+      // Closed meanwhile: what was not added yet stays a card in the saved chat.
+      if (!mounted) break;
+    }
+    if (mounted) {
+      HapticFeedback.lightImpact();
+      setState(() {});
+    }
     await _saveCard(memory, conv, t);
   }
 
@@ -1677,8 +1753,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                   if (canPop) ...[
                     AiRoundButton(
                       size: 40,
-                      icon: Icons.arrow_back_rounded,
-                      tooltip: 'Back',
+                      icon: widget.talk ? Icons.close_rounded : Icons.arrow_back_rounded,
+                      tooltip: widget.talk ? 'Close' : 'Back',
                       onTap: () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(width: 6),
@@ -1730,7 +1806,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
               const SizedBox(height: 8),
           ],
           Expanded(
-            child: !widget.museHome && _turns.isEmpty
+            child: widget.talk && _turns.isEmpty
+                ? const _TalkHint()
+                : !widget.museHome && _turns.isEmpty
                 ? _Empty(
                     agent: _agent,
                     onSuggestion: _send,
@@ -1915,6 +1993,34 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                 ],
               )
             : mainArea,
+      ),
+    );
+  }
+}
+
+/// What the talk panel shows until something is said.
+class _TalkHint extends StatelessWidget {
+  const _TalkHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('What can I do?', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(
+              'Say it, then pause. For example "add milk to the shopping list" or "remind me tomorrow at ten to call '
+              'the dentist".',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: p.muted, height: 1.4),
+            ),
+          ],
+        ),
       ),
     );
   }

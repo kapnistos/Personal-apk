@@ -5,12 +5,16 @@ import 'package:flutter/services.dart';
 
 import 'lock/app_lock.dart';
 
-/// What a quick-capture launch asks for: a long-press shortcut on the Ember icon, or the "Add task" tile in
-/// Android's Quick Settings.
+/// What a quick-capture launch asks for: a long-press shortcut on the Ember icon, the "Add task" tile in
+/// Android's Quick Settings, or both volume buttons held to talk.
 enum LaunchAction {
   newTask('task'),
   newNote('note'),
-  addExpense('expense');
+  addExpense('expense'),
+  talk('talk'),
+
+  /// Talk, used from another app: closing the panel goes back there.
+  talkAndReturn('talk_return');
 
   const LaunchAction(this.id);
 
@@ -45,6 +49,14 @@ class AndroidLaunchActionSource implements LaunchActionSource {
   }
 
   static const _channel = MethodChannel('app.hub.personal/quick');
+
+  /// Puts Ember away again, so the app that was open before is back on screen.
+  static Future<void> leave() async {
+    try {
+      await _channel.invokeMethod<void>('leave');
+    } catch (_) {}
+  }
+
   final _incoming = StreamController<LaunchAction>.broadcast();
 
   @override

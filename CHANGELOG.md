@@ -4,6 +4,9 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Talk to Ember with the volume buttons
+- **Android**: hold both volume buttons in any app and say what you want. New notes, tasks, events and shopping items are added at once, with Undo; money, changes and deletions still wait for your tap. Turn it on under Android Settings > Accessibility > Talk to Ember.
+
 ### Two rounds of fixes, speed and polish across every app
 **Update every device before you add or reinstall one:** older versions can reset account balances when a new device joins sync.
 

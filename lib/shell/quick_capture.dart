@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../apps/ai/talk_panel.dart';
 import '../apps/notes/notes_page.dart' show openNote;
 import '../apps/todo/todo_page.dart' show parseQuickTask, quickTaskChips;
 import '../apps/wallet/wallet_page.dart' show editEntry;
@@ -21,6 +22,10 @@ Future<void> openLaunchAction(BuildContext context, LaunchAction action) async {
       openNote(context);
     case LaunchAction.addExpense:
       await editEntry(context);
+    case LaunchAction.talk:
+      await showTalkPanel(context);
+    case LaunchAction.talkAndReturn:
+      if (await showTalkPanel(context)) await AndroidLaunchActionSource.leave();
   }
 }
 

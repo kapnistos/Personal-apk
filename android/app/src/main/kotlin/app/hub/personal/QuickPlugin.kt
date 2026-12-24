@@ -1,5 +1,6 @@
 package app.hub.personal
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -11,15 +12,18 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 /// Quick capture: the shortcuts on a long press of the Ember icon (QuickActivity) and the "Add task" tile in Quick
-/// Settings (QuickTileService) open MainActivity with one of [TASK], [NOTE] or [EXPENSE]. This passes it to
+/// Settings (QuickTileService) open MainActivity with one of [TASK], [NOTE] or [EXPENSE]; the volume buttons
+/// (TalkActivity) with [TALK] or [TALK_AND_RETURN]. This passes it to
 /// lib/core/launch_actions.dart; one that comes before the app is ready waits here until Dart asks with "initial".
-class QuickPlugin(engine: FlutterEngine) : MethodChannel.MethodCallHandler {
+class QuickPlugin(private val activity: Activity, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
     companion object {
         const val ACTION = "app.hub.personal.QUICK"
         const val EXTRA_WHAT = "what"
         const val TASK = "task"
         const val NOTE = "note"
         const val EXPENSE = "expense"
+        const val TALK = "talk"
+        const val TALK_AND_RETURN = "talk_return"
         private const val CHANNEL = "app.hub.personal/quick"
 
         /// Opens the one MainActivity with [what]: started if needed, brought forward if running.
@@ -85,6 +89,8 @@ class QuickPlugin(engine: FlutterEngine) : MethodChannel.MethodCallHandler {
                 result.success(pending)
                 pending = null
             }
+            // Back to the app that was open before.
+            "leave" -> result.success(activity.moveTaskToBack(true))
             else -> result.notImplemented()
         }
     }
