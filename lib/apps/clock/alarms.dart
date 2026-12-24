@@ -8,7 +8,8 @@ import 'dart:convert';
 
 import '../../core/notification_ids.dart';
 
-export '../../core/notification_ids.dart' show maxAlarmId, snoozeIds, timerNotificationId;
+export '../../core/notification_ids.dart'
+    show maxAlarmId, snoozeIds, timerNotificationId, wakeAlarmId, wakeIds, wakeSlots;
 
 /// Raw settings keys.
 const alarmsKey = 'clock.alarms';
@@ -179,7 +180,7 @@ String writeAlarms(List<Alarm> alarms) => jsonEncode([for (final a in alarms) a.
 /// An id no alarm uses yet.
 int freeAlarmId(List<Alarm> alarms) {
   final used = {for (final a in alarms) a.id};
-  for (var i = 1; i <= maxAlarmId; i++) {
+  for (var i = 1; i < wakeAlarmId; i++) {
     if (!used.contains(i)) return i;
   }
   throw StateError('Too many alarms');
@@ -318,7 +319,7 @@ List<Snooze> activeSnoozes(Map<String, String> settings, DateTime now) {
   };
   return [
     for (final z in readSnoozes(settings[snoozeKey]))
-      if (z.at.isAfter(now) && (z.alarm == 0 || on.contains(z.alarm))) z,
+      if (z.at.isAfter(now) && (z.alarm == 0 || z.alarm == wakeAlarmId || on.contains(z.alarm))) z,
   ];
 }
 

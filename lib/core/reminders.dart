@@ -7,9 +7,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show Color;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../apps/clock/alarms.dart';
+import '../apps/clock/first_event.dart';
 import 'automations.dart';
 import 'db/database.dart';
 import 'format.dart';
@@ -678,8 +680,23 @@ Future<List<PlannedReminder>> planReminders(AppDatabase db, DateTime now) async 
   // until the morning, unless you picked that time yourself (a briefing at 06:30 still comes at 06:30).
   final quiet = AutomationSettings(settings).quiet;
   // Alarms ring when you set them, quiet hours or not.
-  for (final r in planAlarms(settings, now)) {
+  for (final r in [...planAlarms(settings, now), ...await planWake(db, settings, now)]) {
     out.add(PlannedReminder(r.id, r.at, r.title, r.body, r.payload, alarm: true));
+  }
+  // They are set two weeks ahead. Who does not open Ember for that long is told before the last one, not after it.
+  if (WakeSettings.parse(settings[wakeKey]).on || readAlarms(settings[alarmsKey]).any((a) => a.on && a.repeats)) {
+    final day = addDays(now, alarmHorizonDays - 2);
+    out.add(
+      PlannedReminder(
+        keepAlarmsId,
+        DateTime(day.year, day.month, day.day, 18),
+        'Open Ember once',
+        'Your alarms are set until ${DateFormat('EEEE d MMMM').format(addDays(now, alarmHorizonDays - 1))}. '
+            'Opening Ember sets the next ones.',
+        'alarm',
+        quiet: true,
+      ),
+    );
   }
   for (final p in await planAutomations(db, now: now)) {
     final own = p.payload == 'today' || p.payload.startsWith('habit');
@@ -806,6 +823,10 @@ Future<List<int>> finishedNotifications(AppDatabase db, Set<int> shown, DateTime
       gone = !(alarms[(id - alarmIds) ~/ alarmSlots]?.on ?? false);
     } else if (within(id, snoozeIds, maxAlarmId + 1)) {
       gone = !snoozed.contains(id - snoozeIds);
+    } else if (within(id, wakeIds, wakeSlots)) {
+      gone = !WakeSettings.parse(settings[wakeKey]).on;
+    } else if (id == keepAlarmsId) {
+      gone = true; // This looks at it because Ember runs, which is what it asked for.
     } else if (id == timerNotificationId) {
       gone = ClockTimer.parse(settings[timerKey]) == null;
     } else if (within(id, overdueId, overdueDays)) {
