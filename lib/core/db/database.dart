@@ -799,8 +799,17 @@ class AppDatabase extends _$AppDatabase {
     return added;
   }
 
+  /// Runs [job] without the sync triggers taking its writes for the person's own. What a new install starts with has
+  /// to count as older than anything on another device: joining one would otherwise put the balance of every account
+  /// back to 0 there, and calendars renamed or deleted long ago back to how they came.
+  Future<void> _asOld(Future<void> Function() job) => transaction(() async {
+    await customStatement('UPDATE sync_state SET applying = 1 WHERE id = 1');
+    await job();
+    await customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
+  });
+
   /// Starter spaces and the Lab calendar get fixed ids so devices merge them.
-  Future<void> _fixSpaceGids() async {
+  Future<void> _fixSpaceGids() => _asOld(() async {
     for (final (name, gid) in [('Job', 'seed-job'), ('Lab research', 'seed-lab'), ('University', 'seed-uni')]) {
       await customStatement('UPDATE spaces SET gid = ?, modified = 1 WHERE name = ? AND id <= 3', [gid, name]);
     }
@@ -811,7 +820,7 @@ class AppDatabase extends _$AppDatabase {
       "UPDATE calendars SET gid = 'seed-lab-cal', modified = 1 WHERE name = 'Lab' AND ics_url IS NULL "
       "AND id = (SELECT min(id) FROM calendars WHERE name = 'Lab' AND ics_url IS NULL)",
     );
-  }
+  });
 
   Future<void> _installSync({List<String>? only}) async {
     for (final sql in syncInstallStatements(only: only)) {
@@ -819,14 +828,17 @@ class AppDatabase extends _$AppDatabase {
     }
     // The rows every install starts with get fixed ids, so two devices merge
     // them instead of each showing the other's copy.
-    await customStatement("UPDATE cities SET gid = 'seed-amsterdam' WHERE id = 1 AND name = 'Amsterdam'");
-    for (final (id, name) in [(1, 'Personal'), (2, 'Work'), (3, 'Study')]) {
+    await _asOld(() async {
       await customStatement(
-        "UPDATE calendars SET gid = 'seed-${name.toLowerCase()}', modified = 1 WHERE id = ? AND name = ?",
-        [id, name],
+        "UPDATE cities SET gid = 'seed-amsterdam', modified = 1 WHERE id = 1 AND name = 'Amsterdam'",
       );
-    }
-    await customStatement("UPDATE cities SET modified = 1 WHERE gid = 'seed-amsterdam'");
+      for (final (id, name) in [(1, 'Personal'), (2, 'Work'), (3, 'Study')]) {
+        await customStatement(
+          "UPDATE calendars SET gid = 'seed-${name.toLowerCase()}', modified = 1 WHERE id = ? AND name = ?",
+          [id, name],
+        );
+      }
+    });
   }
 
   // Notes
