@@ -432,7 +432,8 @@ class BackupPage extends StatefulWidget {
 }
 
 class _BackupPageState extends State<BackupPage> {
-  List<File> _auto = const [];
+  /// The copies with their sizes, read once: a copy can be cleared away while the page is open.
+  List<(File, int)> _auto = const [];
   bool _busy = false;
   bool _hasPassword = false;
   DriveCredentials? _driveCreds;
@@ -452,7 +453,10 @@ class _BackupPageState extends State<BackupPage> {
       final creds = await DriveBackupService.instance.credentials();
       if (mounted) {
         setState(() {
-          _auto = listBackupsSync(dir);
+          _auto = [
+            for (final f in listBackupsSync(dir))
+              if (f.statSync() case final s when s.type == FileSystemEntityType.file) (f, s.size),
+          ];
           _hasPassword = pw != null && pw.isNotEmpty;
           _driveCreds = creds;
         });
@@ -708,6 +712,18 @@ class _BackupPageState extends State<BackupPage> {
     } catch (_) {}
   }
 
+  Future<void> _restoreCopy(File f) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final String raw;
+    try {
+      raw = await f.readAsString();
+    } on FileSystemException {
+      messenger.showOnly(const SnackBar(persist: false, content: Text('That copy is not there any more')));
+      return _refresh();
+    }
+    if (mounted) await _restoreText(raw);
+  }
+
   Future<void> _verifyLatest() async {
     final db = context.db;
     final settings = context.settings;
@@ -715,7 +731,7 @@ class _BackupPageState extends State<BackupPage> {
     setState(() => _busy = true);
     try {
       final pw = await BackupPasswordStore.instance.read();
-      final content = _auto.isNotEmpty ? await _auto.first.readAsString() : await backupJson(db, password: pw);
+      final content = _auto.isNotEmpty ? await _auto.first.$1.readAsString() : await backupJson(db, password: pw);
       final res = await verifyBackup(content, password: pw);
       await saveBackupVerification(settings, res);
       if (mounted) setState(() {});
@@ -1018,16 +1034,13 @@ class _BackupPageState extends State<BackupPage> {
                     padding: const EdgeInsets.all(16),
                     child: Text('The first one is made today', style: TextStyle(color: p.muted)),
                   ),
-                for (final f in _auto)
+                for (final (f, size) in _auto)
                   ListTile(
                     dense: true,
                     leading: const RowIcon(Icons.history_rounded),
                     title: Text(backupLabel(f)),
-                    subtitle: Text('${(f.lengthSync() / 1024).toStringAsFixed(0)} KB'),
-                    trailing: TextButton(
-                      onPressed: _busy ? null : () async => _restoreText(await f.readAsString()),
-                      child: const Text('Restore'),
-                    ),
+                    subtitle: Text('${(size / 1024).toStringAsFixed(0)} KB'),
+                    trailing: TextButton(onPressed: _busy ? null : () => _restoreCopy(f), child: const Text('Restore')),
                   ),
               ],
             ),
