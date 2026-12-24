@@ -20,7 +20,7 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - **Search**: words in any order, who you paid, research, internships and your spaces, with what you spent at a shop in the last 12 months. The calculator understands `80 + 21%`, `20% off 80` and `20 usd to eur`.
 - **Apps Ember makes**: a change is also tried with what you saved in the app, cards say how old outside information is, apps update while open, and questions say which app asks.
 - **Android and Windows**: the Today widget moves on soon after an event starts and at midnight, and wakes the phone less. Right-click Ember on the Windows taskbar for New task, New note and Add expense. Turning the phone while sharing a big file no longer offers it twice.
-- **Safety**: Ember no longer stays unlocked if you leave with the fingerprint prompt open or change the clock, another app can't make it share its own files, and web pages can't talk to the agent on your computer.
+- **Safety**: Ember no longer stays unlocked if you leave with the fingerprint prompt open or change the clock, another app can't make it share its own files, and web pages can't talk to the agent on your computer. Android's Google backup no longer copies Ember's data to Google Drive: use an Ember backup or sync to move to a new phone.
 
 ### Design round 2, Search calculator, Quick Capture & everyday polish
 - **Wide Windows layouts & unified look** (#85): responsive 2-column desktop layouts for Wallet, News, Convert, and Clock; unified Wallet headings and flat hairline cards; calm `Skeleton` placeholders replacing ~20 spinners; removed leftover drop shadows in Chat, Spaces, and Calendar; back-to-top scrolling across mini-apps; consistent `Palette` theme colours everywhere.
