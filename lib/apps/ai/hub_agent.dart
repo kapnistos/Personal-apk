@@ -1342,7 +1342,13 @@ class AgentAction {
         if (old == null) throw StateError('No such event');
         return removeOccurrence(db, old, _occurrenceOf(old) ?? old.start, part: _part);
       case 'shopping':
-        final rowId = await db.addShoppingItem(name, quantity: _s('quantity'), category: categorize(name));
+        final rowId = await db.addShoppingItem(
+          name,
+          quantity: _s('quantity'),
+          category: categorize(name),
+          // At the shop it would get when typed on the list itself.
+          store: settings == null ? '' : suggestStore(name, cheapestMap(settings), rememberedStores(settings)),
+        );
         return () => db.deleteShoppingItem(rowId);
       case 'recurring':
         final kind = recurringKind;

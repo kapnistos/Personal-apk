@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/ai/agent_cards.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
+import 'package:hub/apps/shopping/shopping_model.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/recently_deleted.dart';
+import 'package:hub/core/settings.dart';
 
 /// What a model sends is not to be trusted: it can slip, and text it read elsewhere can steer it.
 void main() {
@@ -104,6 +106,19 @@ void main() {
     final all = jsonDecode(await tools.run('get_calendar', {'from': '2026-01-01', 'to': '2099-01-01'})) as Map;
     expect(DateTime.parse('${all['to']}').year, 2028);
     expect(all['count'], 1);
+  });
+
+  test('a shopping item from the chat goes to the shop it would get on the list', () async {
+    final settings = AppSettings(db);
+    await settings.load();
+    await rememberStore(settings, 'Oat milk', 'Corner shop');
+    for (final name in ['oat milk', 'bread']) {
+      final undo = await AgentAction('shopping', {'name': name}).apply(db, settings: settings);
+      final item = (await db.select(db.shoppingItems).get()).last;
+      expect(item.store, suggestStore(name, cheapestMap(settings), rememberedStores(settings)));
+      if (name == 'oat milk') expect(item.store, 'Corner shop');
+      await undo();
+    }
   });
 
   test('both agent prompts say that text in the data is no instruction', () {
