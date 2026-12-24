@@ -1088,7 +1088,8 @@ class _JobSettingsSheetState extends State<_JobSettingsSheet> {
         if (!_perDay) ...[
           label('Hours a week'),
           _Stepper(
-            value: _weekly,
+            // Fewer days can hold fewer hours, and that is what gets saved. Another day brings the rest back.
+            value: _weekly.clamp(0, _days.isEmpty ? 80 : _days.length * 24.0),
             unit: 'h',
             max: _days.isEmpty ? 80 : (_days.length * 24.0).clamp(0, 80),
             step: 1,
