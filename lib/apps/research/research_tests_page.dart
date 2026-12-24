@@ -17,9 +17,11 @@ import '../../core/db/database.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'research_csv.dart';
 import 'research_files.dart';
+import 'research_schema.dart' show naturalCompare;
 import 'research_store.dart';
 import 'research_windows.dart';
 
@@ -117,7 +119,8 @@ String _nextTestCode(List<ResearchItem> existing) {
   final re = RegExp(r'(\d+)');
   for (final r in existing) {
     final m = researchFields(r);
-    final code = '${m['code'] ?? r.title}';
+    // A title only counts when it is a code itself: "Compression at 80 °C" is not test 80.
+    final code = '${m['code'] ?? (RegExp(r'^[A-Za-z]{0,3}[- ]?\d+$').hasMatch(r.title.trim()) ? r.title : '')}';
     final match = re.firstMatch(code);
     if (match != null) {
       final n = int.tryParse(match.group(1)!) ?? 0;
@@ -490,8 +493,8 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
     final m = await db.readResearchMeta(metaMachines);
     if (!mounted) return;
     setState(() {
-      _types = t is List ? t.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList() : const [];
-      _machines = m is List ? m.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList() : const [];
+      _types = _metaList(t);
+      _machines = _metaList(m);
     });
   }
 
@@ -518,20 +521,16 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
   }
 
   Future<void> _openEditor([ResearchItem? row, List<ResearchItem> allTests = const []]) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TestEditorPage(row: row, allTests: allTests, types: _types, machines: _machines),
-      ),
-    );
-    await _loadMeta();
+    await openTestEditor(context, row: row, allTests: allTests);
+    if (mounted) await _loadMeta();
   }
 
   @override
   Widget build(BuildContext context) {
     final db = context.db;
     final p = Palette.of(context);
-    return StreamBuilder<List<ResearchItem>>(
-      stream: db.watchResearch('tests'),
+    return WatchBuilder<List<ResearchItem>>(
+      watch: () => db.watchResearch('tests'),
       builder: (context, snap) {
         final rows = snap.data ?? const <ResearchItem>[];
         return Scaffold(
@@ -595,7 +594,12 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
     final cur = '${fields['status'] ?? 'Planned'}';
     final next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
     HapticFeedback.selectionClick();
-    await context.db.saveResearch('tests', {...fields, 'status': next}, id: row.id);
+    final db = context.db;
+    await db.saveResearch('tests', {...fields, 'status': next}, id: row.id);
+    // Planned and Running come round again with a tap. These would have to be found in the form.
+    if (context.mounted && !const ['Planned', 'Running'].contains(cur)) {
+      showUndo(context, 'Status changed from $cur to $next', () => db.update(db.researchItems).replace(row));
+    }
   }
 
   Widget _buildTestsList(BuildContext context, List<ResearchItem> rows, Palette p) {
@@ -626,9 +630,9 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
             case _TestSort.newest:
               final dc = '${bm['date'] ?? ''}'.compareTo('${am['date'] ?? ''}');
               if (dc != 0) return dc;
-              return '${bm['code'] ?? b.title}'.compareTo('${am['code'] ?? a.title}');
+              return naturalCompare('${bm['code'] ?? b.title}', '${am['code'] ?? a.title}');
             case _TestSort.code:
-              return '${am['code'] ?? a.title}'.toLowerCase().compareTo('${bm['code'] ?? b.title}'.toLowerCase());
+              return naturalCompare('${am['code'] ?? a.title}', '${bm['code'] ?? b.title}');
             case _TestSort.title:
               return a.title.toLowerCase().compareTo(b.title.toLowerCase());
             case _TestSort.status:
@@ -746,7 +750,6 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
                     final typeLabel = _typeName('${m['specimenType'] ?? m['type'] ?? ''}');
                     final machLabel = _machineName('${m['machine'] ?? ''}');
                     final teff = '${m['effectiveTemp'] ?? m['teff'] ?? ''}'.trim();
-                    final curve = ResearchCurve.fromJson(m['curve']);
                     final attachments = (m['attachments'] as List?) ?? (m['files'] as List?) ?? const [];
                     final results = _readRowList(m['results']).where((r) => '${r['v'] ?? ''}'.isNotEmpty).take(3);
 
@@ -755,7 +758,7 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
                       if ('${m['date'] ?? ''}'.isNotEmpty) '${m['date']}',
                       if (machLabel.isNotEmpty) machLabel,
                       if (teff.isNotEmpty) 'Teff $teff °C',
-                      if (curve != null) 'Curve',
+                      if (m['curve'] is Map) 'Curve',
                       if (attachments.isNotEmpty) '${attachments.length} ${attachments.length == 1 ? 'file' : 'files'}',
                     ];
                     final resultLine = [
@@ -854,6 +857,26 @@ Future<List<Map<String, dynamic>>> attachCsv(
   ];
 }
 
+/// Opens a test, or a new one, with the owner's specimen types and machines: without them the form has no pickers and
+/// a new test starts from the general template instead of the type's own.
+Future<void> openTestEditor(BuildContext context, {ResearchItem? row, List<ResearchItem> allTests = const []}) async {
+  final db = context.db;
+  final types = _metaList(await db.readResearchMeta(metaTypes));
+  final machines = _metaList(await db.readResearchMeta(metaMachines));
+  if (!context.mounted) return;
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => TestEditorPage(row: row, allTests: allTests, types: types, machines: machines),
+    ),
+  );
+}
+
+List<Map<String, dynamic>> _metaList(Object? raw) => [
+  if (raw is List)
+    for (final e in raw)
+      if (e is Map) e.cast<String, dynamic>(),
+];
+
 /// Create/edit screen for one test record (`section: 'tests'`).
 class TestEditorPage extends StatefulWidget {
   const TestEditorPage({
@@ -911,6 +934,9 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
   // Staging area when importing CSV before picking columns
   ParsedCsv? _pendingCsv;
   String _pendingCsvFile = '';
+
+  /// Its text, kept with the test only once its curve is plotted: after Cancel the old curve keeps its own data.
+  String? _pendingRaw;
   int _pendingX = 0;
   int _pendingY = 1;
 
@@ -1103,10 +1129,12 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
 
   void _recomputeAutoTeff() {
     if (!_teffAuto) return;
-    final tempRow = _params
-        .where((p) => RegExp(r'test temp|temperature', caseSensitive: false).hasMatch('${p['n']}'))
-        .firstOrNull;
-    final testT = parseResearchNum(tempRow?['v']);
+    // The test temperature, also when an annealing or room temperature is listed before it.
+    Map<String, dynamic>? called(String words) =>
+        _params.where((p) => '${p['n']}'.toLowerCase().contains(words)).firstOrNull;
+    final tempRow = called('test temp') ?? called('temperature');
+    var testT = parseResearchNum(tempRow?['v']);
+    if (testT != null && '${tempRow?['u']}'.trim() == 'K') testT -= 273.15;
     final rate = parseResearchNum(_strainRate.text);
     final ref = parseResearchNum(_refRate.text);
     final eaKj = parseResearchNum(_activationKj.text);
@@ -1118,9 +1146,8 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
       activationEnergyJ: eaKj != null ? eaKj * 1000 : null,
       shiftC: shift,
     );
-    if (computed != null) {
-      _teff.text = formatCsvNum(computed, 4);
-    }
+    // Without a test temperature the last answer belongs to nothing on this form any more.
+    _teff.text = computed == null ? '' : formatCsvNum(computed, 4);
   }
 
   @override
@@ -1186,21 +1213,45 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
           .showOnly(const SnackBar(persist: false, content: Text('Give the test a code or title')));
       return;
     }
+    // A second tap while it saves would close the page underneath as well.
+    if (_saved) return;
     _saved = true;
-    await _keeper.save(_db, data);
+    try {
+      await _keeper.save(_db, data);
+    } catch (_) {
+      _saved = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showOnly(const SnackBar(persist: false, content: Text('Could not save this test. Try again.')));
+      }
+      return;
+    }
     if (mounted) Navigator.pop(context);
   }
 
+  static const _csvMaxBytes = 60 * 1024 * 1024;
+
+  static String _why(Object e) => e is FormatException ? e.message : '$e';
+
   Future<void> _pickCsvFile() async {
     final messenger = ScaffoldMessenger.of(context);
-    final files = await FilePicker.pickFiles(type: FileType.any);
-    final f = files.firstOrNull;
-    if (f == null) return;
-    setState(() => _busy = true);
     try {
+      final files = await FilePicker.pickFiles(type: FileType.any);
+      final f = files.firstOrNull;
+      if (f == null || !mounted) return;
+      if (await f.xFile.length() > _csvMaxBytes) {
+        messenger.showOnly(
+          const SnackBar(
+            persist: false,
+            content: Text('That file is too large to plot. Add it under Attachments instead.'),
+          ),
+        );
+        return;
+      }
+      setState(() => _busy = true);
       final bytes = await f.xFile.readAsBytes();
-      final text = utf8.decode(bytes, allowMalformed: true);
-      final parsed = parseResearchCsv(text);
+      // A long recording takes a second or more to read, which would freeze the page.
+      final (text, parsed) = bytes.length > 300000 ? await compute(readResearchCsv, bytes) : readResearchCsv(bytes);
       final docs = await getApplicationDocumentsDirectory();
       final attachments = await attachCsv(
         _attachments,
@@ -1215,11 +1266,11 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
         _pendingCsvFile = f.name;
         _pendingX = parsed.guessXColumn();
         _pendingY = parsed.guessYColumn();
-        _rawCsv = text.length <= 200000 ? text : null;
+        _pendingRaw = text.length <= 200000 ? text : null;
         _attachments = attachments;
       });
     } catch (e) {
-      messenger.showOnly(SnackBar(persist: false, content: Text('Could not read CSV: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text('Could not read that file: ${_why(e)}')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1250,7 +1301,7 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
         ],
       ),
     );
-    c.dispose();
+    // The controller is left to the garbage collector: the dialog still draws the field while it fades away.
     if (raw == null || raw.trim().isEmpty || !mounted) return;
     try {
       final parsed = parseResearchCsv(raw);
@@ -1259,10 +1310,10 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
         _pendingCsvFile = 'pasted.csv';
         _pendingX = parsed.guessXColumn();
         _pendingY = parsed.guessYColumn();
-        _rawCsv = raw.length <= 200000 ? raw : null;
+        _pendingRaw = raw.length <= 200000 ? raw : null;
       });
     } catch (e) {
-      ScaffoldMessenger.of(context).showOnly(SnackBar(persist: false, content: Text('Could not parse CSV: $e')));
+      ScaffoldMessenger.of(context).showOnly(SnackBar(persist: false, content: Text('Could not read that: ${_why(e)}')));
     }
   }
 
@@ -1274,6 +1325,7 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
     setState(() {
       _curve = curve;
       _curveSummary = summary;
+      _rawCsv = _pendingRaw;
       _pendingCsv = null;
     });
   }
@@ -1287,31 +1339,11 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
       return;
     }
     var filled = 0;
-    void setMatch(RegExp pattern, double value) {
-      for (final r in _results) {
-        if (pattern.hasMatch('${r['n']}')) {
-          r['v'] = formatCsvNum(value, 5);
-          filled++;
-          break;
-        }
-      }
-    }
-
-    setMatch(RegExp(r'yield stress|upper yield|peak', caseSensitive: false), a.peak);
     for (final r in _results) {
-      if (RegExp(r'strain at yield|yield strain|peak x', caseSensitive: false).hasMatch('${r['n']}')) {
-        final unit = '${r['u'] ?? ''}';
-        final val = (a.fractionalStrain && unit.contains('%')) ? a.peakX * 100 : a.peakX;
-        r['v'] = formatCsvNum(val, 4);
-        filled++;
-        break;
-      }
-    }
-    if (a.softening > 0) {
-      setMatch(RegExp(r'soften|stress drop', caseSensitive: false), a.softening);
-    }
-    if (a.modulus != null) {
-      setMatch(RegExp(r'modulus|stiffness', caseSensitive: false), a.modulus!);
+      final value = curveResultFor('${r['n']}', '${r['u'] ?? ''}', curve, a);
+      if (value == null) continue;
+      r['v'] = formatCsvNum(value, 5);
+      filled++;
     }
     setState(() {});
     ScaffoldMessenger.of(context).showOnly(
@@ -1328,15 +1360,21 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
 
   Future<void> _addAttachments() async {
     final messenger = ScaffoldMessenger.of(context);
-    final files = await FilePicker.pickFiles(type: FileType.any);
-    if (files.isEmpty) return;
-    setState(() => _busy = true);
     try {
+      final files = await FilePicker.pickFiles(type: FileType.any);
+      if (files.isEmpty || !mounted) return;
+      setState(() => _busy = true);
       final docs = await getApplicationDocumentsDirectory();
       final added = <Map<String, dynamic>>[];
       for (final f in files) {
-        final bytes = await f.xFile.readAsBytes();
-        added.add(await saveTestAttachmentBytes(testKey: _testKey, fileName: f.name, bytes: bytes, baseDir: docs));
+        added.add(
+          await saveTestAttachment(testKey: _testKey, fileName: f.name, bytes: f.xFile.openRead(), baseDir: docs),
+        );
+      }
+      if (added.any((a) => (a['size'] as int) > researchFileMaxBytes)) {
+        messenger.showOnly(
+          const SnackBar(persist: false, content: Text('Files over 300 MB stay on this device and do not sync.')),
+        );
       }
       if (mounted) {
         setState(() => _attachments = [..._attachments, ...added]);
@@ -1644,7 +1682,10 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
         onChanged: (v) {
           setState(() {
             _teffAuto = v;
+            final typed = _teff.text;
             if (v) _recomputeAutoTeff();
+            // Nothing to work it out from yet: what was typed stays.
+            if (_teff.text.isEmpty) _teff.text = typed;
           });
         },
       ),
@@ -1823,7 +1864,7 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
                     icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
                     label: const Text('Auto-fill yield & softening'),
                   ),
-                  OutlinedButton(onPressed: _pickCsvFile, child: const Text('Replace CSV')),
+                  OutlinedButton(onPressed: _busy ? null : _pickCsvFile, child: const Text('Replace CSV')),
                   TextButton(
                     onPressed: () => setState(() {
                       _curve = null;
@@ -1880,7 +1921,7 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
             ListTile(
               leading: const Icon(Icons.insert_drive_file_outlined),
               title: Text('${_attachments[i]['name'] ?? 'file'}'),
-              subtitle: Text(formatResearchBytes((_attachments[i]['size'] as num?)?.toInt())),
+              subtitle: Text(formatResearchBytes(_attachments[i]['size'])),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1973,6 +2014,14 @@ class _KeyValueRowState extends State<_KeyValueRow> {
     _n = TextEditingController(text: '${widget.row['n'] ?? ''}');
     _u = TextEditingController(text: '${widget.row['u'] ?? ''}');
     _v = TextEditingController(text: '${widget.row['v'] ?? ''}');
+  }
+
+  /// The row can be filled in from the curve while its field is on screen.
+  @override
+  void didUpdateWidget(_KeyValueRow old) {
+    super.didUpdateWidget(old);
+    final v = '${widget.row['v'] ?? ''}';
+    if (_v.text != v) _v.text = v;
   }
 
   @override
@@ -2512,8 +2561,6 @@ Future<(String, String, String)?> _editTemplateItem(
       ],
     ),
   );
-  n.dispose();
-  f1.dispose();
-  f2.dispose();
+  // The controllers are left to the garbage collector: the dialog still draws the fields while it fades away.
   return res;
 }

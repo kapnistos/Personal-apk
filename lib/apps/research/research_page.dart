@@ -15,6 +15,7 @@ import '../../core/db/database.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'research_papers_tools.dart';
 import 'research_overview.dart';
@@ -57,11 +58,7 @@ class _ResearchPageState extends State<ResearchPage> {
         for (final r in allRows)
           if (r.section == 'tests') r,
       ];
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => TestEditorPage(row: row, allTests: tests),
-        ),
-      );
+      openTestEditor(context, row: row, allTests: tests);
       return;
     }
     if (row.section == 'pdfs') {
@@ -107,7 +104,7 @@ class _ResearchPageState extends State<ResearchPage> {
         ],
       ),
     );
-    pwCtrl.dispose();
+    // The controller is left to the garbage collector: the dialog still draws the field while it fades away.
     if (pw == null) return;
 
     try {
@@ -159,8 +156,8 @@ class _ResearchPageState extends State<ResearchPage> {
           ),
         ],
       ),
-      body: StreamBuilder<List<ResearchItem>>(
-        stream: db.watchResearch(),
+      body: WatchBuilder<List<ResearchItem>>(
+        watch: db.watchResearch,
         builder: (context, snap) {
           final rows = snap.data ?? const <ResearchItem>[];
           final counts = <String, int>{};
@@ -178,7 +175,9 @@ class _ResearchPageState extends State<ResearchPage> {
                 if ([
                   r.title,
                   _sectionLabel(r.section),
-                  ...researchFields(r).values.where((v) => v is String || v is num),
+                  for (final MapEntry(:key, :value) in researchFields(r).entries)
+                    // Not the raw data of a test: up to 200,000 characters of numbers, in which every number is found.
+                    if (key != 'rawCsv' && key != 'relPath' && (value is String || value is num)) value,
                 ].join(' ').toLowerCase().contains(query))
                   (r, researchFields(r)),
           ];
@@ -309,9 +308,7 @@ class _ResearchPageState extends State<ResearchPage> {
                         visualDensity: VisualDensity.compact,
                         avatar: const Icon(Icons.add_rounded, size: 17),
                         label: const Text('Test'),
-                        onPressed: () =>
-                            Navigator.of(context)
-                                .push(MaterialPageRoute(builder: (_) => TestEditorPage(allTests: testRows))),
+                        onPressed: () => openTestEditor(context, allTests: testRows),
                       ),
                       const SizedBox(width: 8),
                       for (final (id, label) in [('next', 'Next step'), ('papers', 'Paper'), ('notes', 'Note')]) ...[
@@ -442,8 +439,9 @@ class _ResearchSectionPageState extends State<ResearchSectionPage> {
           Expanded(
             child: isPapers && _showPdfLibrary
                 ? const PdfLibraryView()
-                : StreamBuilder<List<ResearchItem>>(
-                    stream: db.watchResearch(section.id),
+                : WatchBuilder<List<ResearchItem>>(
+                    watch: () => db.watchResearch(section.id),
+                    args: section.id,
                     builder: (context, snap) {
                       if (!snap.hasData) return const SizedBox.shrink();
                       final rows = [for (final r in snap.data!) (r, researchFields(r))]
@@ -671,8 +669,19 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
       ).showOnly(SnackBar(persist: false, content: Text('Give the ${s.one} a ${s.fields.first.label.toLowerCase()}.')));
       return;
     }
+    // A second tap while it saves would close the page underneath as well.
+    if (_saved) return;
     _saved = true;
-    await _keeper.save(_db, values);
+    try {
+      await _keeper.save(_db, values);
+    } catch (_) {
+      _saved = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showOnly(SnackBar(persist: false, content: Text('Could not save this ${s.one}. Try again.')));
+      }
+      return;
+    }
     if (mounted) Navigator.pop(context);
   }
 

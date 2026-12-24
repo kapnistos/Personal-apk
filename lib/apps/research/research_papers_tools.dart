@@ -129,7 +129,7 @@ Future<void> openAskAiAboutPapers(BuildContext context, AppDatabase db) async {
       ],
     ),
   );
-  c.dispose();
+  // The controller is left to the garbage collector: the dialog still draws the field while it fades away.
   if (question == null) return;
 
   final prompt = buildPapersContextPrompt(papers, question: question);

@@ -498,6 +498,7 @@ double? curveResultFor(String name, String unit, ResearchCurve curve, CurveAnaly
     return a.modulus! * (_strainInPercent(curve, a) ? 100 : 1) * scale;
   }
   if (n.contains('stiffness')) return a.modulus;
+  if (n.contains('lower yield')) return a.softening > 0 ? a.low * scale : null;
   if (RegExp(r'yield stress|upper yield|peak').hasMatch(n)) return a.peak * scale;
   return null;
 }

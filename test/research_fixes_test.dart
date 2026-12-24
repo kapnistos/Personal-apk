@@ -113,6 +113,125 @@ void main() {
     });
   });
 
+  group('test form, filled in', () {
+    /// The field of the row called [name] in Parameters or Results.
+    Finder valueOf(String name) => find.descendant(
+      of: find.ancestor(of: find.text(name), matching: find.byType(Row)).first,
+      matching: find.byType(TextField),
+    );
+    Future<void> paste(WidgetTester t, String csv) async {
+      await t.ensureVisible(find.text('Paste CSV'));
+      await t.pump();
+      await t.tap(find.text('Paste CSV'));
+      await settle(t);
+      await t.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), csv);
+      await t.tap(find.text('Parse'));
+      await settle(t);
+    }
+
+    Future<void> press(WidgetTester t, String text) async {
+      await t.ensureVisible(find.text(text));
+      await t.pump();
+      await t.tap(find.text(text));
+      await settle(t);
+    }
+
+    testWidgets('results from the curve show in their fields at once', (t) async {
+      final db = await pumpPage(t, _phone, opener, demo: false);
+      form = () => const TestEditorPage();
+      await open(t);
+      await paste(t, 'Strain,Stress (MPa)\n0,0\n0.01,20\n0.02,40\n0.03,60\n0.04,55\n0.05,50\n0.06,52');
+      await press(t, 'Plot curve');
+      await press(t, 'Auto-fill yield & softening');
+      expect(t.widget<TextField>(valueOf('Yield stress (MPa)')).controller!.text, '60');
+      expect(t.widget<TextField>(valueOf('Strain at yield (%)')).controller!.text, '3');
+      await back(t);
+      final results = researchFields((await rows(t, db)).single)['results'] as List;
+      expect((results.first as Map)['v'], '60');
+      await done(t, db);
+    });
+
+    testWidgets('a paste that is cancelled leaves the raw data of the curve alone', (t) async {
+      final db = await pumpPage(t, _phone, opener, demo: false);
+      form = () => const TestEditorPage();
+      await open(t);
+      await paste(t, 'Strain,Stress\n0,0\n0.01,20');
+      await press(t, 'Cancel');
+      await t.ensureVisible(field('Title'));
+      await t.enterText(field('Title'), 'Cancelled');
+      await t.pump();
+      await back(t);
+      final m = researchFields((await rows(t, db)).single);
+      expect((m['rawCsv'], m['curve']), (null, null));
+      await done(t, db);
+    });
+
+    testWidgets('the effective temperature goes when the test temperature does, and uses the right one', (t) async {
+      final db = await pumpPage(t, _phone, opener, demo: false);
+      final row = await add(t, db, 'tests', {
+        'title': 'Warm',
+        'effectiveTempAuto': true,
+        'parameters': [
+          {'n': 'Annealing temperature', 'u': '°C', 'v': '120'},
+          {'n': 'Test temperature', 'u': '°C', 'v': ''},
+        ],
+      });
+      form = () => TestEditorPage(row: row);
+      await open(t);
+      String teff() => t.widget<TextField>(field('T_eff (°C)')).controller!.text;
+      await t.ensureVisible(find.text('Test temperature (°C)'));
+      await t.enterText(valueOf('Test temperature (°C)'), '80');
+      await t.pump();
+      expect(teff(), '80');
+      await t.enterText(valueOf('Test temperature (°C)'), '');
+      await t.pump();
+      expect(teff(), '');
+      await done(t, db);
+    });
+
+    testWidgets('opened from the Research page it knows the specimen types', (t) async {
+      final db = await pumpPage(t, _phone, () => const ResearchPage(), demo: false);
+      await t.runAsync(
+        () => db.writeResearchMeta(metaTypes, [
+          {'id': 'ty1', 'name': 'Type A', 'params': 'Width, mm', 'results': 'Load, N'},
+        ]),
+      );
+      await settle(t);
+      await t.tap(find.widgetWithText(ActionChip, 'Test'));
+      await settle(t);
+      expect(find.text('Specimen type'), findsOneWidget);
+      expect(find.text('Width (mm)'), findsOneWidget);
+      await done(t, db);
+    });
+
+    testWidgets('two quick taps on Save close one page, not two', (t) async {
+      final db = await pumpPage(t, _phone, opener, demo: false);
+      form = () => const TestEditorPage();
+      await open(t);
+      await t.enterText(field('Title'), 'Twice');
+      await t.tap(find.text('Save'));
+      await t.tap(find.text('Save'));
+      await settle(t, 8);
+      expect(find.text('open'), findsOneWidget);
+      expect(await rows(t, db), hasLength(1));
+      await done(t, db);
+    });
+
+    testWidgets('search does not look through raw curve data', (t) async {
+      final db = await pumpPage(t, _phone, opener, demo: false);
+      await add(t, db, 'tests', {'title': 'Raw', 'rawCsv': 'a,b\n0.123,5', 'obs': 'smooth'});
+      form = () => const ResearchPage();
+      await open(t);
+      await t.enterText(find.byType(TextField), '0.123');
+      await settle(t);
+      expect(find.text('Results (0)'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'smooth');
+      await settle(t);
+      expect(find.text('Results (1)'), findsOneWidget);
+      await done(t, db);
+    });
+  });
+
   group('entry form', () {
     testWidgets('only looking does not save, typing does, also without a title', (t) async {
       final db = await pumpPage(t, _phone, opener, demo: false);

@@ -86,6 +86,7 @@ void main() {
       expect(value('Yield stress', 'MPa', fraction), closeTo(60, 0.1));
       expect(value('Yield stress', 'GPa', fraction), closeTo(0.06, 0.001));
       expect(value('Yield stress', 'MPa', _curve(yName: 'Stress (kPa)')), closeTo(0.06, 0.001));
+      expect(value('Lower yield stress', 'MPa', fraction), closeTo(50, 0.1));
       // Below 2 in all, but the name says percent.
       expect(value('Strain at yield', '%', _curve(xName: 'Strain (%)')), closeTo(0.03, 0.001));
     });
