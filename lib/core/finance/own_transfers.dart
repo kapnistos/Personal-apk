@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-
 import 'package:drift/drift.dart';
 
 import '../db/database.dart';
@@ -23,6 +21,8 @@ import 'your_share.dart';
 ///     from ABN AMRO, a deposit at Trading 212), or the bank calls it a top-up or a transfer
 ///     between own accounts.
 /// 'not' always wins: the person said it is real income or spending.
+///
+/// The MCP server runs this file without Flutter, so nothing here may import it.
 
 /// Raw setting: 'off' counts own transfers as income and spending again. On by default.
 const ownTransfersKey = 'money.ownTransfers';
@@ -260,12 +260,11 @@ Future<TransferHints> loadTransferHints(AppDatabase db) async {
 int get ownTransfersRevision => _revision;
 int _revision = 0;
 
-/// Scans every transaction in [db] again and remembers the result. Returns whether it changed.
-/// Code that runs without the app's watcher (the MCP server, the AI's tools) calls this first.
-/// From this many transactions on, the full scan runs in its own isolate.
-@visibleForTesting
+/// From this many transactions on, the full scan runs in its own isolate. Changed only by tests.
 int isolateScanFrom = 400;
 
+/// Scans every transaction in [db] again and remembers the result. Returns whether it changed.
+/// Code that runs without the app's watcher (the MCP server, the AI's tools) calls this first.
 Future<bool> refreshOwnTransfers(AppDatabase db) async {
   final settings = await db.readSettings();
   excludeOwnTransfers = settings[ownTransfersKey] != 'off';

@@ -8,6 +8,11 @@ library;
 import 'dart:convert';
 import 'dart:math' as math;
 
+/// Where the split book is saved. It lives in the small key-value table that already syncs
+/// between devices (research_meta), so the phone and the laptop see the same balances
+/// without a schema change. App settings stay on each device, so they are not used here.
+const splitsKey = 'wallet.splits';
+
 /// The id that stands for the owner of the app in shares and payers.
 const splitMe = 'me';
 
