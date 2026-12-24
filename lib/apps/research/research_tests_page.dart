@@ -2104,6 +2104,55 @@ class _KeyValueRowState extends State<_KeyValueRow> {
   }
 }
 
+/// Tests of the same specimen type, condition and effective temperature: repeats of one experiment.
+class RepeatGroup {
+  RepeatGroup(this.type, this.condition, this.teff);
+  final String type;
+  final String condition;
+
+  /// As shown, or empty.
+  final String teff;
+  final tests = <ResearchItem>[];
+
+  /// By result name and unit, for the results of at least one test that are numbers.
+  final stats = <(String, String), RepeatStats>{};
+}
+
+/// The repeats among [rows], two tests or more each, in the order they first appear.
+List<RepeatGroup> repeatGroups(List<ResearchItem> rows) {
+  final groups = <(String, String, String), RepeatGroup>{};
+  for (final r in rows) {
+    final m = researchFields(r);
+    final type = '${m['specimenType'] ?? m['type'] ?? ''}'.trim();
+    final condition = '${m['condition'] ?? ''}'.trim();
+    final rawTeff = '${m['effectiveTemp'] ?? m['teff'] ?? ''}'.trim();
+    // 80, 80.0 and "80,0" are one temperature.
+    final teff = switch (parseResearchNum(rawTeff)) {
+      null => rawTeff,
+      final n => formatCsvNum(n),
+    };
+    (groups[(type, condition.toLowerCase(), teff)] ??= RepeatGroup(type, condition, teff)).tests.add(r);
+  }
+  final out = [
+    for (final g in groups.values)
+      if (g.tests.length > 1) g,
+  ];
+  for (final g in out) {
+    final values = <(String, String), List<double>>{};
+    for (final t in g.tests) {
+      final seen = <(String, String)>{};
+      for (final row in _readRowList(researchFields(t)['results'])) {
+        final key = ('${row['n']}', '${row['u']}'), value = parseResearchNum(row['v']);
+        if (key.$1.isNotEmpty && value != null && seen.add(key)) (values[key] ??= []).add(value);
+      }
+    }
+    for (final MapEntry(:key, :value) in values.entries) {
+      g.stats[key] = RepeatStats.of(value)!;
+    }
+  }
+  return out;
+}
+
 /// Multi-curve comparison chart + Results comparison table across selected tests.
 class _TestCompareView extends StatefulWidget {
   const _TestCompareView({required this.rows, required this.types, required this.typeName, required this.onOpenTest});
@@ -2139,6 +2188,9 @@ class _TestCompareViewState extends State<_TestCompareView> {
       return RegExp(r'[",\n;]').hasMatch(s) ? '"${s.replaceAll('"', '""')}"' : s;
     }
 
+    String cell(List<Map<String, dynamic>> rows, (String, String) c) =>
+        '${rows.where((x) => x['n'] == c.$1 && x['u'] == c.$2).firstOrNull?['v'] ?? ''}';
+
     final header = [
       'Code',
       'Title',
@@ -2160,16 +2212,23 @@ class _TestCompareViewState extends State<_TestCompareView> {
           m['date'] ?? '',
           m['status'] ?? '',
           m['effectiveTemp'] ?? m['teff'] ?? '',
-          for (final c in resultCols) res.where((x) => x['n'] == c.$1).firstOrNull?['v'] ?? '',
+          for (final c in resultCols) cell(res, c),
         ].map(esc).join(','),
       );
     }
-    final bytes = utf8.encode(lines.join('\r\n'));
-    final where = await FilePicker.saveFile(
-      dialogTitle: 'Export test results CSV',
-      fileName: 'research-results-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.csv',
-      bytes: bytes,
-    );
+    // The mark at the start tells Excel it is UTF-8, or "°C" comes out as "Â°C".
+    final bytes = utf8.encode('\uFEFF${lines.join('\r\n')}');
+    final Uri? where;
+    try {
+      where = await FilePicker.saveFile(
+        dialogTitle: 'Export test results CSV',
+        fileName: 'research-results-${DateFormat('yyyy-MM-dd').format(DateTime.now())}.csv',
+        bytes: bytes,
+      );
+    } catch (_) {
+      messenger.showOnly(const SnackBar(persist: false, content: Text('Could not save the CSV.')));
+      return;
+    }
     messenger.showOnly(SnackBar(persist: false, content: Text(where == null ? 'Not saved' : 'Exported CSV')));
   }
 
@@ -2185,10 +2244,9 @@ class _TestCompareViewState extends State<_TestCompareView> {
     for (final r in selected) {
       final m = researchFields(r);
       for (final row in _readRowList(m['results'])) {
-        final name = '${row['n'] ?? ''}';
-        if (name.isNotEmpty && !resultCols.any((c) => c.$1 == name)) {
-          resultCols.add((name, '${row['u'] ?? ''}'));
-        }
+        // MPa and GPa of the same result are two columns: under one heading, one of them would be wrong.
+        final col = ('${row['n'] ?? ''}', '${row['u'] ?? ''}');
+        if (col.$1.isNotEmpty && !resultCols.contains(col)) resultCols.add(col);
       }
     }
 
@@ -2243,6 +2301,19 @@ class _TestCompareViewState extends State<_TestCompareView> {
                 ],
               ),
               const SizedBox(height: 10),
+              // With a lot of tests, comparing two would take a tap on every other one.
+              if (eligible.length > 2)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setState(
+                      () => selected.isEmpty
+                          ? _deselected.clear()
+                          : _deselected.addAll([for (final r in eligible) r.id]),
+                    ),
+                    child: Text(selected.isEmpty ? 'Select all' : 'Select none'),
+                  ),
+                ),
               if (eligible.isNotEmpty)
                 Wrap(
                   spacing: 6,
@@ -2300,6 +2371,12 @@ class _TestCompareViewState extends State<_TestCompareView> {
                 const SizedBox(height: 16),
               ],
 
+              for (final g in repeatGroups(selected))
+                if (g.stats.isNotEmpty) ...[
+                  _RepeatCard(group: g, type: widget.typeName(g.type)),
+                  const SizedBox(height: 16),
+                ],
+
               GroupSection(
                 title: 'Results comparison (${selected.length})',
                 trailing: selected.isEmpty
@@ -2343,7 +2420,7 @@ class _TestCompareViewState extends State<_TestCompareView> {
                                     DataCell(Text(widget.typeName('${m['specimenType'] ?? m['type'] ?? ''}'))),
                                     DataCell(Text('${m['effectiveTemp'] ?? m['teff'] ?? ''}')),
                                     for (final c in resultCols)
-                                      DataCell(Text('${res.where((x) => x['n'] == c.$1).firstOrNull?['v'] ?? ''}')),
+                                      DataCell(Text('${res.where((x) => x['n'] == c.$1 && x['u'] == c.$2).firstOrNull?['v'] ?? ''}')),
                                   ],
                                 );
                               }(),
@@ -2357,6 +2434,79 @@ class _TestCompareViewState extends State<_TestCompareView> {
       ],
     );
   }
+}
+
+/// Averages over repeated tests: "Yield stress (MPa)   62.4 ± 1.3", and over how many when not all have it.
+class _RepeatCard extends StatelessWidget {
+  const _RepeatCard({required this.group, required this.type});
+  final RepeatGroup group;
+  final String type;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final n = group.tests.length;
+    final about = [
+      if (type.isNotEmpty) type,
+      if (group.condition.isNotEmpty) group.condition,
+      if (group.teff.isNotEmpty) 'Teff ${group.teff} °C',
+    ].join(' · ');
+    return GroupSection(
+      title: 'Average of $n repeats',
+      trailing: IconButton(
+        tooltip: 'Copy averages',
+        icon: const Icon(Icons.copy_rounded, size: 18),
+        onPressed: () async {
+          final messenger = ScaffoldMessenger.of(context);
+          await Clipboard.setData(
+            ClipboardData(
+              text: [
+                '${about.isEmpty ? 'Tests' : about} (n = $n, mean ± SD)',
+                for (final e in group.stats.entries)
+                  '${_label(e.key)}: ${e.value}${e.value.count == n ? '' : ' (n = ${e.value.count})'}',
+              ].join('\n'),
+            ),
+          );
+          messenger.showOnly(const SnackBar(persist: false, content: Text('Copied')));
+        },
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              [if (about.isNotEmpty) about, 'mean ± standard deviation'].join(' · '),
+              style: TextStyle(color: p.muted, fontSize: 13),
+            ),
+            for (final e in group.stats.entries)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: Text(_label(e.key))),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        '${e.value}${e.value.count == n ? '' : ' (${e.value.count} of $n)'}',
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _label((String, String) c) => c.$2.isEmpty ? c.$1 : '${c.$1} (${c.$2})';
 }
 
 Future<void> _openMetaManager(BuildContext context, AppDatabase db) async {

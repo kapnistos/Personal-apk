@@ -232,6 +232,44 @@ void main() {
     });
   });
 
+  testWidgets('Compare averages repeats, and keeps units apart', (t) async {
+    final db = await pumpPage(t, (const Size(360, 740), true, 2.0), opener, demo: false);
+    Map<String, dynamic> made(String code, String stress, {String unit = 'MPa', Object teff = 80}) => {
+      'title': code,
+      'code': code,
+      'condition': 'Aged 24 h',
+      'effectiveTemp': teff,
+      'results': [
+        {'n': 'Yield stress', 'u': unit, 'v': stress},
+        if (code == 'T-001') {'n': 'Modulus', 'u': 'MPa', 'v': '2000'},
+      ],
+    };
+    await add(t, db, 'tests', made('T-001', '60'));
+    await add(t, db, 'tests', made('T-002', '62', teff: '80,0'));
+    await add(t, db, 'tests', made('T-003', '64,0'));
+    await add(t, db, 'tests', made('T-004', '0.05', unit: 'GPa', teff: 100));
+    final all = (await rows(t, db));
+    final g = repeatGroups(all).single;
+    expect(g.tests, hasLength(3));
+    expect('${g.stats[('Yield stress', 'MPa')]}', '62 ± 2');
+
+    form = () => const ResearchTestsPage();
+    await open(t);
+    await t.tap(find.text('Compare & curves'));
+    await settle(t);
+    expect(find.text('Average of 3 repeats', skipOffstage: false), findsOneWidget);
+    expect(find.text('62 ± 2', skipOffstage: false), findsOneWidget);
+    expect(find.text('2000 (1 of 3)', skipOffstage: false), findsOneWidget);
+    // In the table, each unit has its own column.
+    expect(find.text('Yield stress (GPa)', skipOffstage: false), findsOneWidget);
+    await t.tap(find.text('Select none'));
+    await settle(t);
+    expect(find.text('Average of 3 repeats', skipOffstage: false), findsNothing);
+    expect(find.text('Select all'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await done(t, db);
+  });
+
   group('entry form', () {
     testWidgets('only looking does not save, typing does, also without a title', (t) async {
       final db = await pumpPage(t, _phone, opener, demo: false);
