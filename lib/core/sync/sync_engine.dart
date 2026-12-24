@@ -234,6 +234,26 @@ class SyncEngine {
               .getSingle())
           .read<bool>('n');
 
+  /// Which of the deleted rows in [tombs] are still here. Null when they have to be asked for one by one.
+  Future<Set<(String, String)>?> _present(List<({String gid, String t, int at})> tombs) async {
+    if (oneByOne) return null;
+    final byTable = <String, List<String>>{};
+    for (final (:gid, :t, at: _) in tombs) {
+      (byTable[t] ??= []).add(gid);
+    }
+    return {
+      for (final MapEntry(key: t, value: gids) in byTable.entries)
+        for (final r
+            in await db
+                .customSelect(
+                  'SELECT gid FROM $t WHERE gid IN (SELECT value FROM json_each(?))',
+                  variables: [Variable.withString(jsonEncode(gids))],
+                )
+                .get())
+          (t, r.read<String>('gid')),
+    };
+  }
+
   /// Applies changes from another device, last writer wins. Returns rows changed.
   Future<int> apply(Map<String, dynamic> payload) async {
     var changed = 0;
@@ -359,10 +379,34 @@ class SyncEngine {
           await write();
         }
         _ahead.clear();
-        for (final raw in (payload['tombstones'] as List?) ?? const []) {
-          final m = (raw as Map).cast<String, Object?>();
-          final gid = m['gid'] as String, t = m['tbl'] as String, at = (m['at'] as num).toInt();
-          if (!syncedTables.contains(t)) continue;
+        final tombs = [
+          for (final raw in (payload['tombstones'] as List?) ?? const [])
+            if ((raw as Map).cast<String, Object?>() case final m when syncedTables.contains(m['tbl'] as String))
+              (gid: m['gid'] as String, t: m['tbl'] as String, at: (m['at'] as num).toInt()),
+        ];
+        const bury =
+            'INSERT OR REPLACE INTO sync_tombstones (gid, tbl, at, srv) VALUES (?, ?, ?, '
+            "CASE WHEN (SELECT role FROM sync_state WHERE id = 1) = 'client' THEN 0 ELSE $syncSrvNow END)";
+        // From here on rows only go, so what is not here now stays that way.
+        final here = await _present(tombs);
+        final waiting = <List<Object?>>[];
+        Future<void> write() async {
+          if (waiting.isEmpty) return;
+          await db.batch((b) {
+            for (final values in waiting) {
+              b.customStatement(bury, values);
+            }
+          });
+          waiting.clear();
+        }
+
+        for (final (:gid, :t, :at) in tombs) {
+          if (here != null && !here.contains((t, gid))) {
+            waiting.add([gid, t, at]);
+            if (waiting.length >= _chunk) await write();
+            continue;
+          }
+          await write();
           final local = (await _here(t, gid)).modified;
           if (local != null && local > at) continue;
           if (local != null) {
@@ -371,12 +415,9 @@ class SyncEngine {
             changed++;
             touched.add(t);
           }
-          await db.customStatement(
-            'INSERT OR REPLACE INTO sync_tombstones (gid, tbl, at, srv) VALUES (?, ?, ?, '
-            "CASE WHEN (SELECT role FROM sync_state WHERE id = 1) = 'client' THEN 0 ELSE $syncSrvNow END)",
-            [gid, t, at],
-          );
+          await db.customStatement(bury, [gid, t, at]);
         }
+        await write();
         touched.addAll(await _bringAlong(returning, client: client));
         if (madeTables.any(rows.containsKey) || touched.contains('made_apps')) touched.addAll(await _leaveNoMadeData());
       } finally {
