@@ -129,8 +129,11 @@ class DriveBackupService {
   final http.Client _http;
   HttpServer? _server;
 
-  static const _scope =
-      'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email';
+  /// A connection that stops answering must not leave the page waiting for good. A backup itself may take longer.
+  static const _patience = Duration(seconds: 30);
+  static const _transfer = Duration(minutes: 5);
+
+  static const _scope = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email';
   static const _authEndpoint = 'https://accounts.google.com/o/oauth2/v2/auth';
   static const _tokenEndpoint = 'https://oauth2.googleapis.com/token';
   static const _driveFilesEndpoint = 'https://www.googleapis.com/drive/v3/files';
@@ -246,7 +249,7 @@ class DriveBackupService {
         'redirect_uri': redirectUri,
         if (clientSecret.trim().isNotEmpty) 'client_secret': clientSecret.trim(),
       };
-      final tokenRes = await _http.post(Uri.parse(_tokenEndpoint), body: body);
+      final tokenRes = await _http.post(Uri.parse(_tokenEndpoint), body: body).timeout(_patience);
       if (tokenRes.statusCode != 200) {
         throw StateError('Google token exchange failed (${tokenRes.statusCode}): ${tokenRes.body}');
       }
@@ -258,10 +261,12 @@ class DriveBackupService {
 
       var email = '';
       try {
-        final infoRes = await _http.get(
-          Uri.parse('https://www.googleapis.com/oauth2/v2/userinfo'),
-          headers: {'Authorization': 'Bearer $accessToken'},
-        );
+        final infoRes = await _http
+            .get(
+              Uri.parse('https://www.googleapis.com/oauth2/v2/userinfo'),
+              headers: {'Authorization': 'Bearer $accessToken'},
+            )
+            .timeout(_patience);
         if (infoRes.statusCode == 200) {
           email = '${(jsonDecode(infoRes.body) as Map)['email'] ?? ''}';
         }
@@ -291,15 +296,17 @@ class DriveBackupService {
     if (creds.refreshToken.isEmpty) {
       throw StateError('Google Drive session expired. Please reconnect Google Drive.');
     }
-    final res = await _http.post(
-      Uri.parse(_tokenEndpoint),
-      body: {
-        'client_id': creds.clientId,
-        'refresh_token': creds.refreshToken,
-        'grant_type': 'refresh_token',
-        if (creds.clientSecret.isNotEmpty) 'client_secret': creds.clientSecret,
-      },
-    );
+    final res = await _http
+        .post(
+          Uri.parse(_tokenEndpoint),
+          body: {
+            'client_id': creds.clientId,
+            'refresh_token': creds.refreshToken,
+            'grant_type': 'refresh_token',
+            if (creds.clientSecret.isNotEmpty) 'client_secret': creds.clientSecret,
+          },
+        )
+        .timeout(_patience);
     if (res.statusCode != 200) {
       throw StateError('Could not refresh Google Drive token (${res.statusCode})');
     }
@@ -327,7 +334,7 @@ class DriveBackupService {
         'pageSize': '50',
       },
     );
-    final res = await _http.get(uri, headers: {'Authorization': 'Bearer $token'});
+    final res = await _http.get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(_patience);
     if (res.statusCode != 200) {
       throw StateError('Failed to list Google Drive backups (${res.statusCode})');
     }
@@ -364,14 +371,13 @@ class DriveBackupService {
         '--$boundary--';
 
     final uri = Uri.parse('$_driveUploadEndpoint?uploadType=multipart&fields=id,name,size,modifiedTime');
-    final res = await _http.post(
-      uri,
-      headers: {
-        'Authorization': 'Bearer $token',
-        'Content-Type': 'multipart/related; boundary=$boundary',
-      },
-      body: utf8.encode(payload),
-    );
+    final res = await _http
+        .post(
+          uri,
+          headers: {'Authorization': 'Bearer $token', 'Content-Type': 'multipart/related; boundary=$boundary'},
+          body: utf8.encode(payload),
+        )
+        .timeout(_transfer);
     if (res.statusCode != 200 && res.statusCode != 201) {
       throw StateError('Google Drive upload failed (${res.statusCode}): ${res.body}');
     }
@@ -398,7 +404,7 @@ class DriveBackupService {
   Future<String> downloadBackup(String fileId) async {
     final token = await _validAccessToken();
     final uri = Uri.parse('$_driveFilesEndpoint/$fileId?alt=media');
-    final res = await _http.get(uri, headers: {'Authorization': 'Bearer $token'});
+    final res = await _http.get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(_transfer);
     if (res.statusCode != 200) {
       throw StateError('Google Drive download failed (${res.statusCode})');
     }
@@ -408,7 +414,9 @@ class DriveBackupService {
   /// Deletes a backup file from Google Drive `appDataFolder`.
   Future<void> deleteBackup(String fileId) async {
     final token = await _validAccessToken();
-    await _http.delete(Uri.parse('$_driveFilesEndpoint/$fileId'), headers: {'Authorization': 'Bearer $token'});
+    await _http
+        .delete(Uri.parse('$_driveFilesEndpoint/$fileId'), headers: {'Authorization': 'Bearer $token'})
+        .timeout(_patience);
   }
 
   /// Uploads today's backup to Google Drive if connected and not yet uploaded today.
