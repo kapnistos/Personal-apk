@@ -33,7 +33,12 @@ class WeatherStore {
       for (final MapEntry(:key, :value) in j.entries) {
         try {
           final f = Forecast.fromStored(value as Map<String, dynamic>);
-          if ((now ?? DateTime.now()).difference(f.fetchedAt) <= keep) out['$key'] = f;
+          final n = now ?? DateTime.now();
+          // From "later" when the device's clock was wrong: how old it really is cannot be told.
+          if (n.difference(f.fetchedAt) > keep || f.fetchedAt.isAfter(n.add(const Duration(minutes: 1)))) continue;
+          // Its hours have all passed, so only what was measured long ago is left.
+          if (f.old && f.hoursFrom().isEmpty) continue;
+          out['$key'] = f;
         } catch (_) {
           // One unreadable place does not take the others with it.
         }
@@ -47,9 +52,7 @@ class WeatherStore {
   Future<void> write(Map<String, Forecast> forecasts, {DateTime? now}) async {
     try {
       final recent =
-          forecasts.entries
-              .where((e) => (now ?? DateTime.now()).difference(e.value.fetchedAt) <= keep)
-              .toList()
+          forecasts.entries.where((e) => (now ?? DateTime.now()).difference(e.value.fetchedAt) <= keep).toList()
             ..sort((a, b) => b.value.fetchedAt.compareTo(a.value.fetchedAt));
       final file = await _file();
       // Written beside the old file and then swapped, so being closed halfway never leaves half a file.

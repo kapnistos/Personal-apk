@@ -99,6 +99,21 @@ void main() {
     await done(t, db);
   });
 
+  testWidgets('a saved forecast shows this hour, not what was measured when it was loaded', (t) async {
+    final offset = DateTime.now().timeZoneOffset;
+    final f = forecast(offset, temp: 7, age: const Duration(hours: 5));
+    // Measured five hours ago: 29 degrees.
+    final saved = Forecast.fromStored({...f.toStored().cast<String, dynamic>(), 't': 29, 'wind': 88, 'feels': 31});
+    WeatherService.instance.seed(43, 20, saved, none);
+    final (db, _) = await open(t, 43, phone);
+    expect(find.text('29°'), findsNothing);
+    expect(find.text('7°'), findsWidgets);
+    expect(find.textContaining('From the forecast loaded'), findsOneWidget);
+    expect(find.textContaining('Feels like'), findsNothing);
+    expect(find.text('Wind'), findsNothing);
+    await done(t, db);
+  });
+
   testWidgets('"My location" somewhere else shows the weather there', (t) async {
     final offset = DateTime.now().timeZoneOffset;
     WeatherService.instance.seed(44, 20, forecast(offset, temp: 5), none);
@@ -106,9 +121,8 @@ void main() {
     final (db, city) = await open(t, 44, phone);
     expect(find.text('5°'), findsWidgets);
     await t.runAsync(
-      () => (db.update(db.cities)..where((c) => c.id.equals(city.id))).write(
-        const CitiesCompanion(latitude: Value(45)),
-      ),
+      () =>
+          (db.update(db.cities)..where((c) => c.id.equals(city.id))).write(const CitiesCompanion(latitude: Value(45))),
     );
     await settle(t);
     expect(find.text('25°'), findsWidgets);

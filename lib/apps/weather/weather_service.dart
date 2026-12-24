@@ -58,6 +58,9 @@ class Forecast {
   String source = '';
   String? note;
 
+  /// Whether what was measured ([temperature], [wind] and so on) is too long ago to pass for now.
+  bool get old => DateTime.now().difference(fetchedAt) >= const Duration(hours: 1);
+
   /// The hours from the one [now] falls in, so a forecast loaded a while ago does not start in the past.
   List<HourForecast> hoursFrom([DateTime? now]) {
     now ??= localNow;
@@ -792,10 +795,7 @@ class GoogleWeather {
       final first = jsonDecode(text) as Map<String, dynamic>;
       final token = first['nextPageToken'];
       if (token is! String || token.isEmpty) return text;
-      final more = await fetchText(
-        _client,
-        _uri('/v1/forecast/hours:lookup', lat, lon, {...ask, 'pageToken': token}),
-      );
+      final more = await fetchText(_client, _uri('/v1/forecast/hours:lookup', lat, lon, {...ask, 'pageToken': token}));
       return jsonEncode({
         'forecastHours': [
           ...first['forecastHours'] as List,

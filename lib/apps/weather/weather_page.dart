@@ -315,6 +315,11 @@ class _NowCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final today = f.daysFrom().firstOrNull;
+    // Right after a start this can be yesterday's forecast, until the new one is in. What it said about this hour is
+    // closer than what was measured then, and it says how old it is.
+    final hour = f.old ? f.hoursFrom().firstOrNull : null;
+    final temperature = hour?.temperature ?? f.temperature, code = hour?.code ?? f.code;
+    final isDay = hour?.isDay ?? f.isDay;
     const white = Colors.white;
     final dim = Colors.white.withValues(alpha: 0.78);
     return Container(
@@ -324,7 +329,7 @@ class _NowCard extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: WeatherCode.gradient(f.code, f.isDay),
+          colors: WeatherCode.gradient(code, isDay),
         ),
       ),
       child: Column(
@@ -333,7 +338,10 @@ class _NowCard extends StatelessWidget {
           Text(city.name, style: Theme.of(context).textTheme.titleLarge?.copyWith(color: white)),
           if (city.region.isNotEmpty) Text(city.region, style: TextStyle(color: dim)),
           if (f.utcOffset != null && f.utcOffset != DateTime.now().timeZoneOffset)
-            _LocalTime(offset: f.utcOffset!, style: TextStyle(color: dim)),
+            _LocalTime(
+              offset: f.utcOffset!,
+              style: TextStyle(color: dim),
+            ),
           const SizedBox(height: 18),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -344,7 +352,7 @@ class _NowCard extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.bottomLeft,
                   child: Text(
-                    formatTemp(f.temperature, unit),
+                    formatTemp(temperature, unit),
                     style: const TextStyle(
                       fontFamily: display,
                       fontSize: 84,
@@ -357,19 +365,21 @@ class _NowCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              Icon(WeatherCode.icon(f.code, isDay: f.isDay), size: 56, color: white),
+              Icon(WeatherCode.icon(code, isDay: isDay), size: 56, color: white),
             ],
           ),
           const SizedBox(height: 10),
           Text(
-            WeatherCode.label(f.code),
+            WeatherCode.label(code),
             style: const TextStyle(color: white, fontSize: 17, fontWeight: FontWeight.w600),
           ),
           if (today != null)
             Text(
-              'High ${formatTemp(today.max, unit)} · Low ${formatTemp(today.min, unit)} · Feels like ${formatTemp(f.feelsLike, unit)}',
+              'High ${formatTemp(today.max, unit)} · Low ${formatTemp(today.min, unit)}'
+              '${f.old ? '' : ' · Feels like ${formatTemp(f.feelsLike, unit)}'}',
               style: TextStyle(color: dim),
             ),
+          if (f.old) Text('From the forecast loaded ${loadedWhen(f.fetchedAt)}', style: TextStyle(color: dim)),
         ],
       ),
     );
@@ -484,7 +494,7 @@ class _Hours extends StatelessWidget {
           final day = f.days.where((d) => dateOnly(d.date) == dateOnly(h.time)).firstOrNull;
           final now = startsNow && i == 0;
           // While the forecast is new its first hour shows what it is like right now, not the hour's average.
-          final measured = now && identical(h, f.hours.first);
+          final measured = now && !f.old && identical(h, f.hours.first);
           final isDay = measured
               ? f.isDay
               : h.isDay ?? (day == null || (h.time.isAfter(day.sunrise) && h.time.isBefore(day.sunset)));
@@ -524,11 +534,7 @@ class _Hours extends StatelessWidget {
                           )
                         : null,
                   ),
-                  Text(
-                    temp,
-                    maxLines: 1,
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-                  ),
+                  Text(temp, maxLines: 1, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
                 ],
               ),
             ),
@@ -614,7 +620,12 @@ class _DailyList extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               name,
-                              Row(children: [icon, Flexible(child: rain)]),
+                              Row(
+                                children: [
+                                  icon,
+                                  Flexible(child: rain),
+                                ],
+                              ),
                             ],
                           ),
                         ),
@@ -665,10 +676,7 @@ class _DailyList extends StatelessWidget {
       excludeSemantics: true,
       child: InkWell(
         onTap: hours.isEmpty ? null : () => _showDay(context, f, d, hours, unit, now),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: content,
-        ),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), child: content),
       ),
     );
   }
@@ -728,14 +736,7 @@ String _sunLine(DayForecast d) => d.sunUpAllDay
     : '${DateFormat.Hm().format(d.sunrise)} · ${DateFormat.Hm().format(d.sunset)}';
 
 /// One day hour by hour.
-void _showDay(
-  BuildContext context,
-  Forecast f,
-  DayForecast d,
-  List<HourForecast> hours,
-  TempUnit unit,
-  DateTime now,
-) {
+void _showDay(BuildContext context, Forecast f, DayForecast d, List<HourForecast> hours, TempUnit unit, DateTime now) {
   final wettest = hours.reduce((a, b) => b.rainChance > a.rainChance ? b : a);
   showSheet<void>(
     context: context,
@@ -791,20 +792,18 @@ class _Details extends StatelessWidget {
     final today = f.daysFrom().firstOrNull;
     final dir = f.windDirection == null ? '' : ' ${compassPoint(f.windDirection!)}';
     final gusts = f.gusts;
+    // Measured hours ago says nothing about now.
+    final measured = !f.old;
     final items = [
-      (Icons.thermostat_rounded, 'Feels like', formatTemp(f.feelsLike, unit)),
-      if (f.humidity > 0) (Icons.water_drop_outlined, 'Humidity', '${f.humidity}%'),
-      (Icons.air_rounded, 'Wind', '${formatSpeed(f.wind, unit)}$dir'),
-      if (gusts != null) (Icons.storm_outlined, 'Gusts', formatSpeed(gusts, unit)),
-      if (f.uvIndex != null) (Icons.wb_sunny_outlined, 'UV index', '${f.uvIndex!.round()} · ${uvLabel(f.uvIndex!)}'),
-      if (today != null)
-        (
-          Icons.wb_twilight_rounded,
-          'Sunrise and sunset',
-          _sunLine(today),
-        ),
+      if (measured) (Icons.thermostat_rounded, 'Feels like', formatTemp(f.feelsLike, unit)),
+      if (measured && f.humidity > 0) (Icons.water_drop_outlined, 'Humidity', '${f.humidity}%'),
+      if (measured) (Icons.air_rounded, 'Wind', '${formatSpeed(f.wind, unit)}$dir'),
+      if (measured && gusts != null) (Icons.storm_outlined, 'Gusts', formatSpeed(gusts, unit)),
+      if (measured && f.uvIndex != null)
+        (Icons.wb_sunny_outlined, 'UV index', '${f.uvIndex!.round()} · ${uvLabel(f.uvIndex!)}'),
+      if (today != null) (Icons.wb_twilight_rounded, 'Sunrise and sunset', _sunLine(today)),
       if (today != null) (Icons.umbrella_outlined, 'Rain chance today', '${today.rainChance}%'),
-      if (f.pressure != null) (Icons.speed_rounded, 'Pressure', '${f.pressure!.round()} hPa'),
+      if (measured && f.pressure != null) (Icons.speed_rounded, 'Pressure', '${f.pressure!.round()} hPa'),
     ];
     final p = Palette.of(context);
     return LayoutBuilder(
