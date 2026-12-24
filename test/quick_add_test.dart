@@ -26,10 +26,10 @@ void main() {
   });
 
   test('in 30 minutes, in 2 hours, in an hour', () {
-    expect((q('Laundry in 30 minutes').title, q('Laundry in 30 minutes').remindAt), (
-      'Laundry',
-      DateTime(2026, 12, 9, 10, 45),
-    ));
+    expect(
+      (q('Laundry in 30 minutes').title, q('Laundry in 30 minutes').remindAt),
+      ('Laundry', DateTime(2026, 12, 9, 10, 45)),
+    );
     expect(q('Call mum in 2 hours').remindAt, DateTime(2026, 12, 9, 12, 15));
     expect(q('Call mum in an hour').remindAt, DateTime(2026, 12, 9, 11, 15));
     expect(q('Oven off in half an hour !').remindAt, DateTime(2026, 12, 9, 10, 45));
@@ -45,11 +45,10 @@ void main() {
     expect(q('Lunch friday 1:30 pm').remindAt, DateTime(2026, 12, 11, 13, 30));
     expect(q('What I am').title, 'What I am');
     expect(q('Lunch tomorrow at noon').remindAt, DateTime(2026, 12, 10, 12));
-    expect((q('Film tonight').title, q('Film tonight').due, q('Film tonight').remindAt), (
-      'Film',
-      DateTime(2026, 12, 9),
-      null,
-    ));
+    expect(
+      (q('Film tonight').title, q('Film tonight').due, q('Film tonight').remindAt),
+      ('Film', DateTime(2026, 12, 9), null),
+    );
     expect(q('Film tonight at 8').remindAt, DateTime(2026, 12, 9, 20));
     expect(q('Film at 8 tonight').remindAt, DateTime(2026, 12, 9, 20));
   });
