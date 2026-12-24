@@ -169,7 +169,7 @@ class SyncEngine {
     if (oneByOne) return;
     final incoming = <String, int>{
       for (final raw in list)
-        if (raw case {'gid': final String gid}) gid: ((raw as Map)['modified'] as num?)?.toInt() ?? 0,
+        if (raw case {'gid': final String gid}) gid: (raw['modified'] as num?)?.toInt() ?? 0,
     };
     final gids = incoming.keys.toList();
     for (var i = 0; i < gids.length; i += _chunk) {
