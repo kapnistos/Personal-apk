@@ -12,6 +12,7 @@ Builds are numbered by the CI run. Notable changes, newest first.
 - **Alarms and reminders** stay right after a restart, an update or in another time zone, and Ember says so when your phone would block them. Done and Snooze work without opening Ember.
 - **Wake me before my first event**, and the Clock page says when the next alarm rings. Drag a task onto the calendar to give it a time.
 - **Sync** asks and writes many rows at a time: setting up a new device takes about a tenth of the time. Optional, off by default: sync in the background on Wi-Fi.
+- **Faster**: Notes, Home, Savings and All transactions open two to eight times faster, and typing in Notes no longer stutters. Pages out of sight no longer work in the background.
 - **Safer connections**: Ember no longer opens unencrypted connections to the internet. Sync with your own computer works as before, with a warning when its address is on the internet. The error log leaves out private values.
 - With AI switched off, the message bar on Home no longer passes what you type to the Claude app.
 
