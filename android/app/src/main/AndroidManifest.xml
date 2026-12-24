@@ -1,5 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Lets the background sync wait for Wi-Fi. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Asked for only when you pick a calendar of this phone. -->
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
@@ -23,6 +26,9 @@
         android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:appComponentFactory=".EmberComponentFactory"
+        tools:replace="android:appComponentFactory"
+        tools:targetApi="28"
         android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="true">
         <activity
@@ -60,6 +66,18 @@
         </activity>
         <!-- A task ticked off on the widget. Only Ember's own widget can reach it. -->
         <receiver android:name=".WidgetTickReceiver" android:exported="false"/>
+        <!-- Done and Snooze on a reminder. EmberComponentFactory puts ReminderActionReceiver in its place, so no second
+             Flutter starts. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"
+            android:exported="false"/>
+        <!-- Rings a snoozed reminder again while Ember is closed. -->
+        <receiver android:name=".ReminderRingReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <!-- The "Today" home screen widget. -->
         <receiver
             android:name=".TodayWidgetProvider"
@@ -129,6 +147,11 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE"/>
             </intent-filter>
         </service>
+        <!-- Syncs a few times a day on Wi-Fi, when that is switched on (Settings, Sync). -->
+        <service
+            android:name=".BackgroundSyncJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service
             android:name=".AirPodsService"
             android:exported="false"

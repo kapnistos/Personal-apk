@@ -5,7 +5,6 @@ import 'dart:math';
 
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../apps/calendar/calendar_model.dart';
@@ -13,6 +12,7 @@ import '../apps/todo/todo_page.dart' show isTodayTask;
 import '../apps/wallet/insights.dart' show monthSpendPlan, spentSoFar, spendTargetKey;
 import '../core/db/database.dart';
 import '../core/format.dart';
+import '../core/reminder_queue.dart';
 import '../core/settings.dart';
 
 /// One line on the widget: a bold title and a quieter line under it.
@@ -39,8 +39,8 @@ class TodayWidgetData {
   final WidgetLine money;
   final WidgetLine tasks;
 
-  /// The tasks due today, by sync id, so they can be ticked off there.
-  final List<({String gid, String title})> due;
+  /// The tasks due today, by sync id, so they can be ticked off there. The id here is what a reminder knows it by.
+  final List<({String gid, int id, String title})> due;
   final DateTime builtAt;
 
   Map<String, Object?> toJson() => {
@@ -56,7 +56,7 @@ class TodayWidgetData {
     // Absent when locked, so nothing can be ticked off either.
     if (!locked)
       'todo': [
-        for (final t in due) {'id': t.gid, 't': t.title},
+        for (final t in due) {'id': t.gid, 'n': t.id, 't': t.title},
       ],
   };
 }
@@ -149,7 +149,7 @@ Future<TodayWidgetData> buildTodayWidget(
     // Enough to keep ticking while Ember stays closed.
     due: [
       for (final t in due.take(30))
-        if (gids[t.id] case final gid?) (gid: gid, title: t.title),
+        if (gids[t.id] case final gid?) (gid: gid, id: t.id, title: t.title),
     ],
     builtAt: n,
   );
@@ -159,7 +159,7 @@ Future<TodayWidgetData> buildTodayWidget(
 class TodayWidget {
   TodayWidget._();
 
-  static const channel = MethodChannel('app.hub.personal/widget');
+  static const channel = reminderChannel;
   static bool? debugOverrideAndroid;
   static String? _last;
   static Timer? _later;
@@ -189,9 +189,10 @@ class TodayWidget {
 
   static Future<void>? _ticking;
 
-  /// Does what was ticked off (or undone) on the widget. At start, on coming back, and when the widget says so.
-  static Future<void> takeTicks(AppDatabase db, AppSettings settings, {bool Function()? locked}) async {
-    if (!_here) return;
+  /// Does what was ticked off (or undone) on the widget or answered on a reminder. At start, on coming back, and when
+  /// the phone says so. Returns whether there was anything.
+  static Future<bool> takeTicks(AppDatabase db, AppSettings settings, {bool Function()? locked}) async {
+    if (!_here) return false;
     // One at a time, so a repeating task is never finished twice.
     final before = _ticking;
     final mine = Completer<void>();
@@ -200,20 +201,19 @@ class TodayWidget {
     try {
       final raw = await channel.invokeMethod<String>('ticks');
       final ticks = [for (final t in jsonDecode(raw ?? '[]') as List) (t as Map).cast<String, Object?>()];
-      if (ticks.isEmpty) return;
+      if (ticks.isEmpty) return false;
       var upTo = 0;
       for (final t in ticks) {
-        final row = await db
-            .customSelect('SELECT id FROM todos WHERE gid = ?', variables: [Variable.withString('${t['gid']}')])
-            .getSingleOrNull();
-        if (row != null) await db.setTodoDone(row.read<int>('id'), t['done'] == true);
+        await doTick(db, t);
         upTo = max(upTo, (t['at'] as num).toInt());
       }
       // The new lines first: a tick is only forgotten once the task is out of them.
       await refresh(db, settings, locked: locked);
       await channel.invokeMethod<void>('ticksDone', upTo);
+      return true;
     } catch (e) {
       debugPrint('Widget ticks: $e');
+      return false;
     } finally {
       mine.complete();
     }

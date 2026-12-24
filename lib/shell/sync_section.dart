@@ -7,6 +7,7 @@ import '../core/settings.dart';
 import '../core/sync/sync_service.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
+import 'background_sync.dart';
 import 'desk_window_rows.dart';
 import 'sync_details_page.dart';
 
@@ -165,6 +166,18 @@ class _SyncSectionState extends State<SyncSection> {
                   valueListenable: SyncService.instance.status,
                   builder: (context, v, _) => Text(v, style: TextStyle(color: p.muted, fontSize: 13.5)),
                 ),
+              ),
+            if (BackgroundSync.here && s.syncMode == 'client' && !_pendingClient)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Sync in the background'),
+                subtitle: Text(
+                  'A few times a day, on Wi-Fi, Ember syncs while it is closed, so the widget and your reminders '
+                  'stay up to date.',
+                  style: TextStyle(color: p.muted),
+                ),
+                value: BackgroundSync.on(s),
+                onChanged: (on) => s.setRaw(BackgroundSync.key, on ? 'on' : 'off'),
               ),
             if (s.syncMode != 'off')
               Align(

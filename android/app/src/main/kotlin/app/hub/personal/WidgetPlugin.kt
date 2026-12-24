@@ -6,8 +6,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /// Receives the widget's lines from Ember ("update", a JSON string), keeps them and redraws the widget. Hands Ember the
-/// tasks that were ticked there ("ticks"), and forgets them once Ember did them ("ticksDone").
-class WidgetPlugin(context: Context, engine: FlutterEngine) {
+/// tasks that were ticked there or answered on a reminder ("ticks"), and forgets them once Ember did them ("ticksDone").
+/// [background]: this is the short run of BackgroundSync.kt, not the app.
+class WidgetPlugin(context: Context, engine: FlutterEngine, private val background: Boolean = false) {
     private val app = context.applicationContext
     private val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "app.hub.personal/widget")
 
@@ -32,7 +33,7 @@ class WidgetPlugin(context: Context, engine: FlutterEngine) {
     }
 
     init {
-        live = this
+        if (!background) live = this
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "update" -> {
@@ -54,6 +55,13 @@ class WidgetPlugin(context: Context, engine: FlutterEngine) {
                 "ticksDone" -> {
                     WidgetTicks.clear(app, (call.arguments as? Number)?.toLong() ?: 0L)
                     TodayWidgetProvider.updateAll(app)
+                    result.success(null)
+                }
+                // Whether the lock hid the lines last time; unknown counts as locked.
+                "locked" -> result.success(TodayWidgetProvider.locked(app))
+                "answersReminders" -> result.success(ReminderActions.ready)
+                "snoozesPlanned" -> {
+                    ReminderSnoozes.settle(app)
                     result.success(null)
                 }
                 else -> result.notImplemented()

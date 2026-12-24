@@ -452,6 +452,9 @@ class AppDatabase extends _$AppDatabase {
   /// snapshot the database before any migration runs (without coupling database.dart to Flutter plugins).
   static Future<void> Function(AppDatabase db, int from, int to)? onBeforeUpgrade;
 
+  /// Off in the background sync: only the opened app, which keeps a safety copy first, changes an older database.
+  static bool mayUpgrade = true;
+
   @override
   int get schemaVersion => 16;
 
@@ -483,6 +486,7 @@ class AppDatabase extends _$AppDatabase {
       await _keepDeleted();
     },
     onUpgrade: (m, from, to) async {
+      if (!AppDatabase.mayUpgrade) throw StateError('Ember has to be opened once after an update');
       final hook = AppDatabase.onBeforeUpgrade;
       if (hook != null) {
         try {
@@ -1032,8 +1036,7 @@ class AppDatabase extends _$AppDatabase {
 
   /// Adds [rows], leaving out any whose import key is already there. Returns how many were added.
   Future<int> insertEntries(List<EntriesCompanion> rows) => transaction(() async {
-    Future<int> count() async =>
-        (await customSelect('SELECT COUNT(*) AS n FROM entries').getSingle()).read<int>('n');
+    Future<int> count() async => (await customSelect('SELECT COUNT(*) AS n FROM entries').getSingle()).read<int>('n');
     final before = await count();
     await batch((b) => b.insertAll(entries, rows, mode: InsertMode.insertOrIgnore));
     return await count() - before;

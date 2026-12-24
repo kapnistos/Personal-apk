@@ -40,6 +40,7 @@ import 'apps/made/made_builder.dart';
 import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
 import 'shell/app_keys.dart';
+import 'shell/background_sync.dart';
 import 'shell/open_payload.dart';
 import 'shell/quick_capture.dart';
 import 'shell/share_in.dart';
@@ -53,6 +54,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // The private error log catches errors first, so a problem while starting is caught too.
   final diag = Diagnostics.instance..install();
+  // A background sync that happens to run closes the database first (Android; at once when there is none).
+  await BackgroundSync.claim();
   // The demo build opens on a made-up life the first time; a real build does nothing here.
   await seedDemoDatabase().catchError((Object e, StackTrace s) => diag.record(e, s, where: 'demo'));
   // Snapshot the database right before any schema migration alters tables.
@@ -98,6 +101,10 @@ Future<void> main() async {
         .then((_) => _startBackground(db, settings)),
   );
 }
+
+/// What Android runs a few times a day while Ember is closed, in a Flutter without a screen (BackgroundSync.kt).
+@pragma('vm:entry-point')
+Future<void> backgroundSync() => BackgroundSync.runClosed();
 
 /// Once a day: a backup, and clearing out what was deleted long ago.
 Future<void> _daily(AppDatabase db, AppSettings settings) async {
@@ -228,7 +235,11 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // A tapped row on the home screen widget opens its page, the way a tapped notification does.
   // A task ticked off there is done here too, now or when Ember is next opened.
   bool locked() => AppLock.instance.enabled;
-  Future<void> takeTicks() => TodayWidget.takeTicks(db, settings, locked: locked);
+  Future<void> takeTicks() async {
+    // A snooze changes no table that is watched below.
+    if (await TodayWidget.takeTicks(db, settings, locked: locked)) await Reminders.instance.resync(db);
+  }
+
   TodayWidget.listenOpen((page) => Reminders.instance.onOpen?.call(page), onTick: takeTicks);
   await takeTicks();
   await Reminders.instance.init(db);
@@ -259,6 +270,9 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     },
   );
   settings.addListener(widgetLater);
+  // The lock hides what the widget says, and a background sync goes by what the widget was last told.
+  AppLock.instance.addListener(widgetLater);
+  BackgroundSync.follow(db, settings, locked: locked);
 
   db
       .tableUpdates(

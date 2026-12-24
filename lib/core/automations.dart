@@ -7,6 +7,7 @@ import 'finance/planner.dart' show buildPaydayPlan, planKeepAsideKey;
 import 'format.dart';
 import 'morning_brief.dart';
 import 'notification_ids.dart';
+import 'reminder_queue.dart';
 import 'settings.dart';
 import 'weekly_review.dart';
 
@@ -426,7 +427,9 @@ Future<List<PlannedNote>> planAutomations(
         final day = addDays(today, d);
         final at = DateTime(day.year, day.month, day.day, int.parse(m[1]!), int.parse(m[2]!));
         if (!at.isAfter(n) || !habitDue(h, day) || done.contains('${h.id}:${AppDatabase.dayKey(day)}')) continue;
-        out.add(PlannedNote(habitNotificationId(h.id, day.weekday), at, h.name, 'Keep your streak going', 'habit'));
+        out.add(
+          PlannedNote(habitNotificationId(h.id, day.weekday), at, h.name, habitReminderText, habitPayload(h.id, day)),
+        );
       }
     }
   }

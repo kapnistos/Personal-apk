@@ -20,7 +20,8 @@ object WidgetTicks {
     private fun prefs(context: Context) =
         context.getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE)
 
-    /// What Ember still has to do: [{"gid", "done", "at"}], oldest first.
+    /// What Ember still has to do, oldest first: [{"gid", "done", "at"}] from the widget, and from a reminder "todo" or
+    /// "habit" and "day" in place of the gid, with "done" or "snooze" (the time it rings again).
     @Synchronized
     fun waiting(context: Context): JSONArray = try {
         JSONArray(prefs(context).getString(KEY_TICKS, "[]"))
@@ -34,9 +35,36 @@ object WidgetTicks {
         val all = waiting(context)
         for (i in 0 until all.length()) {
             val t = all.getJSONObject(i)
+            if (!t.has("gid")) continue
             if (t.optBoolean("done")) out.add(t.optString("gid")) else out.remove(t.optString("gid"))
         }
         return out
+    }
+
+    /// Adds what was answered on a reminder ([about]: "todo" or "habit", with "done" or "snooze"). A task the widget
+    /// shows goes in as a tick there, so it leaves the widget at once and can be undone.
+    @Synchronized
+    fun answer(context: Context, about: JSONObject, at: Long) {
+        val task = if (about.has("todo") && about.optBoolean("done")) shown(context, about.optInt("todo")) else null
+        if (task != null) return add(context, task.first, task.second, true)
+        val next = waiting(context).put(about.put("at", at))
+        prefs(context).edit().putString(KEY_TICKS, next.toString()).apply()
+    }
+
+    /// The gid and title of the task Ember knows as [id], when it is among the lines of the widget.
+    private fun shown(context: Context, id: Int): Pair<String, String>? = try {
+        val lines = JSONObject(prefs(context).getString(TodayWidgetProvider.KEY_TODAY, null) ?: "{}")
+        val todo = lines.optJSONArray("todo") ?: JSONArray()
+        (0 until todo.length()).map { todo.getJSONObject(it) }.firstOrNull { it.optInt("n", -1) == id }
+            ?.let { Pair(it.getString("id"), it.optString("t")) }
+    } catch (_: Throwable) {
+        null
+    }
+
+    /// Whether the task Ember knows as [id] was ticked off here.
+    fun tickedTodo(context: Context, id: Int?): Boolean {
+        val gid = shown(context, id ?: return false)?.first ?: return false
+        return gid in ticked(context)
     }
 
     /// Adds a tick (or with [done] false takes one back) and remembers it for Undo.
