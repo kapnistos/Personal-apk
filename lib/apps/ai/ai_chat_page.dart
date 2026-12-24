@@ -164,6 +164,7 @@ class AiChatPage extends StatefulWidget {
     this.museHome = false,
     this.onOpenTab,
     this.talk = false,
+    this.onAsked,
   });
   final bool agent;
 
@@ -179,9 +180,12 @@ class AiChatPage extends StatefulWidget {
   /// Callback to switch shell tabs from the inline Muse summary card / inspector.
   final ValueChanged<int>? onOpenTab;
 
-  /// The talk panel (see talk_panel.dart): a new conversation that listens at once, sends after a pause, and adds
+  /// The talk panel (see talk_panel.dart): a new conversation to type or talk in. A pause sends what was said, and it adds
   /// simple new things ([addedByVoice]) without a tap.
   final bool talk;
+
+  /// Called when something is asked or the microphone opens.
+  final VoidCallback? onAsked;
 
   /// What the talk panel adds at once. Money, changes, deletions and other apps always wait for a tap.
   static const addedByVoice = {'note', 'task', 'event', 'shopping'};
@@ -247,7 +251,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   String _voiceHeard = '';
   bool _voiceStopping = false;
 
-  /// Started by the talk panel: a pause after something was said sends it, and long silence stops listening.
+  /// Started with the talk panel's mic: a pause after something was said sends it, and long silence stops listening.
   bool _handsFree = false;
   int _quietRounds = 0;
   bool _roundLive = false;
@@ -353,7 +357,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       _finishVoice();
     } else if (++_quietRounds >= 2) {
       _endVoiceUi();
-      _snack("Didn't hear anything. Hold the mic to talk.");
+      _snack("Didn't hear anything. Tap the mic to try again.");
     } else {
       _nextRound(code: code);
     }
@@ -603,9 +607,6 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       _lifecycle = AppLifecycleListener(onInactive: _keepDraft, onHide: _keepDraft, onPause: _keepDraft);
     }
     if (first.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _send(first) : null);
-    if (widget.talk) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _startVoice(locked: true, handsFree: true) : null);
-    }
   }
 
   ChatMemory get _memory => ChatMemory(context.settings);
@@ -773,7 +774,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   /// What the agent is told on top in the talk panel.
   String get _spoken => widget.talk
-      ? '\n\nThe user is speaking and their words were typed by speech recognition, so expect misheard words. New '
+      ? '\n\nThe user may be speaking, with speech recognition typing their words, so expect misheard ones. New '
             'notes, tasks, events and shopping items you propose are added at once, without a tap; anything else still '
             'waits for one. Propose only what was clearly asked for, and ask when something important is unclear. '
             'Answer in one or two short sentences.'
@@ -1057,6 +1058,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       _keepDraft();
     }
     _ensureConv();
+    widget.onAsked?.call();
     // Busy from here on: a second tap while the key is being read would ask twice.
     setState(() {
       _turns.add(_Turn('user', text));
@@ -1807,7 +1809,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           ],
           Expanded(
             child: widget.talk && _turns.isEmpty
-                ? const _TalkHint()
+                ? _TalkHint(
+                    listening: _voiceActive,
+                    onTalk: () => _voiceActive ? _finishVoice() : _startVoice(locked: true, handsFree: true),
+                  )
                 : !widget.museHome && _turns.isEmpty
                 ? _Empty(
                     agent: _agent,
@@ -1998,24 +2003,31 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 }
 
-/// What the talk panel shows until something is said.
+/// What the talk panel shows until something is asked. The microphone stays off until its button is tapped.
 class _TalkHint extends StatelessWidget {
-  const _TalkHint();
+  const _TalkHint({required this.listening, required this.onTalk});
+  final bool listening;
+  final VoidCallback onTalk;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('What can I do?', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
+            AiRoundButton(
+              size: 64,
+              filled: true,
+              icon: listening ? Icons.stop_rounded : Icons.mic_rounded,
+              tooltip: listening ? 'Stop and send' : 'Talk',
+              onTap: onTalk,
+            ),
+            const SizedBox(height: 12),
             Text(
-              'Say it, then pause. For example "add milk to the shopping list" or "remind me tomorrow at ten to call '
-              'the dentist".',
+              listening ? 'Listening. Pause to send.' : 'Tap to talk, or type below',
               textAlign: TextAlign.center,
               style: TextStyle(color: p.muted, height: 1.4),
             ),

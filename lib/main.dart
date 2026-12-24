@@ -41,6 +41,7 @@ import 'apps/made/made_page.dart';
 import 'apps/made/made_refresh.dart';
 import 'shell/app_keys.dart';
 import 'shell/open_payload.dart';
+import 'apps/ai/talk_over.dart';
 import 'shell/quick_capture.dart';
 import 'shell/share_in.dart';
 import 'shell/shell.dart';
@@ -48,9 +49,11 @@ import 'shell/today_widget.dart';
 
 import 'package:hub/core/snack.dart';
 
-Future<void> main() async {
+/// [args] holds "over" when Android starts Ember for the talk panel over another app.
+Future<void> main([List<String> args = const []]) async {
   final launch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
+  talkOver.value = args.contains('over');
   // The private error log catches errors first, so a problem while starting is caught too.
   final diag = Diagnostics.instance..install();
   // The demo build opens on a made-up life the first time; a real build does nothing here.
@@ -322,18 +325,21 @@ class _HubAppState extends State<HubApp> {
     super.initState();
     // Before the app's own, so Back on the lock screen never reaches the page under it.
     WidgetsBinding.instance.addObserver(_lockBack);
+    WidgetsBinding.instance.addObserver(_talkBack);
     widget.settings.addListener(_settingsChanged);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(_lockBack);
+    WidgetsBinding.instance.removeObserver(_talkBack);
     widget.settings.removeListener(_settingsChanged);
     super.dispose();
   }
 
   final _doneTyping = DoneTyping();
   final _lockBack = LockBack();
+  final _talkBack = TalkOverBack();
 
   // Screens that read a setting redraw through Hub; the app itself only cares about the theme.
   void _settingsChanged() {
@@ -379,9 +385,11 @@ class _HubAppState extends State<HubApp> {
         // Escape closes the page on top, as its back button does. Ctrl+K and Ctrl+1 to 9 work on every page.
         builder: (context, child) {
           final gated = LockGate(
-            child: AppKeys(
-              navigator: navigatorKey,
-              child: EscapeToClose(child: child!),
+            child: TalkOver(
+              child: AppKeys(
+                navigator: navigatorKey,
+                child: EscapeToClose(child: child!),
+              ),
             ),
           );
           final mq = MediaQuery.of(context);

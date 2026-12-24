@@ -1,8 +1,8 @@
-// The talk panel (hold both volume buttons): listens at once, sends after a pause, adds simple new things without a
-// tap and leaves the rest waiting, and puts Ember away again only when it was used from another app.
+// The talk panel (hold both volume buttons): opens quiet, to type or talk; a pause sends what was said; simple new
+// things are added without a tap and the rest waits. Over another app only the panel shows, nothing of Ember.
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show ValueKey;
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -16,6 +16,7 @@ import 'package:hub/core/launch_actions.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/main.dart';
 import 'package:hub/shell/quick_capture.dart';
+import 'package:hub/shell/shell.dart';
 
 import 'ai_test.dart' show json;
 import 'ai_tools_test.dart' show pumpSeeded, settle;
@@ -56,7 +57,7 @@ void main() {
   Future<void> panel(
     WidgetTester t,
     Future<void> Function(AppDatabase db) body, {
-    LaunchAction action = LaunchAction.talk,
+    LaunchAction? action = LaunchAction.talk,
     void Function(AppSettings s)? setup,
   }) async {
     final m = t.binding.defaultBinaryMessenger;
@@ -80,7 +81,7 @@ void main() {
       },
       (db, settings) async {
         await t.runAsync(() => settings.setSync(mode: 'client', url: 'laptop:8787', token: 'key'));
-        openLaunchAction(navigatorKey.currentContext!, action);
+        if (action != null) openLaunchAction(navigatorKey.currentContext!, action);
         await settle(t);
         await body(db);
         await t.pump(const Duration(seconds: 6));
@@ -93,21 +94,31 @@ void main() {
     await settle(t, 40);
   }
 
-  int starts() => voice.where((c) => c.method == 'startDictation').length;
   final inPanel = find.byWidgetPredicate((w) => w is AiChatPage && w.talk);
+
+  /// Taps the panel's microphone.
+  Future<void> talk(WidgetTester t) async {
+    await t.tap(find.descendant(of: inPanel, matching: find.byTooltip('Talk')));
+    await settle(t, 10);
+  }
+
+  int starts() => voice.where((c) => c.method == 'startDictation').length;
   Finder panelText(String s) => find.descendant(of: inPanel, matching: find.text(s));
 
   test('reads the names the Android side sends', () {
     expect(LaunchAction.fromId('talk'), LaunchAction.talk);
-    expect(LaunchAction.fromId('talk_return'), LaunchAction.talkAndReturn);
   });
 
-  testWidgets('listens at once in English, sends after a pause, and adds a task and shopping with Undo', (t) async {
+  testWidgets('opens quiet; the mic listens in English, a pause sends, and a task and shopping are added with Undo', (
+    t,
+  ) async {
     actions = [
       {'type': 'task', 'title': 'Call the dentist'},
       {'type': 'shopping', 'name': 'Oat milk'},
     ];
     await panel(t, (db) async {
+      expect(starts(), 0);
+      await talk(t);
       expect(starts(), 1);
       expect((voice.firstWhere((c) => c.method == 'startDictation').arguments as Map)['language'], 'en-US');
       expect(asked, isEmpty);
@@ -131,6 +142,7 @@ void main() {
     ];
     await panel(t, (db) async {
       final before = (await t.runAsync(() => db.select(db.entries).get()))!.length;
+      await talk(t);
       await say(t, 'I spent twelve fifty on lunch');
       expect(asked, hasLength(1));
       expect(find.descendant(of: inPanel, matching: find.byKey(const ValueKey('ai-card-0'))), findsOneWidget);
@@ -144,6 +156,7 @@ void main() {
       for (var i = 0; i < 6; i++) {'type': 'task', 'title': 'Misheard $i'},
     ];
     await panel(t, (db) async {
+      await talk(t);
       await say(t, 'lots of things');
       expect(asked, hasLength(1));
       expect(find.descendant(of: inPanel, matching: find.byKey(const ValueKey('ai-card-0'))), findsOneWidget);
@@ -154,6 +167,7 @@ void main() {
 
   testWidgets('in silence it listens once more, then stops and says so', (t) async {
     await panel(t, (db) async {
+      await talk(t);
       await native(t, 'onDictationError', {'code': 6, 'message': 'x'});
       await settle(t, 30);
       expect(starts(), 2);
@@ -161,29 +175,82 @@ void main() {
       await settle(t, 30);
       expect(starts(), 2);
       expect(asked, isEmpty);
-      expect(panelText("Didn't hear anything. Hold the mic to talk."), findsOneWidget);
+      expect(panelText("Didn't hear anything. Tap the mic to try again."), findsOneWidget);
     });
   });
 
-  testWidgets('used from another app, closing goes back there; the buttons held again open no second panel', (t) async {
-    await panel(t, action: LaunchAction.talkAndReturn, (db) async {
-      openLaunchAction(navigatorKey.currentContext!, LaunchAction.talkAndReturn);
+  testWidgets('typing works without the microphone ever opening', (t) async {
+    actions = [
+      {'type': 'note', 'title': 'Idea', 'body': 'A quieter panel'},
+    ];
+    await panel(t, (db) async {
+      await t.enterText(find.descendant(of: inPanel, matching: find.byType(TextField)), 'note: a quieter panel');
+      await t.pump();
+      await t.tap(find.descendant(of: inPanel, matching: find.byTooltip('Send')));
+      await settle(t, 40);
+      expect(asked, ['note: a quieter panel']);
+      expect(starts(), 0);
+      final notes = (await t.runAsync(() => db.select(db.notes).get()))!;
+      expect(notes.where((n) => n.title == 'Idea'), hasLength(1));
+    });
+  });
+
+  testWidgets('in Ember, the buttons held again open no second panel, and closing stays in Ember', (t) async {
+    await panel(t, (db) async {
+      openLaunchAction(navigatorKey.currentContext!, LaunchAction.talk);
       await settle(t);
       expect(inPanel, findsOneWidget);
-      expect(quick, isNot(contains('leave')));
       await t.tap(find.descendant(of: inPanel, matching: find.byTooltip('Close')));
       await settle(t, 40);
       expect(inPanel, findsNothing);
-      expect(quick.where((m) => m == 'leave'), hasLength(1));
+      expect(quick, isNot(contains('leave')));
     });
   });
 
-  testWidgets('used inside Ember, closing stays in Ember', (t) async {
-    await panel(t, (db) async {
-      await t.tap(find.descendant(of: inPanel, matching: find.byTooltip('Close')));
-      await settle(t, 40);
-      expect(inPanel, findsNothing);
-      expect(quick, isNot(contains('leave')));
+  group('over another app', () {
+    tearDown(() => talkOver.value = false);
+
+    /// Android moved Ember into the see-through window.
+    Future<void> over(WidgetTester t, Future<void> Function() body) => panel(t, action: null, (db) async {
+      expect(find.byType(Shell), findsOneWidget);
+      talkOver.value = true;
+      await settle(t);
+      await body();
+    });
+
+    testWidgets('only the panel shows; closing it takes the window away and Ember is as it was', (t) async {
+      await over(t, () async {
+        expect(inPanel, findsOneWidget);
+        expect(find.byType(Shell), findsNothing);
+        expect(find.byType(Shell, skipOffstage: false), findsOneWidget);
+        expect(quick, isNot(contains('leave')));
+        await t.tap(find.descendant(of: inPanel, matching: find.byTooltip('Close')));
+        await settle(t, 40);
+        expect(quick.where((m) => m == 'leave'), hasLength(1));
+        talkOver.value = false;
+        await settle(t);
+        expect(inPanel, findsNothing);
+        expect(find.byType(Shell), findsOneWidget);
+      });
+    });
+
+    testWidgets('Back closes the panel and leaves the page in Ember alone', (t) async {
+      await over(t, () async {
+        await t.binding.handlePopRoute();
+        await settle(t, 40);
+        expect(quick.where((m) => m == 'leave'), hasLength(1));
+      });
+    });
+
+    testWidgets('opening Ember itself takes the panel away, and the panel can open again later', (t) async {
+      await over(t, () async {
+        talkOver.value = false;
+        await settle(t);
+        expect(inPanel, findsNothing);
+        talkOver.value = true;
+        await settle(t);
+        expect(inPanel, findsOneWidget);
+      });
     });
   });
 

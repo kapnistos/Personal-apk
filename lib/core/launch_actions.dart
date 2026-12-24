@@ -11,10 +11,7 @@ enum LaunchAction {
   newTask('task'),
   newNote('note'),
   addExpense('expense'),
-  talk('talk'),
-
-  /// Talk, used from another app: closing the panel goes back there.
-  talkAndReturn('talk_return');
+  talk('talk');
 
   const LaunchAction(this.id);
 
@@ -28,6 +25,9 @@ enum LaunchAction {
     return null;
   }
 }
+
+/// Whether Ember now shows only its talk panel, over another app (TalkOverActivity.kt).
+final talkOver = ValueNotifier<bool>(false);
 
 /// Where launch actions come from. On Android it is the shortcuts and the tile; tests give their own.
 abstract class LaunchActionSource {
@@ -45,12 +45,13 @@ class AndroidLaunchActionSource implements LaunchActionSource {
     _channel.setMethodCallHandler((call) async {
       final a = LaunchAction.fromId(call.arguments);
       if (call.method == 'open' && a != null) _incoming.add(a);
+      if (call.method == 'over') talkOver.value = call.arguments == true;
     });
   }
 
   static const _channel = MethodChannel('app.hub.personal/quick');
 
-  /// Puts Ember away again, so the app that was open before is back on screen.
+  /// The talk panel over another app closed: takes its window away.
   static Future<void> leave() async {
     try {
       await _channel.invokeMethod<void>('leave');

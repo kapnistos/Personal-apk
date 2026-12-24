@@ -457,9 +457,9 @@ automations can no longer replace each other.
   it opens a small box: type "dentist friday 10:00" and it becomes a task with its day and reminder, read the same
   way as quick add in To-do.
 - **Hold both volume buttons to talk to Ember**, from any app. Turn it on once: Android **Settings > Accessibility >
-  Talk to Ember**, switch the shortcut on and pick the volume keys. A small panel listens at once, in English, and sends
-  what you said after a pause. New notes, tasks, events and shopping items are added straight away, with **Undo** on
-  each; money, changes and deletions wait for your tap. Closing the panel brings back the app you were in. Ember gets no
+  Talk to Ember**, switch the shortcut on and pick the volume keys. A small panel opens over the app you are in. Type, or
+  tap the mic and speak English; a pause sends it. New notes, tasks, events and shopping items are added straight away, with **Undo** on
+  each; money, changes and deletions wait for your tap. The rest of Ember stays out of sight. Ember gets no
   access to your screen.
 - Works when Ember was closed and when it was already open. With the app lock on, it waits until you unlock.
 - **Windows**: right-click Ember on the taskbar for New task, New note and Add expense, also when it is closed. iPhone

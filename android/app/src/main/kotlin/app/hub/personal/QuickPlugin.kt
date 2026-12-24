@@ -1,6 +1,5 @@
 package app.hub.personal
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -13,9 +12,9 @@ import io.flutter.plugin.common.MethodChannel
 
 /// Quick capture: the shortcuts on a long press of the Ember icon (QuickActivity) and the "Add task" tile in Quick
 /// Settings (QuickTileService) open MainActivity with one of [TASK], [NOTE] or [EXPENSE]; the volume buttons
-/// (TalkActivity) with [TALK] or [TALK_AND_RETURN]. This passes it to
+/// (TalkActivity) with [TALK]. This passes it to
 /// lib/core/launch_actions.dart; one that comes before the app is ready waits here until Dart asks with "initial".
-class QuickPlugin(private val activity: Activity, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
+class QuickPlugin(engine: FlutterEngine) : MethodChannel.MethodCallHandler {
     companion object {
         const val ACTION = "app.hub.personal.QUICK"
         const val EXTRA_WHAT = "what"
@@ -23,7 +22,6 @@ class QuickPlugin(private val activity: Activity, engine: FlutterEngine) : Metho
         const val NOTE = "note"
         const val EXPENSE = "expense"
         const val TALK = "talk"
-        const val TALK_AND_RETURN = "talk_return"
         private const val CHANNEL = "app.hub.personal/quick"
 
         /// Opens the one MainActivity with [what]: started if needed, brought forward if running.
@@ -89,11 +87,17 @@ class QuickPlugin(private val activity: Activity, engine: FlutterEngine) : Metho
                 result.success(pending)
                 pending = null
             }
-            // Back to the app that was open before.
-            "leave" -> result.success(activity.moveTaskToBack(true))
+            // The panel over another app closed.
+            "leave" -> {
+                (EmberEngine.activity as? TalkOverActivity)?.finish()
+                result.success(null)
+            }
             else -> result.notImplemented()
         }
     }
+
+    /// Tells Ember whether only its talk panel shows, over another app.
+    fun over(on: Boolean) = channel.invokeMethod("over", on)
 
     fun dispose() {
         channel.setMethodCallHandler(null)

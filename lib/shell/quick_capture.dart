@@ -24,8 +24,6 @@ Future<void> openLaunchAction(BuildContext context, LaunchAction action) async {
       await editEntry(context);
     case LaunchAction.talk:
       await showTalkPanel(context);
-    case LaunchAction.talkAndReturn:
-      if (await showTalkPanel(context)) await AndroidLaunchActionSource.leave();
   }
 }
 

@@ -2,5 +2,5 @@
 <resources>
     <string name="talk_shortcut_label">Talk to Ember</string>
     <string name="talk_shortcut_summary">Say what Ember should do</string>
-    <string name="talk_shortcut_description">Opens a small panel in Ember that listens straight away, for example to add a note, a task or an event. Ember gets no access to what is on your screen.</string>
+    <string name="talk_shortcut_description">Opens a small Ember panel over the app you are in, to type or say what you want, for example to add a note, a task or an event. Ember gets no access to what is on your screen.</string>
 </resources>
