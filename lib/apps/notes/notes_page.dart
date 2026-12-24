@@ -15,6 +15,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../ai/ai_access_page.dart';
 
@@ -234,8 +235,6 @@ class NotesPage extends StatefulWidget {
 }
 
 class _NotesPageState extends State<NotesPage> {
-  // Opened once for all notes; typing filters in memory without re-querying SQLite on every keystroke.
-  late final Stream<List<Note>> _stream = context.db.watchNotes(archived: widget.archived);
   final _search = TextEditingController();
   NoteSort? _sort;
   bool? _list;
@@ -253,6 +252,39 @@ class _NotesPageState extends State<NotesPage> {
 
   NoteSort get sort => _sort ?? NoteSort.values.asNameMap()[context.settings.raw('notes.sort')] ?? NoteSort.edited;
   bool get listView => _list ?? context.settings.raw('notes.view') == 'list';
+
+  /// How many cards the grid holds; more join as the page scrolls towards its end. The columns fill from the top,
+  /// so cards added below never move the ones above.
+  static const _step = 40;
+  int _room = _step;
+
+  bool _more(ScrollMetrics m, int count) {
+    if (_room < count && m.axis == Axis.vertical && m.extentAfter < 1500) {
+      // The page is being laid out when this comes, so the cards join in the next frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _room += _step);
+      });
+    }
+    return false;
+  }
+
+  /// The grid's cards as last built, so a write to one note, or a letter typed, redraws no other. Made anew each
+  /// minute, since a card says how long ago it was edited.
+  var _cards = <int, NoteCard>{};
+  int _cardsAt = 0;
+
+  Map<int, NoteCard> _cardsFor(Iterable<Note> notes, Map<int, int> foundAt) {
+    final minute = DateTime.now().millisecondsSinceEpoch ~/ 60000;
+    final was = minute == _cardsAt ? _cards : const <int, NoteCard>{};
+    _cardsAt = minute;
+    return _cards = {
+      for (final n in notes)
+        n.id: switch (was[n.id]) {
+          final card? when card.note == n && card.foundAt == foundAt[n.id] => card,
+          _ => NoteCard(note: n, foundAt: foundAt[n.id]),
+        },
+    };
+  }
 
   @override
   void dispose() {
@@ -350,8 +382,8 @@ class _NotesPageState extends State<NotesPage> {
           ),
           Expanded(
             child: RepaintBoundary(
-              child: StreamBuilder<List<Note>>(
-                stream: _stream,
+              child: WatchBuilder<List<Note>>(
+                watch: () => context.db.watchNotes(archived: widget.archived),
                 builder: (context, snap) {
                   if (!snap.hasData) return const SizedBox.shrink();
                   final allNotes = snap.data!;
@@ -393,7 +425,10 @@ class _NotesPageState extends State<NotesPage> {
                         builder: (context, c) {
                           final cols = listView ? 1 : (c.maxWidth.clamp(0, 960) / 290).floor().clamp(2, 3);
                           // As a list, every note is its own row, built only when it scrolls into view. The grid keeps
-                          // its columns in one piece so they stay balanced.
+                          // its columns in one piece so they stay balanced, and grows on the way down.
+                          final cards = cols == 1
+                              ? const <int, NoteCard>{}
+                              : _cardsFor(pinned.followedBy(others).take(_room), at);
                           Widget notesOf(List<Note> list) => cols == 1
                               ? SliverList.builder(
                                   itemCount: list.length,
@@ -415,17 +450,15 @@ class _NotesPageState extends State<NotesPage> {
                                       still: q.isNotEmpty,
                                       children: [
                                         for (final n in list)
-                                          RepaintBoundary(
-                                            key: ValueKey(n.id),
-                                            child: NoteCard(note: n, foundAt: at[n.id]),
-                                          ),
+                                          if (cards[n.id] case final card?)
+                                            RepaintBoundary(key: ValueKey(n.id), child: card),
                                       ],
                                     ),
                                   ),
                                 );
                           Widget label(Widget child) =>
                               SliverToBoxAdapter(child: ContentWidth(maxWidth: 960, child: child));
-                          return CustomScrollView(
+                          final page = CustomScrollView(
                             primary: true,
                             slivers: [
                               SliverPadding(
@@ -446,6 +479,14 @@ class _NotesPageState extends State<NotesPage> {
                                 ),
                               ),
                             ],
+                          );
+                          if (cols == 1) return page;
+                          return NotificationListener<ScrollMetricsNotification>(
+                            onNotification: (n) => _more(n.metrics, notes.length),
+                            child: NotificationListener<ScrollUpdateNotification>(
+                              onNotification: (n) => _more(n.metrics, notes.length),
+                              child: page,
+                            ),
                           );
                         },
                       );

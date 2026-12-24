@@ -69,14 +69,13 @@ DedupResult dedupEntries(List<Entry> entries) {
 
   for (final e in entries) {
     final ref = _normalizedRef(e);
-    final eDay = dateOnly(e.date);
     final same = places[(e.account.trim().toLowerCase(), e.amountCents)] ??= [];
 
     var matchIdx = -1;
     for (final i in same) {
       final k = unique[i];
       if (!_isSameDirection(k, e)) continue;
-      if (daysBetween(dateOnly(k.date), eDay).abs() > 1) continue;
+      if (daysBetween(k.date, e.date).abs() > 1) continue;
 
       final sameImportKey = e.importKey != null && k.importKey != null && e.importKey == k.importKey;
       final sameDesc = ref.isNotEmpty && ref == refs[i];

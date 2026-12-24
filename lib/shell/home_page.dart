@@ -39,6 +39,7 @@ import 'dashboard.dart';
 import 'settings_page.dart';
 import 'search_page.dart';
 import 'shell.dart' show Shell, ShellTab, navBarLift;
+import 'today_model.dart' show watchOpenTodos;
 
 import 'package:hub/core/snack.dart';
 
@@ -850,7 +851,7 @@ class MuseSummaryCard extends StatelessWidget {
           ),
           div,
           WatchBuilder<List<Todo>>(
-            watch: () => db.watchTodos(),
+            watch: () => watchOpenTodos(db),
             builder: (context, snap) {
               final due = (snap.data ?? const <Todo>[]).where((t) => isTodayTask(t, now: now)).toList();
               return _MuseListRow(
@@ -1099,7 +1100,7 @@ class AppGrid extends StatelessWidget {
           builder: (context, made) => WatchBuilder<List<Space>>(
             watch: () => db.watchSpaces(),
             builder: (context, sSnap) => WatchBuilder<List<Todo>>(
-              watch: () => db.watchTodos(),
+              watch: () => watchOpenTodos(db),
               builder: (context, tSnap) {
                 final now = DateTime.now();
                 final due = (tSnap.data ?? const <Todo>[]).where((t) => isTodayTask(t, now: now)).length;
@@ -1685,7 +1686,7 @@ class _TodayCardState extends State<TodayCard> with WidgetsBindingObserver {
             builder: (context, evSnap) {
               final events = expand(evSnap.data ?? const [], cals, today, tomorrow);
               return WatchBuilder<List<Todo>>(
-                watch: () => db.watchTodos(),
+                watch: () => watchOpenTodos(db),
                 builder: (context, tSnap) {
                   final todos = (tSnap.data ?? const <Todo>[]).where((t) => isTodayTask(t, now: now)).toList()
                     ..sort((a, b) {

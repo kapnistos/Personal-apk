@@ -11,6 +11,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'wallet_model.dart';
 import 'wallet_page.dart' show EntryTile;
@@ -285,12 +286,13 @@ class _CategoryPageState extends State<CategoryPage> {
     super.didChangeDependencies();
     if (_sub != null) return;
     final m = DateTime(widget.month.year, widget.month.month);
-    _sub = context.db.watchEntries(DateTime(m.year, m.month - 11), DateTime(m.year, m.month + 1)).listen((all) {
-      if (!mounted) return;
-      final skip = ownTransferIds(all);
-      final h = spendHistory(all, m, (e) => e.category == widget.category, excludeIds: skip);
-      setState(() => _history = h);
-    });
+    _sub = whileShown(context, context.db.watchEntries(DateTime(m.year, m.month - 11), DateTime(m.year, m.month + 1)))
+        .listen((all) {
+          if (!mounted) return;
+          final skip = ownTransferIds(all);
+          final h = spendHistory(all, m, (e) => e.category == widget.category, excludeIds: skip);
+          setState(() => _history = h);
+        });
   }
 
   @override

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:drift/drift.dart' show ComparableExpr;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -11,6 +12,7 @@ import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'accounts_page.dart' show AccountState;
 import 'pace.dart';
@@ -140,6 +142,21 @@ Future<NetWorth> computeNetWorth(AppDatabase db, {DateTime? now}) async => netWo
   now: now,
 );
 
+/// The oldest moment a balance in [accounts] was set: only entries after it move one. Null when none is set.
+DateTime? balancesSince(List<Account>? accounts) => (accounts ?? const [])
+    .map((a) => a.balanceAt)
+    .nonNulls
+    .fold<DateTime?>(null, (first, at) => first == null || at.isBefore(first) ? at : first);
+
+/// The entries that count for [netWorthOf] and for the balances of [accounts], not every one there is. Nothing comes
+/// until the accounts are known.
+Stream<List<Entry>> watchSinceBalances(AppDatabase db, List<Account>? accounts) {
+  if (accounts == null) return const Stream.empty();
+  final from = balancesSince(accounts);
+  if (from == null) return Stream.value(const []);
+  return (db.select(db.entries)..where((e) => e.date.isBiggerOrEqualValue(from))).watch();
+}
+
 /// Money in whole units, for chart labels: "€1,800". Dots while amounts are hidden, like [money].
 String moneyWhole(int cents, String currency) =>
     hideMoneyAmounts ? '••••' : NumberFormat.simpleCurrency(name: currency, decimalDigits: 0).format(cents / 100);
@@ -246,8 +263,8 @@ class SpendingHero extends StatelessWidget {
       );
     }
     final monthSummary = MonthSummary(booked);
-    return StreamBuilder<List<Subscription>>(
-      stream: context.db.watchSubscriptions(),
+    return WatchBuilder<List<Subscription>>(
+      watch: () => context.db.watchSubscriptions(),
       builder: (context, snap) {
         final bills = billsLeftThisMonth(snap.data ?? const <Subscription>[], now);
         // Booked recurring payments are already entries (and move nextDate on), so they are not counted twice.
@@ -892,8 +909,9 @@ class InsightsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final from = DateTime(month.year, month.month - 3);
-    return StreamBuilder<List<Entry>>(
-      stream: context.db.watchEntries(from, month),
+    return WatchBuilder<List<Entry>>(
+      watch: () => context.db.watchEntries(from, month),
+      args: (from, month),
       builder: (context, snap) {
         final prev = snap.data;
         if (prev == null) return const SizedBox.shrink();
@@ -969,18 +987,20 @@ class _NetWorthCardState extends State<NetWorthCard> {
     final currency = widget.currency;
     final db = context.db;
     // Nested plain streams: each table change rebuilds just this card.
-    return StreamBuilder<List<Account>>(
-      stream: db.select(db.accounts).watch(),
-      builder: (context, a) => StreamBuilder<List<Entry>>(
-        stream: db.select(db.entries).watch(),
-        builder: (context, e) => StreamBuilder<List<Subscription>>(
-          stream: db.select(db.subscriptions).watch(),
-          builder: (context, s) => StreamBuilder<List<SavingsMove>>(
-            stream: db.select(db.savingsMoves).watch(),
-            builder: (context, m) => StreamBuilder<List<Holding>>(
-              stream: db.select(db.holdings).watch(),
-              builder: (context, h) => StreamBuilder<List<SavingsGoal>>(
-                stream: db.select(db.savingsGoals).watch(),
+    return WatchBuilder<List<Account>>(
+      watch: () => db.select(db.accounts).watch(),
+      builder: (context, a) => WatchBuilder<List<Entry>>(
+        // Older entries are in the balances already.
+        watch: () => watchSinceBalances(db, a.data),
+        args: (a.hasData, balancesSince(a.data)),
+        builder: (context, e) => WatchBuilder<List<Subscription>>(
+          watch: () => db.select(db.subscriptions).watch(),
+          builder: (context, s) => WatchBuilder<List<SavingsMove>>(
+            watch: () => db.select(db.savingsMoves).watch(),
+            builder: (context, m) => WatchBuilder<List<Holding>>(
+              watch: () => db.select(db.holdings).watch(),
+              builder: (context, h) => WatchBuilder<List<SavingsGoal>>(
+                watch: () => db.select(db.savingsGoals).watch(),
                 builder: (context, g) => _card(
                   p,
                   currency,
@@ -1251,8 +1271,9 @@ class PaydayTile extends StatelessWidget {
         final currency = settings.currency;
         final rule = parsePaydayRule(settings.raw(paydayKey));
         final goal = goals.where((g) => g.id == rule?.goalId && !g.archived).firstOrNull;
-        return StreamBuilder<List<Entry>>(
-          stream: db.watchEntries(addDays(dateOnly(now), -11), addDays(dateOnly(now), 1)),
+        return WatchBuilder<List<Entry>>(
+          watch: () => db.watchEntries(addDays(dateOnly(now), -11), addDays(dateOnly(now), 1)),
+          args: dateOnly(now),
           builder: (context, snap) {
             final payday = goal == null
                 ? null

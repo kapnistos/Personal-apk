@@ -225,7 +225,11 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
         controller: _tabs,
         // Sideways swipes inside Spending change the month, so tabs change by tapping.
         physics: const NeverScrollableScrollPhysics(),
-        children: const [_SpendingTab(), SavingsTab(), InvestingTab(), GoalsTab()],
+        children: [
+          for (final (i, tab) in const [_SpendingTab(), SavingsTab(), InvestingTab(), GoalsTab()].indexed)
+            // Spending is kept while another tab is open: it rests then.
+            TickerMode(enabled: i == _tabs.index || (_tabs.indexIsChanging && i == _tabs.previousIndex), child: tab),
+        ],
       ),
     );
   }
@@ -829,9 +833,9 @@ class _TransactionsFeed extends StatelessWidget {
           : sliver
           ? filtered.length
           : _columnCap;
-      final byDay = <DateTime, List<Entry>>{};
+      final byDay = <DateTime, List<Entry>>{}, dayOf = daysOf();
       for (final e in filtered.take(cap)) {
-        (byDay[dateOnly(e.date)] ??= []).add(e);
+        (byDay[dayOf(e.date)] ??= []).add(e);
       }
       final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
 
@@ -1727,12 +1731,13 @@ class _ForecastCard extends StatelessWidget {
     final now = DateTime.now();
     final since = addMonths(dateOnly(now), -4);
     final until = addDays(dateOnly(now), 2);
-    return StreamBuilder<List<Entry>>(
-      stream: db.watchEntries(since, until),
-      builder: (context, entrySnap) => StreamBuilder<List<Subscription>>(
-        stream: db.watchSubscriptions(),
-        builder: (context, subSnap) => StreamBuilder<List<Account>>(
-          stream: db.watchAccounts(),
+    return WatchBuilder<List<Entry>>(
+      watch: () => db.watchEntries(since, until),
+      args: (since, until),
+      builder: (context, entrySnap) => WatchBuilder<List<Subscription>>(
+        watch: () => db.watchSubscriptions(),
+        builder: (context, subSnap) => WatchBuilder<List<Account>>(
+          watch: () => db.watchAccounts(),
           builder: (context, accSnap) {
             final entries = entrySnap.data ?? const <Entry>[];
             final subs = subSnap.data ?? const <Subscription>[];

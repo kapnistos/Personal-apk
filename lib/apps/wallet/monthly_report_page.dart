@@ -15,6 +15,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'category_page.dart';
 import 'merchant_page.dart';
@@ -91,23 +92,26 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
 
   void _listen() {
     final db = context.db;
-    _sub = db
-        .customSelect(
-          // Streams with the same text are one stream, whatever they read from.
-          "SELECT 'monthly report'",
-          readsFrom: {
-            db.entries,
-            db.budgets,
-            db.accounts,
-            db.balanceSnapshots,
-            db.savingsMoves,
-            db.savingsGoals,
-            db.holdings,
-            db.investActivity,
-          },
-        )
-        .watch()
-        .listen((_) => _load(db));
+    // Rests while another page is on top.
+    _sub = whileShown(
+      context,
+      db
+          .customSelect(
+            // Streams with the same text are one stream, whatever they read from.
+            "SELECT 'monthly report'",
+            readsFrom: {
+              db.entries,
+              db.budgets,
+              db.accounts,
+              db.balanceSnapshots,
+              db.savingsMoves,
+              db.savingsGoals,
+              db.holdings,
+              db.investActivity,
+            },
+          )
+          .watch(),
+    ).listen((_) => _load(db));
   }
 
   Future<void> _load(AppDatabase db) async {

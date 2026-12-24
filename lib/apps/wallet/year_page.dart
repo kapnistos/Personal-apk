@@ -12,6 +12,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'wallet_model.dart';
 
@@ -65,8 +66,9 @@ class _YearPageState extends State<YearPage> {
     final settings = context.settings;
     final currency = settings.currency;
     final hideAmounts = settings.hideAmounts;
-    return StreamBuilder<List<Entry>>(
-      stream: context.db.watchEntries(DateTime(_year), DateTime(_year + 1)),
+    return WatchBuilder<List<Entry>>(
+      watch: () => context.db.watchEntries(DateTime(_year), DateTime(_year + 1)),
+      args: _year,
       builder: (context, snap) {
         final inYear = (snap.data ?? const <Entry>[]).where((e) => e.date.year == _year).toList();
         // Planned entries dated after today have not come in or gone out yet.

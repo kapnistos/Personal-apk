@@ -229,9 +229,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
               filtered.add(e);
             }
 
-            final byDay = <DateTime, List<Entry>>{};
+            final byDay = <DateTime, List<Entry>>{}, dayOf = daysOf();
             for (final e in filtered) {
-              (byDay[dateOnly(e.date)] ??= []).add(e);
+              (byDay[dayOf(e.date)] ??= []).add(e);
             }
             final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
 

@@ -7,6 +7,7 @@ import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'broker_section.dart';
 import 'performance_section.dart';
@@ -64,7 +65,6 @@ class HoldingPage extends StatefulWidget {
 }
 
 class _HoldingPageState extends State<HoldingPage> {
-  Stream<BrokerData>? _stream;
   _HoldingView? _view;
   ReturnPeriod _period = ReturnPeriod.all;
 
@@ -77,8 +77,8 @@ class _HoldingPageState extends State<HoldingPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(shortTicker(widget.ticker))),
-    body: StreamBuilder<BrokerData>(
-      stream: _stream ??= BrokerData.watch(context.db),
+    body: WatchBuilder<BrokerData>(
+      watch: () => BrokerData.watch(context.db),
       builder: (context, snap) {
         final data = snap.data;
         if (data == null) return const SizedBox.shrink();

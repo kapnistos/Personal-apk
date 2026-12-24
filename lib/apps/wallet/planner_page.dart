@@ -13,6 +13,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../ai/ai_blocks.dart' show shownText;
 import 'insights.dart' show WalletSection;
@@ -47,13 +48,14 @@ class _PlannerPageState extends State<PlannerPage> {
     final now = DateTime.now();
     final from = DateTime(now.year - 1, now.month, now.day);
     _subs
-      ..add(db.watchAccounts().listen((v) => _set(() => _accounts = v)))
+      ..add(whileShown(context, db.watchAccounts()).listen((v) => _set(() => _accounts = v)))
       ..add(
-        (db.select(
-          db.entries,
-        )..where((e) => e.date.isBiggerOrEqualValue(from))).watch().listen((v) => _set(() => _entries = v)),
+        whileShown(
+          context,
+          (db.select(db.entries)..where((e) => e.date.isBiggerOrEqualValue(from))).watch(),
+        ).listen((v) => _set(() => _entries = v)),
       )
-      ..add(db.watchSubscriptions().listen((v) => _set(() => _recurring = v)))
+      ..add(whileShown(context, db.watchSubscriptions()).listen((v) => _set(() => _recurring = v)))
       ..add(
         (db.select(db.settings)..where((s) => s.key.isIn([moneyAlertsLogKey, planKeepAsideKey]))).watch().listen((
           rows,
