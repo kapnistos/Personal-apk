@@ -945,6 +945,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> updateTodo(Todo todo) => update(todos).replace(todo);
 
   /// Ticks a task off. A repeating task gets its next copy, moved on by one period.
+  /// Its steps ("- [x] milk" in the details, see apps/todo/todo_steps.dart) are all open again in that copy.
   /// Unticking it again takes that copy away, so ticking twice never leaves two.
   Future<void> setTodoDone(int id, bool done) => transaction(() async {
     final t = await todoById(id);
@@ -976,7 +977,9 @@ class AppDatabase extends _$AppDatabase {
     await into(todos).insert(
       TodosCompanion.insert(
         title: t.title,
-        details: Value(t.details),
+        details: Value(
+          t.details.replaceAllMapped(RegExp(r'^(\s*[-*] \[)[xX]\]', multiLine: true), (m) => '${m[1]} ]'),
+        ),
         important: Value(t.important),
         repeat: Value(t.repeat),
         spaceId: Value(t.spaceId),
