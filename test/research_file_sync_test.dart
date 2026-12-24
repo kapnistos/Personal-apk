@@ -104,6 +104,23 @@ void main() {
     expect(await File('${pcDir.path}/research_files/T-003/data.csv.part').exists(), isFalse);
   });
 
+  test('a list of files that is far too long is refused, and one that is no list as well', () async {
+    Future<int> ask(List<int> body) async {
+      final req = await HttpClient().postUrl(endpointFor(server)('/files/missing'));
+      req.headers.set('authorization', 'Bearer k');
+      req.contentLength = body.length;
+      req.add(body);
+      final res = await req.close();
+      await res.drain<void>();
+      return res.statusCode;
+    }
+
+    expect(await ask(utf8.encode(jsonEncode({'paths': ['a/b.csv']}))), 200);
+    expect(await ask(utf8.encode(jsonEncode({'paths': ['${'x' * (9 * 1024 * 1024)}/b.csv']}))), 413);
+    // Still there for the next one.
+    expect(await ask(utf8.encode(jsonEncode({'paths': ['a/b.csv']}))), 200);
+  });
+
   test('a download that stalls is given up, so later syncs still run', () async {
     final was = researchStall;
     researchStall = const Duration(milliseconds: 200);

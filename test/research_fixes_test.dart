@@ -189,6 +189,86 @@ void main() {
       await done(t, db);
     });
 
+    testWidgets('a saved result that no longer follows from the curve is pointed out, and changes only on Auto-fill', (
+      t,
+    ) async {
+      final db = await pumpPage(t, (const Size(360, 740), true, 2.0), opener, demo: false);
+      // Saved by an earlier version: the slope per percent strain went in as the modulus.
+      final row = await add(t, db, 'tests', {
+        'title': 'Old',
+        'code': 'T-001',
+        'curve': {
+          'xn': 'Strain (%)',
+          'yn': 'Stress (MPa)',
+          'x': [0, 0.5, 1, 1.5, 2, 3, 4, 5, 6],
+          'y': [0, 10, 20, 30, 40, 60, 55, 50, 52],
+        },
+        'curveSummary': {'peak': 60, 'peakX': 3, 'low': 50, 'lowX': 5, 'softening': 10, 'points': 9, 'modulus': 20},
+        'results': [
+          {'n': 'Yield stress', 'u': 'MPa', 'v': '60'},
+          {'n': 'Modulus', 'u': 'MPa', 'v': '20'},
+        ],
+      });
+      Future<String> modulus() async =>
+          ((researchFields((await rows(t, db)).single)['results'] as List).last as Map)['v'] as String;
+      const hint = 'Modulus: 20 MPa saved, 2000 MPa now';
+
+      form = () => const ResearchTestsPage();
+      await open(t);
+      expect(find.textContaining('results to check', findRichText: true), findsOneWidget);
+      await back(t);
+
+      form = () => TestEditorPage(row: row);
+      await open(t);
+      expect(find.text(hint, skipOffstage: false), findsOneWidget);
+      expect(find.textContaining('Yield stress: 60', skipOffstage: false), findsNothing);
+      await back(t);
+      expect((await rows(t, db)).single.data, row.data, reason: 'looking changes nothing');
+
+      // Another edit leaves the number and the hint.
+      await open(t);
+      await t.ensureVisible(field('Title'));
+      await t.enterText(field('Title'), 'Old, renamed');
+      await t.pump();
+      await back(t);
+      expect(await modulus(), '20');
+      final renamed = (await rows(t, db)).single;
+      form = () => TestEditorPage(row: renamed);
+      await open(t);
+      expect(find.text(hint, skipOffstage: false), findsOneWidget);
+
+      await press(t, 'Auto-fill yield & softening');
+      expect(find.text(hint, skipOffstage: false), findsNothing);
+      await back(t);
+      expect(await modulus(), '2000');
+      form = () => const ResearchTestsPage();
+      await open(t);
+      expect(find.textContaining('results to check', findRichText: true), findsNothing);
+      expect(t.takeException(), isNull);
+      await done(t, db);
+    });
+
+    testWidgets('a saved T_eff that no longer follows is pointed out and kept', (t) async {
+      final db = await pumpPage(t, _phone, opener, demo: false);
+      final row = await add(t, db, 'tests', {
+        'title': 'Warm',
+        'effectiveTempAuto': true,
+        'effectiveTemp': '120',
+        'tempShift': '5',
+        'parameters': [
+          {'n': 'Annealing temperature', 'u': '°C', 'v': '120'},
+          {'n': 'Test temperature', 'u': 'K', 'v': '353.15'},
+        ],
+      });
+      form = () => TestEditorPage(row: row);
+      await open(t);
+      expect(t.widget<TextField>(field('T_eff (°C)')).controller!.text, '120');
+      expect(find.text('Saved. Works out to 85 °C now', skipOffstage: false), findsOneWidget);
+      await back(t);
+      expect((await rows(t, db)).single.data, row.data);
+      await done(t, db);
+    });
+
     testWidgets('opened from the Research page it knows the specimen types', (t) async {
       final db = await pumpPage(t, _phone, () => const ResearchPage(), demo: false);
       await t.runAsync(
@@ -209,8 +289,10 @@ void main() {
       form = () => const TestEditorPage();
       await open(t);
       await t.enterText(field('Title'), 'Twice');
-      await t.tap(find.text('Save'));
-      await t.tap(find.text('Save'));
+      // Both before the first one is stored: two calls of t.tap leave time for that in between.
+      final save = t.widget<TextButton>(find.widgetWithText(TextButton, 'Save'));
+      save.onPressed!();
+      save.onPressed!();
       await settle(t, 8);
       expect(find.text('open'), findsOneWidget);
       expect(await rows(t, db), hasLength(1));
@@ -249,6 +331,27 @@ void main() {
     await add(t, db, 'tests', made('T-003', '64,0'));
     await add(t, db, 'tests', made('T-004', '0.05', unit: 'GPa', teff: 100));
     final all = (await rows(t, db));
+    // Another strain rate or way of loading is another experiment; the measured width is not.
+    ResearchItem like(String rate, String mode, String width) => all.first.copyWith(
+      data: jsonEncode({
+        'strainRate': rate,
+        'parameters': [
+          {'n': 'Loading mode', 'u': '', 'v': mode},
+          {'n': 'Width', 'u': 'mm', 'v': width},
+        ],
+        'results': [
+          {'n': 'Yield stress', 'u': 'MPa', 'v': '60'},
+        ],
+      }),
+    );
+    final apart = repeatGroups([
+      like('0.001', 'Tension', '4.01'),
+      like('1e-3', 'tension', '3.98'),
+      like('0.01', 'Tension', '4.00'),
+      like('0.001', 'Compression', '4.00'),
+    ]);
+    expect(apart.map((g) => g.tests.length), [2]);
+
     final g = repeatGroups(all).single;
     expect(g.tests, hasLength(3));
     expect('${g.stats[('Yield stress', 'MPa')]}', '62 ± 2');
@@ -262,6 +365,7 @@ void main() {
     expect(find.text('2000 (1 of 3)', skipOffstage: false), findsOneWidget);
     // In the table, each unit has its own column.
     expect(find.text('Yield stress (GPa)', skipOffstage: false), findsOneWidget);
+    expect(find.text('0.05', skipOffstage: false), findsOneWidget);
     await t.tap(find.text('Select none'));
     await settle(t);
     expect(find.text('Average of 3 repeats', skipOffstage: false), findsNothing);

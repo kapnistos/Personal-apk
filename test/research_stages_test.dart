@@ -252,6 +252,54 @@ void main() {
       expect(kept.first.path, contains('2026-05-09'));
       expect(kept.last.path, contains('2026-05-03'));
     });
+
+
+    test('tests with the same title keep a folder each, also next to folders from before', () async {
+      Map<String, dynamic> made(String code, String obs) => {'code': code, 'title': 'Aged 24 h', 'obs': obs};
+      Map<String, dynamic> inside(Directory d) =>
+          jsonDecode(File('${d.path}${Platform.pathSeparator}test.json').readAsStringSync()) as Map<String, dynamic>;
+      String name(Directory d) => d.path.split(Platform.pathSeparator).last;
+      // As an earlier version left it: the test itself, without saying whose it is.
+      Directory('${tempDir.path}/Aged 24 h').createSync();
+      File('${tempDir.path}/Aged 24 h/test.json').writeAsStringSync(jsonEncode(made('T-002', 'second')));
+      File('${tempDir.path}/Aged 24 h/own notes.txt').writeAsStringSync('mine');
+
+      final first = await ensureTestFolder(made('T-001', 'first'), testId: 'a', rootDir: tempDir);
+      final second = await ensureTestFolder(made('T-002', 'second, edited'), testId: 'b', rootDir: tempDir);
+      expect((name(first), name(second)), ('Aged 24 h (2)', 'Aged 24 h'));
+      expect((inside(first)['obs'], inside(second)['obs']), ('first', 'second, edited'));
+      expect(File('${second.path}/own notes.txt').existsSync(), isTrue);
+
+      // Each finds its own again, also with another code.
+      final again = await ensureTestFolder(made('T-009', 'first, edited'), testId: 'a', rootDir: tempDir);
+      expect(name(again), 'Aged 24 h (2)');
+      expect(inside(second)['obs'], 'second, edited');
+      // The same title and code, but another test.
+      final third = await ensureTestFolder(made('T-002', 'third'), testId: 'c', rootDir: tempDir);
+      expect(name(third), 'Aged 24 h (3)');
+      expect(inside(second)['obs'], 'second, edited');
+    });
+
+    test('two attachments of one name are both copied, once', () async {
+      Future<Map<String, dynamic>> file(String text) => saveTestAttachmentBytes(
+        testKey: 't',
+        fileName: 'data.csv',
+        bytes: Uint8List.fromList(utf8.encode(text)),
+        baseDir: tempDir,
+      );
+      final fields = {
+        'code': 'T-1',
+        'attachments': [await file('1,2'), await file('3,4'), await file('5,6,7')],
+      };
+      for (var i = 0; i < 2; i++) {
+        final dir = await ensureTestFolder(fields, testId: 'a', rootDir: tempDir, filesBaseDir: tempDir);
+        final files = {
+          for (final f in Directory('${dir.path}/files').listSync().cast<File>())
+            f.path.split(Platform.pathSeparator).last: f.readAsStringSync(),
+        };
+        expect(files, {'data.csv': '1,2', 'data (2).csv': '3,4', 'data (3).csv': '5,6,7'});
+      }
+    });
   });
 
   group('Stage 5: RO v2 export & full import (tests + docs)', () {
