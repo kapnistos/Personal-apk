@@ -58,7 +58,20 @@ class SyncEngine {
   /// Everything this database changed after [since] (its own clock).
   Future<Map<String, dynamic>> collect(int since) async {
     final tables = <String, List<Map<String, Object?>>>{};
+    // Most syncs carry one or two tables. One question finds which, instead of one per table.
+    final news = {
+      for (final r
+          in await db
+              .customSelect(
+                [for (final t in syncedTables) "SELECT '$t' AS t WHERE EXISTS (SELECT 1 FROM $t WHERE srv > ?1)"]
+                    .join(' UNION ALL '),
+                variables: [Variable.withInt(since)],
+              )
+              .get())
+        r.read<String>('t'),
+    };
     for (final t in syncedTables) {
+      if (!news.contains(t)) continue;
       final where = [
         'srv > ?',
         'gid IS NOT NULL',
@@ -68,6 +81,7 @@ class SyncEngine {
       final rows = await db.customSelect('SELECT * FROM $t WHERE $where', variables: [Variable.withInt(since)]).get();
       if (rows.isEmpty) continue;
       final fks = syncForeignKeys[t] ?? const {};
+      final parents = <(String, int), String?>{};
       final out = <Map<String, Object?>>[];
       for (final r in rows) {
         final m = Map<String, Object?>.of(r.data)
@@ -75,7 +89,13 @@ class SyncEngine {
           ..remove('srv');
         for (final MapEntry(key: col, value: parent) in fks.entries) {
           final localId = m.remove(col);
-          m['${col}_gid'] = localId == null ? null : await _gidOf(parent, localId as int);
+          if (localId is! int) {
+            m['${col}_gid'] = null;
+            continue;
+          }
+          final link = (parent, localId);
+          if (!parents.containsKey(link)) parents[link] = await _gidOf(parent, localId);
+          m['${col}_gid'] = parents[link];
         }
         out.add(m);
       }
@@ -106,6 +126,43 @@ class SyncEngine {
     return r?.read<int>('id');
   }
 
+  /// Fills [_ahead] with what this database holds about [gids] of table [t], many at a time: asking for each row by
+  /// itself is most of the time a first sync takes.
+  Future<void> _lookAhead(String t, List<String> gids) async {
+    _ahead.clear();
+    for (var i = 0; i < gids.length; i += 500) {
+      final some = gids.sublist(i, i + 500 > gids.length ? gids.length : i + 500);
+      final rows = await db
+          .customSelect(
+            'SELECT j.value AS gid, (SELECT at FROM sync_tombstones WHERE gid = j.value) AS gone, '
+            '(SELECT modified FROM $t WHERE gid = j.value) AS modified FROM json_each(?) j',
+            variables: [Variable.withString(jsonEncode(some))],
+          )
+          .get();
+      for (final r in rows) {
+        _ahead[r.read<String>('gid')] = (gone: r.read<int?>('gone'), modified: r.read<int?>('modified'));
+      }
+    }
+  }
+
+  /// What [_lookAhead] read. Only right while no other row than the one at hand was changed: whatever does that
+  /// empties it, and the rest is then asked row by row.
+  final _ahead = <String, ({int? gone, int? modified})>{};
+
+  /// When [gid] was deleted here and when [t]'s row of that name was last edited, null for never. Good for one use.
+  Future<({int? gone, int? modified})> _here(String t, String gid) async {
+    final known = _ahead.remove(gid);
+    if (known != null) return known;
+    final r = await db
+        .customSelect(
+          'SELECT (SELECT at FROM sync_tombstones WHERE gid = ?1) AS gone, '
+          '(SELECT modified FROM $t WHERE gid = ?1) AS modified',
+          variables: [Variable.withString(gid)],
+        )
+        .getSingle();
+    return (gone: r.read<int?>('gone'), modified: r.read<int?>('modified'));
+  }
+
   /// Applies changes from another device, last writer wins. Returns rows changed.
   Future<int> apply(Map<String, dynamic> payload) async {
     var changed = 0;
@@ -127,25 +184,29 @@ class SyncEngine {
             ..remove('id')
             ..remove('srv');
           final fks = syncForeignKeys[t] ?? const {};
+          // The tables this one points to are done, so their ids stay as they are during this one.
+          final parents = <(String, String), int?>{};
+          await _lookAhead(t, [
+            for (final raw in list)
+              if (raw case {'gid': final String gid}) gid,
+          ]);
           for (final raw in list) {
             final m = Map<String, Object?>.of((raw as Map).cast<String, Object?>());
             final gid = m['gid'] as String?;
             final modified = (m['modified'] as num?)?.toInt() ?? 0;
             if (gid == null) continue;
-            final tomb = await db
-                .customSelect('SELECT at FROM sync_tombstones WHERE gid = ?', variables: [Variable.withString(gid)])
-                .getSingleOrNull();
-            if (tomb != null && tomb.read<int>('at') >= modified) continue;
-            final local = await db
-                .customSelect('SELECT modified FROM $t WHERE gid = ?', variables: [Variable.withString(gid)])
-                .getSingleOrNull();
-            final localAt = local?.read<int>('modified') ?? -1;
+            final (gone: tomb, modified: local) = await _here(t, gid);
+            if (tomb != null && tomb >= modified) continue;
+            final localAt = local ?? -1;
             if (localAt > modified || localAt == modified && !client) continue;
             for (final MapEntry(key: col, value: parent) in fks.entries) {
               // A device on an older version may not send this link at all; keep ours then.
               if (!m.containsKey('${col}_gid')) continue;
               final parentGid = m.remove('${col}_gid') as String?;
-              m[col] = parentGid == null ? null : await _idOf(parent, parentGid);
+              if (parentGid != null && !parents.containsKey((parent, parentGid))) {
+                parents[(parent, parentGid)] = await _idOf(parent, parentGid);
+              }
+              m[col] = parentGid == null ? null : parents[(parent, parentGid)];
               // Losing the link here is a change the sender has to hear about, or the two stay different.
               if (parentGid != null && m[col] == null && !client) m['modified'] = modified + 1;
             }
@@ -193,14 +254,13 @@ class SyncEngine {
             touched.add(t);
           }
         }
+        _ahead.clear();
         for (final raw in (payload['tombstones'] as List?) ?? const []) {
           final m = (raw as Map).cast<String, Object?>();
           final gid = m['gid'] as String, t = m['tbl'] as String, at = (m['at'] as num).toInt();
           if (!syncedTables.contains(t)) continue;
-          final local = await db
-              .customSelect('SELECT modified FROM $t WHERE gid = ?', variables: [Variable.withString(gid)])
-              .getSingleOrNull();
-          if (local != null && local.read<int>('modified') > at) continue;
+          final local = (await _here(t, gid)).modified;
+          if (local != null && local > at) continue;
           if (local != null) {
             touched.addAll(await _leaveNothingBehind(t, gid));
             await db.customUpdate('DELETE FROM $t WHERE gid = ?', variables: [Variable.withString(gid)]);
@@ -215,6 +275,7 @@ class SyncEngine {
         }
         touched.addAll(await _bringAlong(returning, client: client));
       } finally {
+        _ahead.clear();
         await db.customStatement('UPDATE sync_state SET applying = 0 WHERE id = 1');
       }
     });
@@ -317,6 +378,7 @@ class SyncEngine {
         .getSingleOrNull();
     final ours = twin?.read<String?>('gid');
     if (twin == null || ours == null) return false;
+    _ahead.clear();
     final stays = gid.compareTo(ours) < 0 ? gid : ours;
     final oursAt = twin.read<int>('modified');
     final theirsWins = modified > oursAt || (modified == oursAt && stays == gid);
@@ -379,6 +441,7 @@ class SyncEngine {
         )
         .getSingleOrNull();
     if (other == null) return null;
+    _ahead.clear();
     final otherGid = other.read<String>('gid');
     final otherAt = other.read<int>('modified');
     Future<void> remove() =>
