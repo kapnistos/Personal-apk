@@ -8,6 +8,11 @@ import 'sync_schema.dart';
 /// Set once this device compared everything with the server (see [SyncEngine.recheckOnce]).
 const syncRecheckedKey = 'device.sync.rechecked';
 
+/// The name a computer gives its own database, and on a client, the computer its sync state belongs to
+/// (see [SyncEngine.meet]).
+const syncIdKey = 'device.sync.id';
+const syncWithKey = 'device.sync.with';
+
 /// Something that went away with the [parent] it belongs to, as it was.
 typedef _Part = ({String table, String gid, String column, String parent, String parentGid, Map<String, Object?> row});
 
@@ -37,11 +42,39 @@ class SyncEngine {
   /// Returns whether it was still to do.
   Future<bool> recheckOnce() async {
     if ((await db.readSettings())[syncRecheckedKey] != null) return false;
-    await db.writeSetting(syncRecheckedKey, '1');
-    await saveState(lastPull: 0, lastPush: 0);
+    // Together, or a phone that closes the app in between would never do it.
+    await db.transaction(() async {
+      await db.writeSetting(syncRecheckedKey, '1');
+      await saveState(lastPull: 0, lastPush: 0);
+    });
     return true;
   }
 
+  /// What this database is called when it is the server. Made once; a reinstalled computer gets another one.
+  Future<String> serverId() => db.transaction(() async {
+    final have = (await db.readSettings())[syncIdKey];
+    if (have != null) return have;
+    final id = (await db.customSelect('SELECT lower(hex(randomblob(16))) AS id').getSingle()).read<String>('id');
+    await db.writeSetting(syncIdKey, id);
+    return id;
+  });
+
+  /// Remembers which computer answered: its [id] (null from an older version) and a [mark] of the sync key. "Sent up
+  /// to here" only means something with the same computer: another one, or the same after a reinstall, would never
+  /// hear of anything older. So true when it is another one, and the next sync then sends and asks for everything,
+  /// also what came from the old computer.
+  Future<bool> meet({required String? id, required String mark}) => db.transaction(() async {
+    final [knownId, knownMark] = ((await db.readSettings())[syncWithKey] ?? '|').split('|');
+    final now = '${id ?? ''}|$mark';
+    if (now == '$knownId|$knownMark') return false;
+    await db.writeSetting(syncWithKey, now);
+    final other = id != null && knownId.isNotEmpty ? id != knownId : knownMark.isNotEmpty && mark != knownMark;
+    if (other) await saveState(lastPull: 0, lastPush: _everything);
+    return other;
+  });
+
+  /// Before every row, also the ones that came by sync on a client (they have `srv` 0).
+  static const _everything = -1;
   /// The time to give a device with an answer: it asks for what changed after it the next time. Never earlier than the
   /// one before, and what is written here from now on comes after it (see [syncSrvNow]), whatever the clock does.
   Future<int> serve() => db.transaction(() async {
@@ -57,6 +90,8 @@ class SyncEngine {
 
   /// Everything this database changed after [since] (its own clock).
   Future<Map<String, dynamic>> collect(int since) async {
+    // Many rows share a few parents (a calendar, a space).
+    final gids = <(String, int), String?>{};
     final tables = <String, List<Map<String, Object?>>>{};
     for (final t in syncedTables) {
       final where = [
@@ -75,7 +110,9 @@ class SyncEngine {
           ..remove('srv');
         for (final MapEntry(key: col, value: parent) in fks.entries) {
           final localId = m.remove(col);
-          m['${col}_gid'] = localId == null ? null : await _gidOf(parent, localId as int);
+          m['${col}_gid'] = localId == null
+              ? null
+              : gids[(parent, localId as int)] ??= await _gidOf(parent, localId);
         }
         out.add(m);
       }
