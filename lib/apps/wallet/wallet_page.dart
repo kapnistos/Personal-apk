@@ -42,6 +42,7 @@ import 'pace_card.dart';
 import 'performance_section.dart' show compactMoney;
 import 'planner_page.dart';
 import 'savings_page.dart';
+import 'split_follow.dart';
 import 'splits_page.dart';
 import 'transactions_page.dart';
 import 'year_page.dart';
@@ -1863,8 +1864,8 @@ class _EntryEditorState extends State<_EntryEditor> {
   late final _note = TextEditingController(text: widget.entry?.note ?? '');
   late final _account = TextEditingController(text: widget.entry?.account ?? widget.account ?? '');
   late DateTime _date = widget.entry?.date ?? DateTime.now();
-  late String? _mark = widget.entry?.transferMark;
   bool _saving = false;
+  String? _amountError;
 
   @override
   void dispose() {
@@ -1876,9 +1877,14 @@ class _EntryEditorState extends State<_EntryEditor> {
 
   Future<void> _save() async {
     final cents = parseMoney(_amount.text)?.abs();
-    if (cents == null || cents == 0 || _saving) return;
+    if (_saving) return;
+    if (cents == null || cents == 0) {
+      setState(() => _amountError = 'Enter an amount');
+      return;
+    }
     // A second tap while saving would book the entry (and its round-up) twice.
     _saving = true;
+    final messenger = ScaffoldMessenger.of(context);
     final db = context.db;
     final roundUp = context.settings.raw(roundUpKey);
     final companion = EntriesCompanion(
@@ -1896,17 +1902,17 @@ class _EntryEditorState extends State<_EntryEditor> {
         await applyRoundUp(db, roundUp, cents, label);
       }
     } else {
-      await db.updateEntry(
-        widget.entry!.copyWith(
-          amountCents: cents,
-          kind: _kind,
-          category: _category,
-          note: _note.text.trim(),
-          account: _account.text.trim(),
-          date: _date,
-          transferMark: Value(_mark),
-        ),
+      final was = widget.entry!;
+      // Only what this sheet shows: a bank sync may have filled in the rest while it was open. A category
+      // picked here is the person's choice, so rules and later syncs leave it alone.
+      final refiled = _category != was.category || _kind != was.kind;
+      await (db.update(db.entries)..where((e) => e.id.equals(was.id))).write(
+        companion.copyWith(categoryLocked: refiled ? const Value(true) : const Value.absent()),
       );
+      if (cents != was.amountCents) {
+        final said = await followSplit(db, was.id, cents);
+        if (said != null) messenger.showOnly(SnackBar(persist: false, content: Text(said)));
+      }
     }
     if (mounted) Navigator.pop(context);
   }
@@ -1938,10 +1944,14 @@ class _EntryEditorState extends State<_EntryEditor> {
             TextField(
               controller: _amount,
               autofocus: widget.entry == null,
+              onChanged: (_) {
+                if (_amountError != null) setState(() => _amountError = null);
+              },
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w600),
               decoration: InputDecoration(
                 hintText: '0.00',
+                errorText: _amountError,
                 prefixText: '${NumberFormat.simpleCurrency(name: context.settings.currency).currencySymbol} ',
               ),
             ),
@@ -1999,7 +2009,7 @@ class _EntryEditorState extends State<_EntryEditor> {
             ),
             if (widget.entry != null && _kind != EntryKind.transfer) ...[
               const SizedBox(height: 8),
-              OwnTransferTile(entry: widget.entry!, padding: EdgeInsets.zero, onChanged: (m) => _mark = m),
+              OwnTransferTile(entry: widget.entry!, padding: EdgeInsets.zero),
             ],
             const SizedBox(height: 18),
             Row(

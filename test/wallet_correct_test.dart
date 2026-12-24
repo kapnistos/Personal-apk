@@ -7,6 +7,7 @@ import 'package:hub/apps/wallet/entry_undo.dart';
 import 'package:hub/apps/wallet/insights.dart';
 import 'package:hub/apps/wallet/investing_page.dart';
 import 'package:hub/apps/wallet/planner_page.dart';
+import 'package:hub/apps/wallet/split_follow.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/finance/money_alerts.dart';
@@ -169,7 +170,7 @@ void main() {
         (db, settings) async {
           await t.runAsync(() => settings.setHideAmounts(true));
           await _settle(t);
-            expect(find.text('•••• went out to Bike shop'), findsOneWidget);
+          expect(find.text('•••• went out to Bike shop'), findsOneWidget);
         },
         seed: (db) async {
           await db
@@ -227,6 +228,82 @@ void main() {
           await db.saveHolding(HoldingsCompanion.insert(name: 'Fund', units: 10, investedCents: 100, price: 110));
         },
       );
+    });
+  });
+
+  group('editing an entry', () {
+    Widget opener() => Scaffold(
+      body: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async {
+            final e = await context.db.watchAllEntries().first;
+            if (context.mounted) editEntry(context, entry: e.single);
+          },
+          child: const Text('edit'),
+        ),
+      ),
+    );
+
+    testWidgets('a new amount goes through to the split', (t) async {
+      await _show(t, opener(), (db, _) async {
+        await t.tap(find.text('edit'));
+        await _settle(t);
+        await t.enterText(find.byType(TextField).first, '90');
+        await t.tap(find.text('Save'));
+        await _settle(t);
+        await t.runAsync(() => refreshYourShare(db));
+        final e = (await t.runAsync(() => db.select(db.entries).getSingle()))!;
+        expect((e.amountCents, countedCents(e)), (9000, 3000));
+        expect(find.text('The split now uses the new amount'), findsOneWidget);
+      }, seed: (db) async => _split(db, await _add(db, 6000), 6000, ['Ann', 'Bob']));
+    });
+
+    testWidgets('keeps what a sync filled in meanwhile, and a picked category stays picked', (t) async {
+      await _show(t, opener(), (db, _) async {
+        await t.tap(find.text('edit'));
+        await _settle(t);
+        await t.runAsync(
+          () => db
+              .update(db.entries)
+              .write(const EntriesCompanion(importKey: Value('bank:1'), counterparty: Value('Cafe'))),
+        );
+        await t.tap(find.text('Groceries'));
+        await t.tap(find.text('Save'));
+        await _settle(t);
+        final e = (await t.runAsync(() => db.select(db.entries).getSingle()))!;
+        expect((e.importKey, e.counterparty, e.category, e.categoryLocked), ('bank:1', 'Cafe', 'Groceries', true));
+      }, seed: (db) => _add(db, 6000));
+    });
+
+    testWidgets('says why nothing is saved without an amount', (t) async {
+      await _show(t, opener(), (db, _) async {
+        await t.tap(find.text('edit'));
+        await _settle(t);
+        await t.enterText(find.byType(TextField).first, '');
+        await t.tap(find.text('Save'));
+        await t.pump();
+        expect(find.text('Enter an amount'), findsOneWidget);
+      }, seed: (db) => _add(db, 6000));
+    });
+
+    test('resplit follows the way it was split and leaves settled shares alone', () {
+      SplitRecord rec(SplitMode mode, {bool settled = false}) => SplitRecord(
+        id: 'r',
+        date: DateTime(2026),
+        title: '',
+        totalCents: 10000,
+        paidBy: splitMe,
+        mode: mode,
+        shares: [
+          const SplitShare(splitMe, 7500),
+          SplitShare('a', 2500, settled: settled),
+        ],
+      );
+      expect(resplit(rec(SplitMode.percent), 20000)!.shareOf('a'), 5000);
+      expect(resplit(rec(SplitMode.amount), 20000)!.shareOf('a'), 2500);
+      expect(resplit(rec(SplitMode.amount), 20000)!.shareOf(splitMe), 17500);
+      expect(resplit(rec(SplitMode.amount), 2000), isNull);
+      expect(resplit(rec(SplitMode.equal, settled: true), 20000), isNull);
     });
   });
 }
