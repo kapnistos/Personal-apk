@@ -19,7 +19,6 @@ import 'automations_page.dart' show BackupPage;
 import 'settings_page.dart' show SyncPage;
 
 /// The device's time zone, as in "Europe/Amsterdam". Tests swap it.
-@visibleForTesting
 Future<String?> Function() deviceZone = () async {
   try {
     return (await FlutterTimezone.getLocalTimezone()).identifier;
@@ -29,7 +28,6 @@ Future<String?> Function() deviceZone = () async {
 };
 
 /// Finds a town by name. Tests swap it.
-@visibleForTesting
 Future<List<Place>> Function(String name) findPlaces = (name) => WeatherService.instance.search(name);
 
 /// What a new install opens on: a welcome and four short pages, each of which can be skipped. It asks for no permission
