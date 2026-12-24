@@ -53,26 +53,38 @@ List<MailSpan> _read((String, bool) from) {
 /// The part of [text] worth quoting in a reply. A text field with a whole newsletter in it is slow to type in.
 String quotable(String text) => text.length <= 20000 ? text : '${text.substring(0, 20000)}\n[…]';
 
-/// Who a reply goes to, and who gets a copy: the sender, and with [all] everyone else on the email but [me]. A reply to
+/// Who a reply goes to, and who gets a copy: the sender, and with [all] everyone else on the email. Never me: not
+/// [me], the account it came in on, nor another address of the owner in [own], also with a "+tag" in it. A reply to
 /// something I wrote goes to the people I wrote to.
-(List<String>, List<String>) replyRecipients(MimeMessage m, String me, {bool all = false}) {
-  final taken = <String>{me.toLowerCase()};
+(List<String>, List<String>) replyRecipients(
+  MimeMessage m,
+  String me, {
+  bool all = false,
+  Set<String> own = const {},
+}) {
+  final mine = {for (final a in {me, ...own}) _withoutTag(a)};
+  final taken = <String>{};
   List<String> fresh(List<MailAddress>? from) => [
     for (final a in from ?? const <MailAddress>[])
-      if (a.email.contains('@') && taken.add(a.email.toLowerCase())) a.email,
+      if (a.email.contains('@') && !mine.contains(_withoutTag(a.email)) && taken.add(a.email.toLowerCase())) a.email,
   ];
-  final mine = m.from?.any((a) => a.email.toLowerCase() == me.toLowerCase()) ?? false;
+  final wrote = m.from?.any((a) => mine.contains(_withoutTag(a.email))) ?? false;
   final answer = (m.replyTo?.isNotEmpty ?? false) ? m.replyTo : m.from;
-  final to = mine ? fresh(m.to) : fresh(answer);
-  if (to.isEmpty) to.addAll([for (final a in (answer ?? const <MailAddress>[]).take(1)) a.email]);
-  return (all ? [...to, ...fresh(m.to)] : to, all ? fresh(m.cc) : const []);
+  final to = wrote ? fresh(m.to) : fresh(answer);
+  if (all) to.addAll(fresh(m.to));
+  final cc = all ? fresh(m.cc) : const <String>[];
+  // Nobody but me on it: then to me it is.
+  if (to.isEmpty && cc.isEmpty) to.addAll([for (final a in (answer ?? const <MailAddress>[]).take(1)) a.email]);
+  return (to, cc);
 }
 
+String _withoutTag(String email) => email.trim().toLowerCase().replaceFirst(RegExp(r'\+[^@]*(?=@)'), '');
+
 /// Whether "Reply to all" reaches anyone "Reply" doesn't.
-bool hasOthers(MimeMessage m, String me) {
-  final (one, _) = replyRecipients(m, me);
-  final (to, cc) = replyRecipients(m, me, all: true);
-  return to.length + cc.length > one.length;
+bool hasOthers(MimeMessage m, String me, {Set<String> own = const {}}) {
+  final (one, _) = replyRecipients(m, me, own: own);
+  final (to, cc) = replyRecipients(m, me, all: true, own: own);
+  return {...to, ...cc}.difference(one.toSet()).isNotEmpty;
 }
 
 /// Readable text for a message: the plain part, or the HTML part flattened.

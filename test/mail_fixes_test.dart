@@ -631,6 +631,127 @@ void main() {
       expect(replyRecipients(group('alex@example.org'), 'alex@example.org').$1, ['kim@example.org']);
     });
 
+    test('leaves out every address that is mine, and nobody is on it twice', () {
+      MimeMessage mail(String head) => MimeMessage.parseFromText('$head\r\nSubject: x\r\n\r\nx');
+      final m = mail(
+        'From: sam@example.org\r\nReply-To: list@example.org\r\n'
+        'To: alex+shop@example.org, List@example.org, work@example.net\r\nCc: kim@example.org, KIM@example.org',
+      );
+      expect(
+        '${replyRecipients(m, 'alex@example.org', all: true, own: {'alex@example.org', 'Work@example.net'})}',
+        '([list@example.org], [kim@example.org])',
+      );
+      // Something I sent with only copies: to those people, not to me as well.
+      final sent = mail('From: alex@example.org\r\nCc: kim@example.org');
+      expect('${replyRecipients(sent, 'alex@example.org', all: true)}', '([], [kim@example.org])');
+      // A note to myself still has someone to go to.
+      final self = mail('From: alex@example.org\r\nTo: alex@example.org');
+      expect('${replyRecipients(self, 'alex@example.org', all: true)}', '([alex@example.org], [])');
+      expect(hasOthers(self, 'alex@example.org'), isFalse);
+    });
+
+    test('what goes over the line names nobody from Bcc, while they do get it', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      final heard = StringBuffer();
+      server.listen((s) {
+        s.write('220 hi\r\n');
+        var data = false;
+        var chunk = 0;
+        final buffer = StringBuffer();
+        s.listen((bytes) {
+          heard.write(latin1.decode(bytes));
+          buffer.write(latin1.decode(bytes));
+          while (true) {
+            final all = buffer.toString();
+            if (chunk > 0) {
+              if (all.length < chunk) return;
+              buffer
+                ..clear()
+                ..write(all.substring(chunk));
+              chunk = 0;
+              s.write('250 ok\r\n');
+              continue;
+            }
+            final until = data ? all.indexOf('\r\n.\r\n') : all.indexOf('\r\n');
+            if (until < 0) return;
+            buffer
+              ..clear()
+              ..write(all.substring(until + (data ? 5 : 2)));
+            final said = all.substring(0, until).toUpperCase();
+            if (!data && said.startsWith('BDAT')) {
+              chunk = int.parse(said.split(' ')[1]);
+              continue;
+            }
+            final start = !data && said == 'DATA';
+            s.write(
+              start
+                  ? '354 go\r\n'
+                  : !data && said.startsWith('EHLO')
+                  ? '250-here\r\n250 CHUNKING\r\n'
+                  : '250 ok\r\n',
+            );
+            data = start;
+          }
+        });
+      });
+      // Enough of them that the header is folded over several lines.
+      final hidden = [for (var i = 0; i < 12; i++) 'secret.person$i@example.org'];
+      final m =
+          (MessageBuilder(text: 'Hello', characterSet: CharacterSet.utf8)
+                ..from = [const MailAddress('Alex', 'alex@example.org')]
+                ..to = [const MailAddress('Sam', 'sam@example.org')]
+                ..bcc = [for (final h in hidden) MailAddress('Hidden Name', h)]
+                ..subject = 'Trip')
+              .buildMimeMessage();
+      final smtp = SmtpClient('hub.local');
+      await smtp.connectToServer('127.0.0.1', server.port, isSecure: false);
+      await smtp.ehlo();
+      for (final send in [
+        smtp.sendMessage,
+        (MimeMessage m) => smtp.sendChunkedMessage(m, supportUnicode: false),
+      ]) {
+        heard.clear();
+        await send(m);
+        final lines = '$heard'.split('\r\n');
+        for (final h in hidden) {
+          expect(lines.where((l) => l.contains(h)).toList(), [startsWith('RCPT TO:')], reason: h);
+        }
+        expect('$heard', contains('Subject: Trip'));
+        expect('$heard'.toLowerCase(), isNot(contains('bcc')));
+        expect('$heard', isNot(contains('Hidden')));
+      }
+      await smtp.disconnect();
+    });
+
+    testWidgets('all lines fit a small phone with large text', (t) async {
+      const long = 'a.very.long.name.of.someone@students.university.example.org';
+      final db = await flows.pumpPage(
+        t,
+        (const Size(320, 640), false, 2.0),
+        () => Builder(
+          builder: (context) => TextButton(
+            onPressed: () => openCompose(context, [account.copyWith(email: long), account.copyWith(id: 2, email: long)]),
+            child: const Text('open'),
+          ),
+        ),
+        demo: false,
+      );
+      await open(t);
+      expect(t.takeException(), isNull);
+      expect(t.getSize(field('To')).width, greaterThan(250));
+      await t.tap(find.text('Cc/Bcc'));
+      await flows.settle(t);
+      for (final hint in ['To', 'Cc', 'Bcc']) {
+        await t.enterText(field(hint), '$long, sam@example.org');
+        await t.pump();
+        expect(t.getRect(field(hint)).right, lessThanOrEqualTo(320));
+        expect(t.getSize(field(hint)).height, greaterThanOrEqualTo(44), reason: hint);
+      }
+      expect(t.takeException(), isNull);
+      await flows.done(t, db);
+    });
+
     testWidgets('fills in Cc, and Bcc stays out of what others see', (t) async {
       replyTo = group('sam@example.org');
       final db = await start(
@@ -825,6 +946,22 @@ void main() {
       await t.tap(find.text('Try again'));
       await flows.settle(t);
       expect(find.textContaining('See you at ten'), findsOneWidget);
+      await flows.done(t, db);
+    });
+
+    testWidgets('older mail that could not be loaded can be asked for again', (t) async {
+      client.many = 45;
+      final db = await inbox(t);
+      final older = find.text('Show older');
+      await t.scrollUntilVisible(older, 600, scrollable: find.byType(Scrollable).first);
+      client.readError = const SocketException('gone');
+      await t.tap(older);
+      await flows.settle(t);
+      client.readError = null;
+      await t.scrollUntilVisible(older, 600, scrollable: find.byType(Scrollable).first);
+      await t.tap(older);
+      await flows.settle(t);
+      expect(client.asked, greaterThan(45));
       await flows.done(t, db);
     });
 

@@ -42,6 +42,9 @@ class _MailPageState extends State<MailPage> {
   static const _page = 30;
   int _count = _page;
 
+  /// How many were asked for when the list on screen was loaded.
+  int _shown = _page;
+
   /// Counts the loads, so an answer that comes in after a newer question is not shown.
   int _load = 0;
 
@@ -80,6 +83,7 @@ class _MailPageState extends State<MailPage> {
     setState(() {
       _items = items;
       _errors = errors;
+      _shown = _count;
       _loading = false;
     });
   }
@@ -107,10 +111,11 @@ class _MailPageState extends State<MailPage> {
         final items = (_items ?? const <MailItem>[])
             .where((i) => _accountFilter == null || i.account.id == _accountFilter)
             .toList();
-        // An inbox that filled its page has more behind it.
+        // An inbox that filled its page has more behind it. One that could not be reached still shows fewer.
+        final failed = {for (final e in _errors) e.account.id};
         final older = (accounts ?? const <MailboxAccount>[])
             .where((a) => _accountFilter == null || a.id == _accountFilter)
-            .any((a) => items.where((i) => i.account.id == a.id).length >= _count);
+            .any((a) => items.where((i) => i.account.id == a.id).length >= (failed.contains(a.id) ? _page : _shown));
         return Scaffold(
           appBar: HubBar(
             title: const Text('Mail'),
@@ -243,6 +248,7 @@ class _MailPageState extends State<MailPage> {
                               item: item,
                               time: _time(item.date),
                               showAccount: accounts.length > 1,
+                              own: {for (final a in accounts) a.email},
                               // An opened email is read now, so its row stops being bold.
                               onClosed: () {
                                 if (mounted) setState(() {});
@@ -264,7 +270,16 @@ class _MailPageState extends State<MailPage> {
 }
 
 class _MailRow extends StatelessWidget {
-  const _MailRow({required this.item, required this.time, required this.showAccount, required this.onClosed});
+  const _MailRow({
+    required this.item,
+    required this.time,
+    required this.showAccount,
+    required this.own,
+    required this.onClosed,
+  });
+
+  /// The addresses of all accounts here.
+  final Set<String> own;
   final MailItem item;
   final String time;
   final bool showAccount;
@@ -277,7 +292,7 @@ class _MailRow extends StatelessWidget {
     return Press(
       child: InkWell(
         onTap: () async {
-          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _MessagePage(item: item)));
+          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _MessagePage(item: item, own: own)));
           onClosed();
         },
         child: Padding(
@@ -353,7 +368,8 @@ class _MailRow extends StatelessWidget {
 }
 
 class _MessagePage extends StatefulWidget {
-  const _MessagePage({required this.item});
+  const _MessagePage({required this.item, required this.own});
+  final Set<String> own;
   final MailItem item;
 
   @override
@@ -410,13 +426,13 @@ class _MessagePageState extends State<_MessagePage> {
             IconButton(
               tooltip: 'Reply',
               icon: const Icon(Icons.reply_rounded),
-              onPressed: () => openCompose(context, [item.account], replyTo: _full),
+              onPressed: () => openCompose(context, [item.account], replyTo: _full, own: widget.own),
             ),
-          if (_full != null && hasOthers(_full!, item.account.email))
+          if (_full != null && hasOthers(_full!, item.account.email, own: widget.own))
             IconButton(
               tooltip: 'Reply to all',
               icon: const Icon(Icons.reply_all_rounded),
-              onPressed: () => openCompose(context, [item.account], replyTo: _full, all: true),
+              onPressed: () => openCompose(context, [item.account], replyTo: _full, all: true, own: widget.own),
             ),
           const SizedBox(width: 4),
         ],
@@ -484,25 +500,28 @@ class _MessagePageState extends State<_MessagePage> {
   }
 }
 
-/// A new email, to [to] when given, or a reply to [replyTo]: to its sender, or to [all] who got it.
+/// A new email, to [to] when given, or a reply to [replyTo]: to its sender, or to [all] who got it. [own] are the
+/// owner's addresses, which a reply leaves out.
 Future<void> openCompose(
   BuildContext context,
   List<MailboxAccount> accounts, {
   MimeMessage? replyTo,
   String? to,
   bool all = false,
+  Set<String> own = const {},
 }) {
   return Navigator.of(context).push(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => _Compose(accounts: accounts, replyTo: replyTo, to: to, all: all),
+      builder: (_) => _Compose(accounts: accounts, replyTo: replyTo, to: to, all: all, own: own),
     ),
   );
 }
 
 class _Compose extends StatefulWidget {
-  const _Compose({required this.accounts, this.replyTo, this.to, this.all = false});
+  const _Compose({required this.accounts, this.replyTo, this.to, this.all = false, this.own = const {}});
   final bool all;
+  final Set<String> own;
   final List<MailboxAccount> accounts;
   final MimeMessage? replyTo;
   final String? to;
@@ -576,7 +595,7 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
       _to.text = widget.to ?? '';
     } else {
       final sender = r.replyTo?.firstOrNull ?? r.from?.firstOrNull;
-      final (to, cc) = replyRecipients(r, _from.email, all: widget.all);
+      final (to, cc) = replyRecipients(r, _from.email, all: widget.all, own: widget.own);
       _to.text = to.join(', ');
       _cc.text = cc.join(', ');
       _copies = cc.isNotEmpty;
@@ -757,8 +776,13 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
             if (widget.accounts.length > 1)
               DropdownButtonFormField<int>(
                 initialValue: _from.id,
+                // A long address is cut instead of running off a small screen.
+                isExpanded: true,
                 decoration: line.copyWith(prefixText: 'From  '),
-                items: [for (final a in widget.accounts) DropdownMenuItem(value: a.id, child: Text(a.email))],
+                items: [
+                  for (final a in widget.accounts)
+                    DropdownMenuItem(value: a.id, child: Text(a.email, overflow: TextOverflow.ellipsis)),
+                ],
                 onChanged: (v) => setState(() => _from = widget.accounts.firstWhere((a) => a.id == v)),
               )
             else
