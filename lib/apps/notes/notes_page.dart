@@ -72,6 +72,32 @@ String toggleChecklistLine(String body, int line) {
   return lines.join('\n');
 }
 
+/// Flips the item [text] on [line] of a note as it is in the database now. The card that was tapped can be behind: a
+/// second quick tap, or a sync, must not write back the words it was drawn with.
+Future<void> tickNoteLine(AppDatabase db, int id, int line, String text) => db.transaction(() async {
+  final now = await (db.select(db.notes)..where((n) => n.id.equals(id))).getSingleOrNull();
+  if (now == null) return;
+  final lines = now.body.split('\n');
+  final at = line < lines.length && lines[line] == text ? line : lines.indexOf(text);
+  if (at < 0) return;
+  await db.saveNote(id: id, title: now.title, body: toggleChecklistLine(now.body, at));
+});
+
+/// Where a cursor at [at] in [old] belongs in [next]: next to the same words, also when lines above it changed.
+int movedCursor(String old, String next, int at) {
+  final most = math.min(old.length, next.length);
+  var start = 0;
+  while (start < most && old.codeUnitAt(start) == next.codeUnitAt(start)) {
+    start++;
+  }
+  if (at <= start) return at;
+  var end = 0;
+  while (end < most - start && old.codeUnitAt(old.length - 1 - end) == next.codeUnitAt(next.length - 1 - end)) {
+    end++;
+  }
+  return math.max(start, next.length - math.min(end, old.length - at));
+}
+
 /// Unticks every checklist item. A "[x]" elsewhere in the text is left alone.
 String untickAll(String body) => [
   for (final l in body.split('\n'))
@@ -480,7 +506,7 @@ class _PreviewLine extends StatelessWidget {
     return InkWell(
       onTap: () {
         HapticFeedback.selectionClick();
-        context.db.saveNote(id: note.id, title: note.title, body: toggleChecklistLine(note.body, index));
+        tickNoteLine(context.db, note.id, index, line);
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 1),
@@ -652,11 +678,14 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   late int? _id = widget.note?.id;
   late bool _pinned = widget.note?.pinned ?? false;
   late int _color = widget.note?.color ?? 0;
-  late final bool _archived = widget.note?.archived ?? false;
+  late bool _archived = widget.note?.archived ?? false;
   // Not final: didChangeDependencies runs again whenever something the page reads changes (the screen's safe
   // area when the phone turns, say), and setting a final field twice throws.
   late AppDatabase _db;
   Timer? _debounce;
+
+  /// Saves at the latest this long after the first unsaved letter, also while typing goes on.
+  Timer? _atLatest;
   bool _dirty = false;
   bool _deleted = false;
   String _lastBody = '';
@@ -754,7 +783,10 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (_title.text != _savedTitle || _body.text != _savedBody) {
       _dirty = true;
       _debounce?.cancel();
+      // Someone who types on without a pause gets a save every few seconds too, so a crash or an empty battery never
+      // takes more than that.
       _debounce = Timer(const Duration(milliseconds: 600), _save);
+      _atLatest ??= Timer(const Duration(seconds: 4), _save);
     }
     // Redraw (word and checklist counts) only when the words changed. Every tap in a note moves the cursor, and
     // redrawing the whole page for each one made long notes feel slow.
@@ -766,39 +798,32 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   Future<void>? _saving;
 
+  /// Saves asked for and not finished. While there are any, the words on screen are ahead of the database.
+  int _queued = 0;
+  int _failed = 0;
+
   /// Saves run one after another, so a save on close can't insert the note a second time
   /// while the first insert is still running.
   Future<void> _save() {
+    _atLatest?.cancel();
+    _atLatest = null;
     if (!_dirty || _deleted) return _saving ?? Future.value();
     _dirty = false;
+    _queued++;
     final title = _title.text;
     final body = _body.text;
     final pinned = _pinned;
     final color = _color;
     final previous = _saving;
     return _saving = () async {
-      await previous;
-      if (_deleted) return;
-      if (_id == null && title.trim().isEmpty && (body.trim().isEmpty || body == widget.startWith)) return;
-      if (_id != null && title == _savedTitle && body == _savedBody) return;
-      _writing = true;
       try {
-        await _write(title, body);
-        if (pinned) await _db.setNotePinned(_id!, true);
-        if (color != 0) await _db.setNoteColor(_id!, color);
-      } catch (e) {
-        // One failed save must not stop the next ones: the words are still here and are tried again.
-        debugPrint('Note: $e');
-        _dirty = true;
-        if (mounted) {
-          _debounce?.cancel();
-          _debounce = Timer(const Duration(seconds: 5), _save);
-          ScaffoldMessenger.of(context).showOnly(
-            const SnackBar(persist: false, content: Text('Could not save this note. Trying again in a moment.')),
-          );
-        }
+        await previous;
+        if (_deleted) return;
+        if (_id == null && title.trim().isEmpty && (body.trim().isEmpty || body == widget.startWith)) return;
+        if (_id != null && title == _savedTitle && body == _savedBody) return;
+        await _store(title, body, pinned: pinned, color: color);
       } finally {
-        _writing = false;
+        _queued--;
       }
       if (!mounted) return;
       _watchRow();
@@ -807,8 +832,31 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }();
   }
 
-  /// Set while a save runs, so the row changing under it is not taken for a change from elsewhere.
-  bool _writing = false;
+  Future<void> _store(String title, String body, {required bool pinned, required int color}) async {
+    while (true) {
+      try {
+        await _write(title, body, pinned: pinned, color: color);
+        _failed = 0;
+        return;
+      } catch (e) {
+        // One failed save must not stop the next ones: the words are still here and are tried again.
+        debugPrint('Note: $e');
+        _failed++;
+      }
+      if (mounted) {
+        _dirty = true;
+        _debounce?.cancel();
+        _debounce = Timer(const Duration(seconds: 5), _save);
+        ScaffoldMessenger.of(context).showOnly(
+          const SnackBar(persist: false, content: Text('Could not save this note. Trying again in a moment.')),
+        );
+        return;
+      }
+      // The page is closed, so nothing else will try: keep at it here for a while.
+      if (_failed > 5) return;
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+  }
 
   /// Set while the page takes over words from the database.
   bool _loading = false;
@@ -819,7 +867,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// Writes the note. When it was changed elsewhere since this page last read it, that version becomes a note of its
   /// own; when it was deleted elsewhere, what is typed here comes back as a new note.
-  Future<void> _write(String title, String body) async {
+  Future<void> _write(String title, String body, {required bool pinned, required int color}) async {
     var kept = false;
     final id = await _db.transaction(() async {
       final now = _id == null ? null : await _read(_id!);
@@ -830,12 +878,18 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         kept = true;
       }
       final id = await _db.saveNote(id: now?.id, title: title, body: body);
-      if (now == null && _archived) await _db.setNoteArchived(id, true);
+      // Only a new row needs these. Writing them with every save would undo a change made to them on another device.
+      if (now == null) {
+        if (pinned) await _db.setNotePinned(id, true);
+        if (color != 0) await _db.setNoteColor(id, color);
+        if (_archived) await _db.setNoteArchived(id, true);
+      }
       return id;
     });
     _id = id;
-    _savedTitle = title;
-    _savedBody = body;
+    if (_mineBody == null) _before = _savedBody.split('\n').toSet();
+    _savedTitle = _mineTitle = title;
+    _savedBody = _mineBody = body;
     if (kept && mounted) {
       ScaffoldMessenger.of(context).showOnly(
         const SnackBar(
@@ -857,16 +911,24 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// Shows a change made on another device, unless something is being typed here: then the save sorts it out.
   Future<void> _look() async {
     final id = _id;
-    if (id == null || _writing || _dirty || _deleted) return;
+    if (id == null || _queued > 0 || _dirty || _deleted) return;
     final now = await _read(id);
-    if (!mounted || now == null || id != _id || _writing || _dirty || _deleted) return;
+    if (!mounted || now == null || id != _id || _queued > 0 || _dirty || _deleted) return;
+    if (!_marking && (now.pinned != _pinned || now.color != _color || now.archived != _archived)) {
+      setState(() {
+        _pinned = now.pinned;
+        _color = now.color;
+        _archived = now.archived;
+      });
+    }
     if (now.title == _savedTitle && now.body == _savedBody) return;
+    _offerMine(now);
     _savedTitle = now.title;
     _savedBody = now.body;
     TextEditingValue moved(TextEditingController c, String text) => TextEditingValue(
       text: text,
       selection: c.selection.isValid
-          ? TextSelection.collapsed(offset: math.min(c.selection.extentOffset, text.length))
+          ? TextSelection.collapsed(offset: movedCursor(c.text, text, c.selection.extentOffset))
           : const TextSelection.collapsed(offset: -1),
     );
     _loading = true;
@@ -875,6 +937,32 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (_body.text != now.body) _body.value = moved(_body, now.body);
     _loading = false;
     _changed();
+  }
+
+  /// The words this page saved last, and the lines the note had before they were typed.
+  String? _mineTitle, _mineBody;
+  Set<String> _before = const {};
+
+  /// The newest edit wins when the same note changes on two devices, and the other device may never have seen what was
+  /// typed here. When lines typed here are gone from the version that came in, they can be had back as a note.
+  void _offerMine(Note now) {
+    final title = _mineTitle, body = _mineBody;
+    _mineTitle = _mineBody = null;
+    if (title == null || body == null) return;
+    final theirs = now.body.split('\n').toSet();
+    if (!body.split('\n').any((l) => l.trim().isNotEmpty && !theirs.contains(l) && !_before.contains(l))) return;
+    final db = _db;
+    ScaffoldMessenger.of(context).showOnly(
+      SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 12),
+        content: const Text('Another device changed this note and replaced what you typed here.'),
+        action: SnackBarAction(
+          label: 'Keep mine too',
+          onPressed: () => db.saveNote(title: title.isEmpty ? 'My version' : '$title (my version)', body: body),
+        ),
+      ),
+    );
   }
 
   @override
@@ -888,18 +976,29 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> _togglePin() async {
-    setState(() => _pinned = !_pinned);
-    _dirty = true;
-    await _save();
-    if (_id != null) await _db.setNotePinned(_id!, _pinned);
+  /// Set while a pin or colour chosen here is on its way to the database, which still has the old one.
+  bool _marking = false;
+
+  Future<void> _togglePin() {
+    final pinned = !_pinned;
+    setState(() => _pinned = pinned);
+    return _mark((id) => _db.setNotePinned(id, pinned));
   }
 
-  Future<void> _setColor(int c) async {
+  Future<void> _setColor(int c) {
     setState(() => _color = c);
-    _dirty = true;
-    await _save();
-    if (_id != null) await _db.setNoteColor(_id!, c);
+    return _mark((id) => _db.setNoteColor(id, c));
+  }
+
+  Future<void> _mark(Future<void> Function(int id) write) async {
+    _marking = true;
+    try {
+      _dirty = true;
+      await _save();
+      if (_id case final id?) await write(id);
+    } finally {
+      _marking = false;
+    }
   }
 
   /// Turns the current line into a checklist or bullet item, or back to text.
@@ -981,7 +1080,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
         );
     }
-    navigator.pop();
+    // Someone who went back meanwhile is on another page already, which has to stay.
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) navigator.pop();
   }
 
   /// Saves what was typed, then puts the note away (or back) and closes it.
@@ -996,7 +1096,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       await _db.setNoteArchived(id, !_archived);
       showArchivedSnack(messenger, _db, id, archived: !_archived);
     }
-    if (mounted) navigator.pop();
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) navigator.pop();
   }
 
   /// The note's checklist items as rows: tap one to tick it, drag its handle to move it. The body text is
