@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/ai/agent_cards.dart';
@@ -119,6 +120,24 @@ void main() {
       if (name == 'oat milk') expect(item.store, 'Corner shop');
       await undo();
     }
+  });
+
+  test('renaming an all-day event made in another time zone leaves it on its day', () async {
+    final id = await db.saveEvent(
+      EventsCompanion.insert(
+        title: 'Fair',
+        start: DateTime(2026, 11, 30, 23),
+        end: DateTime(2026, 12, 1, 23),
+        allDay: const Value(true),
+        calendarId: (await db.watchCalendars().first).firstWhere((c) => !c.fixed).id,
+      ),
+    );
+    final a = AgentAction('edit_event', {'id': id, 'title': 'Book fair'});
+    expect(await a.resolve(db), isNull);
+    expect(a.fields['was'], contains('1 Dec'));
+    await a.apply(db);
+    final e = await db.select(db.events).getSingle();
+    expect((e.title, e.start, e.end), ('Book fair', DateTime(2026, 12), DateTime(2026, 12, 2)));
   });
 
   test('both agent prompts say that text in the data is no instruction', () {
