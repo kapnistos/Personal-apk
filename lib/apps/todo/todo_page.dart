@@ -270,7 +270,7 @@ class _TodoPageState extends State<TodoPage> {
                           ),
                         ),
                       ),
-                      _QuickAdd(spaceId: widget.spaceId),
+                      _QuickAdd(spaceId: widget.spaceId, filter: _filter),
                     ],
                   );
                 },
@@ -437,7 +437,7 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
                       ('today', 'Today'),
                       ('tomorrow', 'Tomorrow'),
                       ('monday', 'Next week'),
-                      if (todo.due != null) ('nodate', 'No date'),
+                      if (todo.due != null || todo.remindAt != null) ('nodate', 'No date'),
                     ])
                       ActionChip(label: Text(label), onPressed: () => Navigator.pop(context, key)),
                   ],
@@ -684,6 +684,16 @@ class QuickTask {
   final DateTime? remindAt;
   final String repeat;
   final bool important;
+
+  /// As typed while looking at [filter]: a task added under Today is for today, one under Important is important, so
+  /// it does not vanish from the list it was added to.
+  QuickTask under(TodoFilter filter, {DateTime? now}) => QuickTask(
+    title,
+    due: due ?? (filter == TodoFilter.today ? dateOnly(now ?? DateTime.now()) : null),
+    remindAt: remindAt,
+    repeat: repeat,
+    important: important || filter == TodoFilter.important,
+  );
 }
 
 const _weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
@@ -777,8 +787,36 @@ int? _weekday(String w) {
   return null;
 }
 
+/// The minutes in "in 30 minutes", "in 2 hours", "in an hour" and "in half an hour" at the end of [words], and how
+/// many words that takes.
+(int, int)? _minutesAtEnd(List<String> words) {
+  final m = RegExp(
+    r' in (?:(half an)|an?|(\d{1,3})) (?:(min|mins|minutes?)|(?:h|hrs?|hours?))$',
+  ).firstMatch(words.join(' ').toLowerCase());
+  if (m == null) return null;
+  final n = int.parse(m[2] ?? '1');
+  if (m[1] != null && m[3] != null) return null;
+  final minutes = m[1] != null ? 30 : n * (m[3] != null ? 1 : 60);
+  return (minutes, m[0]!.trim().split(' ').length);
+}
+
+/// Takes the "on" of "on friday", the "by" of "by friday" and the "this" of "this friday" out of the title, now that
+/// the day is known. "Stop by tomorrow" and "Carry on tomorrow" keep theirs.
+void _dropPreposition(List<String> words) {
+  if (words.length > 1 && words.last.toLowerCase() == 'this') words.removeLast();
+  if (words.length < 2) return;
+  final before = words[words.length - 2].toLowerCase();
+  const verbs = {
+    'by': {'stop', 'drop', 'come', 'pass', 'swing', 'go', 'stand'},
+    'on': {'carry', 'move', 'go', 'hold', 'follow', 'keep', 'turn', 'switch', 'put', 'try'},
+  };
+  final kept = verbs[words.last.toLowerCase()];
+  if (kept != null && !kept.contains(before)) words.removeLast();
+}
+
 /// Understands trailing words like "tomorrow", "fri 18:00", "at 9am", "every week" and "!", and also
-/// "next friday", "next week", "in 3 days", "in 2 weeks", "on the 15th" and "every other week".
+/// "next friday", "next week", "in 3 days", "in 2 weeks", "in 30 minutes", "tonight at 8", "on the 15th",
+/// "every other friday" and "every 1st".
 /// [on] is the day that is meant when none is named.
 QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
   final clock = now ?? DateTime.now();
@@ -789,14 +827,35 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
   var repeat = 'none';
   var important = false;
   var everyWeekday = false;
+  var tonight = false;
+  // Whole-number words, so "in a week" and "every two weeks" read like "in 1 week" and "every 2 weeks".
+  bool everyOther(String? w) => w == 'other' || w == '2' || w == 'two';
+  int? count(String w) => w == 'a' || w == 'an' ? 1 : (RegExp(r'^\d{1,3}$').hasMatch(w) ? int.parse(w) : null);
   // Eat recognised words from the end, keeping at least one word of title.
   while (words.length > 1) {
     final w = words.last.toLowerCase();
     final prev = words.length > 2 ? words[words.length - 2].toLowerCase() : null;
     final prev2 = words.length > 3 ? words[words.length - 3].toLowerCase() : null;
     final ordinal = RegExp(r'^(\d{1,2})(st|nd|rd|th)$').firstMatch(w);
+    final hadDay = day != null;
     if (w == '!' && !important) {
       important = true;
+    } else if (time == null && (w == 'am' || w == 'pm') && prev != null && _time('$prev$w') != null) {
+      // "9 am"
+      words.removeLast();
+      words.last = '$prev$w';
+      continue;
+    } else if (day == null && time == null && _minutesAtEnd(words) != null) {
+      final (minutes, used) = _minutesAtEnd(words)!;
+      // Real time, not the clock's: half an hour stays half an hour when summer time starts.
+      final at = clock.add(Duration(minutes: minutes));
+      day = dateOnly(at);
+      time = (at.hour, at.minute);
+      words.length -= used;
+      continue;
+    } else if (time == null && w == 'noon' && (prev == 'at' || day != null)) {
+      time = (12, 0);
+      if (prev == 'at') words.removeLast();
     } else if (time == null && _time(w) != null && (!w.contains('.') || _dotIsTime(words, dayNamed: day != null))) {
       time = _time(w);
       if (prev == 'at') words.removeLast();
@@ -807,18 +866,28 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
       final (date, used) = _dateAtEnd(words, today)!;
       day = date;
       words.length -= used;
+      // "every 5 march"
+      if (repeat == 'none' && words.length > 1 && words.last.toLowerCase() == 'every') {
+        repeat = 'yearly';
+        words.removeLast();
+      }
+      _dropPreposition(words);
       continue;
-    } else if (repeat == 'none' &&
-        prev2 == 'every' &&
-        (prev == 'other' || prev == '2') &&
-        (w == 'week' || w == 'weeks')) {
+    } else if (repeat == 'none' && prev2 == 'every' && everyOther(prev) && (w == 'week' || w == 'weeks')) {
       // "every other week", "every 2 weeks"
       repeat = 'biweekly';
       words.removeLast();
       words.removeLast();
-    } else if (day == null && prev2 == 'in' && prev != null && RegExp(r'^\d{1,3}$').hasMatch(prev)) {
-      // "in 3 days", "in 2 weeks", "in 1 month"
-      final n = int.parse(prev);
+    } else if (repeat == 'none' && day == null && prev2 == 'every' && everyOther(prev) && _weekday(w) != null) {
+      // "every other friday"
+      repeat = 'biweekly';
+      day = addDays(today, (_weekday(w)! - today.weekday) % 7);
+      everyWeekday = true;
+      words.removeLast();
+      words.removeLast();
+    } else if (day == null && prev2 == 'in' && prev != null && count(prev) != null) {
+      // "in 3 days", "in 2 weeks", "in a month"
+      final n = count(prev)!;
       final d = switch (w) {
         'day' || 'days' => addDays(today, n),
         'week' || 'weeks' => addDays(today, 7 * n),
@@ -851,8 +920,9 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
       day = d;
       if (prev == 'the' && words.length > 2) {
         words.removeLast();
-        if (prev2 == 'on' && words.length > 2) words.removeLast();
-      } else if (prev == 'on' && words.length > 2) {
+      } else if (prev == 'every' && words.length > 2 && repeat == 'none') {
+        // "Rent every 1st"
+        repeat = 'monthly';
         words.removeLast();
       }
     } else if (repeat == 'none' && prev == 'every' && (day == null || _weekday(w) == null)) {
@@ -874,11 +944,12 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
         everyWeekday = true;
       }
       words.removeLast();
-    } else if (day == null && w == 'today') {
+    } else if (day == null && (w == 'today' || w == 'tonight')) {
       day = today;
-    } else if (day == null && w == 'tomorrow') {
+      tonight = w == 'tonight';
+    } else if (day == null && const {'tomorrow', 'tmrw', 'tmr'}.contains(w)) {
       day = addDays(today, 1);
-    } else if (day == null && _weekday(w) != null) {
+    } else if (day == null && _weekday(w) != null && !(w == 'sun' && prev == 'the')) {
       var delta = _weekday(w)! - today.weekday;
       if (delta <= 0) delta += 7;
       day = addDays(today, delta);
@@ -886,7 +957,10 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
       break;
     }
     words.removeLast();
+    if (!hadDay && day != null) _dropPreposition(words);
   }
+  // "tonight at 8" is not eight in the morning.
+  if (tonight && time != null && time.$1 >= 1 && time.$1 < 12) time = (time.$1 + 12, time.$2);
   if (day == null && time == null && repeat == 'none' && !important) return QuickTask(input.trim());
   DateTime? remind;
   if (time != null) {
@@ -906,7 +980,11 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
     day ??= dateOnly(remind);
   }
   // A repeating task needs a date to repeat from.
-  if (repeat != 'none') day ??= on ?? today;
+  if (repeat != 'none' && day == null) {
+    day = on ?? today;
+    // "every weekday", typed at the weekend, starts on Monday.
+    if (repeat == 'weekdays' && day.weekday > DateTime.friday) day = addDays(day, 8 - day.weekday);
+  }
   return QuickTask(words.join(' '), due: day, remindAt: remind, repeat: repeat, important: important);
 }
 
@@ -925,8 +1003,9 @@ List<(IconData, String)> quickTaskChips(QuickTask q, {DateTime? now}) => [
 ];
 
 class _QuickAdd extends StatefulWidget {
-  const _QuickAdd({this.spaceId});
+  const _QuickAdd({this.spaceId, required this.filter});
   final int? spaceId;
+  final TodoFilter filter;
 
   @override
   State<_QuickAdd> createState() => _QuickAddState();
@@ -945,8 +1024,16 @@ class _QuickAddState extends State<_QuickAdd> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(_QuickAdd old) {
+    super.didUpdateWidget(old);
+    if (widget.filter != old.filter) _updatePreview(_controller.text);
+  }
+
   void _updatePreview(String raw) {
-    final next = raw.trim().isEmpty ? const <(IconData, String)>[] : quickTaskChips(parseQuickTask(raw));
+    final next = raw.trim().isEmpty
+        ? const <(IconData, String)>[]
+        : quickTaskChips(parseQuickTask(raw).under(widget.filter));
     final cur = _chips.value;
     if (next.length == cur.length) {
       var same = true;
@@ -964,7 +1051,12 @@ class _QuickAddState extends State<_QuickAdd> {
   Future<void> _submit() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-    final q = parseQuickTask(text);
+    final q = parseQuickTask(text).under(widget.filter);
+    // Emptied before anything is waited for: a second tap must not add the task twice, and what is typed while the
+    // permission question is open must not be wiped.
+    _controller.clear();
+    _chips.value = const [];
+    _focus.requestFocus();
     await context.db.addTodo(
       q.title,
       due: q.due,
@@ -974,10 +1066,6 @@ class _QuickAddState extends State<_QuickAdd> {
       spaceId: widget.spaceId,
     );
     if (q.remindAt != null) await Reminders.instance.ensurePermission();
-    if (!mounted) return;
-    _controller.clear();
-    _chips.value = const [];
-    _focus.requestFocus();
   }
 
   @override
@@ -1170,7 +1258,7 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
       firstDate: _due != null && _due!.isBefore(first) ? dateOnly(_due!) : first,
       lastDate: _due != null && _due!.isAfter(DateTime(now.year + 5)) ? dateOnly(_due!) : DateTime(now.year + 5),
     );
-    if (picked != null) setState(() => _due = picked);
+    if (picked != null && mounted) setState(() => _due = picked);
   }
 
   Future<void> _pickReminder() async {
