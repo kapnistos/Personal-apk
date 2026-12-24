@@ -266,6 +266,7 @@ class _SearchPageState extends State<SearchPage> {
       var ours = false;
       for (final u in updates) {
         // Only what changed is read again; a setting saved or a bank balance updated is not Search's business.
+        if (u.table == db.entries.actualTableName) _year = null;
         if (_index.remove(u.table) != null || shown.contains(u.table)) ours = true;
       }
       if (ours && _results != null) _changed(_controller.text);
@@ -284,6 +285,10 @@ class _SearchPageState extends State<SearchPage> {
   /// case for a to z, so Greek and accents are compared here. Read once, until something changes.
   final _index = <String, Future<List<IndexedRow>>>{};
 
+  /// What was spent in the last twelve months, by payment. Kept like [_index]: a common word is in thousands of them,
+  /// and reading those again with every letter is what made typing slow.
+  Future<Map<int, Entry>>? _year;
+
   /// [columns] start with the one that names the row. [later] is SQL for a row that goes after the others.
   static Future<List<IndexedRow>> _read(
     AppDatabase db,
@@ -301,15 +306,20 @@ class _SearchPageState extends State<SearchPage> {
         .get();
     String text(String column, Object? v) =>
         table.actualTableName == 'research_items' && column == 'data' ? _jsonWords('$v') : '${v ?? ''}';
-    return [
-      for (final r in rows)
+    final out = <IndexedRow>[];
+    for (final r in rows) {
+      out.add(
         IndexedRow(
           r.read<int>('id'),
           text(names.first, r.data[names.first]),
           [for (final c in names.skip(1)) text(c, r.data[c])].join('\n'),
           later: r.data['later_'] == 1,
         ),
-    ];
+      );
+      // Years of payments take a while to fold: let the keyboard and the page go on in between.
+      if (out.length % 1000 == 0) await Future<void>.delayed(Duration.zero);
+    }
+    return out;
   }
 
   /// What a research row says, without the names of its fields.
@@ -479,7 +489,7 @@ class _SearchPageState extends State<SearchPage> {
       ..habits = await habits
       ..research = await research
       ..internships = await internships;
-    if (payments.isNotEmpty) r.spent = await _spent(db, payments, now);
+    if (payments.isNotEmpty) r.spent = _spent(await (_year ??= _readYear(db, now)), payments);
     final cals = await calsF;
     final spaces = await spacesF;
     if (!mounted || mine != _asked || _controller.text.trim() != text) return;
@@ -503,26 +513,24 @@ class _SearchPageState extends State<SearchPage> {
     });
   }
 
-  /// What the payments among [ids] cost in the last twelve months, counted as Wallet does: own transfers are left out
-  /// and a shared bill counts for the owner's part.
-  static Future<({int cents, int payments})?> _spent(AppDatabase db, List<int> ids, DateTime now) async {
+  /// The payments of the last twelve months that count as spending. Own transfers are left out, as Wallet does; both
+  /// halves of one are seen here, also when only one of them holds the words.
+  static Future<Map<int, Entry>> _readYear(AppDatabase db, DateTime now) async {
     final from = DateTime(now.year - 1, now.month, now.day);
-    final rows = <Entry>[];
-    // SQLite takes a limited number of values at a time.
-    for (var i = 0; i < ids.length; i += 5000) {
-      final some = ids.sublist(i, math.min(i + 5000, ids.length));
-      rows.addAll(
-        await (db.select(
-          db.entries,
-        )..where((e) => e.id.isIn(some) & e.date.isBiggerOrEqualValue(from) & e.date.isSmallerOrEqualValue(now))).get(),
-      );
-    }
+    final rows = await (db.select(
+      db.entries,
+    )..where((e) => e.date.isBiggerOrEqualValue(from) & e.date.isSmallerOrEqualValue(now))).get();
     final own = ownTransferIds(rows);
-    final out = [
+    return {
       for (final e in rows)
-        if (e.kind.sign < 0 && !own.contains(e.id)) e,
-    ];
-    return out.isEmpty ? null : (cents: MonthSummary(rows).out, payments: out.length);
+        if (e.kind.sign < 0 && !own.contains(e.id)) e.id: e,
+    };
+  }
+
+  /// What the payments among [ids] cost. A shared bill counts for the owner's part.
+  static ({int cents, int payments})? _spent(Map<int, Entry> year, List<int> ids) {
+    final out = [for (final id in ids) ?year[id]];
+    return out.isEmpty ? null : (cents: MonthSummary(out).out, payments: out.length);
   }
 
   /// Lists [kind] alone, or more of it when it already is.
@@ -570,7 +578,9 @@ class _SearchPageState extends State<SearchPage> {
   /// repeating event goes to its next time from today, or its first if it has ended.
   void _openEvent(Event e) {
     final today = dateOnly(DateTime.now());
-    final start = e.repeat == 'none' ? atHome(e).start : occurrences(e, today, addDays(today, 400)).firstOrNull ?? atHome(e).start;
+    final start = e.repeat == 'none'
+        ? atHome(e).start
+        : occurrences(e, today, addDays(today, 400)).firstOrNull ?? atHome(e).start;
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalendarPage(initialDay: start)));
     showEventDetails(
       context,

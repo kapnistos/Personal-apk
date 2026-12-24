@@ -105,6 +105,38 @@ void main() {
     });
   });
 
+  testWidgets('money moved to an own account is not spent, also when only one half holds the words', (tester) async {
+    await run(tester, (db) async {
+      final now = DateTime.now().subtract(const Duration(hours: 1));
+      Future<void> pay(EntryKind kind, String account, int cents, String note) => db
+          .into(db.entries)
+          .insert(
+            EntriesCompanion.insert(
+              amountCents: cents,
+              kind: kind,
+              category: 'Other',
+              account: Value(account),
+              note: Value(note),
+              date: now,
+            ),
+          );
+      await tester.runAsync(() async {
+        await pay(EntryKind.expense, 'Daily', 5000, 'Quokka holiday pot');
+        await pay(EntryKind.income, 'Pot', 5000, 'Received');
+        await pay(EntryKind.expense, 'Daily', 700, 'Quokka coffee');
+      });
+      await search(tester, 'quokka');
+      expect(find.textContaining('7.00 spent in the last 12 months, in 1 payment'), findsOneWidget);
+
+      // Another payment while the page is open counts at once.
+      await tester.runAsync(() => pay(EntryKind.expense, 'Daily', 300, 'Quokka tea'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await settle(tester);
+      await settle(tester);
+      expect(find.textContaining('10.00 spent in the last 12 months, in 2 payments'), findsOneWidget);
+    });
+  });
+
   testWidgets('what comes next is above what was, and research, internships and spaces are found', (tester) async {
     await run(tester, (db) async {
       final now = DateTime.now();
