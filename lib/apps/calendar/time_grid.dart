@@ -48,7 +48,7 @@ enum _Grab { move, stretch, draw }
 
 /// What is under the finger: an event being moved or made longer, or a new one being drawn.
 class _Held {
-  _Held(this.grab, this.o, this.start, this.end, this.offset);
+  _Held(this.grab, this.o, this.start, this.end, this.offset, this.day);
   final _Grab grab;
   final Occurrence? o;
   DateTime start;
@@ -56,6 +56,9 @@ class _Held {
 
   /// For a move: how far below the event's start it was picked up, in minutes. For a new one: where it began.
   final int offset;
+
+  /// The day it was picked up on: for an event that goes on past midnight that can be the one after it starts.
+  final DateTime day;
 }
 
 /// The hours of one or more days. Hold an event to move it, its lower edge to make it longer, or an empty place to draw
@@ -141,7 +144,8 @@ class _TimeGridState extends State<TimeGrid> {
 
   void _pick(Occurrence o, Offset global, {required bool stretch}) {
     if (o.event.fixed) return;
-    final (_, minute) = _at(global);
+    final (column, minute) = _at(global);
+    final day = widget.days[column];
     HapticFeedback.mediumImpact();
     setState(() {
       _finger = global;
@@ -150,7 +154,8 @@ class _TimeGridState extends State<TimeGrid> {
         o,
         o.start,
         o.end,
-        (minute - (o.start.hour * 60 + o.start.minute)).round(),
+        (minute + daysBetween(o.start, day) * 24 * 60 - (o.start.hour * 60 + o.start.minute)).round(),
+        day,
       );
     });
   }
@@ -162,7 +167,7 @@ class _TimeGridState extends State<TimeGrid> {
     setState(() {
       _finger = global;
       final start = _time(widget.days[day], from);
-      _held = _Held(_Grab.draw, null, start, start.add(const Duration(hours: 1)), from);
+      _held = _Held(_Grab.draw, null, start, start.add(const Duration(hours: 1)), from, widget.days[day]);
     });
   }
 
@@ -180,13 +185,14 @@ class _TimeGridState extends State<TimeGrid> {
     final DateTime start, end;
     switch (h.grab) {
       case _Grab.move:
-        start = _time(widget.days[day], _snap(minute - h.offset).clamp(0, 24 * 60 - 15));
+        // Held by its part after midnight, it may start the day before.
+        final lowest = -daysBetween(h.o!.start, h.day) * 24 * 60;
+        start = _time(widget.days[day], _snap(minute - h.offset).clamp(lowest, 24 * 60 - 15));
         end = start.add(h.o!.end.difference(h.o!.start));
       case _Grab.stretch:
         start = h.start;
-        final first = dateOnly(start);
-        final from = start.hour * 60 + start.minute;
-        end = _time(first, _snap(minute).clamp(math.min(from + 15, 24 * 60), 24 * 60));
+        final from = start.hour * 60 + start.minute - daysBetween(start, h.day) * 24 * 60;
+        end = _time(h.day, _snap(minute).clamp(math.max(0, math.min(from + 15, 24 * 60)), 24 * 60));
       case _Grab.draw:
         final to = _snap(minute).clamp(0, 24 * 60);
         final first = dateOnly(h.start);
@@ -365,102 +371,111 @@ class _TimeGridState extends State<TimeGrid> {
                   physics: _pinch == null ? null : const NeverScrollableScrollPhysics(),
                   // The last hours clear the bottom bar, which the page runs on under.
                   padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-                  child: SizedBox(
-                    height: 24 * _hour,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          width: _gutter,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              for (var h = 1; h < 24; h++)
-                                if (!_covered(h))
-                                  Positioned(
-                                    top: h * _hour - 8,
-                                    right: 8,
-                                    child: Text(
-                                      '${h.toString().padLeft(2, '0')}:00',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: p.muted,
-                                        fontFeatures: const [FontFeature.tabularFigures()],
-                                      ),
-                                    ),
-                                  ),
-                              if (held != null)
-                                for (final t in [held.start, held.end])
-                                  Positioned(
-                                    top: _top(t, after: held.start) - 9,
-                                    right: 6,
-                                    child: Text(
-                                      DateFormat.Hm().format(t),
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: p.accent,
-                                        fontFeatures: const [FontFeature.tabularFigures()],
-                                      ),
-                                    ),
-                                  ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: LayoutBuilder(
-                            builder: (context, c) {
-                              final w = c.maxWidth / n;
-                              final at = held == null ? -1 : widget.days.indexOf(dateOnly(held.start));
-                              return Stack(
-                                key: _area,
-                                clipBehavior: Clip.none,
-                                children: [
-                                  for (var h = 1; h < 24; h++)
+                  // Painted once and then only moved: without its own layer every event is painted again on each frame
+                  // of a scroll.
+                  child: RepaintBoundary(
+                    child: SizedBox(
+                      height: 24 * _hour,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width: _gutter,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                for (var h = 1; h < 24; h++)
+                                  if (!_covered(h))
                                     Positioned(
-                                      top: h * _hour,
-                                      left: 0,
-                                      right: 0,
-                                      child: Container(height: 0.6, color: p.line),
+                                      top: h * _hour - 8,
+                                      right: 8,
+                                      child: Text(
+                                        '${h.toString().padLeft(2, '0')}:00',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: p.muted,
+                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                        ),
+                                      ),
                                     ),
-                                  for (final (i, d) in widget.days.indexed)
+                                if (held != null)
+                                  for (final t in [held.start, held.end])
                                     Positioned(
-                                      left: i * w,
-                                      width: w,
-                                      top: 0,
-                                      bottom: 0,
-                                      child: _DayColumn(
-                                        grid: this,
-                                        index: i,
-                                        day: d,
-                                        occ: timed.where((o) => o.touches(d)).toList(),
-                                        isToday: d == today,
-                                        divider: n > 1 && i > 0,
+                                      top: _top(t, after: held.start) - 9,
+                                      right: 6,
+                                      child: Text(
+                                        DateFormat.Hm().format(t),
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.accent,
+                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                        ),
                                       ),
                                     ),
-                                  if (held != null && at >= 0)
-                                    // It glides from one quarter to the next instead of jumping.
-                                    AnimatedPositioned(
-                                      key: ValueKey(held),
-                                      duration: Motion.reduced(context)
-                                          ? Duration.zero
-                                          : const Duration(milliseconds: 110),
-                                      curve: Motion.out,
-                                      left: at * w + 2,
-                                      width: w - 4,
-                                      top: _top(held.start) + 1,
-                                      height: math.max(
-                                        _top(held.end, after: held.start) - _top(held.start) - 2,
-                                        _hour / 4 - 2,
-                                      ),
-                                      child: IgnorePointer(child: _Ghost(held: held)),
-                                    ),
-                                ],
-                              );
-                            },
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                          Expanded(
+                            child: LayoutBuilder(
+                              builder: (context, c) {
+                                final w = c.maxWidth / n;
+                                // The first of these days it is on; it may have started the evening before.
+                                final at = held == null
+                                    ? -1
+                                    : widget.days.indexWhere(
+                                        (d) => held.start.isBefore(addDays(d, 1)) && held.end.isAfter(d),
+                                      );
+                                final (from, to) = at < 0
+                                    ? (0, 0)
+                                    : minutesOnDay(held!.start, held.end, widget.days[at]);
+                                return Stack(
+                                  key: _area,
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    for (var h = 1; h < 24; h++)
+                                      Positioned(
+                                        top: h * _hour,
+                                        left: 0,
+                                        right: 0,
+                                        child: Container(height: 0.6, color: p.line),
+                                      ),
+                                    for (final (i, d) in widget.days.indexed)
+                                      Positioned(
+                                        left: i * w,
+                                        width: w,
+                                        top: 0,
+                                        bottom: 0,
+                                        child: _DayColumn(
+                                          grid: this,
+                                          index: i,
+                                          day: d,
+                                          occ: timed.where((o) => o.touches(d)).toList(),
+                                          isToday: d == today,
+                                          divider: n > 1 && i > 0,
+                                        ),
+                                      ),
+                                    if (held != null && at >= 0)
+                                      // It glides from one quarter to the next instead of jumping.
+                                      AnimatedPositioned(
+                                        key: ValueKey(held),
+                                        duration: Motion.reduced(context)
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 110),
+                                        curve: Motion.out,
+                                        left: at * w + 2,
+                                        width: w - 4,
+                                        top: from / 60 * _hour + 1,
+                                        height: math.max((to - from) / 60 * _hour - 2, _hour / 4 - 2),
+                                        child: IgnorePointer(child: _Ghost(held: held)),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

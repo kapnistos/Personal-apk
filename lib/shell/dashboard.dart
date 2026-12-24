@@ -27,7 +27,6 @@ import '../apps/wallet/wallet_model.dart';
 import '../apps/wallet/wallet_page.dart';
 import '../core/edition.dart';
 import '../core/db/database.dart';
-import '../core/open_todos.dart';
 import '../core/format.dart';
 import '../core/live_column.dart';
 import '../core/motion.dart';
@@ -38,6 +37,7 @@ import '../core/watch_builder.dart';
 import '../core/widgets.dart';
 import 'home_page.dart';
 import 'shortcuts.dart';
+import 'today_model.dart' show watchOpenTodos;
 
 import 'package:hub/core/snack.dart';
 
@@ -1518,7 +1518,7 @@ class _Tasks extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return WatchBuilder<List<Todo>>(
-      watch: () => context.db.watchOpenTodos(),
+      watch: () => watchOpenTodos(context.db),
       builder: (context, snap) {
         final now = DateTime.now();
         final open = (snap.data ?? const <Todo>[]).where((t) => !t.done).toList()
@@ -2114,7 +2114,7 @@ class _TodaySmall extends StatelessWidget {
           watch: () => db.watchEventsBetween(today, tomorrow),
           args: (today, tomorrow),
           builder: (context, eSnap) => WatchBuilder<List<Todo>>(
-            watch: () => db.watchOpenTodos(),
+            watch: () => watchOpenTodos(db),
             builder: (context, tSnap) {
               final events = expand(eSnap.data ?? const [], cals, today, tomorrow);
               final left = events.where((o) => o.allDay || o.end.isAfter(now)).toList();

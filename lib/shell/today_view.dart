@@ -9,7 +9,6 @@ import '../apps/todo/todo_page.dart' show editTodo, moveTodoTo, toggleTodoDone;
 import '../apps/wallet/pace.dart';
 import '../apps/wallet/insights.dart' show spendTargetKey;
 import '../core/db/database.dart';
-import '../core/open_todos.dart';
 import '../core/ember_mascot.dart';
 import '../core/format.dart';
 import '../core/motion.dart';
@@ -74,7 +73,7 @@ class _TodayViewState extends State<TodayView> {
         watch: () => db.watchEventsBetween(today, week),
         args: today,
         builder: (context, events) => WatchBuilder<List<Todo>>(
-          watch: () => db.watchOpenTodos(),
+          watch: () => watchOpenTodos(db),
           builder: (context, todos) {
             // Until everything is read the day is not called free.
             final ready = cals.hasData && events.hasData && todos.hasData;

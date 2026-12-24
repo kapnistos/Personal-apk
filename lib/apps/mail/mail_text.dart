@@ -20,6 +20,73 @@ class MailSpan {
   String toString() => link == null ? text : '[$text]($link)';
 }
 
+/// The longest text shown of one email. Laying out more would freeze the page for seconds.
+const _maxShown = 200000;
+
+/// [messageSpans] for the screen: a long email is read off the UI thread, and an endless one is cut.
+Future<List<MailSpan>> readMessage(MimeMessage m) async {
+  final plain = m.decodeTextPlainPart();
+  final text = plain != null && plain.trim().isNotEmpty ? plain : null;
+  final source = text ?? m.decodeTextHtmlPart() ?? '';
+  final html = text == null;
+  if (source.length < 30000) return _read((source, html));
+  return compute(_read, (source, html));
+}
+
+List<MailSpan> _read((String, bool) from) {
+  final (source, html) = from;
+  final spans = html ? htmlToSpans(source) : findLinks(source.replaceAll('\r\n', '\n').trim());
+  var left = _maxShown;
+  for (var i = 0; i < spans.length; i++) {
+    if (spans[i].text.length > left) {
+      return [
+        ...spans.take(i),
+        MailSpan(spans[i].text.substring(0, left), spans[i].link),
+        const MailSpan('\n\n[This email is very long. The rest is not shown here.]'),
+      ];
+    }
+    left -= spans[i].text.length;
+  }
+  return spans;
+}
+
+/// The part of [text] worth quoting in a reply. A text field with a whole newsletter in it is slow to type in.
+String quotable(String text) => text.length <= 20000 ? text : '${text.substring(0, 20000)}\n[…]';
+
+/// Who a reply goes to, and who gets a copy: the sender, and with [all] everyone else on the email. Never me: not
+/// [me], the account it came in on, nor another address of the owner in [own], also with a "+tag" in it. A reply to
+/// something I wrote goes to the people I wrote to.
+(List<String>, List<String>) replyRecipients(
+  MimeMessage m,
+  String me, {
+  bool all = false,
+  Set<String> own = const {},
+}) {
+  final mine = {for (final a in {me, ...own}) _withoutTag(a)};
+  final taken = <String>{};
+  List<String> fresh(List<MailAddress>? from) => [
+    for (final a in from ?? const <MailAddress>[])
+      if (a.email.contains('@') && !mine.contains(_withoutTag(a.email)) && taken.add(a.email.toLowerCase())) a.email,
+  ];
+  final wrote = m.from?.any((a) => mine.contains(_withoutTag(a.email))) ?? false;
+  final answer = (m.replyTo?.isNotEmpty ?? false) ? m.replyTo : m.from;
+  final to = wrote ? fresh(m.to) : fresh(answer);
+  if (all) to.addAll(fresh(m.to));
+  final cc = all ? fresh(m.cc) : const <String>[];
+  // Nobody but me on it: then to me it is.
+  if (to.isEmpty && cc.isEmpty) to.addAll([for (final a in (answer ?? const <MailAddress>[]).take(1)) a.email]);
+  return (to, cc);
+}
+
+String _withoutTag(String email) => email.trim().toLowerCase().replaceFirst(RegExp(r'\+[^@]*(?=@)'), '');
+
+/// Whether "Reply to all" reaches anyone "Reply" doesn't.
+bool hasOthers(MimeMessage m, String me, {Set<String> own = const {}}) {
+  final (one, _) = replyRecipients(m, me, own: own);
+  final (to, cc) = replyRecipients(m, me, all: true, own: own);
+  return {...to, ...cc}.difference(one.toSet()).isNotEmpty;
+}
+
 /// Readable text for a message: the plain part, or the HTML part flattened.
 String messageText(MimeMessage m) => messageSpans(m).map((s) => s.text).join();
 
@@ -48,34 +115,72 @@ Uri? _safeLink(String raw) {
 const _open = '\uE000', _mid = '\uE001', _close = '\uE002';
 final _start = RegExp('$_open(\\d+)$_mid');
 
+final _aTag = RegExp(
+  r'<a(?:\s[^>]*?)?\shref\s*=\s*("[^"]*"|'
+  "'[^']*'"
+  r'|[^\s>]+)[^>]*>',
+  caseSensitive: false,
+);
+final _tagName = RegExp(r'/?[a-z][a-z0-9]*', caseSensitive: false);
+final _quotes = RegExp('^["\']|["\']\$');
+
+/// Takes the tags out in one pass. Patterns over the whole text went through all of it again for every tag that was
+/// never closed, which one crafted email could use to freeze Ember.
+String _withoutTags(String html, List<Uri?> links) {
+  final out = StringBuffer();
+  final neverClosed = <String>{};
+  var at = 0;
+  while (true) {
+    final open = html.indexOf('<', at);
+    final close = open < 0 ? -1 : html.indexOf('>', open + 1);
+    if (close < 0) break;
+    out.write(html.substring(at, open));
+    if (html.startsWith('<!--', open) && !neverClosed.contains('-->')) {
+      final end = html.indexOf('-->', open + 4);
+      if (end >= 0) {
+        at = end + 3;
+        continue;
+      }
+      neverClosed.add('-->');
+    }
+    final name = _tagName.matchAsPrefix(html, open + 1)?[0]?.toLowerCase();
+    if (name == null && !html.startsWith(RegExp(r'[!?/]'), open + 1)) {
+      // "5 < 6" is a sentence, not a tag.
+      out.write('<');
+      at = open + 1;
+      continue;
+    }
+    at = close + 1;
+    switch (name) {
+      case 'style' || 'script' || 'head' when !neverClosed.contains(name):
+        final end = RegExp('</$name\\s*>', caseSensitive: false).allMatches(html, at).firstOrNull;
+        end == null ? neverClosed.add(name!) : at = end.end;
+      case 'a':
+        final m = _aTag.matchAsPrefix(html, open);
+        if (m == null) break;
+        links.add(_safeLink(decodeEntities(m[1]!.replaceAll(_quotes, ''))));
+        out.write('$_open${links.length - 1}$_mid');
+        at = m.end;
+      case '/a':
+        out.write(_close);
+      case 'li':
+        out.write('• ');
+      case 'br' || '/p' || '/div' || '/tr' || '/li' || '/table' || '/h1' || '/h2' || '/h3' || '/h4' || '/h5' || '/h6':
+        out.write('\n');
+    }
+  }
+  out.write(html.substring(at));
+  return out.toString();
+}
+
 List<MailSpan> htmlToSpans(String html) {
   final links = <Uri?>[];
-  var s = html
-      .replaceAll(RegExp('[$_open$_mid$_close]'), '')
-      .replaceAll(RegExp(r'<!--[\s\S]*?-->'), '')
-      .replaceAll(RegExp(r'<(style|script|head)\b[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
-      .replaceAllMapped(
-        RegExp(
-          r'<a(?:\s[^>]*?)?\shref\s*=\s*("[^"]*"|'
-          "'[^']*'"
-          r'|[^\s>]+)[^>]*>',
-          caseSensitive: false,
-        ),
-        (m) {
-          links.add(_safeLink(decodeEntities(m[1]!.replaceAll(RegExp('^["\']|["\']\$'), ''))));
-          return '$_open${links.length - 1}$_mid';
-        },
-      )
-      .replaceAll(RegExp(r'</a\s*>', caseSensitive: false), _close)
-      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-      .replaceAll(RegExp(r'</(p|div|tr|h[1-6]|li|table)>', caseSensitive: false), '\n')
-      .replaceAll(RegExp(r'<li[^>]*>', caseSensitive: false), '• ')
-      .replaceAll(RegExp(r'<[^>]+>'), '');
+  var s = _withoutTags(html.replaceAll(RegExp('[$_open$_mid$_close]'), ''), links);
   s = decodeEntities(s)
       .replaceAll(RegExp(r'[ \t]+'), ' ')
       // Space at the edge of a link goes outside it, so lines trim as if the link were not there.
       .replaceAllMapped(RegExp('($_open\\d+$_mid)(\\s+)'), (m) => '${m[2]}${m[1]}')
-      .replaceAllMapped(RegExp('(\\s+)$_close'), (m) => '$_close${m[1]}')
+      .replaceAllMapped(RegExp('(\\s+)($_close?)'), (m) => '${m[2]}${m[1]}')
       // A link around only a picture has no words to tap.
       .replaceAll(RegExp('$_open\\d+$_mid$_close'), '')
       .split('\n')
@@ -89,11 +194,11 @@ List<MailSpan> htmlToSpans(String html) {
   var at = 0;
   for (final m in _start.allMatches(s)) {
     if (m.start < at) continue;
-    var end = s.indexOf(_close, m.end);
-    if (end < 0) end = s.length;
     // A link that was never closed ends where the next one starts.
-    final next = s.indexOf(_open, m.end);
-    if (next >= 0 && next < end) end = next;
+    var end = s.indexOf(_open, m.end);
+    if (end < 0) end = s.length;
+    final closed = s.substring(m.end, end).indexOf(_close);
+    if (closed >= 0) end = m.end + closed;
     words(s.substring(at, m.start));
     final n = int.tryParse(m[1]!) ?? -1;
     final link = n >= 0 && n < links.length ? links[n] : null;
@@ -110,7 +215,7 @@ List<MailSpan> htmlToSpans(String html) {
 }
 
 final _address = RegExp(
-  r'(?:https?://|www\.)[^\s<>"]+|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+',
+  r'(?:https?://|www\.)[^\s<>"]+|[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+',
   unicode: true,
   caseSensitive: false,
 );

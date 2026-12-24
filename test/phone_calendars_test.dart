@@ -186,7 +186,8 @@ void main() {
     await sync.sync();
     final made = phone.rows.values.firstWhere((r) => r['title'] == 'Standup' && r['original'] == null);
     expect(made['duration'], 'PT900S');
-    expect(made['rule'], matches(r'^FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270101T1[0-2]0000Z$'));
+    final until = DateTime(2027, 1, 1, 12).toUtc().toIso8601String().replaceAll(RegExp(r'[-:]|\.000'), '');
+    expect(made['rule'], 'FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=$until');
     expect(phone.rows.values.singleWhere((r) => r['original'] == made['id'])['originalStart'], ms(16, 9));
     await quiet();
 
@@ -196,6 +197,144 @@ void main() {
     await sync.sync();
     expect(await events(), isEmpty);
     expect(phone.rows.containsKey(made['id']), isFalse);
+  });
+
+  test('another time zone changes nothing on the phone', () async {
+    int day(int d) => DateTime.utc(2026, 12, d).millisecondsSinceEpoch;
+    phone.put({'title': 'Birthday', 'start': day(12), 'end': day(13), 'allDay': 1, 'zone': 'UTC'});
+    phone.put({'title': 'Lunch', 'start': ms(14, 12), 'end': ms(14, 13)});
+    await sync.add(phone.all.single);
+    await sync.sync();
+    // An hour further west its midnight is 23:00 the evening before.
+    final e = await event('Birthday');
+    await db.replaceEvent(e.copyWith(start: DateTime(2026, 12, 11, 23), end: DateTime(2026, 12, 12, 23)));
+    phone.writes = 0;
+    await sync.sync();
+    expect(phone.writes, 0);
+    expect(row('Birthday')['start'], day(12));
+    // A moment is kept as a moment, not as what the clock said.
+    final lunch = await event('Lunch');
+    expect(lunch.phoneBase, contains(lunch.start.toUtc().toIso8601String()));
+  });
+
+  test('what an older version remembered still counts as agreed', () async {
+    phone.put({'title': 'Lunch', 'start': ms(14, 12), 'end': ms(14, 13)});
+    await sync.add(phone.all.single);
+    final e = await event('Lunch');
+    String old(DateTime d) => d.toIso8601String();
+    await db.replaceEvent(
+      e.copyWith(
+        phoneBase: Value(
+          e.phoneBase!.replaceAll(old(e.start.toUtc()), old(e.start)).replaceAll(old(e.end.toUtc()), old(e.end)),
+        ),
+      ),
+    );
+    phone.writes = 0;
+    phone.rows.values.single['title'] = 'Late lunch';
+    await sync.sync();
+    expect(phone.writes, 0);
+    expect((await events()).single.title, 'Late lunch');
+    await quiet();
+  });
+
+  /// What December 2026's update finds: everything agreed, remembered as an older version wrote it. [shift] is how far
+  /// this phone's clock was from today's when it did.
+  Future<void> asBefore([Duration shift = Duration.zero]) async {
+    for (final e in await events()) {
+      if (e.allDay) continue;
+      String old(DateTime d) => d.add(shift).toIso8601String();
+      await db.replaceEvent(
+        e.copyWith(
+          phoneBase: Value(
+            e.phoneBase!
+                .replaceAll(e.start.toUtc().toIso8601String(), old(e.start))
+                .replaceAll(e.end.toUtc().toIso8601String(), old(e.end)),
+          ),
+        ),
+      );
+    }
+    phone.writes = 0;
+  }
+
+  void every() {
+    int day(int d) => DateTime.utc(2026, 12, d).millisecondsSinceEpoch;
+    phone
+      ..put({'title': 'Lunch', 'start': ms(14, 12), 'end': ms(14, 13)})
+      // Made by an app that did not round its times.
+      ..put({'title': 'Call', 'start': ms(14, 15) + 123, 'end': ms(14, 16) + 456})
+      ..put({
+        'title': 'Tokyo',
+        'start': ms(14, 1),
+        'end': ms(14, 2),
+        'zone': 'Asia/Tokyo',
+        'alerts': const [30, 10, 5],
+      })
+      ..put({'title': 'Trip', 'start': day(12), 'end': day(15), 'allDay': 1, 'zone': 'UTC'})
+      ..put({
+        'title': 'Bins',
+        'start': day(9),
+        'duration': 'P1D',
+        'allDay': 1,
+        'zone': 'UTC',
+        'rule': 'FREQ=WEEKLY;WKST=MO;UNTIL=20270131;BYDAY=WE',
+      });
+    final gym = phone.put({
+      'title': 'Gym',
+      'start': ms(7, 18),
+      'duration': 'P5400S',
+      'zone': 'America/New_York',
+      'rule': 'FREQ=WEEKLY;UNTIL=20270201T170000Z;BYDAY=MO,TH;WKST=MO',
+      'exdate': '20261214T170000Z',
+    });
+    phone.put({
+      'title': 'Gym, late',
+      'start': ms(17, 20),
+      'end': ms(17, 21),
+      'original': gym,
+      'originalStart': ms(17, 18),
+    });
+  }
+
+  for (final (where, shift) in [
+    ('at home', Duration.zero),
+    ('after a trip east', const Duration(hours: -6)),
+    ('after a trip west', const Duration(hours: 9)),
+  ]) {
+    test('the first sync after the update sends nothing, $where', () async {
+      every();
+      await sync.add(phone.all.single);
+      await asBefore(shift);
+      final rows = '${phone.rows}';
+      await sync.sync();
+      expect(phone.writes, 0);
+      expect('${phone.rows}', rows);
+      await quiet();
+    });
+  }
+
+  test('a whole day keeps its date on the phone and in Ember, however far away', () async {
+    int day(int d) => DateTime.utc(2026, 12, d).millisecondsSinceEpoch;
+    phone.put({'title': 'Birthday', 'start': day(12), 'end': day(13), 'allDay': 1, 'zone': 'UTC'});
+    await sync.add(phone.all.single);
+    // As if it was read in Amsterdam, Auckland, Los Angeles, Tokyo, Baker Island and Kiribati, and is seen here.
+    for (final hours in [1, 13, -8, 9, -12, 14]) {
+      DateTime midnight(int d) => DateTime.utc(2026, 12, d).subtract(Duration(hours: hours)).toLocal();
+      final e = await event('Birthday');
+      await db.replaceEvent(e.copyWith(start: midnight(12), end: midnight(13)));
+      phone.writes = 0;
+      await sync.sync();
+      expect(phone.writes, 0, reason: '$hours');
+      expect(row('Birthday')['start'], day(12), reason: '$hours');
+      final now = atHome(await event('Birthday'));
+      expect((now.start, now.end), (DateTime(2026, 12, 12), DateTime(2026, 12, 13)), reason: '$hours');
+    }
+    // Moved by hand it does go over.
+    await db.updateEvent(
+      (await event('Birthday')).copyWith(start: DateTime(2026, 12, 20), end: DateTime(2026, 12, 21)),
+    );
+    await sync.sync();
+    expect(row('Birthday')['start'], day(20));
+    await quiet();
   });
 
   test('one date of a series, and taking it back', () async {

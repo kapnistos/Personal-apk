@@ -8,6 +8,7 @@ import '../../shell/shell.dart' show aboveBar;
 import 'package:flutter/services.dart';
 
 import '../../core/db/database.dart';
+import '../../core/fold.dart';
 import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/press.dart';
@@ -41,6 +42,8 @@ const _noteDots = <Color>[
   Color(0xFF7B61D1),
 ];
 
+const _colorNames = ['No colour', 'Amber', 'Green', 'Blue', 'Red', 'Violet'];
+
 /// A note's colour as a flat circle colour, or null for none. Cards and the editor stay neutral.
 Color? noteColor(BuildContext context, int i) {
   if (i <= 0 || i >= _noteDots.length) return null;
@@ -72,6 +75,32 @@ String toggleChecklistLine(String body, int line) {
   return lines.join('\n');
 }
 
+/// Flips the item [text] on [line] of a note as it is in the database now. The card that was tapped can be behind: a
+/// second quick tap, or a sync, must not write back the words it was drawn with.
+Future<void> tickNoteLine(AppDatabase db, int id, int line, String text) => db.transaction(() async {
+  final now = await (db.select(db.notes)..where((n) => n.id.equals(id))).getSingleOrNull();
+  if (now == null) return;
+  final lines = now.body.split('\n');
+  final at = line < lines.length && lines[line] == text ? line : lines.indexOf(text);
+  if (at < 0) return;
+  await db.saveNote(id: id, title: now.title, body: toggleChecklistLine(now.body, at));
+});
+
+/// Where a cursor at [at] in [old] belongs in [next]: next to the same words, also when lines above it changed.
+int movedCursor(String old, String next, int at) {
+  final most = math.min(old.length, next.length);
+  var start = 0;
+  while (start < most && old.codeUnitAt(start) == next.codeUnitAt(start)) {
+    start++;
+  }
+  if (at <= start) return at;
+  var end = 0;
+  while (end < most - start && old.codeUnitAt(old.length - 1 - end) == next.codeUnitAt(next.length - 1 - end)) {
+    end++;
+  }
+  return math.max(start, next.length - math.min(end, old.length - at));
+}
+
 /// Unticks every checklist item. A "[x]" elsewhere in the text is left alone.
 String untickAll(String body) => [
   for (final l in body.split('\n'))
@@ -96,6 +125,44 @@ String moveChecklistItem(String body, int from, int to) {
     lines[slots[k]] = items[k];
   }
   return lines.join('\n');
+}
+
+/// Adds an open item with [text] below the last checklist item, as deep as that one.
+String addChecklistItem(String body, String text) {
+  final slots = checklistLines(body);
+  if (slots.isEmpty) return '${body.trimRight()}${body.trim().isEmpty ? '' : '\n'}- [ ] $text';
+  final lines = body.split('\n');
+  final last = lines[slots.last];
+  final item = '${_checkLine.firstMatch(last)![1]}- [ ] $text';
+  // An empty item waiting for its words gets them.
+  if (_checkLine.firstMatch(last)![3]!.trim().isEmpty) {
+    lines[slots.last] = item;
+  } else {
+    lines.insert(slots.last + 1, item);
+  }
+  return lines.join('\n');
+}
+
+final _linePrefix = RegExp(r'^\s*([-*•] \[( |x|X)\] ?|[-*•] )');
+
+/// Gives every line from [start] to [end] in [text] the [prefix] ("- [ ] " or "- "), or takes it off when they all have
+/// one of that kind. Empty lines between others are left alone.
+({String text, int end}) toggleLines(String text, int start, int end, String prefix) {
+  // At the very start the line starts there too. Looking back from 0 would find a new line that sits right after the
+  // cursor, and the line would end before it starts.
+  final from = start == 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+  // A selection that ends right behind a new line does not reach into the next line.
+  final last = end > start && text[end - 1] == '\n' ? end - 1 : end;
+  final to = text.indexOf('\n', last) < 0 ? text.length : text.indexOf('\n', last);
+  final lines = text.substring(from, to).split('\n');
+  bool counts(String l) => lines.length == 1 || l.trim().isNotEmpty;
+  bool has(String l) => prefix == '- ' ? _linePrefix.hasMatch(l) && !_checkLine.hasMatch(l) : _checkLine.hasMatch(l);
+  final off = lines.where(counts).every(has);
+  final next = [
+    for (final l in lines)
+      if (!counts(l)) l else '${off ? '' : prefix}${l.replaceFirst(_linePrefix, '')}',
+  ].join('\n');
+  return (text: text.replaceRange(from, to, next), end: from + next.length);
 }
 
 /// Moves ticked items below the unticked ones in each run of checklist lines, keeping their order otherwise.
@@ -137,6 +204,22 @@ List<Note> sortNotes(List<Note> notes, NoteSort sort) {
   return out;
 }
 
+/// The words of a note as Search compares them ([foldText]): title on the first line, then the body.
+String foldNote(Note n) => foldText('${n.title.replaceAll('\n', ' ')}\n${n.body}');
+
+/// Where [words] are in a [folded] note: null when one of them is nowhere, otherwise the body line that has most of
+/// them, or 0 when they are in the title.
+int? findInNote(String folded, List<String> words) {
+  if (!words.every(folded.contains)) return null;
+  var best = 0, most = 0;
+  for (final (i, l) in folded.split('\n').indexed) {
+    final n = words.where(l.contains).length;
+    // The first line is the title, so body line 0 is number 1.
+    if (n > most) (best, most) = (math.max(0, i - 1), n);
+  }
+  return best;
+}
+
 class NotesPage extends StatefulWidget {
   const NotesPage({super.key, this.title, this.archived = false});
 
@@ -154,6 +237,17 @@ class _NotesPageState extends State<NotesPage> {
   final _search = TextEditingController();
   NoteSort? _sort;
   bool? _list;
+
+  /// Folding a long note takes a moment, so each version of a note is folded once and not on every letter.
+  final _folded = <int, (String, String, String)>{};
+
+  String _foldedNote(Note n) {
+    final had = _folded[n.id];
+    if (had != null && had.$1 == n.title && had.$2 == n.body) return had.$3;
+    final text = foldNote(n);
+    _folded[n.id] = (n.title, n.body, text);
+    return text;
+  }
 
   NoteSort get sort => _sort ?? NoteSort.values.asNameMap()[context.settings.raw('notes.sort')] ?? NoteSort.edited;
   bool get listView => _list ?? context.settings.raw('notes.view') == 'list';
@@ -178,15 +272,15 @@ class _NotesPageState extends State<NotesPage> {
   var _cards = <int, NoteCard>{};
   int _cardsAt = 0;
 
-  Map<int, NoteCard> _cardsFor(Iterable<Note> notes) {
+  Map<int, NoteCard> _cardsFor(Iterable<Note> notes, Map<int, int> foundAt) {
     final minute = DateTime.now().millisecondsSinceEpoch ~/ 60000;
     final was = minute == _cardsAt ? _cards : const <int, NoteCard>{};
     _cardsAt = minute;
     return _cards = {
       for (final n in notes)
         n.id: switch (was[n.id]) {
-          final card? when card.note == n => card,
-          _ => NoteCard(note: n),
+          final card? when card.note == n && card.foundAt == foundAt[n.id] => card,
+          _ => NoteCard(note: n, foundAt: foundAt[n.id]),
         },
     };
   }
@@ -295,12 +389,15 @@ class _NotesPageState extends State<NotesPage> {
                   return ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _search,
                     builder: (context, searchVal, _) {
-                      final q = searchVal.text.trim().toLowerCase();
-                      final filtered = q.isEmpty
-                          ? allNotes
-                          : allNotes
-                                .where((n) => n.title.toLowerCase().contains(q) || n.body.toLowerCase().contains(q))
-                                .toList();
+                      final q = foldText(searchVal.text.trim());
+                      // Every word has to be there, in any order. Only signs, such as "€", are looked for as typed.
+                      final split = foldWords(q);
+                      final words = split.isEmpty ? [q] : split;
+                      final at = <int, int>{
+                        if (q.isNotEmpty)
+                          for (final n in allNotes) n.id: ?findInNote(_foldedNote(n), words),
+                      };
+                      final filtered = q.isEmpty ? allNotes : allNotes.where((n) => at.containsKey(n.id)).toList();
                       final notes = sortNotes(filtered, sort);
                       if (notes.isEmpty) {
                         return q.isEmpty
@@ -330,7 +427,7 @@ class _NotesPageState extends State<NotesPage> {
                           // its columns in one piece so they stay balanced, and grows on the way down.
                           final cards = cols == 1
                               ? const <int, NoteCard>{}
-                              : _cardsFor(pinned.followedBy(others).take(_room));
+                              : _cardsFor(pinned.followedBy(others).take(_room), at);
                           Widget notesOf(List<Note> list) => cols == 1
                               ? SliverList.builder(
                                   itemCount: list.length,
@@ -338,7 +435,7 @@ class _NotesPageState extends State<NotesPage> {
                                     maxWidth: 960,
                                     child: Padding(
                                       padding: const EdgeInsets.only(bottom: 10),
-                                      child: NoteCard(note: list[i]),
+                                      child: NoteCard(note: list[i], foundAt: at[list[i].id]),
                                     ),
                                   ),
                                 )
@@ -429,19 +526,52 @@ class _GroupLabel extends StatelessWidget {
   );
 }
 
-class NoteCard extends StatelessWidget {
-  const NoteCard({super.key, required this.note});
+class NoteCard extends StatefulWidget {
+  const NoteCard({super.key, required this.note, this.foundAt});
   final Note note;
+
+  /// The body line a search found. Further down than the card shows, the card starts there instead of at the top.
+  final int? foundAt;
+
+  @override
+  State<NoteCard> createState() => _NoteCardState();
+}
+
+class _NoteCardState extends State<NoteCard> {
+  /// Read from the body once per version of the note: a save in the editor redraws every card behind it.
+  late List<(int, String)> _lines;
+  late (int, int) _checks;
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+  }
+
+  @override
+  void didUpdateWidget(NoteCard old) {
+    super.didUpdateWidget(old);
+    if (old.note.body != widget.note.body || old.foundAt != widget.foundAt) _read();
+  }
+
+  void _read() {
+    const most = 8;
+    final all = [
+      for (final (i, l) in widget.note.body.split('\n').indexed)
+        if (l.trim().isNotEmpty) (i, l),
+    ];
+    final found = widget.foundAt == null ? -1 : all.indexWhere((l) => l.$1 == widget.foundAt);
+    _lines = all.skip(found < most ? 0 : found).take(most).toList();
+    _checks = checklistCount(widget.note.body);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final note = widget.note;
     final p = Palette.of(context);
     final title = note.title.trim();
-    final lines = [
-      for (final (i, l) in note.body.split('\n').indexed)
-        if (l.trim().isNotEmpty) (i, l),
-    ].take(8).toList();
-    final (done, total) = checklistCount(note.body);
+    final lines = _lines;
+    final (done, total) = _checks;
     // Cards stay neutral; a note's colour shows as a small circle.
     return Press(
       child: Card(
@@ -520,7 +650,7 @@ class _PreviewLine extends StatelessWidget {
     return InkWell(
       onTap: () {
         HapticFeedback.selectionClick();
-        context.db.saveNote(id: note.id, title: note.title, body: toggleChecklistLine(note.body, index));
+        tickNoteLine(context.db, note.id, index, line);
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 1),
@@ -572,7 +702,7 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
                       Semantics(
                         button: true,
                         selected: note.color == i,
-                        label: i == 0 ? 'No colour' : 'Colour $i',
+                        label: _colorNames[i],
                         child: GestureDetector(
                           onTap: () => Navigator.pop(context, 'color$i'),
                           child: Container(
@@ -692,11 +822,14 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   late int? _id = widget.note?.id;
   late bool _pinned = widget.note?.pinned ?? false;
   late int _color = widget.note?.color ?? 0;
-  late final bool _archived = widget.note?.archived ?? false;
+  late bool _archived = widget.note?.archived ?? false;
   // Not final: didChangeDependencies runs again whenever something the page reads changes (the screen's safe
   // area when the phone turns, say), and setting a final field twice throws.
   late AppDatabase _db;
   Timer? _debounce;
+
+  /// Saves at the latest this long after the first unsaved letter, also while typing goes on.
+  Timer? _atLatest;
   bool _dirty = false;
   bool _deleted = false;
   String _lastBody = '';
@@ -723,6 +856,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // The phone can close a backgrounded app at any time: save what was just typed right away.
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      // Not on inactive: that also comes when a notification panel is pulled down over someone typing.
+      if (state == AppLifecycleState.paused) _addItem();
       _debounce?.cancel();
       _save();
     }
@@ -787,6 +922,24 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   late String _shownTitle;
   late String _shownBody;
 
+  /// Word and checklist counts under the title.
+  late final _stats = ValueNotifier(computeNoteStats(_title.text, _body.text));
+  Timer? _countSoon;
+  late DateTime? _editedAt = widget.note?.updatedAt;
+
+  /// From this length on, counting on every letter is slow enough to feel on a phone.
+  static const _longNote = 4000;
+
+  void _count() {
+    _countSoon?.cancel();
+    final old = _stats.value;
+    final now = _stats.value = computeNoteStats(_title.text, _body.text);
+    // The buttons for ticking come and go with the first item.
+    if ((old.checksTotal > 0) != (now.checksTotal > 0) || (old.checksDone > 0) != (now.checksDone > 0)) {
+      setState(() {});
+    }
+  }
+
   void _changed() {
     // Words that came in from another device are not typing.
     if (_loading) return;
@@ -794,51 +947,55 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (_title.text != _savedTitle || _body.text != _savedBody) {
       _dirty = true;
       _debounce?.cancel();
+      // Someone who types on without a pause gets a save every few seconds too, so a crash or an empty battery never
+      // takes more than that.
       _debounce = Timer(const Duration(milliseconds: 600), _save);
+      _atLatest ??= Timer(const Duration(seconds: 4), _save);
     }
-    // Redraw (word and checklist counts) only when the words changed. Every tap in a note moves the cursor, and
-    // redrawing the whole page for each one made long notes feel slow.
+    // Count again only when the words changed: every tap in a note moves the cursor. Only the line with the counts is
+    // drawn again, as redrawing the whole page for each letter made long notes feel slow.
     if (_title.text == _shownTitle && _body.text == _shownBody) return;
     _shownTitle = _title.text;
     _shownBody = _body.text;
-    setState(() {});
+    if (_checklistView) {
+      setState(() {});
+      _count();
+    } else if (_shownBody.length < _longNote) {
+      _count();
+    } else {
+      _countSoon?.cancel();
+      _countSoon = Timer(const Duration(milliseconds: 400), _count);
+    }
   }
 
   Future<void>? _saving;
 
+  /// Saves asked for and not finished. While there are any, the words on screen are ahead of the database.
+  int _queued = 0;
+
   /// Saves run one after another, so a save on close can't insert the note a second time
   /// while the first insert is still running.
   Future<void> _save() {
+    _atLatest?.cancel();
+    _atLatest = null;
     if (!_dirty || _deleted) return _saving ?? Future.value();
     _dirty = false;
+    _queued++;
     final title = _title.text;
     final body = _body.text;
     final pinned = _pinned;
     final color = _color;
     final previous = _saving;
     return _saving = () async {
-      await previous;
-      if (_deleted) return;
-      if (_id == null && title.trim().isEmpty && (body.trim().isEmpty || body == widget.startWith)) return;
-      if (_id != null && title == _savedTitle && body == _savedBody) return;
-      _writing = true;
       try {
-        await _write(title, body);
-        if (pinned) await _db.setNotePinned(_id!, true);
-        if (color != 0) await _db.setNoteColor(_id!, color);
-      } catch (e) {
-        // One failed save must not stop the next ones: the words are still here and are tried again.
-        debugPrint('Note: $e');
-        _dirty = true;
-        if (mounted) {
-          _debounce?.cancel();
-          _debounce = Timer(const Duration(seconds: 5), _save);
-          ScaffoldMessenger.of(context).showOnly(
-            const SnackBar(persist: false, content: Text('Could not save this note. Trying again in a moment.')),
-          );
-        }
+        // Whatever went wrong before this one is no reason to leave these words out.
+        await previous?.catchError((_) {});
+        if (_deleted) return;
+        if (_id == null && title.trim().isEmpty && (body.trim().isEmpty || body == widget.startWith)) return;
+        if (_id != null && title == _savedTitle && body == _savedBody) return;
+        await _store(title, body, pinned: pinned, color: color);
       } finally {
-        _writing = false;
+        _queued--;
       }
       if (!mounted) return;
       _watchRow();
@@ -847,8 +1004,29 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }();
   }
 
-  /// Set while a save runs, so the row changing under it is not taken for a change from elsewhere.
-  bool _writing = false;
+  Future<void> _store(String title, String body, {required bool pinned, required int color}) async {
+    for (var tries = 1; ; tries++) {
+      try {
+        await _write(title, body, pinned: pinned, color: color);
+        return;
+      } catch (e) {
+        // One failed save must not stop the next ones: the words are still here and are tried again.
+        debugPrint('Note: $e');
+      }
+      if (mounted) {
+        _dirty = true;
+        _debounce?.cancel();
+        _debounce = Timer(const Duration(seconds: 5), _save);
+        ScaffoldMessenger.of(context).showOnly(
+          const SnackBar(persist: false, content: Text('Could not save this note. Trying again in a moment.')),
+        );
+        return;
+      }
+      // The page is closed, so nothing else will try: keep at it here for a while.
+      if (tries > 5) return;
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+  }
 
   /// Set while the page takes over words from the database.
   bool _loading = false;
@@ -859,7 +1037,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// Writes the note. When it was changed elsewhere since this page last read it, that version becomes a note of its
   /// own; when it was deleted elsewhere, what is typed here comes back as a new note.
-  Future<void> _write(String title, String body) async {
+  Future<void> _write(String title, String body, {required bool pinned, required int color}) async {
     var kept = false;
     final id = await _db.transaction(() async {
       final now = _id == null ? null : await _read(_id!);
@@ -870,12 +1048,22 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         kept = true;
       }
       final id = await _db.saveNote(id: now?.id, title: title, body: body);
-      if (now == null && _archived) await _db.setNoteArchived(id, true);
+      // Only a new row needs these. Writing them with every save would undo a change made to them on another device.
+      if (now == null) {
+        if (pinned) await _db.setNotePinned(id, true);
+        if (color != 0) await _db.setNoteColor(id, color);
+        if (_archived) await _db.setNoteArchived(id, true);
+      }
       return id;
     });
     _id = id;
-    _savedTitle = title;
-    _savedBody = body;
+    if (_mineBody == null) {
+      _before = _savedBody.split('\n').toSet();
+      _beforeTitle = _savedTitle;
+    }
+    _savedTitle = _mineTitle = title;
+    _savedBody = _mineBody = body;
+    if (_editedAt != null) _editedAt = DateTime.now();
     if (kept && mounted) {
       ScaffoldMessenger.of(context).showOnly(
         const SnackBar(
@@ -897,16 +1085,24 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// Shows a change made on another device, unless something is being typed here: then the save sorts it out.
   Future<void> _look() async {
     final id = _id;
-    if (id == null || _writing || _dirty || _deleted) return;
+    if (id == null || _queued > 0 || _dirty || _deleted) return;
     final now = await _read(id);
-    if (!mounted || now == null || id != _id || _writing || _dirty || _deleted) return;
+    if (!mounted || now == null || id != _id || _queued > 0 || _dirty || _deleted) return;
+    if (!_marking && (now.pinned != _pinned || now.color != _color || now.archived != _archived)) {
+      setState(() {
+        _pinned = now.pinned;
+        _color = now.color;
+        _archived = now.archived;
+      });
+    }
     if (now.title == _savedTitle && now.body == _savedBody) return;
+    _offerMine(now);
     _savedTitle = now.title;
     _savedBody = now.body;
     TextEditingValue moved(TextEditingController c, String text) => TextEditingValue(
       text: text,
       selection: c.selection.isValid
-          ? TextSelection.collapsed(offset: math.min(c.selection.extentOffset, text.length))
+          ? TextSelection.collapsed(offset: movedCursor(c.text, text, c.selection.extentOffset))
           : const TextSelection.collapsed(offset: -1),
     );
     _loading = true;
@@ -917,49 +1113,174 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _changed();
   }
 
+  /// The words this page saved last, and what the note held before they were typed.
+  String? _mineTitle, _mineBody;
+  Set<String> _before = const {};
+  String _beforeTitle = '';
+
+  /// Words typed here that another device replaced, until the owner says what to do with them. Not a message that goes
+  /// away by itself: they are nowhere else.
+  (String, String)? _replaced;
+
+  /// Whether something typed here is missing from [now]. The newest edit wins when the same note changes on two
+  /// devices, and the other device may never have seen what was typed here.
+  bool _lostIn(Note now) {
+    final title = _mineTitle, body = _mineBody;
+    if (title == null || body == null) return false;
+    if (title.trim().isNotEmpty && title != now.title && title != _beforeTitle) return true;
+    final theirs = now.body.split('\n').toSet();
+    return body.split('\n').any((l) => l.trim().isNotEmpty && !theirs.contains(l) && !_before.contains(l));
+  }
+
+  void _offerMine(Note now) {
+    if (_lostIn(now)) {
+      // Asked before and not answered yet: those words are kept, so that this question has only one answer.
+      if (_replaced != null) unawaited(_keepReplaced());
+      setState(() => _replaced = (_mineTitle!, _mineBody!));
+    }
+    _mineTitle = _mineBody = null;
+  }
+
+  static Future<void> _keep(AppDatabase db, (String, String) words) async {
+    final (title, body) = words;
+    try {
+      await db.saveNote(title: title.trim().isEmpty ? 'My version' : '$title (my version)', body: body);
+    } catch (e) {
+      debugPrint('Note: $e');
+    }
+  }
+
+  Future<void> _keepReplaced() {
+    final words = _replaced;
+    if (words == null) return Future.value();
+    _replaced = null;
+    return _keep(_db, words);
+  }
+
+  /// The page is closing: a question nobody answered means keep, and a change that came in just now, too late to be
+  /// asked about, is looked at once more.
+  Future<void> _keepOnClose() async {
+    if (_deleted) return;
+    await _keepReplaced();
+    try {
+      await _saving;
+      final id = _id;
+      if (id == null || _mineBody == null) return;
+      final now = await _read(id);
+      if (now != null && _lostIn(now)) await _keep(_db, (_mineTitle!, _mineBody!));
+    } catch (e) {
+      debugPrint('Note: $e');
+    }
+  }
+
+  Widget _replacedNotice(Palette p) => ContentWidth(
+    child: Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 4),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Another device changed this note and replaced what you typed here.'),
+          Wrap(
+            alignment: WrapAlignment.end,
+            children: [
+              TextButton(onPressed: () => setState(() => _replaced = null), child: const Text('Use theirs')),
+              TextButton(
+                onPressed: () {
+                  _keepReplaced();
+                  setState(() {});
+                },
+                child: const Text('Keep mine too'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _row?.cancel();
     _debounce?.cancel();
+    _countSoon?.cancel();
+    _title.removeListener(_changed);
+    _body.removeListener(_bodyChanged);
+    if (_newItem.text.trim().isNotEmpty) {
+      _addItem();
+      _dirty = true;
+    }
     _save();
+    unawaited(_keepOnClose());
+    _newItem.dispose();
+    _newItemFocus.dispose();
+    _stats.dispose();
     _title.dispose();
     _body.dispose();
     super.dispose();
   }
 
-  Future<void> _togglePin() async {
-    setState(() => _pinned = !_pinned);
-    _dirty = true;
-    await _save();
-    if (_id != null) await _db.setNotePinned(_id!, _pinned);
+  /// Set while a pin or colour chosen here is on its way to the database, which still has the old one.
+  bool _marking = false;
+
+  Future<void> _togglePin() {
+    final pinned = !_pinned;
+    setState(() => _pinned = pinned);
+    return _mark((id) => _db.setNotePinned(id, pinned));
   }
 
-  Future<void> _setColor(int c) async {
+  Future<void> _setColor(int c) {
     setState(() => _color = c);
-    _dirty = true;
-    await _save();
-    if (_id != null) await _db.setNoteColor(_id!, c);
+    return _mark((id) => _db.setNoteColor(id, c));
   }
 
-  /// Turns the current line into a checklist or bullet item, or back to text.
+  Future<void> _mark(Future<void> Function(int id) write) async {
+    _marking = true;
+    try {
+      _dirty = true;
+      await _save();
+      if (_id case final id?) await write(id);
+    } finally {
+      _marking = false;
+    }
+  }
+
+  /// Turns the current line, or every selected one, into checklist or bullet items, or back to text.
   void _toggleLinePrefix(String prefix) {
-    final text = _body.text;
-    final at = _body.selection.isValid ? _body.selection.start : text.length;
-    // At the very start the line starts there too. Looking back from 0 would find a new line that sits right after
-    // the cursor, and the line would end before it starts.
-    final lineStart = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
-    final lineEnd = text.indexOf('\n', at) < 0 ? text.length : text.indexOf('\n', at);
-    final line = text.substring(lineStart, lineEnd);
-    final stripped = line.replaceFirst(RegExp(r'^\s*([-*•] \[( |x|X)\] |[-*•] )'), '');
-    final next = line.startsWith(prefix) ? stripped : prefix + stripped;
-    final updated = text.substring(0, lineStart) + next + text.substring(lineEnd);
-    _lastBody = updated;
+    final sel = _body.selection;
+    final len = _body.text.length;
+    final next = toggleLines(_body.text, sel.isValid ? sel.start : len, sel.isValid ? sel.end : len, prefix);
+    _lastBody = next.text;
     _body.value = TextEditingValue(
-      text: updated,
-      selection: TextSelection.collapsed(offset: lineStart + next.length),
+      text: next.text,
+      selection: TextSelection.collapsed(offset: next.end),
     );
-    _changed();
+  }
+
+  final _newItem = TextEditingController();
+  final _newItemFocus = FocusNode();
+
+  /// Adds what is in the box below the checklist. Also called when the box goes away, so words left in it are kept.
+  void _addItem() {
+    final text = _newItem.text.trim();
+    _newItem.clear();
+    if (text.isNotEmpty) _setBody(addChecklistItem(_body.text, text));
+  }
+
+  /// A change to many items at once, with a way back as long as nothing else was typed.
+  void _bulk(String next, String message) {
+    final before = _body.text;
+    if (next == before) return;
+    _setBody(next);
+    showUndo(context, message, () {
+      if (mounted && _body.text == next) _setBody(before);
+    });
   }
 
   /// Replaces the whole body, as the checklist view and the menu do. The cursor goes to the end.
@@ -993,6 +1314,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   Future<void> _delete() async {
     _debounce?.cancel();
+    // Undo has to bring this back too.
+    _addItem();
     _deleted = true;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -1021,7 +1344,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
         );
     }
-    navigator.pop();
+    // Someone who went back meanwhile is on another page already, which has to stay.
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) navigator.pop();
   }
 
   /// Saves what was typed, then puts the note away (or back) and closes it.
@@ -1036,7 +1360,44 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       await _db.setNoteArchived(id, !_archived);
       showArchivedSnack(messenger, _db, id, archived: !_archived);
     }
-    if (mounted) navigator.pop();
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) navigator.pop();
+  }
+
+  /// The box for a new item. It stays in view under the list, also when the list is long or the keyboard is open.
+  Widget _addBox(BuildContext context) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+      child: Row(
+        children: [
+          Icon(Icons.add_rounded, size: 22, color: p.muted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: _newItem,
+              focusNode: _newItemFocus,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
+              style: const TextStyle(fontSize: 16, height: 1.35),
+              decoration: InputDecoration(
+                hintText: 'Add an item',
+                hintStyle: TextStyle(color: p.muted),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              onSubmitted: (_) {
+                _addItem();
+                // Ready for the next one.
+                _newItemFocus.requestFocus();
+              },
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// The note's checklist items as rows: tap one to tick it, drag its handle to move it. The body text is
@@ -1048,6 +1409,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final others = lines.length - slots.length - lines.where((l) => l.trim().isEmpty).length;
     // Keys follow the words, so a row keeps its place in the animation after a drop. Repeated items are counted.
     final seen = <String, int>{};
+    final keys = [for (final i in slots) '${lines[i]}#${seen[lines[i]] = (seen[lines[i]] ?? 0) + 1}'];
     return ReorderableListView.builder(
       padding: const EdgeInsets.fromLTRB(20, 4, 8, 48),
       buildDefaultDragHandles: false,
@@ -1086,9 +1448,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         final line = lines[slots[k]];
         final m = _checkLine.firstMatch(line)!;
         final ticked = m[2]!.toLowerCase() == 'x';
-        final n = seen[line] = (seen[line] ?? 0) + 1;
         return Row(
-          key: ValueKey('$line#$n'),
+          key: ValueKey(keys[k]),
           children: [
             Expanded(
               child: InkWell(
@@ -1151,15 +1512,9 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       contentPadding: EdgeInsets.zero,
       hintStyle: TextStyle(color: p.muted),
     );
-    final stats = computeNoteStats(_title.text, _body.text);
-    final statsText = formatNoteStats(stats);
-    final done = stats.checksDone;
-    final total = stats.checksTotal;
+    final done = _stats.value.checksDone;
+    final total = _stats.value.checksTotal;
     final checklist = _checklistView && total > 0;
-    final meta = [
-      if (widget.note != null) 'Edited ${relativeTime(widget.note!.updatedAt)}',
-      if (statsText.isNotEmpty) statsText,
-    ].join(' · ');
     final head = <Widget>[
       TextField(
         controller: _title,
@@ -1168,17 +1523,27 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         style: Theme.of(context).textTheme.headlineSmall,
         decoration: plain.copyWith(hintText: 'Title'),
       ),
-      Visibility(
-        visible: meta.isNotEmpty,
-        child: Padding(
-          padding: const EdgeInsets.only(top: 6, bottom: 4),
-          child: Text(
-            meta,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: p.muted, fontSize: 13),
-          ),
-        ),
+      ValueListenableBuilder(
+        valueListenable: _stats,
+        builder: (context, stats, _) {
+          final counts = formatNoteStats(stats);
+          final meta = [
+            if (_editedAt case final at?) 'Edited ${relativeTime(at)}',
+            if (counts.isNotEmpty) counts,
+          ].join(' · ');
+          return Visibility(
+            visible: meta.isNotEmpty,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 4),
+              child: Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.muted, fontSize: 13),
+              ),
+            ),
+          );
+        },
       ),
       const SizedBox(height: 12),
     ];
@@ -1191,6 +1556,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               icon: Icon(checklist ? Icons.notes_rounded : Icons.checklist_rtl_rounded),
               onPressed: () {
                 FocusScope.of(context).unfocus();
+                _addItem();
+                _count();
                 setState(() => _checklistView = !checklist);
               },
             ),
@@ -1218,8 +1585,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                   ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
                 }
               }
-              if (v == 'untick') _setBody(untickAll(_body.text));
-              if (v == 'ticked') _setBody(moveTickedToBottom(_body.text));
+              if (v == 'untick') _bulk(untickAll(_body.text), 'All items unticked');
+              if (v == 'ticked') _bulk(moveTickedToBottom(_body.text), 'Ticked items moved to the bottom');
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'copy', child: Text('Copy text')),
@@ -1252,10 +1619,16 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       ),
       body: Column(
         children: [
+          if (_replaced != null) _replacedNotice(p),
           Expanded(
             child: ContentWidth(
               child: checklist
-                  ? _checklist(context, head)
+                  ? Column(
+                      children: [
+                        Expanded(child: _checklist(context, head)),
+                        _addBox(context),
+                      ],
+                    )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 48),
                       children: [
@@ -1316,6 +1689,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                           Semantics(
                             button: true,
                             selected: _color == i,
+                            label: _colorNames[i],
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: () => _setColor(i),

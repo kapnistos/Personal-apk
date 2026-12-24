@@ -1,9 +1,11 @@
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/db/database.dart';
 import '../../core/finance/fx.dart';
+import '../../core/format.dart' show daysBetween, friendlyDay;
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -69,32 +71,64 @@ class _ConvertPageState extends State<ConvertPage> {
     super.dispose();
   }
 
+  /// When this last asked for newer rates, so a bank holiday does not mean a request at every visit.
+  static DateTime? _asked;
+
   Future<void> _loadRates(AppDatabase db, {bool refresh = false}) async {
     final fx = EcbRates(db);
+    if (refresh) setState(() => _loading = true);
+    String? error;
     try {
-      var newest = await fx.newestDay();
-      final stale = newest == null || DateTime.now().difference(DateTime.parse(newest)).inDays > 3;
-      if (refresh || stale) {
+      // What is already on the device first: converting must not wait for the internet.
+      await _readRates(db, await fx.newestDay());
+      final now = DateTime.now();
+      final waited = _asked == null || now.difference(_asked!).abs() > const Duration(hours: 1);
+      if (refresh || _ratesDay == null || (ratesAreOld(_ratesDay, now) && waited)) {
         if (mounted) setState(() => _loading = true);
         try {
-          await fx.refresh(daily: true);
-          newest = await fx.newestDay();
-          _error = null;
+          await fx.refresh(daily: true).timeout(const Duration(seconds: 20));
+          _asked = now;
+          await _readRates(db, await fx.newestDay());
         } catch (_) {
-          _error = newest == null ? 'No rates yet. Connect to the internet once.' : 'Offline: showing the last rates.';
+          error = _ratesDay == null ? 'No rates yet. Connect to the internet once.' : 'Offline: showing the last rates.';
         }
       }
-      if (newest != null) {
-        final rows = await db
-            .customSelect('SELECT currency, rate FROM fx_rates WHERE day = ?', variables: [Variable(newest)])
-            .get();
-        _rates = {'EUR': 1, for (final r in rows) r.read<String>('currency'): r.read<double>('rate')};
-        _ratesDay = newest;
-      }
     } catch (_) {
-      _error = 'Rates are not available right now.';
+      error = 'Rates are not available right now.';
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _error = error;
+      });
+    }
+  }
+
+  Future<void> _readRates(AppDatabase db, String? day) async {
+    if (day == null) return;
+    final rows = await db
+        .customSelect('SELECT currency, rate FROM fx_rates WHERE day = ?', variables: [Variable(day)])
+        .get();
+    if (!mounted) return;
+    setState(() {
+      _rates = {'EUR': 1, for (final r in rows) r.read<String>('currency'): r.read<double>('rate')};
+      _ratesDay = day;
+    });
+  }
+
+  /// "1 EUR = 1.0842 USD · 1 USD = 0.922339 EUR", to do the next one in your head.
+  String? get _rateLine {
+    final a = _rates[_from], b = _rates[_to];
+    if (_kind != 'currency' || a == null || b == null || _from == _to) return null;
+    return '1 $_from = ${tidyNumber(convertCurrency(1, a, b))} $_to · '
+        '1 $_to = ${tidyNumber(convertCurrency(1, b, a))} $_from';
+  }
+
+  static String _dayName(String day) {
+    final d = DateTime.parse(day);
+    final ago = -daysBetween(DateTime.now(), d);
+    // "Thursday" could be mistaken for the coming one.
+    return ago >= 0 && ago < 2 ? friendlyDay(d).toLowerCase() : DateFormat('EEE d MMM').format(d);
   }
 
   void _remember() => context.settingsOnce.setRaw('convert.last', '$_kind|$_from|$_to', quiet: true);
@@ -268,11 +302,15 @@ class _ConvertPageState extends State<ConvertPage> {
                   resultText,
                 ],
                 const SizedBox(height: 12),
+                if (_rateLine case final line?) ...[
+                  Text(line, style: TextStyle(color: p.ink, fontSize: 14.5)),
+                  const SizedBox(height: 4),
+                ],
                 if (_kind == 'currency')
                   Text(
                     [
                       if (_loading) 'Getting today\'s rates…',
-                      if (!_loading && _ratesDay != null) 'ECB reference rates of $_ratesDay',
+                      if (!_loading && _ratesDay != null) 'ECB reference rates of ${_dayName(_ratesDay!)}',
                       ?_error,
                     ].join(' · '),
                     style: TextStyle(color: p.muted, fontSize: 13),

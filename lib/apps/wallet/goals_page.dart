@@ -15,6 +15,7 @@ import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'insights.dart';
+import 'move_history.dart';
 import 'savings_page.dart' show GoalTrackLine, goalColors;
 
 import 'package:hub/core/snack.dart';
@@ -403,6 +404,7 @@ class _MoveDialogState extends State<_MoveDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.deposit ? 'Add to ${widget.goal.name}' : 'Take from ${widget.goal.name}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -657,43 +659,7 @@ class _GoalSheet extends StatelessWidget {
           const SizedBox(height: 18),
           const SectionLabel('History'),
           const SizedBox(height: 4),
-          if (moves.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text('Nothing put aside yet', style: TextStyle(color: p.muted)),
-            ),
-          for (final m in moves)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              leading: Icon(
-                m.amountCents >= 0 ? Icons.south_west_rounded : Icons.north_east_rounded,
-                size: 18,
-                color: m.amountCents >= 0 ? p.positive : p.danger,
-              ),
-              title: Text(
-                money(m.amountCents, currency, signed: true),
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text([DateFormat('d MMM y').format(m.date), if (m.note.isNotEmpty) m.note].join(' · ')),
-              trailing: IconButton(
-                tooltip: 'Remove',
-                icon: const Icon(Icons.close_rounded, size: 18),
-                onPressed: () async {
-                  final messenger = ScaffoldMessenger.maybeOf(page);
-                  await db.deleteMove(m.id);
-                  messenger
-                    ?..removeCurrentSnackBar()
-                    ..showOnly(
-                      SnackBar(
-                        persist: false,
-                        content: const Text('Removed from history'),
-                        action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreMove(m)),
-                      ),
-                    );
-                },
-              ),
-            ),
+          MoveHistory(moves: moves, currency: currency),
         ],
       ),
     );

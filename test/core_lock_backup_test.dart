@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,15 +9,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/core/backup.dart';
 import 'package:hub/core/backup_crypto.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/edition.dart';
 import 'package:hub/core/lock/app_lock.dart';
 import 'package:hub/core/lock/lock_screen.dart';
 
 class _Device implements DeviceAuth {
   bool says = false;
+
+  /// While this is open, the system's prompt is on screen.
+  Completer<bool>? open;
   @override
-  Future<bool> available() async => false;
+  Future<bool> available() async => open != null;
   @override
-  Future<bool> confirm(String reason, {bool biometricOnly = true}) async => says;
+  Future<bool> confirm(String reason, {bool biometricOnly = true}) async => open?.future ?? says;
 }
 
 class _Flaky extends MemoryLockStore {
@@ -168,6 +174,46 @@ void main() {
     expect(store.values.containsKey('lock.tries'), isFalse);
   });
 
+  group('away from the app', () {
+    late DateTime now;
+    late AppLock lock;
+    late _Device device;
+    setUp(() async {
+      now = DateTime(2026, 12, 8, 12);
+      device = _Device()..open = Completer();
+      lock = AppLock(store: MemoryLockStore(), device: device, clock: () => now);
+      await lock.load();
+      await lock.setPin('1234');
+      await lock.setBiometrics(true);
+      await lock.setLockAfter(0);
+    });
+
+    test('a fingerprint prompt that is left open does not keep Ember unlocked', () async {
+      final asked = lock.confirm(() async => false);
+      await Future<void>.delayed(Duration.zero);
+      // The prompt itself takes the app away for a moment.
+      lock.paused();
+      now = now.add(const Duration(seconds: 5));
+      lock.resumed();
+      expect(lock.locked, isFalse);
+      // The phone is put down with the prompt still there.
+      lock.paused();
+      now = now.add(const Duration(hours: 2));
+      lock.resumed();
+      expect(lock.locked, isTrue);
+      device.open!.complete(false);
+      expect(await asked, isFalse);
+    });
+
+    test('setting the clock back does not keep Ember unlocked', () async {
+      await lock.setLockAfter(5);
+      lock.paused();
+      now = now.subtract(const Duration(hours: 1));
+      lock.resumed();
+      expect(lock.locked, isTrue);
+    });
+  });
+
   group('backups', () {
     late AppDatabase db;
     late Directory dir;
@@ -188,6 +234,65 @@ void main() {
       BackupPasswordStore.instance = _Unreadable();
       await expectLater(backupJson(db, useStoredPassword: true), throwsA(isA<BackupPasswordUnreadable>()));
       expect(await safetyBackup(db, 'merge'), isNotNull);
+    });
+
+    test('a new safety copy is never the one cleared out, whatever other kinds the day has', () async {
+      final folder = await backupFolder();
+      final today = AppDatabase.dayKey(DateTime.now());
+      for (var i = 0; i < 10; i++) {
+        await File('${folder.path}/hub-$today-upgrade-v15-to-v16-00000$i.json').writeAsString('{}');
+      }
+      final copy = await requireSafetyBackup(db, 'big-delete');
+      expect(await copy.exists(), isTrue);
+      final left = listBackupsSync(folder);
+      expect(left, hasLength(10));
+      expect(left.first.path, copy.path);
+      expect(left.any((f) => f.path.endsWith('000000.json')), isFalse, reason: 'the oldest one goes');
+    });
+
+    test('a copy that was cut short long ago is cleared out, one being written is not', () async {
+      final folder = await backupFolder();
+      final old = File('${folder.path}/hub-2026-12-01-merge-100000.json.part')..writeAsStringSync('{');
+      old.setLastModifiedSync(DateTime.now().subtract(const Duration(days: 3)));
+      final fresh = File('${folder.path}/hub-2026-12-02-merge-100000.json.part')..writeAsStringSync('{');
+      BackupPasswordStore.instance = _Unreadable();
+      expect(await autoBackup(db, verify: false), isNotNull);
+      expect((old.existsSync(), fresh.existsSync()), (false, true));
+    });
+
+    test('encrypting a backup does not hold up the app', () async {
+      var ticks = 0;
+      final t = Timer.periodic(const Duration(milliseconds: 5), (_) => ticks++);
+      final secret = await encryptBackupJson('{"x": "${'x' * 2000000}"}', 'pw', iterations: 1000);
+      t.cancel();
+      expect(ticks, greaterThan(5));
+      expect(await decryptBackupJson(secret, 'pw'), startsWith('{"x"'));
+    });
+
+    test('checking a backup does not hold up the app or change anything in it', () async {
+      await db.batch(
+        (b) => b.insertAll(db.notes, [
+          for (var i = 0; i < 4000; i++) NotesCompanion.insert(title: Value('note $i'), body: const Value('text')),
+        ]),
+      );
+      await db.into(db.applications).insert(ApplicationsCompanion.insert(company: 'Acme'));
+      final copy = await backupJson(db);
+      hasInternshipData = false;
+      final before = DateTime.now();
+      var last = before, longest = Duration.zero;
+      final t = Timer.periodic(const Duration(milliseconds: 5), (_) {
+        final now = DateTime.now();
+        if (now.difference(last) > longest) longest = now.difference(last);
+        last = now;
+      });
+      final res = await verifyBackup(copy);
+      final took = DateTime.now().difference(before);
+      t.cancel();
+      expect(res.ok, isTrue, reason: res.error);
+      expect(res.rows, greaterThan(4000));
+      expect(last, isNot(before), reason: 'the app got its turn');
+      expect(longest, lessThan(took * 0.5));
+      expect(hasInternshipData, isFalse);
     });
 
     test('an import stops when the copy of before can\'t be written', () async {

@@ -15,6 +15,7 @@ import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
+import '../ai/ai_blocks.dart' show shownText;
 import 'insights.dart' show WalletSection;
 import 'subscriptions_page.dart' show editRecurring;
 
@@ -654,7 +655,7 @@ class _Alerts extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          a.title,
+                          shownText(a.title),
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: a.read ? FontWeight.w400 : FontWeight.w600,
@@ -664,7 +665,8 @@ class _Alerts extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          a.text,
+                          // Written when the alert came in, with the amounts in it.
+                          shownText(a.text),
                           style: TextStyle(fontSize: 13, color: p.muted, height: 1.3),
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,

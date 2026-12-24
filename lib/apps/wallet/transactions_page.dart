@@ -20,6 +20,8 @@ import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'category_change.dart';
 import 'duplicates_page.dart';
+import 'entry_undo.dart';
+import 'month_bar.dart' show pickMonth;
 import 'wallet_logic.dart';
 import 'own_transfers_page.dart';
 import 'wallet_model.dart';
@@ -31,22 +33,52 @@ enum TxDirectionFilter { all, expense, income, transfer }
 
 enum TxSourceFilter { all, bank, manual }
 
+/// A stretch of time to look at, from [from] up to but not including [until].
+class TxPeriod {
+  const TxPeriod(this.label, this.from, this.until);
+  TxPeriod.month(DateTime m)
+    : this(DateFormat('MMMM y').format(m), DateTime(m.year, m.month), DateTime(m.year, m.month + 1));
+
+  final String label;
+  final DateTime from;
+  final DateTime until;
+
+  bool holds(DateTime d) => !d.isBefore(from) && d.isBefore(until);
+
+  static List<TxPeriod> presets(DateTime now) {
+    final next = DateTime(now.year, now.month + 1);
+    return [
+      TxPeriod('This month', DateTime(now.year, now.month), next),
+      TxPeriod('Last month', DateTime(now.year, now.month - 1), DateTime(now.year, now.month)),
+      TxPeriod('Last 3 months', DateTime(now.year, now.month - 2), next),
+      TxPeriod('This year', DateTime(now.year), DateTime(now.year + 1)),
+      TxPeriod('Last year', DateTime(now.year - 1), DateTime(now.year)),
+    ];
+  }
+}
+
 /// Encodes [entries] to RFC-4180 CSV using `package:csv`.
 String transactionsToCsv(List<Entry> entries) {
   final rows = <List<dynamic>>[
-    ['Date', 'Kind', 'Category', 'Amount', 'Currency', 'Original Amount', 'Account', 'Counterparty', 'Note', 'Source'],
+    [
+      ...['Date', 'Kind', 'Category', 'Amount', 'Currency', 'Original Amount', 'Account', 'Counterparty', 'Note'],
+      ...['Source', 'Original Currency'],
+    ],
     for (final e in entries)
       [
         DateFormat('yyyy-MM-dd').format(e.date),
         e.kind.name,
         e.category,
         (e.kind.sign * e.amountCents / 100).toStringAsFixed(2),
-        e.currency,
+        // Amounts are kept in euros. Naming the bank's currency here made a $12 payment read as "11.20 USD", and
+        // converted it a second time when the file was imported again.
+        'EUR',
         e.originalCents == null ? '' : (e.originalCents! / 100).toStringAsFixed(2),
         e.account,
         e.counterparty,
         e.note,
         e.source,
+        e.originalCents == null ? '' : e.currency,
       ],
   ];
   return csv.encode(rows);
@@ -55,12 +87,19 @@ String transactionsToCsv(List<Entry> entries) {
 /// Unified searchable and filterable transaction list across all accounts,
 /// with inline category override (rule learning), dedup/transfer awareness, and CSV export.
 class TransactionsPage extends StatefulWidget {
-  const TransactionsPage({super.key, this.initialAccount, this.initialCategory, this.initialQuery = ''});
+  const TransactionsPage({
+    super.key,
+    this.initialAccount,
+    this.initialCategory,
+    this.initialMonth,
+    this.initialQuery = '',
+  });
 
   final String? initialAccount;
   final String? initialCategory;
 
-  /// Starts with this already typed.
+  /// Opens on this month alone; every month when null.
+  final DateTime? initialMonth;
   final String initialQuery;
 
   @override
@@ -74,6 +113,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
   TxDirectionFilter _direction = TxDirectionFilter.all;
   TxSourceFilter _source = TxSourceFilter.all;
   bool _hideDuplicates = false;
+  late TxPeriod? _period = widget.initialMonth == null ? null : TxPeriod.month(widget.initialMonth!);
 
   /// What the whole list was last worked out from, and the result. Typing in the search box rebuilds the
   /// page on every letter; going through years of transactions again each time made it stutter.
@@ -84,19 +124,21 @@ class _TransactionsPageState extends State<TransactionsPage> {
   late Set<int> _skipIds;
   late List<String> _entryAccounts;
   late List<String> _categoryNames;
-
-  /// What the search looks through, by entry id, made on the first letter typed.
-  Map<int, String>? _texts;
+  late Map<int, String> _texts;
 
   void _workOut(List<Entry> all, bool leaveOut) {
     final was = _workedOutFrom;
     if (was != null && identical(was.$1, all) && was.$2 == ownTransfersRevision && was.$3 == leaveOut) return;
-    if (was == null || !identical(was.$1, all)) _texts = null;
     _workedOutFrom = (all, ownTransfersRevision, leaveOut);
     _dedup = dedupEntries(all);
     _duplicateIds = _dedup.duplicateIds;
     _ownIds = findOwnTransfers(all, hints: currentTransferHints);
-    _skipIds = ownTransferIds(all, enabled: leaveOut, found: _ownIds);
+    // What ownTransferIds(all) gives, without scanning every transaction a second time.
+    _skipIds = {
+      for (final e in all)
+        if (e.kind == EntryKind.transfer || (leaveOut && (_ownIds.contains(e.id) || isOwnTransfer(e)))) e.id,
+    };
+    _texts = {for (final e in all) e.id: '${EntrySearch.textOf(e)} ${e.source}'.toLowerCase()};
     _entryAccounts = {
       for (final e in all)
         if (e.account.trim().isNotEmpty) e.account.trim(),
@@ -162,11 +204,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
             final baseList = _hideDuplicates ? dedup.unique : all;
             final filtered = <Entry>[];
-            final query = EntryQuery(_search.text);
-            final texts = query.isEmpty
-                ? const <int, String>{}
-                : _texts ??= {for (final e in all) e.id: EntryQuery.fullTextOf(e)};
+            final wanted = EntrySearch(_search.text);
+            final period = _period;
             for (final e in baseList) {
+              if (period != null && !period.holds(e.date)) continue;
               if (_account != null && e.account.trim().toLowerCase() != _account!.toLowerCase()) continue;
               if (_category != null && e.category.trim().toLowerCase() != _category!.toLowerCase()) continue;
               final isTransfer = ownIds.contains(e.id);
@@ -184,7 +225,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 TxSourceFilter.manual => e.source == 'manual',
               };
               if (!srcOk) continue;
-              if (!query.isEmpty && !query.matchesText(texts[e.id]!, e.amountCents)) continue;
+              if (!wanted.matches(e, _texts[e.id])) continue;
               filtered.add(e);
             }
 
@@ -260,6 +301,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
                           scrollDirection: Axis.horizontal,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Center(
+                                child: _PeriodPicker(value: _period, onPick: (v) => setState(() => _period = v)),
+                              ),
+                            ),
                             for (final d in TxDirectionFilter.values)
                               Padding(
                                 padding: const EdgeInsets.only(right: 8),
@@ -427,6 +474,54 @@ class _TransactionsPageState extends State<TransactionsPage> {
         db: context.db,
         settings: context.settings,
         child: _QuickCategorySheet(entry: entry),
+      ),
+    );
+  }
+}
+
+class _PeriodPicker extends StatelessWidget {
+  const _PeriodPicker({required this.value, required this.onPick});
+  final TxPeriod? value;
+  final ValueChanged<TxPeriod?> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final active = value != null;
+    final now = DateTime.now();
+    final month = DateTime(now.year, now.month);
+    return PopupMenuButton<TxPeriod?>(
+      tooltip: 'Choose a period',
+      // A tap on "All time" gives null, which the menu would take for "nothing chosen".
+      itemBuilder: (_) => [
+        PopupMenuItem(onTap: () => onPick(null), child: const Text('All time')),
+        for (final x in TxPeriod.presets(now)) PopupMenuItem(onTap: () => onPick(x), child: Text(x.label)),
+        PopupMenuItem(
+          onTap: () async {
+            final picked = await pickMonth(context, value?.from ?? month, latest: DateTime(now.year, now.month + 12));
+            if (picked != null) onPick(TxPeriod.month(picked));
+          },
+          child: const Text('Pick a month'),
+        ),
+      ],
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 32),
+        padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+        decoration: BoxDecoration(
+          color: active ? Color.alphaBlend(p.accent.withValues(alpha: 0.12), p.surface) : p.surface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: active ? p.accent.withValues(alpha: 0.4) : p.line),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              value?.label ?? 'All time',
+              style: TextStyle(fontSize: 13.5, fontWeight: active ? FontWeight.w600 : FontWeight.w500, color: p.ink),
+            ),
+            Icon(Icons.arrow_drop_down_rounded, color: p.muted, size: 20),
+          ],
+        ),
       ),
     );
   }
@@ -704,11 +799,8 @@ class _QuickCategorySheetState extends State<_QuickCategorySheet> {
               child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: p.danger),
                 onPressed: () {
-                  final db = context.db;
-                  final e = widget.entry;
-                  db.deleteEntry(e.id);
+                  deleteEntryWithUndo(context, widget.entry);
                   Navigator.pop(context);
-                  showUndo(context, 'Entry deleted', () => db.restoreEntry(e));
                 },
                 icon: const Icon(Icons.delete_outline_rounded, size: 18),
                 label: const Text('Delete entry'),

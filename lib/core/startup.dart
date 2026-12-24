@@ -12,8 +12,14 @@ Future<void> afterGrace(
   void Function(Object error, StackTrace stack)? onError,
 }) async {
   await Future<void>.delayed(grace);
+  await attempt(job, onError: onError);
+}
+
+/// Runs one step of the start-up. When it fails, [onError] hears about it and the steps after it still run: a database
+/// that is locked for a moment must not cost the reminders, sync and links of the whole day.
+Future<void> attempt(FutureOr<void> Function() step, {void Function(Object error, StackTrace stack)? onError}) async {
   try {
-    await job();
+    await step();
   } catch (e, s) {
     onError?.call(e, s);
   }

@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart' hide Column;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/material.dart' hide Table;
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -11,10 +12,14 @@ import '../apps/calendar/calendar_model.dart';
 import '../apps/calendar/calendar_page.dart';
 import '../apps/calendar/event_editor.dart';
 import '../apps/habits/habits_page.dart';
+import '../apps/internships/internships_page.dart' show editApplication, internshipColor;
 import '../apps/made/made_model.dart' show MadeDb;
 import '../apps/made/made_page.dart' show madeMiniApps;
 import '../apps/notes/notes_page.dart';
 import '../apps/lists/lists_page.dart';
+import '../apps/research/research_page.dart' show openResearchEditor;
+import '../apps/research/research_schema.dart' show researchSections;
+import '../apps/spaces/my_spaces.dart' show customSpaceApps;
 import '../apps/spaces/space_page.dart';
 import '../apps/todo/todo_page.dart';
 import '../apps/wallet/subscriptions_page.dart';
@@ -24,6 +29,7 @@ import '../apps/ai/ai_chat_page.dart';
 import '../apps/registry.dart';
 import '../core/db/database.dart';
 import '../core/diagnostics.dart';
+import '../core/finance/own_transfers.dart' show ownTransferIds;
 import '../core/fold.dart';
 import '../core/mini_app.dart';
 import '../core/repeat.dart';
@@ -39,7 +45,9 @@ import 'menu_editor_page.dart';
 import 'settings_page.dart';
 import 'privacy_page.dart';
 import 'quick_calc.dart';
+import 'quick_money.dart';
 import 'recently_deleted_page.dart';
+import 'search_index.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -134,7 +142,9 @@ enum SearchFilter {
   money('Money'),
   spaces('Spaces'),
   shopping('Shopping'),
-  habits('Habits');
+  habits('Habits'),
+  research('Research'),
+  internships('Internships');
 
   const SearchFilter(this.label);
   final String label;
@@ -187,16 +197,15 @@ class _SearchResults {
   List<SpaceItem> saved = [];
   List<ShoppingItem> shopping = [];
   List<Habit> habits = [];
-  int count(SearchFilter f) => switch (f) {
-    SearchFilter.all => 0,
-    SearchFilter.tasks => todos.length,
-    SearchFilter.notes => notes.length,
-    SearchFilter.events => events.length,
-    SearchFilter.money => entries.length + recurring.length,
-    SearchFilter.spaces => saved.length,
-    SearchFilter.shopping => shopping.length,
-    SearchFilter.habits => habits.length,
-  };
+  List<ResearchItem> research = [];
+  List<Application> internships = [];
+
+  /// What the payments found cost over the last twelve months.
+  ({int cents, int payments})? spent;
+
+  /// Everything found, also what is not listed, by table.
+  final found = <String, int>{};
+  int of(TableInfo t) => found[t.actualTableName] ?? 0;
 
   bool get isEmpty =>
       quick == null &&
@@ -208,7 +217,9 @@ class _SearchResults {
       recurring.isEmpty &&
       saved.isEmpty &&
       shopping.isEmpty &&
-      habits.isEmpty;
+      habits.isEmpty &&
+      research.isEmpty &&
+      internships.isEmpty;
 }
 
 class _SearchPageState extends State<SearchPage> {
@@ -219,6 +230,16 @@ class _SearchPageState extends State<SearchPage> {
   Map<int, Space> _spaces = {};
   StreamSubscription<Set<TableUpdate>>? _updates;
   SearchFilter _filter = SearchFilter.all;
+
+  /// How many of the picked kind are listed.
+  int _most = _page;
+  static const _page = 40;
+
+  /// Counts the searches, so a slow one never replaces the results of the one after it.
+  int _asked = 0;
+
+  /// Opens the first result, for Enter on a computer.
+  VoidCallback? _first;
 
   /// Hits per kind from the last unfiltered search, so the chips stay put while one is picked.
   Map<SearchFilter, int> _counts = {};
@@ -238,12 +259,17 @@ class _SearchPageState extends State<SearchPage> {
     super.didChangeDependencies();
     // Results follow the data: a task ticked off here, a note deleted after opening it, or an event moved show
     // as they are now rather than as they were when the search ran.
-    _updates ??= context.db.tableUpdates().listen((updates) {
+    final db = context.db;
+    // Names and colours beside the results come from these.
+    final shown = {db.calendars.actualTableName, db.spaces.actualTableName, db.madeApps.actualTableName};
+    _updates ??= db.tableUpdates().listen((updates) {
+      var ours = false;
       for (final u in updates) {
-        _index.remove(u.table);
+        // Only what changed is read again; a setting saved or a bank balance updated is not Search's business.
+        if (u.table == db.entries.actualTableName) _year = null;
+        if (_index.remove(u.table) != null || shown.contains(u.table)) ours = true;
       }
-      // A write to a table Search does not show (a setting, say) changes nothing here.
-      if (_results == null || !updates.any((u) => _shown.contains(u.table))) return;
+      if (!ours || _results == null) return;
       // Under the page it opened, it waits until it is seen again.
       _seen.value.enabled ? _changed(_controller.text) : _stale = true;
     });
@@ -253,24 +279,6 @@ class _SearchPageState extends State<SearchPage> {
       _seen = seen..addListener(_catchUp);
     }
   }
-
-  /// The tables the results come from.
-  late final _shown = {
-    for (final t in <TableInfo>[
-      context.db.notes,
-      context.db.todos,
-      context.db.events,
-      context.db.entries,
-      context.db.subscriptions,
-      context.db.spaceItems,
-      context.db.shoppingItems,
-      context.db.habits,
-      context.db.calendars,
-      context.db.spaces,
-      context.db.madeApps,
-    ])
-      t.actualTableName,
-  };
 
   ValueListenable<TickerModeData> _seen = ValueNotifier(TickerModeData.fallback);
   bool _stale = false;
@@ -292,20 +300,54 @@ class _SearchPageState extends State<SearchPage> {
 
   /// The words of every row by table, folded and in the order Search shows them. SQLite only knows upper and lower
   /// case for a to z, so Greek and accents are compared here. Read once, until something changes.
-  final _index = <String, Future<List<(int, String)>>>{};
+  final _index = <String, Future<List<IndexedRow>>>{};
 
-  static Future<List<(int, String)>> _read(
+  /// What was spent in the last twelve months, by payment. Kept like [_index]: a common word is in thousands of them,
+  /// and reading those again with every letter is what made typing slow.
+  Future<Map<int, Entry>>? _year;
+
+  /// [columns] start with the one that names the row. [later] is SQL for a row that goes after the others.
+  static Future<List<IndexedRow>> _read(
     AppDatabase db,
-    String table,
+    TableInfo table,
     List<GeneratedColumn<String>> columns,
+    String later,
     String order,
-  ) async => [
-    for (final r
-        in await db
-            .customSelect('SELECT id, ${columns.map((c) => '"${c.name}"').join(', ')} FROM $table ORDER BY $order')
-            .get())
-      (r.read<int>('id'), foldText([for (final c in columns) '${r.data[c.name] ?? ''}'].join('\n'))),
-  ];
+  ) async {
+    final names = [for (final c in columns) c.name];
+    final rows = await db
+        .customSelect(
+          'SELECT id, ($later) AS later_, ${names.map((c) => '"$c"').join(', ')} '
+          'FROM ${table.actualTableName} ORDER BY $order',
+        )
+        .get();
+    String text(String column, Object? v) =>
+        table.actualTableName == 'research_items' && column == 'data' ? _jsonWords('$v') : '${v ?? ''}';
+    final out = <IndexedRow>[];
+    for (final r in rows) {
+      out.add(
+        IndexedRow(
+          r.read<int>('id'),
+          text(names.first, r.data[names.first]),
+          [for (final c in names.skip(1)) text(c, r.data[c])].join('\n'),
+          later: r.data['later_'] == 1,
+        ),
+      );
+      // Years of payments take a while to fold: let the keyboard and the page go on in between.
+      if (out.length % 1000 == 0) await Future<void>.delayed(Duration.zero);
+    }
+    return out;
+  }
+
+  /// What a research row says, without the names of its fields.
+  static String _jsonWords(String json) {
+    try {
+      final j = jsonDecode(json);
+      return j is Map ? j.values.join('\n') : '';
+    } catch (_) {
+      return '';
+    }
+  }
 
   void _changed(String q) {
     _debounce?.cancel();
@@ -315,34 +357,42 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _run(String q) async {
     final text = q.trim();
     if (!mounted) return;
+    final mine = ++_asked;
     if (text.length < 2) {
       setState(() {
         _results = null;
         _filter = SearchFilter.all;
+        _most = _page;
         _counts = {};
       });
       return;
     }
     final db = context.db;
-    final want = foldText(text);
+    final own = context.settings.currency;
+    final want = searchWords(text);
+    final now = DateTime.now();
+    final r = _SearchResults();
+    var payments = const <int>[];
     // Narrowed to one kind, that kind shows many more.
     final f = _filter;
-    int n(SearchFilter kind) => f == SearchFilter.all ? 8 : (f == kind ? 40 : 0);
-    // Reads the rows of [table] that hold the words, in the order [index] has them.
+    int n(SearchFilter kind) => f == SearchFilter.all ? 8 : (f == kind ? _most : 0);
+    // Reads the rows of [table] that hold the words, best first, else in the order [index] has them.
     Future<List<D>> hits<T extends Table, D>(
       SearchFilter kind,
       TableInfo<T, D> table,
       Expression<int> Function(T) id,
       int Function(D) idOf,
       List<GeneratedColumn<String>> columns,
-      String order,
-    ) async {
+      String order, {
+      String later = '0',
+    }) async {
       if (n(kind) == 0) return [];
-      final index = await (_index[table.actualTableName] ??= _read(db, table.actualTableName, columns, order));
-      final ids = [
-        for (final (id, words) in index)
-          if (words.contains(want)) id,
-      ].take(n(kind)).toList();
+      final name = table.actualTableName;
+      final index = await (_index[name] ??= _read(db, table, columns, later, order));
+      final all = findRows(index, want, ranked: name != 'entries');
+      r.found[name] = all.length;
+      if (name == 'entries') payments = all;
+      final ids = all.take(n(kind)).toList();
       if (ids.isEmpty) return [];
       final rows = {for (final r in await (db.select(table)..where((t) => id(t).isIn(ids))).get()) idOf(r): r};
       return [for (final id in ids) ?rows[id]];
@@ -350,48 +400,102 @@ class _SearchPageState extends State<SearchPage> {
 
     // All at once: each is small, and together they answer faster than one after another.
     // Archived notes are found too, after the others.
-    final notes = hits(SearchFilter.notes, db.notes, (t) => t.id, (r) => r.id, [
-      db.notes.title,
-      db.notes.body,
-    ], 'archived, updated_at DESC');
-    final todos = hits(SearchFilter.tasks, db.todos, (t) => t.id, (r) => r.id, [
-      db.todos.title,
-      db.todos.details,
-    ], 'done');
-    final events = hits(SearchFilter.events, db.events, (t) => t.id, (r) => r.id, [
-      db.events.title,
-      db.events.location,
-      db.events.notes,
-    ], 'start DESC');
+    final notes = hits(
+      SearchFilter.notes,
+      db.notes,
+      (t) => t.id,
+      (r) => r.id,
+      [db.notes.title, db.notes.body],
+      'updated_at DESC',
+      later: 'archived',
+    );
+    final todos = hits(
+      SearchFilter.tasks,
+      db.todos,
+      (t) => t.id,
+      (r) => r.id,
+      [db.todos.title, db.todos.details],
+      'due IS NULL, due, created_at DESC',
+      later: 'done',
+    );
+    final seconds = now.millisecondsSinceEpoch ~/ 1000;
+    final events = hits(
+      SearchFilter.events,
+      db.events,
+      (t) => t.id,
+      (r) => r.id,
+      [
+        db.events.title,
+        db.events.location,
+        db.events.notes,
+        // What is next first, then what was last. Dates are kept as seconds.
+      ],
+      'later_, CASE WHEN later_ THEN -start ELSE max(start, $seconds) END',
+      later: 'repeat = \'none\' AND "end" < $seconds',
+    );
     final entries = hits(SearchFilter.money, db.entries, (t) => t.id, (r) => r.id, [
       db.entries.note,
+      db.entries.counterparty,
       db.entries.category,
       db.entries.account,
     ], 'date DESC');
-    final recurring = hits(SearchFilter.money, db.subscriptions, (t) => t.id, (r) => r.id, [
-      db.subscriptions.name,
-      db.subscriptions.category,
-      db.subscriptions.account,
-    ], 'active DESC, next_date');
+    final recurring = hits(
+      SearchFilter.money,
+      db.subscriptions,
+      (t) => t.id,
+      (r) => r.id,
+      [db.subscriptions.name, db.subscriptions.category, db.subscriptions.account],
+      'next_date',
+      later: 'NOT active',
+    );
     final saved = hits(SearchFilter.spaces, db.spaceItems, (t) => t.id, (r) => r.id, [
       db.spaceItems.title,
       db.spaceItems.body,
       db.spaceItems.url,
     ], 'updated_at DESC');
-    final shopping = hits(SearchFilter.shopping, db.shoppingItems, (t) => t.id, (r) => r.id, [
-      db.shoppingItems.name,
-      db.shoppingItems.store,
-      db.shoppingItems.category,
-    ], 'done');
-    final habits = hits(SearchFilter.habits, db.habits, (t) => t.id, (r) => r.id, [
-      db.habits.name,
-    ], 'archived, position');
+    final shopping = hits(
+      SearchFilter.shopping,
+      db.shoppingItems,
+      (t) => t.id,
+      (r) => r.id,
+      [db.shoppingItems.name, db.shoppingItems.store, db.shoppingItems.category],
+      'id',
+      later: 'done',
+    );
+    final habits = hits(
+      SearchFilter.habits,
+      db.habits,
+      (t) => t.id,
+      (r) => r.id,
+      [db.habits.name],
+      'position',
+      later: 'archived',
+    );
+    final research = hits(SearchFilter.research, db.researchItems, (t) => t.id, (r) => r.id, [
+      db.researchItems.title,
+      db.researchItems.data,
+    ], 'updated_at DESC');
+    final internships = hits(
+      SearchFilter.internships,
+      db.applications,
+      (t) => t.id,
+      (r) => r.id,
+      [db.applications.company, db.applications.role, db.applications.location, db.applications.notes],
+      'deadline IS NULL, deadline',
+      later: "status = 'rejected'",
+    );
     final calsF = db.watchCalendars().first;
     final spacesF = db.watchSpaces().first;
     final made = madeMiniApps(await db.watchMadeApps().first);
-    final r = _SearchResults()
-      ..quick = f == SearchFilter.all ? tryQuickAnswer(text) : null
-      ..places = f == SearchFilter.all ? goToPlaces(made: made).where((g) => g.matches(text)).take(4).toList() : []
+    if (f == SearchFilter.all) {
+      final places = goToPlaces(made: [...customSpaceApps(await spacesF), ...made]).where((g) => g.matches(text));
+      // Named so comes before only about it: "sync" is the sync page first.
+      bool named(GoTo g) => foldText(g.title).startsWith(want.first);
+      r
+        ..quick = tryQuickAnswer(text) ?? await tryQuickMoney(db, text, own: own)
+        ..places = [...places.where(named), ...places.where((g) => !named(g))].take(4).toList();
+    }
+    r
       ..notes = await notes
       ..todos = await todos
       ..events = await events
@@ -399,16 +503,84 @@ class _SearchPageState extends State<SearchPage> {
       ..recurring = await recurring
       ..saved = await saved
       ..shopping = await shopping
-      ..habits = await habits;
+      ..habits = await habits
+      ..research = await research
+      ..internships = await internships;
+    if (payments.isNotEmpty) r.spent = _spent(await (_year ??= _readYear(db, now)), payments);
     final cals = await calsF;
     final spaces = await spacesF;
-    if (!mounted || _controller.text.trim() != text) return;
+    if (!mounted || mine != _asked || _controller.text.trim() != text) return;
     setState(() {
       _results = r;
-      if (f == SearchFilter.all) _counts = {for (final k in SearchFilter.values.skip(1)) k: r.count(k)};
+      if (f == SearchFilter.all) {
+        _counts = {
+          SearchFilter.tasks: r.of(db.todos),
+          SearchFilter.notes: r.of(db.notes),
+          SearchFilter.events: r.of(db.events),
+          SearchFilter.money: r.of(db.entries) + r.of(db.subscriptions),
+          SearchFilter.spaces: r.of(db.spaceItems),
+          SearchFilter.shopping: r.of(db.shoppingItems),
+          SearchFilter.habits: r.of(db.habits),
+          SearchFilter.research: r.of(db.researchItems),
+          SearchFilter.internships: r.of(db.applications),
+        };
+      }
       _cals = {for (final c in cals) c.id: c};
       _spaces = {for (final x in spaces) x.id: x};
     });
+  }
+
+  /// The payments of the last twelve months that count as spending. Own transfers are left out, as Wallet does; both
+  /// halves of one are seen here, also when only one of them holds the words.
+  static Future<Map<int, Entry>> _readYear(AppDatabase db, DateTime now) async {
+    final from = DateTime(now.year - 1, now.month, now.day);
+    final rows = await (db.select(
+      db.entries,
+    )..where((e) => e.date.isBiggerOrEqualValue(from) & e.date.isSmallerOrEqualValue(now))).get();
+    final own = ownTransferIds(rows);
+    return {
+      for (final e in rows)
+        if (e.kind.sign < 0 && !own.contains(e.id)) e.id: e,
+    };
+  }
+
+  /// What the payments among [ids] cost. A shared bill counts for the owner's part.
+  static ({int cents, int payments})? _spent(Map<int, Entry> year, List<int> ids) {
+    final out = [for (final id in ids) ?year[id]];
+    return out.isEmpty ? null : (cents: MonthSummary(out).out, payments: out.length);
+  }
+
+  /// Lists [kind] alone, or more of it when it already is.
+  void _more(SearchFilter kind) {
+    setState(() {
+      _most = _filter == kind ? _most + _page : _page;
+      _filter = kind;
+    });
+    _run(_controller.text);
+  }
+
+  static bool get _computer => switch (defaultTargetPlatform) {
+    TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true,
+    _ => false,
+  };
+
+  /// Enter. On a computer it also opens the first result: Ctrl+K, "wea", Enter is Weather. On a phone the same key only
+  /// puts the keyboard away.
+  Future<void> _submitted(String q) async {
+    RecentSearches.remember(context.settingsOnce, q);
+    if (!_computer) return;
+    // Typed and entered faster than the search waits.
+    _debounce?.cancel();
+    await _run(q);
+    // The results have to be on the page: that is where the first one is found.
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted && ModalRoute.isCurrentOf(context) != false && _controller.text == q) _first?.call();
+  }
+
+  Future<void> _copy(QuickAnswer answer) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(ClipboardData(text: answer.copyValue));
+    messenger.showOnly(SnackBar(persist: false, content: Text('Copied ${answer.copyValue}')));
   }
 
   /// Remembers the search, then opens what was tapped.
@@ -423,7 +595,9 @@ class _SearchPageState extends State<SearchPage> {
   /// repeating event goes to its next time from today, or its first if it has ended.
   void _openEvent(Event e) {
     final today = dateOnly(DateTime.now());
-    final start = e.repeat == 'none' ? e.start : occurrences(e, today, addDays(today, 400)).firstOrNull ?? e.start;
+    final start = e.repeat == 'none'
+        ? atHome(e).start
+        : occurrences(e, today, addDays(today, 400)).firstOrNull ?? atHome(e).start;
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => CalendarPage(initialDay: start)));
     showEventDetails(
       context,
@@ -508,23 +682,35 @@ class _SearchPageState extends State<SearchPage> {
     final p = Palette.of(context);
     final r = _results;
     final currency = context.settings.currency;
+    _first = null;
+    // What a tap does; the first on the page is also what Enter does.
+    VoidCallback tap(VoidCallback go) {
+      _first ??= go;
+      return go;
+    }
+
+    if (r?.quick case final answer?) tap(() => _copy(answer));
     return Scaffold(
       appBar: HubBar(
         centerTitle: false,
         titleSpacing: 8,
-        title: TextField(
-          controller: _controller,
-          autofocus: true,
-          onChanged: _changed,
-          onSubmitted: (q) => RecentSearches.remember(context.settings, q),
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: 'Search everything',
-            prefixIcon: const Icon(Icons.search_rounded),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+        title: CallbackShortcuts(
+          // From the words to the results, without the mouse.
+          bindings: {const SingleActivator(LogicalKeyboardKey.arrowDown): () => FocusScope.of(context).nextFocus()},
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            onChanged: _changed,
+            onSubmitted: _submitted,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Search everything',
+              prefixIcon: const Icon(Icons.search_rounded),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            ),
           ),
         ),
       ),
@@ -556,134 +742,238 @@ class _SearchPageState extends State<SearchPage> {
                           title: Text(g.title),
                           subtitle: Text(g.subtitle, style: TextStyle(color: p.muted)),
                           trailing: Icon(Icons.chevron_right_rounded, color: p.muted),
-                          onTap: () => _open(() => g.open(context)),
+                          onTap: tap(() => _open(() => g.open(context))),
                         ),
                       ),
                   ]),
                 if (r.notes.isNotEmpty)
-                  _group('Notes', [
-                    for (final n in r.notes)
-                      Press(
-                        child: ListTile(
-                          leading: const RowIcon(Icons.sticky_note_2_outlined, color: TileColors.notes),
-                          title: Text(n.title.isEmpty ? 'Untitled' : n.title),
-                          subtitle: Text(
-                            '${n.archived ? 'Archived · ' : ''}${n.body.replaceAll('\n', ' ')}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                  _group(
+                    'Notes',
+                    [
+                      for (final n in r.notes)
+                        Press(
+                          child: ListTile(
+                            leading: const RowIcon(Icons.sticky_note_2_outlined, color: TileColors.notes),
+                            title: Text(n.title.isEmpty ? 'Untitled' : n.title),
+                            subtitle: Text(
+                              '${n.archived ? 'Archived · ' : ''}${n.body.replaceAll('\n', ' ')}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: tap(() => _open(() => openNote(context, note: n))),
                           ),
-                          onTap: () => _open(() => openNote(context, note: n)),
                         ),
-                      ),
-                  ]),
+                    ],
+                    kind: SearchFilter.notes,
+                    total: r.of(context.db.notes),
+                  ),
                 if (r.todos.isNotEmpty)
-                  _group('Tasks', [
-                    for (final t in r.todos)
-                      TodoTile(
-                        todo: t,
-                        dense: true,
-                        space: _spaces[t.spaceId],
-                        // A space's task opens on that space's task list; other tasks open as before.
-                        onOpen: _spaces.containsKey(t.spaceId) ? () => _open(() => _openSpaceTask(t)) : null,
-                      ),
-                  ]),
+                  _group(
+                    'Tasks',
+                    [
+                      for (final t in r.todos)
+                        TodoTile(
+                          todo: t,
+                          dense: true,
+                          space: _spaces[t.spaceId],
+                          // A space's task opens on that space's task list; other tasks open as before.
+                          onOpen: tap(
+                            () =>
+                                _open(() => _spaces.containsKey(t.spaceId) ? _openSpaceTask(t) : editTodo(context, t)),
+                          ),
+                        ),
+                    ],
+                    kind: SearchFilter.tasks,
+                    total: r.of(context.db.todos),
+                  ),
                 if (r.events.isNotEmpty)
-                  _group('Events', [
-                    for (final e in r.events)
-                      Press(
-                        child: ListTile(
-                          leading: Icon(
-                            Icons.circle,
-                            size: 14,
-                            color: _cals[e.calendarId] != null ? Color(_cals[e.calendarId]!.color) : p.muted,
+                  _group(
+                    'Events',
+                    [
+                      for (final e in r.events)
+                        Press(
+                          child: ListTile(
+                            leading: Icon(
+                              Icons.circle,
+                              size: 14,
+                              color: _cals[e.calendarId] != null ? Color(_cals[e.calendarId]!.color) : p.muted,
+                            ),
+                            title: Text(e.title),
+                            subtitle: Text(
+                              '${DateFormat('EEE d MMM y').format(atHome(e).start)}${e.allDay ? '' : ', ${DateFormat.Hm().format(e.start)}'}'
+                              '${e.repeat != 'none' ? ' · ${describeRepeat(e.repeat, e.rule)}' : ''}',
+                              style: TextStyle(color: p.muted),
+                            ),
+                            onTap: tap(() => _open(() => _openEvent(e))),
                           ),
-                          title: Text(e.title),
-                          subtitle: Text(
-                            '${DateFormat('EEE d MMM y').format(e.start)}${e.allDay ? '' : ', ${DateFormat.Hm().format(e.start)}'}'
-                            '${e.repeat != 'none' ? ' · ${describeRepeat(e.repeat, e.rule)}' : ''}',
-                            style: TextStyle(color: p.muted),
-                          ),
-                          onTap: () => _open(() => _openEvent(e)),
                         ),
-                      ),
-                  ]),
+                    ],
+                    kind: SearchFilter.events,
+                    total: r.of(context.db.events),
+                  ),
                 if (r.entries.isNotEmpty)
-                  _group('Wallet', [
-                    for (final e in r.entries)
-                      Press(
-                        child: ListTile(
-                          leading: RowIcon(categoryInfo(e.category).icon, color: categoryInfo(e.category).color),
-                          title: Text(e.note.isEmpty ? e.category : e.note),
-                          subtitle: Text('${friendlyDay(e.date)} · ${e.category}', style: TextStyle(color: p.muted)),
-                          trailing: Text(money(e.kind.sign * e.amountCents, currency, signed: e.kind.sign != 0)),
-                          onTap: () => _open(() => editEntry(context, entry: e)),
+                  _group(
+                    'Wallet',
+                    [
+                      for (final e in r.entries)
+                        Press(
+                          child: ListTile(
+                            leading: RowIcon(categoryInfo(e.category).icon, color: categoryInfo(e.category).color),
+                            title: Text(_payment(e)),
+                            subtitle: Text(
+                              [
+                                friendlyDay(e.date),
+                                // Who was paid, when the bank's own words are the title.
+                                if (e.counterparty.trim().isNotEmpty && !_payment(e).contains(e.counterparty.trim()))
+                                  e.counterparty.trim(),
+                                e.category,
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.muted),
+                            ),
+                            trailing: Text(money(e.kind.sign * e.amountCents, currency, signed: e.kind.sign != 0)),
+                            onTap: tap(() => _open(() => editEntry(context, entry: e))),
+                          ),
                         ),
-                      ),
-                  ]),
+                    ],
+                    kind: SearchFilter.money,
+                    total: r.of(context.db.entries),
+                    note: switch (r.spent) {
+                      final x? =>
+                        '${money(x.cents, currency)} spent in the last 12 months, in ${x.payments} '
+                            '${x.payments == 1 ? 'payment' : 'payments'}',
+                      null => null,
+                    },
+                  ),
                 if (r.recurring.isNotEmpty)
-                  _group('Recurring', [
-                    for (final x in r.recurring)
-                      Press(
-                        child: ListTile(
-                          leading: RowIcon(categoryInfo(x.category).icon, color: categoryInfo(x.category).color),
-                          title: Text(x.name),
-                          subtitle: Text(
-                            x.active ? 'Next ${friendlyDay(x.nextDate).toLowerCase()} · ${x.category}' : 'Paused',
-                            style: TextStyle(color: p.muted),
+                  _group(
+                    'Recurring',
+                    [
+                      for (final x in r.recurring)
+                        Press(
+                          child: ListTile(
+                            leading: RowIcon(categoryInfo(x.category).icon, color: categoryInfo(x.category).color),
+                            title: Text(x.name),
+                            subtitle: Text(
+                              x.active ? 'Next ${dayInSentence(x.nextDate)} · ${x.category}' : 'Paused',
+                              style: TextStyle(color: p.muted),
+                            ),
+                            trailing: Text(money(x.kind.sign * x.amountCents, currency, signed: x.kind.sign != 0)),
+                            onTap: tap(() => _push(const SubscriptionsPage())),
                           ),
-                          trailing: Text(money(x.kind.sign * x.amountCents, currency, signed: x.kind.sign != 0)),
-                          onTap: () => _push(const SubscriptionsPage()),
                         ),
-                      ),
-                  ]),
+                    ],
+                    kind: SearchFilter.money,
+                    total: r.of(context.db.subscriptions),
+                  ),
                 if (r.saved.isNotEmpty)
-                  _group('Saved in spaces', [
-                    for (final i in r.saved)
-                      Press(
-                        child: ListTile(
-                          leading: RowIcon(switch (i.kind) {
-                            'link' => Icons.link_rounded,
-                            'file' => Icons.insert_drive_file_outlined,
-                            _ => Icons.notes_rounded,
-                          }, color: _spaces[i.spaceId] != null ? Color(_spaces[i.spaceId]!.color) : p.muted),
-                          title: Text(i.title.isEmpty ? (i.url.isEmpty ? 'Untitled' : i.url) : i.title),
-                          subtitle: Text(
-                            _spaces[i.spaceId]?.name ?? 'Space',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.muted),
+                  _group(
+                    'Saved in spaces',
+                    [
+                      for (final i in r.saved)
+                        Press(
+                          child: ListTile(
+                            leading: RowIcon(switch (i.kind) {
+                              'link' => Icons.link_rounded,
+                              'file' => Icons.insert_drive_file_outlined,
+                              _ => Icons.notes_rounded,
+                            }, color: _spaces[i.spaceId] != null ? Color(_spaces[i.spaceId]!.color) : p.muted),
+                            title: Text(i.title.isEmpty ? (i.url.isEmpty ? 'Untitled' : i.url) : i.title),
+                            subtitle: Text(
+                              _spaces[i.spaceId]?.name ?? 'Space',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.muted),
+                            ),
+                            onTap: tap(() => _push(SpacePage(spaceId: i.spaceId, showItemId: i.id))),
                           ),
-                          onTap: () => _push(SpacePage(spaceId: i.spaceId, showItemId: i.id)),
                         ),
-                      ),
-                  ]),
+                    ],
+                    kind: SearchFilter.spaces,
+                    total: r.of(context.db.spaceItems),
+                  ),
                 if (r.shopping.isNotEmpty)
-                  _group('Shopping', [
-                    for (final i in r.shopping)
-                      Press(
-                        child: ListTile(
-                          leading: RowIcon(i.done ? Icons.check_rounded : Icons.shopping_basket_outlined),
-                          title: Text(
-                            i.quantity.isEmpty ? i.name : '${i.name} (${i.quantity})',
-                            style: i.done ? TextStyle(color: p.muted, decoration: TextDecoration.lineThrough) : null,
+                  _group(
+                    'Shopping',
+                    [
+                      for (final i in r.shopping)
+                        Press(
+                          child: ListTile(
+                            leading: RowIcon(i.done ? Icons.check_rounded : Icons.shopping_basket_outlined),
+                            title: Text(
+                              i.quantity.isEmpty ? i.name : '${i.name} (${i.quantity})',
+                              style: i.done ? TextStyle(color: p.muted, decoration: TextDecoration.lineThrough) : null,
+                            ),
+                            subtitle: i.store.isEmpty ? null : Text(i.store, style: TextStyle(color: p.muted)),
+                            onTap: tap(() => _push(const ListsPage(initial: ListsView.shopping))),
                           ),
-                          subtitle: i.store.isEmpty ? null : Text(i.store, style: TextStyle(color: p.muted)),
-                          onTap: () => _push(const ListsPage(initial: ListsView.shopping)),
                         ),
-                      ),
-                  ]),
+                    ],
+                    kind: SearchFilter.shopping,
+                    total: r.of(context.db.shoppingItems),
+                  ),
                 if (r.habits.isNotEmpty)
-                  _group('Habits', [
-                    for (final h in r.habits)
-                      Press(
-                        child: ListTile(
-                          leading: RowIcon(habitIcons[h.icon] ?? Icons.check_rounded, color: Color(h.color)),
-                          title: Text(h.name),
-                          subtitle: h.archived ? Text('Archived', style: TextStyle(color: p.muted)) : null,
-                          onTap: () => _open(() => showHabitHistory(context, h)),
+                  _group(
+                    'Habits',
+                    [
+                      for (final h in r.habits)
+                        Press(
+                          child: ListTile(
+                            leading: RowIcon(habitIcons[h.icon] ?? Icons.check_rounded, color: Color(h.color)),
+                            title: Text(h.name),
+                            subtitle: h.archived ? Text('Archived', style: TextStyle(color: p.muted)) : null,
+                            onTap: tap(() => _open(() => showHabitHistory(context, h))),
+                          ),
                         ),
-                      ),
-                  ]),
+                    ],
+                    kind: SearchFilter.habits,
+                    total: r.of(context.db.habits),
+                  ),
+                if (r.research.isNotEmpty)
+                  _group(
+                    'Research',
+                    [
+                      for (final i in r.research)
+                        if (researchSections.where((x) => x.id == i.section).firstOrNull case final section?)
+                          Press(
+                            child: ListTile(
+                              leading: const RowIcon(Icons.biotech_rounded, color: Color(0xFF8B6A2E)),
+                              title: Text(i.title.isEmpty ? 'Untitled' : i.title),
+                              subtitle: Text(section.title, style: TextStyle(color: p.muted)),
+                              onTap: tap(() => _open(() => openResearchEditor(context, section, row: i))),
+                            ),
+                          ),
+                    ],
+                    kind: SearchFilter.research,
+                    total: r.of(context.db.researchItems),
+                  ),
+                if (r.internships.isNotEmpty)
+                  _group(
+                    'Internships',
+                    [
+                      for (final a in r.internships)
+                        Press(
+                          child: ListTile(
+                            leading: const RowIcon(Icons.badge_outlined, color: internshipColor),
+                            title: Text(a.company),
+                            subtitle: Text(
+                              [
+                                if (a.role.isNotEmpty) a.role,
+                                if (a.deadline != null) 'Deadline ${dayInSentence(a.deadline!)}',
+                                if (a.role.isEmpty && a.deadline == null) 'Internship',
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.muted),
+                            ),
+                            onTap: tap(() => _open(() => editApplication(context, application: a))),
+                          ),
+                        ),
+                    ],
+                    kind: SearchFilter.internships,
+                    total: r.of(context.db.applications),
+                  ),
                 if (_filter == SearchFilter.all) _actions(p),
               ],
             ),
@@ -712,7 +1002,10 @@ class _SearchPageState extends State<SearchPage> {
                   selected: _filter == k,
                   showCheckmark: false,
                   onSelected: (_) {
-                    setState(() => _filter = k);
+                    setState(() {
+                      _filter = k;
+                      _most = _page;
+                    });
                     _run(_controller.text);
                   },
                 ),
@@ -800,11 +1093,7 @@ class _SearchPageState extends State<SearchPage> {
             IconButton(
               tooltip: 'Copy answer',
               icon: Icon(Icons.copy_rounded, size: 20, color: p.muted),
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                await Clipboard.setData(ClipboardData(text: answer.copyValue));
-                messenger.showOnly(SnackBar(persist: false, content: Text('Copied ${answer.copyValue}')));
-              },
+              onPressed: () => _copy(answer),
             ),
           ],
         ),
@@ -812,10 +1101,34 @@ class _SearchPageState extends State<SearchPage> {
     ),
   );
 
-  Widget _group(String title, List<Widget> children) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: ContentWidth(
-      child: GroupSection(title: title, children: children),
-    ),
-  );
+  static String _payment(Entry e) => e.note.isNotEmpty
+      ? e.note
+      : e.counterparty.trim().isNotEmpty
+      ? e.counterparty.trim()
+      : e.category;
+
+  /// [total] is how many there are of [kind], also what is not listed.
+  Widget _group(String title, List<Widget> children, {SearchFilter? kind, int total = 0, String? note}) {
+    final rest = total - children.length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: ContentWidth(
+        child: GroupSection(
+          title: title,
+          note: note,
+          children: [
+            ...children,
+            if (kind != null && rest > 0)
+              Press(
+                child: ListTile(
+                  title: Text(_filter == kind ? 'Show ${math.min(rest, _page)} more' : 'Show all $total'),
+                  trailing: Icon(Icons.expand_more_rounded, color: Palette.of(context).muted),
+                  onTap: () => _more(kind),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }

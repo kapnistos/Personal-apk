@@ -118,6 +118,7 @@ class AirPodsController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    if (!supported) return;
     final s = await _backend.status();
     background = s['background'] == true;
     autoPause = s['autoPause'] != false;
@@ -223,16 +224,26 @@ class AirPodsController extends ChangeNotifier {
     switch (ev) {
       case null:
         return;
-      case BatteryEvent(:final parts):
-        if (parts.isEmpty) return;
-        battery = {...battery, ...parts};
+      case BatteryEvent(:final parts, :final away):
+        final next = {
+          ...battery,
+          ...parts,
+          // Kept, but no longer said to be charging: nobody knows any more.
+          for (final part in away)
+            if (battery[part] case final old?) part: BatteryLevel(old.percent, lastSeen: true),
+        };
+        // The AirPods repeat themselves; the same again is nothing to redraw the page for.
+        if (mapEquals(next, battery)) return;
+        battery = next;
       case EarEvent(:final primary, :final secondary):
+        if (_lastEar == (primary, secondary)) return;
         _lastEar = (primary, secondary);
         _placeBuds();
       case BudRoleEvent(leftPrimary: final lp):
         leftPrimary = lp;
         _placeBuds();
       case ControlEvent(:final id, :final values):
+        if (listEquals(controls[id], values)) return;
         controls[id] = values;
         if (id == Ctl.listeningMode) mode = ListeningMode.fromByte(values.isEmpty ? 0 : values.first) ?? mode;
       case SpeakingEvent(speaking: final s):
@@ -261,10 +272,28 @@ class AirPodsController extends ChangeNotifier {
   bool isOn(int id) => value(id) == 1;
 
   Future<bool> setControl(int id, List<int> values) async {
+    final before = (controls[id], mode);
     controls[id] = values;
     if (id == Ctl.listeningMode) mode = ListeningMode.fromByte(values.first);
     notifyListeners();
-    return _backend.send(Aap.control(id, values));
+    var sent = false;
+    try {
+      sent = await _backend.send(Aap.control(id, values));
+    } on PlatformException {
+      // Same as not sent.
+    }
+    // Not taken: show what is really set, unless something newer came in meanwhile.
+    if (!sent && identical(controls[id], values)) {
+      final (old, oldMode) = before;
+      if (old == null) {
+        controls.remove(id);
+      } else {
+        controls[id] = old;
+      }
+      if (id == Ctl.listeningMode) mode = oldMode;
+      notifyListeners();
+    }
+    return sent;
   }
 
   Future<bool> setOn(int id, bool on) => setControl(id, [on ? 1 : 2]);
@@ -292,7 +321,7 @@ class AirPodsController extends ChangeNotifier {
     final ok = await _backend.send(Aap.rename(newName));
     if (ok && info != null) {
       final i = info!;
-      info = InfoEvent(name: newName, model: i.model, serial: i.serial, firmware: i.firmware);
+      info = InfoEvent(name: Aap.clipName(newName), model: i.model, serial: i.serial, firmware: i.firmware);
       notifyListeners();
     }
     return ok;
@@ -304,7 +333,7 @@ class AirPodsController extends ChangeNotifier {
     if (!connected) return '$name: not connected.';
     String b(BudPart p, String label) {
       final l = battery[p];
-      return l == null ? '' : '$label ${l.percent}%${l.charging ? ' charging' : ''}';
+      return l == null ? '' : '$label ${l.percent}%${l.charging ? ' charging' : (l.lastSeen ? ' when last seen' : '')}';
     }
 
     final parts = [

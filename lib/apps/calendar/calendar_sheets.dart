@@ -300,7 +300,12 @@ class _RepeatSheetState extends State<_RepeatSheet> {
     } else {
       final d = await showDatePicker(
         context: context,
-        initialDate: _until ?? addMonths(widget.start, 3),
+        // The event may have been moved past the end it had.
+        initialDate: clampDay(
+          _until ?? addMonths(widget.start, 3),
+          widget.start,
+          DateTime(widget.start.year + 50),
+        ),
         firstDate: dateOnly(widget.start),
         lastDate: DateTime(widget.start.year + 50),
       );
@@ -659,16 +664,16 @@ class ValueRow extends StatelessWidget {
 }
 
 /// A calendar's or an event's colour.
-Future<Picked<int?>?> pickColor(BuildContext context, {required int? value, required int ownColor}) {
-  const names = ['Blue', 'Green', 'Terracotta', 'Purple', 'Amber', 'Pink', 'Teal', 'Stone'];
-  return choose<int?>(
-    context,
-    title: 'Colour',
-    value: value,
-    options: [(null, 'Same as the calendar'), for (final (i, c) in calendarColors.indexed) (c, names[i])],
-    leading: (c) => Dot(Color(c ?? ownColor), size: 18),
-  );
-}
+Future<Picked<int?>?> pickColor(BuildContext context, {required int? value, required int ownColor}) => choose<int?>(
+  context,
+  title: 'Colour',
+  value: value,
+  options: [
+    (null, 'Same as the calendar'),
+    for (final (i, c) in calendarColors.indexed) (c, calendarColorNames[i]),
+  ],
+  leading: (c) => Dot(Color(c ?? ownColor), size: 18),
+);
 
 extension EventCopy on EventsCompanion {
   /// As a new event.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/fold.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
@@ -32,6 +33,9 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
   final _search = TextEditingController();
   String _query = '';
 
+  /// What the chats say, read once while searching.
+  final _said = <String, List<(String, String)>>{};
+
   ChatMemory get _memory => ChatMemory(context.settings);
 
   @override
@@ -62,8 +66,16 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
     final p = Palette.of(context);
     final now = DateTime.now();
     final all = _memory.list();
-    final q = _query.trim().toLowerCase();
-    final shown = q.isEmpty ? all : all.where((c) => '${c.name} ${c.preview}'.toLowerCase().contains(q)).toList();
+    final q = foldText(_query.trim());
+    // By name, and by anything said in it; then the line shows where.
+    final passages = <String, String>{};
+    final shown = q.isEmpty
+        ? all
+        : all.where((c) {
+            final said = _memory.passage(c.id, q, folded: _said);
+            if (said != null) passages[c.id] = said;
+            return said != null || foldText(c.name).contains(q);
+          }).toList();
     // Agent chats first by day; the old general chats are kept, together at the end.
     final pins = _memory.pinnedIds();
     final pinned = [for (final id in pins) ...shown.where((c) => c.id == id)];
@@ -85,7 +97,14 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
           ),
         );
       }
-      rows.add(ChatRow(chat: c, onTap: () => Navigator.pop(context, ChatPick(c.agent, c.id)), onMore: () => _menu(c)));
+      rows.add(
+        ChatRow(
+          chat: c,
+          passage: passages[c.id],
+          onTap: () => Navigator.pop(context, ChatPick(c.agent, c.id)),
+          onMore: () => _menu(c),
+        ),
+      );
     }
     return Scaffold(
       body: SafeArea(
@@ -162,8 +181,11 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
 /// One saved conversation: its name, the last line and how many messages. Tokens and cost are in
 /// AI settings, under Usage and cost.
 class ChatRow extends StatelessWidget {
-  const ChatRow({super.key, required this.chat, required this.onTap, this.onMore});
+  const ChatRow({super.key, required this.chat, required this.onTap, this.onMore, this.passage});
   final ChatSummary chat;
+
+  /// Where the searched words are said, in place of the last line.
+  final String? passage;
   final VoidCallback onTap;
   final VoidCallback? onMore;
 
@@ -202,11 +224,11 @@ class ChatRow extends StatelessWidget {
                           Text(when, style: TextStyle(color: p.muted, fontSize: 12.5)),
                         ],
                       ),
-                      if (chat.preview.isNotEmpty) ...[
+                      if ((passage ?? chat.preview).isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(
-                          chat.preview,
-                          maxLines: 1,
+                          passage ?? chat.preview,
+                          maxLines: passage == null ? 1 : 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: p.muted, fontSize: 14),
                         ),

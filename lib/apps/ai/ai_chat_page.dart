@@ -121,7 +121,20 @@ class _Turn {
     at: at,
   );
 
-  static _Turn restore(SavedTurn t) => _Turn(
+  static _Turn restore(SavedTurn t) {
+    // A card this version can no longer read is left out; what was done with the others must stay with them.
+    final actions = <AgentAction>[];
+    final done = <int, String>{};
+    for (final (i, j) in t.actions.indexed) {
+      final a = AgentAction.fromJson(j);
+      if (a == null) continue;
+      if (t.done[i] case final state?) done[actions.length] = state;
+      actions.add(a);
+    }
+    return _restored(t, actions, done);
+  }
+
+  static _Turn _restored(SavedTurn t, List<AgentAction> actions, Map<int, String> done) => _Turn(
     t.role,
     // A build from before this fix could save the waiting promise; nothing waits after a reopen.
     t.error && t.text == _waitingText ? AiClient.noConnection : t.text,
@@ -132,9 +145,9 @@ class _Turn {
     cost: t.cost,
     model: t.model,
     tools: t.tools,
-    actions: [for (final a in t.actions) ?AgentAction.fromJson(a)],
+    actions: actions,
     blocks: [for (final b in t.blocks) ?AgentBlock.fromJson(b)],
-    done: Map.of(t.done),
+    done: done,
     at: t.at,
   );
 }
@@ -195,7 +208,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Conversation? _conv;
 
   /// What the model is looking at right now, for the line under the conversation.
-  String? _activity;
+  /// Its own listener, so each tool the model calls redraws that line and not every message.
+  final _activity = ValueNotifier<String?>(null);
 
   /// Bumped by Stop, New chat and mode switches, so a late answer is dropped.
   int _gen = 0;
@@ -377,7 +391,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   Future<void> _applyTranscript(String transcript, {bool forceSend = false}) async {
     final auto = forceSend || voiceAutoSend(context.settings);
-    if (auto) {
+    // A question that waited for the connection may have gone meanwhile; the words then wait in the field.
+    if (auto && !_busy) {
       await _send(transcript);
       return;
     }
@@ -594,13 +609,39 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<void> _save([bool? agent]) async {
     final c = _conv;
     if (c == null || (agent != null && agent != c.agent)) return;
+    final memory = _memory;
+    if (_convSaved) {
+      // Deleted from the side menu while its answer was on the way: it stays deleted.
+      if (!memory.has(c.id)) return;
+      // Renamed there: the new name counts, not the one from when it was opened.
+      c.title = memory.titleOf(c.id);
+    }
     c.turns = [for (final t in _turns) t.saved];
     c.updated = DateTime.now();
-    await _memory.save(c);
+    await memory.save(c);
     // Left meanwhile: another chat is the open one now.
-    if (!identical(c, _conv)) return;
+    if (!identical(c, _conv) || !mounted) return;
     _convSaved = true;
-    await _memory.setCurrent(c.agent, c.id);
+    await memory.setCurrent(c.agent, c.id);
+  }
+
+  /// Saves what became of a card of [t] in chat [c], also when that chat, or this page, was left while it was carried
+  /// out. Otherwise the card would be offered again, and a second tap would do it twice.
+  Future<void> _saveCard(ChatMemory memory, Conversation? c, _Turn t) async {
+    if (mounted && identical(c, _conv) && _turns.contains(t)) return _save();
+    if (c == null) return;
+    // The same chat opened again shows its own copy of the card.
+    if (mounted && _conv?.id == c.id) {
+      final at = _turns.indexWhere((x) => x.at == t.at && x.role == t.role);
+      if (at < 0) return;
+      setState(() => _turns[at] = t);
+      return _save();
+    }
+    final kept = memory.open(c.id);
+    final at = kept?.turns.indexWhere((x) => x.at == t.at && x.role == t.role) ?? -1;
+    if (kept == null || at < 0) return;
+    kept.turns[at] = t.saved;
+    await memory.save(kept);
   }
 
   /// The conversation the next message goes into, made on the first message.
@@ -664,6 +705,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 
   static const _stopped = 'Stopped.';
+  static const _nothing = 'The answer came back empty. Try again, or ask it another way.';
   static const _unanswered = 'No answer came for this one.';
 
   /// Drops the answer still on its way. With [note], the chat says so.
@@ -674,7 +716,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _running = null;
     setState(() {
       _busy = false;
-      _activity = null;
+      _activity.value = null;
       if (note) _turns.add(_Turn('note', _stopped));
     });
     if (note) _save();
@@ -723,10 +765,20 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// Most messages sent with a question.
   static const maxHistory = 20;
 
+  /// Most characters of it, so one long paste is not paid for again with every later question. The question itself
+  /// always goes whole.
+  static const maxHistoryChars = 60000;
+
   /// The last [maxHistory] of [all], starting on a user message so the conversation still opens correctly.
   static List<AiMessage> _recent(List<AiMessage> all) {
-    if (all.length <= maxHistory) return all;
-    final tail = all.sublist(all.length - maxHistory);
+    var from = all.length, size = 0;
+    while (from > 0 && all.length - from < maxHistory) {
+      size += all[from - 1].content.length;
+      if (from < all.length && size > maxHistoryChars) break;
+      from--;
+    }
+    if (from == 0) return all;
+    final tail = all.sublist(from);
     final firstUser = tail.indexWhere((m) => m.role == 'user');
     return firstUser <= 0 ? tail : tail.sublist(firstUser);
   }
@@ -749,6 +801,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _scroll.dispose();
     _awayFromEnd.dispose();
     _voiceLine.dispose();
+    _activity.dispose();
     super.dispose();
   }
 
@@ -886,6 +939,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     drawn = drawn.take(maxAgentBlocks).toList();
     if (problems.isNotEmpty) text = [text, ...problems].join('\n\n').trim();
     if (text.isEmpty && actions.isNotEmpty) text = 'Here is what I can add:';
+    // Nothing at all came back (a model that broke off, or declined without a word): say so, with Try again.
+    if (text.isEmpty && actions.isEmpty && drawn.isEmpty && !lost) {
+      return _Turn('assistant', _nothing, error: true, inputTokens: r.inputTokens, outputTokens: r.outputTokens);
+    }
     // The model later reads a line about what was drawn instead of all of it, in the shape it answered in.
     final short = drawn.isNotEmpty || lost || problems.isNotEmpty;
     final seen = short
@@ -951,12 +1008,20 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       _keepDraft();
     }
     _ensureConv();
-    setState(() => _turns.add(_Turn('user', text)));
+    // Busy from here on: a second tap while the key is being read would ask twice.
+    setState(() {
+      _turns.add(_Turn('user', text));
+      _busy = true;
+      _activity.value = null;
+    });
+    _running = ai;
     _toBottom();
     // Kept from here on: leaving the chat, or Android closing Ember, must not lose the question.
     unawaited(_save(agent));
     if (!await ai.apiReady()) {
       if (!mounted || gen != _gen) return;
+      _running = null;
+      setState(() => _busy = false);
       if (ai.useApi) {
         setState(
           () => _turns.add(
@@ -970,13 +1035,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       return;
     }
     if (!mounted || gen != _gen) return;
-    setState(() {
-      _busy = true;
-      _activity = null;
-    });
-    _running = ai;
     // Only the latest turns are sent: every call is billed for all of them, and older ones rarely matter.
-    final history = _recent(
+    var history = _recent(
       [
         for (final t in _turns)
           if (!t.error && t.role != 'note')
@@ -1008,24 +1068,35 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         final tools = HubTools(db, currency: currency, writes: agent, blocked: blocked, connected: apps);
         try {
           final (system, systemTail) = await _toolSystem(agent, McpForAgent.summary(apps.all));
-          reply = await ai.ask(
+          Future<AiReply> look() => ai.ask(
             history,
             system: system,
             systemTail: systemTail,
             tools: tools.tools,
             runTool: (name, args) {
               final label = tools.doing(name, args);
-              if (mounted && gen == _gen && label.isNotEmpty) setState(() => _activity = 'Looking at $label…');
+              // Stopped: nothing more is looked up, least of all in another app.
+              if (!mounted || gen != _gen) throw const AiException(_stopped);
+              if (label.isNotEmpty) _activity.value = 'Looking at $label…';
               return tools.run(name, args);
             },
           );
+          try {
+            reply = await look();
+          } on AiTooLong {
+            // The question alone may still fit. What was proposed on the way would come twice.
+            if (history.length < 2 || !mounted || gen != _gen) rethrow;
+            history = [history.last];
+            tools.proposals.clear();
+            reply = await look();
+          }
           proposed = tools.proposals;
         } on AiToolsUnsupported {
           await ai.markNoTools();
         } on AiException catch (e) {
           // A request the provider rejected mid-way through the tool rounds: answer from the snapshot this time
           // rather than showing an error, without giving up on tools for later questions.
-          if (e is ClaudePlanUnavailable || !(e.status == 400 || e.status == 422)) rethrow;
+          if (e is ClaudePlanUnavailable || e is AiTooLong || !(e.status == 400 || e.status == 422)) rethrow;
           proposed = const [];
         }
       }
@@ -1049,7 +1120,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (!mounted || gen != _gen) return;
       setState(() {
         // An answer came through, so earlier "could not reach the agent" errors are out of date: drop them.
-        _turns.removeWhere((t) => t.error);
+        if (!turn.error) _turns.removeWhere((t) => t.error);
         _turns.add(turn);
       });
     } on ClaudePlanUnavailable catch (e) {
@@ -1074,7 +1145,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         _running = null;
         setState(() {
           _busy = false;
-          _activity = null;
+          _activity.value = null;
         });
         await _save(agent);
         _toBottom(follow: true);
@@ -1108,12 +1179,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final sent = why ?? 'Sent to Claude';
     setState(() => _turns.add(_Turn('note', '$sent. Copy its answer, then come back to Ember to use it here.')));
     await _save(agent);
-    await askClaude(prompt);
+    if (mounted) await askClaude(prompt);
   }
 
   /// Cards being added right now, so a second tap while the first is still saving does nothing (it used to
   /// log Job hours twice).
-  final _applying = <(_Turn, int)>{};
+  /// By the time of the answer, and shared by all chat pages, since opening the chat again makes the cards anew.
+  static final _applying = <(DateTime, int)>{};
 
   /// Why the last card failed, in words, when we know.
   String? _whyFailed;
@@ -1157,13 +1229,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   };
 
   Future<void> _act(_Turn t, int i, bool add) async {
-    if (t.done[i] != null || !_applying.add((t, i))) return;
+    if (t.done[i] != null || !_applying.add((t.at, i))) return;
     // Another app takes a moment to answer.
     if (add && !t.actions[i].undoable) setState(() {});
     try {
       await _actOnce(t, i, add);
     } finally {
-      _applying.remove((t, i));
+      _applying.remove((t.at, i));
       if (mounted) setState(() {});
     }
   }
@@ -1171,6 +1243,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<void> _actOnce(_Turn t, int i, bool add) async {
     final a = t.actions[i];
     final messenger = ScaffoldMessenger.of(context);
+    final memory = _memory, conv = _conv;
     if (add) {
       HapticFeedback.lightImpact();
       if (!await _apply(t, i)) {
@@ -1193,14 +1266,14 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           persist: false,
           // A build needs no watching: its card shows how far it is, and a message says when it is done.
           content: Text(a.type == 'app' ? madeStarted : a.doneMessage),
-          action: a.undoable ? SnackBarAction(label: 'Undo', onPressed: () => _undo(t, [i])) : null,
+          action: a.undoable ? SnackBarAction(label: 'Undo', onPressed: () => _undo(t, [i], memory, conv)) : null,
         ),
       );
     } else {
       t.done[i] = 'skipped';
     }
     if (mounted) setState(() {});
-    await _save();
+    await _saveCard(memory, conv, t);
   }
 
   /// "Add all": every waiting card except deletes and what goes to another app, which always get their own tap.
@@ -1211,17 +1284,18 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     ];
     if (todo.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
+    final memory = _memory, conv = _conv;
     HapticFeedback.lightImpact();
     final done = <int>[];
     for (final i in todo) {
-      if (!_applying.add((t, i))) continue;
+      if (!_applying.add((t.at, i))) continue;
       try {
         if (await _apply(t, i)) done.add(i);
       } finally {
-        _applying.remove((t, i));
+        _applying.remove((t.at, i));
       }
     }
-    if (!mounted) return;
+    if (!mounted) return _saveCard(memory, conv, t);
     setState(() {});
     final failed = todo.length - done.length;
     messenger.hideCurrentSnackBar();
@@ -1229,14 +1303,14 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       SnackBar(
         persist: false,
         content: Text(failed == 0 ? 'All ${done.length} done' : '${done.length} done, $failed could not be added'),
-        action: done.isEmpty ? null : SnackBarAction(label: 'Undo', onPressed: () => _undo(t, done)),
+        action: done.isEmpty ? null : SnackBarAction(label: 'Undo', onPressed: () => _undo(t, done, memory, conv)),
       ),
     );
-    await _save();
+    await _saveCard(memory, conv, t);
   }
 
   /// Takes cards back, newest first, and offers them again.
-  Future<void> _undo(_Turn t, List<int> which) async {
+  Future<void> _undo(_Turn t, List<int> which, ChatMemory memory, Conversation? conv) async {
     var ok = true;
     for (final i in which.reversed) {
       final undo = t.undo.remove(i);
@@ -1248,17 +1322,43 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         ok = false;
       }
     }
-    if (!mounted) return;
-    setState(() {});
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showOnly(SnackBar(persist: false, content: Text(ok ? 'Undone' : 'Could not undo all of it')));
-    await _save();
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showOnly(SnackBar(persist: false, content: Text(ok ? 'Undone' : 'Could not undo all of it')));
+    }
+    await _saveCard(memory, conv, t);
   }
 
   Future<void> _copy(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Copied')));
+  }
+
+  /// Keeps an answer as a note, named after the question it answers. A tap by the owner, so it needs no card.
+  Future<void> _keepAsNote(_Turn t) async {
+    final db = context.db;
+    final messenger = ScaffoldMessenger.of(context);
+    final at = _turns.indexOf(t);
+    final asked = at < 0 ? null : _turns.take(at).where((x) => x.role == 'user').lastOrNull;
+    final body = [noteText(t.text), for (final b in t.blocks) b.asText()].where((s) => s.isNotEmpty).join('\n\n');
+    try {
+      final id = await db.saveNote(
+        title: asked == null ? 'From Ember' : Conversation.autoTitle([SavedTurn('user', asked.text)]),
+        body: body,
+      );
+      messenger.showOnly(
+        SnackBar(
+          persist: false,
+          content: const Text('Saved to Notes'),
+          action: SnackBarAction(label: 'Undo', onPressed: () => db.deleteNote(id)),
+        ),
+      );
+    } catch (e, st) {
+      Diagnostics.instance.record(e, st, where: 'answer to note');
+      messenger.showOnly(const SnackBar(persist: false, content: Text('Could not save the note. Try again.')));
+    }
   }
 
   /// Whether the start screen shows the day.
@@ -1618,7 +1718,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
             if (conv != null && _turns.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                child: _ConvLine(title: Conversation.autoTitle([for (final t in _turns) t.saved]), custom: conv.title),
+                child: _ConvLine(
+                  // Only the first question names it; turning every message into its saved form here was slow.
+                  title: Conversation.autoTitle([
+                    for (final t in _turns.where((t) => t.role == 'user').take(1)) SavedTurn(t.role, t.text),
+                  ]),
+                  custom: conv.title,
+                ),
               )
             else
               const SizedBox(height: 8),
@@ -1659,7 +1765,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                             }
                             final i = widget.museHome ? idx - 1 : idx;
                             if (i == _turns.length) {
-                              return RepaintBoundary(child: _Thinking(label: _activity ?? 'Thinking…'));
+                              return RepaintBoundary(
+                                child: ValueListenableBuilder<String?>(
+                                  valueListenable: _activity,
+                                  builder: (context, doing, _) => _Thinking(label: doing ?? 'Thinking…'),
+                                ),
+                              );
                             }
                             final t = _turns[i];
                             final newDay = i == 0 || dateOnly(_turns[i - 1].at) != dateOnly(t.at);
@@ -1673,9 +1784,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                                     currency: settings.currency,
                                     museStyle: widget.museHome,
                                     onAction: (j, add) => _act(t, j, add),
-                                    working: (j) => _applying.contains((t, j)),
+                                    working: (j) => _applying.contains((t.at, j)),
                                     onAll: () => _actAll(t),
-                                    onUndo: (j) => _undo(t, [j]),
+                                    onUndo: (j) => _undo(t, [j], _memory, _conv),
                                     onCopy: () => _copy(
                                       [
                                         t.text,
@@ -1684,7 +1795,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                                     ),
                                     answer: t.blocks.isEmpty ? null : _answerTo(i),
                                     onAnswer: _busy ? null : _send,
-                                    onRetry: t.error && i == _turns.length - 1 && !_busy ? () => _retry(i) : null,
+                                    onRetry:
+                                        (t.error || t.role == 'note' && t.text == _stopped) &&
+                                            i == _turns.length - 1 &&
+                                            !_busy
+                                        ? () => _retry(i)
+                                        : null,
+                                    onKeep: () => _keepAsNote(t),
                                   ),
                                 ],
                               ),
@@ -2450,6 +2567,7 @@ class _Bubble extends StatelessWidget {
     required this.onAll,
     required this.onUndo,
     required this.onCopy,
+    required this.onKeep,
     this.answer,
     this.onAnswer,
     this.onRetry,
@@ -2472,6 +2590,9 @@ class _Bubble extends StatelessWidget {
   final VoidCallback onAll;
   final void Function(int index) onUndo;
   final VoidCallback onCopy;
+
+  /// Saves the answer as a note.
+  final VoidCallback onKeep;
 
   @override
   Widget build(BuildContext context) {
@@ -2525,7 +2646,11 @@ class _Bubble extends StatelessWidget {
           if (onRetry != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: AiPill(label: 'Try again', icon: Icons.refresh_rounded, onTap: onRetry!),
+              child: AiPill(
+                label: turn.error ? 'Try again' : 'Ask again',
+                icon: Icons.refresh_rounded,
+                onTap: onRetry!,
+              ),
             ),
           if (turn.blocks.isNotEmpty)
             ConstrainedBox(
@@ -2576,22 +2701,8 @@ class _Bubble extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Tooltip(
-                    message: 'Copy',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onCopy,
-                      child: Pressable(
-                        child: SizedBox.square(
-                          dimension: 44,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Icon(Icons.copy_rounded, size: 18, color: p.muted),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  _tool(p, 'Copy', Icons.copy_rounded, onCopy),
+                  _tool(p, 'Save as note', Icons.note_add_outlined, onKeep),
                 ],
               ),
             ),
@@ -2599,6 +2710,27 @@ class _Bubble extends StatelessWidget {
       ),
     );
   }
+
+  /// A small button under an answer.
+  static Widget _tool(Palette p, String name, IconData icon, VoidCallback onTap) => Tooltip(
+    message: name,
+    child: Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Pressable(
+          child: SizedBox.square(
+            dimension: 44,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Icon(icon, size: 18, color: p.muted),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   TextSpan _markdown(Palette p, TextStyle style) {
     final key = (style.color, style.fontSize, p.surface);

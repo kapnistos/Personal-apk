@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:flutter/material.dart';
 
 import '../../shell/shell.dart' show aboveBar;
@@ -64,8 +64,11 @@ bool habitDueOn(Habit h, DateTime d) => h.days.length != 7 || h.days[d.weekday -
 int habitStreak(Habit h, Set<String> done, {DateTime? now}) {
   var d = dateOnly(now ?? DateTime.now());
   if (!done.contains(AppDatabase.dayKey(d))) d = addDays(d, -1);
+  if (done.isEmpty) return 0;
+  // Back to the first tick, however long ago: a streak has no longest length.
+  final first = done.reduce((a, b) => a.compareTo(b) < 0 ? a : b);
   var n = 0;
-  for (var i = 0; i < 400; i++) {
+  while (AppDatabase.dayKey(d).compareTo(first) >= 0) {
     if (habitDueOn(h, d)) {
       if (!done.contains(AppDatabase.dayKey(d))) break;
       n++;
@@ -104,7 +107,8 @@ class HabitsPage extends StatelessWidget {
     final db = context.db;
     final p = Palette.of(context);
     final today = dateOnly(DateTime.now());
-    final from = addDays(today, -400);
+    // All of them, so a streak of more than a year is not cut short.
+    final from = DateTime(1970);
     return Scaffold(
       appBar: HubBar(title: const Text('Habits')),
       floatingActionButton: aboveBar(
@@ -198,7 +202,9 @@ class HabitsPage extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  doneToday == dueToday.length
+                                  dueToday.isEmpty
+                                      ? 'Nothing planned today'
+                                      : doneToday == dueToday.length
                                       ? 'All done today'
                                       : '${dueToday.length - doneToday} to go today',
                                   style: const TextStyle(
@@ -259,7 +265,26 @@ class HabitsPage extends StatelessWidget {
                     ),
                   ),
                 ),
-                const ContentWidth(child: GroupLabel('Your habits')),
+                ContentWidth(
+                  child: GroupLabel(
+                    'Your habits',
+                    trailing: habits.length < 2
+                        ? null
+                        : InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => showSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              showDragHandle: true,
+                              builder: (_) => HabitOrder(db: db, habits: habits),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                              child: Text('Reorder', style: TextStyle(fontSize: 14, color: p.accent)),
+                            ),
+                          ),
+                  ),
+                ),
                 ContentWidth(
                   child: GroupCard(
                     indent: 72,
@@ -286,6 +311,73 @@ class HabitsPage extends StatelessWidget {
   }
 }
 
+/// Drag habits into the order of the day. Home shows them in the same order.
+class HabitOrder extends StatefulWidget {
+  const HabitOrder({super.key, required this.db, required this.habits});
+  final AppDatabase db;
+  final List<Habit> habits;
+
+  @override
+  State<HabitOrder> createState() => _HabitOrderState();
+}
+
+class _HabitOrderState extends State<HabitOrder> {
+  late final _list = [...widget.habits];
+
+  Future<void> _move(int from, int to) async {
+    HapticFeedback.selectionClick();
+    setState(() => _list.insert(to, _list.removeAt(from)));
+    await saveHabitOrder(widget.db, [for (final h in _list) h.id]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+        child: ReorderableListView(
+          shrinkWrap: true,
+          buildDefaultDragHandles: false,
+          padding: const EdgeInsets.only(bottom: 12),
+          proxyDecorator: (child, _, _) => Material(color: p.raised, child: child),
+          onReorderItem: _move,
+          children: [
+            for (final (i, h) in _list.indexed)
+              ListTile(
+                key: ValueKey(h.id),
+                leading: Icon(habitIcons[h.icon] ?? Icons.check_rounded, color: Color(h.color)),
+                title: Text(h.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                trailing: ReorderableDragStartListener(
+                  index: i,
+                  child: Semantics(
+                    label: 'Drag to move',
+                    child: SizedBox(width: 44, height: 44, child: Icon(Icons.drag_indicator_rounded, color: p.muted)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Gives the habits [ids] the places they have in the list. Only those that moved are written, so sync has little to do.
+Future<void> saveHabitOrder(AppDatabase db, List<int> ids) => db.transaction(() async {
+  for (final (i, id) in ids.indexed) {
+    await (db.update(
+      db.habits,
+    )..where((h) => h.id.equals(id) & h.position.isNotValue(i))).write(HabitsCompanion(position: Value(i)));
+  }
+});
+
+/// The place after the last habit, for a new one.
+Future<int> _lastPlace(AppDatabase db) async {
+  final all = await db.select(db.habits).get();
+  return all.isEmpty ? 0 : all.map((h) => h.position).reduce((a, b) => a > b ? a : b) + 1;
+}
+
 /// One habit: its icon, streak and the last seven days; tap a day to tick it.
 class HabitCard extends StatelessWidget {
   const HabitCard({super.key, required this.habit, required this.done, this.compact = false});
@@ -301,15 +393,16 @@ class HabitCard extends StatelessWidget {
     final today = dateOnly(DateTime.now());
     final streak = habitStreak(habit, done);
     final week = [for (var i = 6; i >= 0; i--) addDays(today, -i)];
-    final last30 = [for (var i = 0; i < 30; i++) addDays(today, -i)].where((d) => habitDueOn(habit, d)).toList();
-    final rate = last30.isEmpty ? 0 : last30.where((d) => done.contains(AppDatabase.dayKey(d))).length / last30.length;
+    final month = habitConsistency(habit, done, today);
+    final rate = month.due == 0 ? 0 : month.completed / month.due;
     final todayDone = done.contains(AppDatabase.dayKey(today));
 
     Widget dayDot(DateTime d) {
       final key = AppDatabase.dayKey(d);
       final isDone = done.contains(key);
       final due = habitDueOn(habit, d);
-      return GestureDetector(
+      final dot = GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           HapticFeedback.selectionClick();
           db.setHabitDone(habit.id, d, !isDone);
@@ -338,6 +431,15 @@ class HabitCard extends StatelessWidget {
             ),
           ],
         ),
+      );
+      // A letter alone says neither which day it is nor whether it was done.
+      return Semantics(
+        button: true,
+        checked: isDone,
+        label: '${habit.name}, ${friendlyDay(d)}',
+        onTap: () => db.setHabitDone(habit.id, d, !isDone),
+        excludeSemantics: true,
+        child: dot,
       );
     }
 
@@ -538,7 +640,7 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
                           ? const TimeOfDay(hour: 20, minute: 0)
                           : TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1])),
                     );
-                    if (t != null) {
+                    if (t != null && context.mounted) {
                       setSheet(
                         () => remind = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}',
                       );
@@ -596,7 +698,8 @@ Future<void> editHabit(BuildContext context, {Habit? habit}) async {
       color: Value(color),
       days: Value(days.join()),
       remindAt: Value(remind),
-      position: Value(habit?.position ?? 0),
+      // Only a new habit gets a place: the order may have changed on another device meanwhile.
+      position: habit == null ? Value(await _lastPlace(db)) : const Value.absent(),
     ),
   );
   if (remind.isNotEmpty) await Reminders.instance.ensurePermission();
@@ -744,19 +847,24 @@ class _HabitHistoryState extends State<HabitHistory> {
                                     HapticFeedback.selectionClick();
                                     context.db.setHabitDone(h.id, d, !isDone);
                                   },
-                            child: Container(
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: isDone ? c : (due && !future ? p.raised : null),
-                                border: d == today && !isDone ? Border.all(color: c, width: 1.6) : null,
-                              ),
-                              child: Text(
-                                '$n',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: isDone ? FontWeight.w700 : FontWeight.w500,
-                                  color: isDone ? textOn(c) : (future || !due ? p.muted : null),
+                            child: Semantics(
+                              checked: future ? null : isDone,
+                              label: DateFormat('EEEE d MMMM').format(d),
+                              excludeSemantics: true,
+                              child: Container(
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isDone ? c : (due && !future ? p.raised : null),
+                                  border: d == today && !isDone ? Border.all(color: c, width: 1.6) : null,
+                                ),
+                                child: Text(
+                                  '$n',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: isDone ? FontWeight.w700 : FontWeight.w500,
+                                    color: isDone ? textOn(c) : (future || !due ? p.muted : null),
+                                  ),
                                 ),
                               ),
                             ),

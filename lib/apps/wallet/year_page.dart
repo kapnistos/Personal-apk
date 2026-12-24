@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/db/database.dart';
+import '../../core/finance/own_transfers.dart';
+import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -78,8 +80,10 @@ class _YearPageState extends State<YearPage> {
           for (var m = 1; m <= 12; m++) (m, MonthSummary(entries.where((e) => e.date.month == m).toList())),
         ];
         final taxByCategory = <String, int>{};
-        for (final e in entries.where((e) => e.kind == EntryKind.tax)) {
-          taxByCategory[e.category] = (taxByCategory[e.category] ?? 0) + e.amountCents;
+        // The same rules as the Taxes figure above, so the list adds up to it.
+        final own = ownTransferIds(entries);
+        for (final e in entries.where((e) => e.kind == EntryKind.tax && !own.contains(e.id))) {
+          taxByCategory[e.category] = (taxByCategory[e.category] ?? 0) + countedCents(e);
         }
         return Scaffold(
           appBar: HubBar(

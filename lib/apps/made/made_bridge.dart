@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show ImageDescriptor, ImmutableBuffer;
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:http/http.dart' as http;
 
 import '../../core/db/database.dart';
@@ -78,6 +78,20 @@ class MadeBridge {
   final own = <String, String?>{};
   bool _asking = false;
 
+  /// How often a page may ask, so one in a loop cannot wear out the phone, a website or the owner. Far more than an
+  /// app that works needs: an import may save everything it is allowed to keep at once.
+  late final _budgets = <String, _Budget>{
+    'set': _Budget(2 * madeMaxKeys, 20),
+    'remove': _Budget(2 * madeMaxKeys, 20),
+    'status': _Budget(100, 2),
+    'card': _Budget(100, 2),
+    'fetch': _Budget(100, 2),
+    'read': _Budget(200, 5),
+    'toast': _Budget(6, 0.5),
+    'copy': _Budget(6, 0.5),
+    'haptic': _Budget(20, 5),
+  };
+
   /// Ends when everything the page saved so far is in the database.
   Future<void> _last = Future.value();
 
@@ -119,10 +133,12 @@ class MadeBridge {
   /// One call from the page: {value} or {error}, never a throw.
   Future<Map<String, Object?>> handle(String method, Object? args) async {
     try {
-      final run = _run(method, args);
-      if (const {'set', 'remove', 'status', 'card'}.contains(method)) {
-        _last = Future.wait([_last, run.then((_) {}, onError: (_) {})]);
-      }
+      if (!(_budgets[method]?.take(clock()) ?? true)) throw const MadeRefused('This app asks for that too often.');
+      if (!const {'set', 'remove', 'status', 'card'}.contains(method)) return {'value': await _run(method, args)};
+      // One after the other, in the order the page asked. A page does not wait for its answers, so a record that is
+      // added and removed right away would otherwise be removed first and then stay.
+      final run = _last.then((_) => _run(method, args));
+      _last = run.then((_) {}, onError: (_) {});
       return {'value': await run};
     } on MadeRefused catch (e) {
       return {'error': e.message};
@@ -138,7 +154,10 @@ class MadeBridge {
     final m = args is Map ? args.cast<String, Object?>() : const <String, Object?>{};
     switch (method) {
       case 'hostReady':
-        onHostReady?.call();
+        // Only once: the page itself can send this too, and would start over and over.
+        final open = onHostReady;
+        onHostReady = null;
+        open?.call();
         return null;
       case 'ready':
         if (!ready.isCompleted) ready.complete();
@@ -165,7 +184,10 @@ class MadeBridge {
       case 'status':
         if (!trial) {
           await _app();
-          await db.setMadeValue(uid, madeStatusKey, _clip('${args ?? ''}', 60));
+          final line = _clip('${args ?? ''}', 60);
+          if (await db.madeValueJson(uid, madeStatusKey) != jsonEncode(line)) {
+            await db.setMadeValue(uid, madeStatusKey, line);
+          }
         }
         return null;
       case 'card':
@@ -175,16 +197,14 @@ class MadeBridge {
           throw const MadeRefused('That picture cannot be shown on a card. Draw it smaller on a canvas first.');
         }
         if (!trial) {
-          await _app();
-          await (card == null || card.isEmpty
-              ? db.removeMadeValue(uid, madeCardKey)
-              : db.setMadeValue(uid, madeCardKey, card.toJson()));
+          final app = await _app();
+          await (card == null || card.isEmpty ? db.removeMadeValue(uid, madeCardKey) : _saveCard(app, card));
         }
         return null;
       case 'read':
         return _read('${m['what'] ?? ''}', m['args']);
       case 'fetch':
-        return _fetch('${m['url'] ?? ''}', '${m['as'] ?? 'json'}');
+        return _inSlot(() => _fetch('${m['url'] ?? ''}', '${m['as'] ?? 'json'}'));
       case 'ai':
         return _ai('${m['prompt'] ?? ''}', json: m['json'] == true);
       case 'propose':
@@ -200,7 +220,7 @@ class MadeBridge {
         return null;
       case 'confirm':
         if (trial) return true;
-        return _one(
+        return _ask(
           () => _onScreen.confirm(
             _clip('${m['text'] ?? ''}', 600),
             yes: _clip('${m['yes'] ?? 'OK'}', 24),
@@ -209,7 +229,7 @@ class MadeBridge {
         );
       case 'prompt':
         if (trial) return m['number'] == true ? '5' : 'Test';
-        return _one(
+        return _ask(
           () => _onScreen.prompt(
             _clip('${m['text'] ?? ''}', 300),
             value: _clip('${m['value'] ?? ''}', 2000),
@@ -222,10 +242,32 @@ class MadeBridge {
         if (uri == null || !(uri.isScheme('https') || uri.isScheme('http')) || uri.host.isEmpty) {
           throw const MadeRefused('That is not a web link.');
         }
-        return _one(() => _onScreen.openLink(uri));
+        if (uri.toString().length > 2000) throw const MadeRefused('That link is too long.');
+        return _ask(() => _onScreen.openLink(uri));
     }
     throw MadeRefused('There is no ember.$method.');
   }
+
+  /// Saves the card when it says something new. An app writes the same one every time it opens, and each write goes
+  /// to the other devices.
+  Future<void> _saveCard(MadeApp app, MadeCard card) async {
+    final json = await db.madeValueJson(uid, madeCardKey);
+    MadeCard? old;
+    try {
+      old = json == null ? null : MadeCard.read(jsonDecode(json));
+    } catch (_) {}
+    var next = card.dated(null, 0);
+    if (app.refreshMinutes > 0) next = next.dated(_fresh ?? old?.at, app.refreshMinutes);
+    if (old != null && jsonEncode(old.dated(null, 0).toJson()) == jsonEncode(card.dated(null, 0).toJson())) {
+      final a = old.at, b = next.at;
+      final same = b == null || (a != null && b.difference(a).inMinutes.abs() < 10);
+      if (same && old.every == next.every) return;
+    }
+    await db.setMadeValue(uid, madeCardKey, next.toJson());
+  }
+
+  /// When this page last got something from outside itself: a website or another part of Ember.
+  DateTime? _fresh;
 
   /// A small file can still unpack into a picture that fills the memory, so its size is read first.
   static Future<bool> _fitsCard(Uint8List bytes) async {
@@ -254,6 +296,26 @@ class MadeBridge {
     }
   }
 
+  int _noes = 0;
+  DateTime? _closed;
+  DateTime? _quietUntil;
+
+  /// A question on screen. One that comes straight back after every "no" would keep the owner from leaving the page,
+  /// so after three in a row the app has to wait.
+  Future<T> _ask<T>(Future<T> Function() ask) async {
+    final now = clock(), quiet = _quietUntil, closed = _closed;
+    if (quiet != null && now.isBefore(quiet)) throw const MadeRefused('This app asked too many questions in a row.');
+    final again = closed != null && now.difference(closed).inMilliseconds < 1000;
+    final answer = await _one(ask);
+    _closed = clock();
+    _noes = answer == null || answer == false ? (again ? _noes + 1 : 1) : 0;
+    if (_noes >= 3) {
+      _noes = 0;
+      _quietUntil = _closed!.add(const Duration(seconds: 30));
+    }
+    return answer;
+  }
+
   Future<MadeApp> _app() async => await db.madeApp(uid) ?? (throw const MadeRefused('This app is gone.'));
 
   Future<void> _need(String id) async {
@@ -266,21 +328,29 @@ class MadeBridge {
     if (key.isEmpty || key.length > 200 || key.startsWith('~')) throw const MadeRefused('That key cannot be used.');
   }
 
+  var _room = (0, 0);
+  DateTime? _countedAt;
+
   Future<Object?> _set(String key, Object? value) async {
     _checkKey(key);
     final json = jsonEncode(value);
     if (json.length > madeMaxValue) throw const MadeRefused('That is too much to save in one item.');
     if (trial) return null;
     await _app();
-    final others = await db
-        .customSelect(
-          'SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(value)), 0) AS size FROM made_data WHERE app = ? AND "key" <> ?',
-          variables: [Variable.withString(uid), Variable.withString(key)],
-        )
-        .getSingle();
-    if (others.read<int>('n') >= madeMaxKeys || others.read<int>('size') + json.length > madeMaxTotal) {
+    final before = await db.madeValueJson(uid, key);
+    if (before == json) return null;
+    // Counted once and kept up to date here, as an import saves thousands of records in a row. Counted again after a
+    // moment, because sync and the assistant write too.
+    final now = clock(), at = _countedAt;
+    if (at == null || now.difference(at).inSeconds.abs() >= 2) {
+      _room = await db.madeRoom(uid);
+      _countedAt = now;
+    }
+    final keys = _room.$1 + (before == null ? 1 : 0), size = _room.$2 + json.length - (before?.length ?? 0);
+    if (keys > madeMaxKeys || size > madeMaxTotal) {
       throw const MadeRefused('This app has no room left to save more.');
     }
+    _room = (keys, size);
     own[key] = json;
     await db.setMadeValue(uid, key, value);
     return null;
@@ -290,6 +360,7 @@ class MadeBridge {
     _checkKey(key);
     if (trial) return null;
     own[key] = null;
+    _countedAt = null;
     await db.removeMadeValue(uid, key);
     return null;
   }
@@ -305,6 +376,7 @@ class MadeBridge {
     final tools = HubTools(db, currency: settings.currency, writes: false, numbers: true, clock: clock);
     final out = jsonDecode(await tools.run(what, args is Map ? Map<String, dynamic>.from(args) : {}));
     if (out is Map && out['error'] is String) throw MadeRefused(out['error'] as String);
+    _fresh = clock();
     return out;
   }
 
@@ -318,10 +390,32 @@ class MadeBridge {
     if (!action.valid) throw const MadeRefused('Something needed is missing.');
     final problem = await action.resolve(db, now: clock());
     if (problem != null) throw MadeRefused(problem);
-    return _one(() => _onScreen.propose(action));
+    return _ask(() => _onScreen.propose(action));
   }
 
   // The web
+
+  /// How many answers are on their way, and who waits for a place. Each may be 2 MB.
+  int _fetching = 0;
+  final _waiting = <Completer<void>>[];
+
+  Future<Object?> _inSlot(Future<Object?> Function() get) async {
+    if (_fetching >= 6) {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      await turn.future;
+    } else {
+      _fetching++;
+    }
+    try {
+      final out = await get();
+      _fresh = clock();
+      return out;
+    } finally {
+      // The place goes straight to the next one.
+      _waiting.isEmpty ? _fetching-- : _waiting.removeAt(0).complete();
+    }
+  }
 
   Future<Object?> _fetch(String url, String as, {bool retry = true}) async {
     if (trial) throw const MadeRefused('No connection.');
@@ -342,6 +436,8 @@ class MadeBridge {
     }
 
     final client = newClient();
+    // A site that sends a little every few seconds would otherwise never end.
+    final spent = Stopwatch()..start();
     try {
       for (var hop = 0; hop < 4; hop++) {
         if (uri == null || !uri.isScheme('https') || uri.userInfo.isNotEmpty || uri.port != 443) {
@@ -359,21 +455,23 @@ class MadeBridge {
         final res = await client.send(req).timeout(const Duration(seconds: 20));
         if (res.statusCode >= 300 && res.statusCode < 400) {
           final to = res.headers['location'];
-          uri = to == null ? null : uri.resolve(to);
+          final next = to == null ? null : Uri.tryParse(to);
+          uri = next == null ? null : uri.resolveUri(next);
           continue;
         }
         if (res.statusCode >= 400) throw MadeRefused('$host answered with error ${res.statusCode}.');
-        final bytes = <int>[];
+        final bytes = BytesBuilder(copy: false);
         await for (final chunk in res.stream.timeout(const Duration(seconds: 20))) {
-          bytes.addAll(chunk);
+          bytes.add(chunk);
+          if (spent.elapsed.inSeconds >= 60) throw TimeoutException(null);
           if (bytes.length > 2 * 1024 * 1024) throw const MadeRefused('That page is too big.');
         }
         if (as == 'dataUrl') {
           final type = (res.headers['content-type'] ?? '').split(';').first.trim();
           if (!type.startsWith('image/')) throw const MadeRefused('That is not a picture.');
-          return 'data:$type;base64,${base64Encode(bytes)}';
+          return 'data:$type;base64,${base64Encode(bytes.takeBytes())}';
         }
-        final text = utf8.decode(bytes, allowMalformed: true);
+        final text = utf8.decode(bytes.takeBytes(), allowMalformed: true);
         if (as == 'text') return text;
         try {
           return jsonDecode(text);
@@ -440,4 +538,22 @@ class MadeBridge {
   }
 
   static String _clip(String s, int n) => s.length > n ? s.substring(0, n) : s;
+}
+
+/// So many calls at once, and [perSecond] after that.
+class _Budget {
+  _Budget(this.burst, this.perSecond) : _left = burst.toDouble();
+  final int burst;
+  final double perSecond;
+  double _left;
+  DateTime? _at;
+
+  bool take(DateTime now) {
+    final past = _at == null ? 0 : now.difference(_at!).inMilliseconds;
+    _at = now;
+    if (past > 0) _left = math.min(burst.toDouble(), _left + past / 1000 * perSecond);
+    if (_left < 1) return false;
+    _left--;
+    return true;
+  }
 }

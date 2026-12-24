@@ -15,6 +15,7 @@ import '../../core/db/database.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'research_papers_tools.dart';
 import 'research_overview.dart';
@@ -57,11 +58,7 @@ class _ResearchPageState extends State<ResearchPage> {
         for (final r in allRows)
           if (r.section == 'tests') r,
       ];
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => TestEditorPage(row: row, allTests: tests),
-        ),
-      );
+      openTestEditor(context, row: row, allTests: tests);
       return;
     }
     if (row.section == 'pdfs') {
@@ -107,7 +104,7 @@ class _ResearchPageState extends State<ResearchPage> {
         ],
       ),
     );
-    pwCtrl.dispose();
+    // The controller is left to the garbage collector: the dialog still draws the field while it fades away.
     if (pw == null) return;
 
     try {
@@ -159,8 +156,8 @@ class _ResearchPageState extends State<ResearchPage> {
           ),
         ],
       ),
-      body: StreamBuilder<List<ResearchItem>>(
-        stream: db.watchResearch(),
+      body: WatchBuilder<List<ResearchItem>>(
+        watch: db.watchResearch,
         builder: (context, snap) {
           final rows = snap.data ?? const <ResearchItem>[];
           final counts = <String, int>{};
@@ -178,7 +175,9 @@ class _ResearchPageState extends State<ResearchPage> {
                 if ([
                   r.title,
                   _sectionLabel(r.section),
-                  ...researchFields(r).values.where((v) => v is String || v is num),
+                  for (final MapEntry(:key, :value) in researchFields(r).entries)
+                    // Not the raw data of a test: up to 200,000 characters of numbers, in which every number is found.
+                    if (key != 'rawCsv' && key != 'relPath' && (value is String || value is num)) value,
                 ].join(' ').toLowerCase().contains(query))
                   (r, researchFields(r)),
           ];
@@ -309,9 +308,7 @@ class _ResearchPageState extends State<ResearchPage> {
                         visualDensity: VisualDensity.compact,
                         avatar: const Icon(Icons.add_rounded, size: 17),
                         label: const Text('Test'),
-                        onPressed: () =>
-                            Navigator.of(context)
-                                .push(MaterialPageRoute(builder: (_) => TestEditorPage(allTests: testRows))),
+                        onPressed: () => openTestEditor(context, allTests: testRows),
                       ),
                       const SizedBox(width: 8),
                       for (final (id, label) in [('next', 'Next step'), ('papers', 'Paper'), ('notes', 'Note')]) ...[
@@ -442,8 +439,9 @@ class _ResearchSectionPageState extends State<ResearchSectionPage> {
           Expanded(
             child: isPapers && _showPdfLibrary
                 ? const PdfLibraryView()
-                : StreamBuilder<List<ResearchItem>>(
-                    stream: db.watchResearch(section.id),
+                : WatchBuilder<List<ResearchItem>>(
+                    watch: () => db.watchResearch(section.id),
+                    args: section.id,
                     builder: (context, snap) {
                       if (!snap.hasData) return const SizedBox.shrink();
                       final rows = [for (final r in snap.data!) (r, researchFields(r))]
@@ -480,6 +478,15 @@ String _fmtDate(String iso) {
   if (d == null) return iso;
   final now = DateTime.now();
   return DateFormat(d.year == now.year ? 'd MMM' : 'd MMM y').format(d);
+}
+
+/// The web address in a paper's "Link or DOI" field: a full link, or a DOI on its own ("10.1000/182", "doi:10.1000/182").
+Uri? paperLink(String raw) {
+  final text = raw.trim();
+  final doi = RegExp(r'^(?:doi:\s*|(?:https?://)?(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)$', caseSensitive: false).firstMatch(text);
+  if (doi != null) return Uri(scheme: 'https', host: 'doi.org', path: '/${doi.group(1)}');
+  if (!RegExp(r'^https?://\S+$', caseSensitive: false).hasMatch(text)) return null;
+  return Uri.tryParse(text);
 }
 
 /// One line under the title: what Research Organizer shows on its list rows.
@@ -671,8 +678,19 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
       ).showOnly(SnackBar(persist: false, content: Text('Give the ${s.one} a ${s.fields.first.label.toLowerCase()}.')));
       return;
     }
+    // A second tap while it saves would close the page underneath as well.
+    if (_saved) return;
     _saved = true;
-    await _keeper.save(_db, values);
+    try {
+      await _keeper.save(_db, values);
+    } catch (_) {
+      _saved = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showOnly(SnackBar(persist: false, content: Text('Could not save this ${s.one}. Try again.')));
+      }
+      return;
+    }
     if (mounted) Navigator.pop(context);
   }
 
@@ -709,6 +727,14 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
     );
   }
 
+  Future<void> _openLink(Uri uri) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Could not open the link.')));
+  }
+
   Widget _field(ResearchField f, Palette p) {
     switch (f.type) {
       case FieldType.select:
@@ -730,7 +756,7 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
               firstDate: DateTime(1990),
               lastDate: DateTime(2100),
             );
-            if (picked != null) setState(() => _values[f.key] = DateFormat('yyyy-MM-dd').format(picked));
+            if (picked != null && mounted) setState(() => _values[f.key] = DateFormat('yyyy-MM-dd').format(picked));
           },
           child: InputDecorator(
             decoration: InputDecoration(
@@ -766,13 +792,19 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
             labelText: f.label,
             hintText: f.hint,
             alignLabelWithHint: area,
-            suffixIcon: f.type == FieldType.url && c.text.startsWith('http')
-                ? IconButton(
-                    tooltip: 'Open',
-                    icon: const Icon(Icons.open_in_new_rounded),
-                    onPressed: () => launchUrl(Uri.parse(c.text.trim()), mode: LaunchMode.externalApplication),
-                  )
-                : null,
+            suffixIcon: f.type != FieldType.url
+                ? null
+                : ValueListenableBuilder(
+                    valueListenable: c,
+                    builder: (context, value, _) => switch (paperLink(value.text)) {
+                      null => const SizedBox.shrink(),
+                      final uri => IconButton(
+                        tooltip: 'Open',
+                        icon: const Icon(Icons.open_in_new_rounded),
+                        onPressed: () => _openLink(uri),
+                      ),
+                    },
+                  ),
           ),
         );
         final suggestions = switch (f.suggest) {
@@ -823,17 +855,22 @@ class _RoImportPageState extends State<RoImportPage> {
       _preview = null;
       _backup = null;
     });
-    final files = await FilePicker.pickFiles(type: FileType.any);
-    final f = files.firstOrNull;
-    if (f == null) return;
-    final text = utf8.decode(await f.xFile.readAsBytes(), allowMalformed: true);
-    await _open(text);
+    try {
+      final files = await FilePicker.pickFiles(type: FileType.any);
+      final f = files.firstOrNull;
+      if (f == null) return;
+      final text = utf8.decode(await f.xFile.readAsBytes(), allowMalformed: true);
+      if (mounted) await _open(text);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not read that file.');
+    }
   }
 
   Future<void> _open(String text, {String? password}) async {
     setState(() => _busy = true);
     try {
       final d = await openRoBackup(text, password: password);
+      if (!mounted) return;
       setState(() {
         _backup = d;
         _preview = RoPreview(d);
@@ -841,12 +878,12 @@ class _RoImportPageState extends State<RoImportPage> {
     } on RoLockedException catch (e) {
       if (!mounted) return;
       final pw = await _askPassword(e.message);
-      if (pw != null) {
+      if (pw != null && mounted) {
         setState(() => _busy = false);
         return _open(text, password: pw);
       }
     } on FormatException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -879,12 +916,13 @@ class _RoImportPageState extends State<RoImportPage> {
     try {
       final docs = await getApplicationDocumentsDirectory();
       final r = await importRoBackup(db, _backup!, filesDir: docs);
+      if (!mounted) return;
       setState(() {
         _result = r;
         _backup = null;
       });
     } catch (e) {
-      setState(() => _error = 'Import stopped: $e. Nothing was lost; a safety copy was saved first.');
+      if (mounted) setState(() => _error = 'Import stopped: $e. Nothing was lost; a safety copy was saved first.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

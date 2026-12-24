@@ -262,8 +262,10 @@ class SpendingInsights {
     final inMonth = <Entry>[];
     final daily = List<int>.filled(days, 0);
     final prevDaily = List<int>.filled(prevDays, 0);
+    // Dated after today is planned, not spent: counted here, rent for the 28th made a category larger than the total.
+    final tomorrow = addDays(dateOnly(n), 1);
     for (final e in entries) {
-      if (!isSpending(e) || excludeIds.contains(e.id)) continue;
+      if (!isSpending(e) || excludeIds.contains(e.id) || !e.date.isBefore(tomorrow)) continue;
       spending.add(e);
       final idx = _monthIndex(e.date);
       if (idx == mi) {

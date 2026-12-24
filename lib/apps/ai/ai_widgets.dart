@@ -210,6 +210,14 @@ class AiLabel extends StatelessWidget {
   );
 }
 
+/// A model's answer as plain text for a note: the words without **bold** marks, headings and code fences.
+String noteText(String text) => text
+    .replaceAll('\r\n', '\n')
+    .replaceAll(RegExp(r'^\s*```.*$\n?', multiLine: true), '')
+    .replaceAll(RegExp(r'^\s{0,3}#{1,6}\s+', multiLine: true), '')
+    .replaceAllMapped(RegExp(r'\*\*(.+?)\*\*|`([^`\n]+)`'), (m) => m[1] ?? m[2]!)
+    .trim();
+
 /// A model's answer as styled text: **bold**, *italic*, `code`, headings, lists and code blocks become
 /// type instead of stray symbols. One span tree, so the whole answer stays selectable and copyable.
 TextSpan aiMarkdown(String text, {required TextStyle base, required Color codeBackground}) {

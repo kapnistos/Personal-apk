@@ -11,6 +11,7 @@ import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'insights.dart';
+import 'move_history.dart';
 
 export 'pace.dart' show monthsLeft;
 
@@ -342,6 +343,7 @@ Future<void> moveMoney(BuildContext context, SavingsGoal goal, {required bool de
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, set) => AlertDialog(
+        scrollable: true,
         title: Text(deposit ? 'Add to ${goal.name}' : 'Take from ${goal.name}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -402,7 +404,6 @@ void showGoal(BuildContext context, SavingsGoal goal) {
         watch: () => db.watchMoves(),
         builder: (sheet, snap) {
           final moves = (snap.data ?? const <SavingsMove>[]).where((m) => m.goalId == goal.id).toList();
-          final p = Palette.of(sheet);
           return ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.75),
             child: ListView(
@@ -423,18 +424,7 @@ void showGoal(BuildContext context, SavingsGoal goal) {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (moves.isEmpty) Text('No money moved yet', style: TextStyle(color: p.muted)),
-                for (final m in moves)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(money(m.amountCents, currency, signed: true)),
-                    subtitle: Text([DateFormat('d MMM y').format(m.date), if (m.note.isNotEmpty) m.note].join(' · ')),
-                    trailing: IconButton(
-                      tooltip: 'Remove',
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                      onPressed: () => db.deleteMove(m.id),
-                    ),
-                  ),
+                MoveHistory(moves: moves, currency: currency),
               ],
             ),
           );
@@ -504,88 +494,97 @@ class _GoalEditorState extends State<_GoalEditor> {
     final p = Palette.of(context);
     final currency = context.settings.currency;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(widget.goal == null ? 'New savings goal' : 'Edit goal', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _name,
-            autofocus: widget.goal == null,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(labelText: 'Name', hintText: 'Emergency fund'),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _target,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: 'Target', prefixText: '${currencySymbol(currency)} '),
-          ),
-          const SizedBox(height: 10),
-          InputChip(
-            avatar: Icon(Icons.flag_outlined, size: 18, color: p.muted),
-            label: Text(_deadline == null ? 'No deadline' : 'By ${DateFormat('d MMM y').format(_deadline!)}'),
-            onPressed: () async {
-              final now = DateTime.now();
-              // A goal whose deadline has passed opens on today instead of crashing the picker.
-              final d = await showDatePicker(
-                context: context,
-                initialDate: clampDay(_deadline ?? DateTime(now.year + 1, now.month, 1), now, DateTime(now.year + 30)),
-                firstDate: now,
-                lastDate: DateTime(now.year + 30),
-              );
-              if (d != null) setState(() => _deadline = d);
-            },
-            onDeleted: _deadline == null ? null : () => setState(() => _deadline = null),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            children: [
-              for (final c in goalColors)
-                Semantics(
-                  button: true,
-                  selected: _color == c,
-                  label: 'Colour ${goalColors.indexOf(c) + 1}',
-                  child: GestureDetector(
-                    onTap: () => setState(() => _color = c),
-                    child: CircleAvatar(
-                      radius: 14,
-                      backgroundColor: Color(c),
-                      child: _color == c ? Icon(Icons.check_rounded, size: 16, color: textOn(Color(c))) : null,
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      // With the keyboard open there is not room for all of it on a small phone.
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(widget.goal == null ? 'New savings goal' : 'Edit goal', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _name,
+              autofocus: widget.goal == null,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Name', hintText: 'Emergency fund'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _target,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(labelText: 'Target', prefixText: '${currencySymbol(currency)} '),
+            ),
+            const SizedBox(height: 10),
+            InputChip(
+              avatar: Icon(Icons.flag_outlined, size: 18, color: p.muted),
+              label: Text(_deadline == null ? 'No deadline' : 'By ${DateFormat('d MMM y').format(_deadline!)}'),
+              onPressed: () async {
+                final now = DateTime.now();
+                // A goal whose deadline has passed opens on today instead of crashing the picker.
+                final d = await showDatePicker(
+                  context: context,
+                  initialDate: clampDay(
+                    _deadline ?? DateTime(now.year + 1, now.month, 1),
+                    now,
+                    DateTime(now.year + 30),
+                  ),
+                  firstDate: now,
+                  lastDate: DateTime(now.year + 30),
+                );
+                if (d != null) setState(() => _deadline = d);
+              },
+              onDeleted: _deadline == null ? null : () => setState(() => _deadline = null),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                for (final c in goalColors)
+                  Semantics(
+                    button: true,
+                    selected: _color == c,
+                    label: 'Colour ${goalColors.indexOf(c) + 1}',
+                    child: GestureDetector(
+                      onTap: () => setState(() => _color = c),
+                      child: CircleAvatar(
+                        radius: 14,
+                        backgroundColor: Color(c),
+                        child: _color == c ? Icon(Icons.check_rounded, size: 16, color: textOn(Color(c))) : null,
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          if (widget.goal != null)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Reached or put away'),
-              value: _archived,
-              onChanged: (v) => setState(() => _archived = v),
+              ],
             ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              if (widget.goal != null)
-                TextButton(
-                  style: TextButton.styleFrom(foregroundColor: p.danger),
-                  onPressed: () async {
-                    final yes = await confirmDelete(context, 'Delete "${widget.goal!.name}" and its history?');
-                    if (!yes || !context.mounted) return;
-                    await context.db.deleteGoal(widget.goal!.id);
-                    if (context.mounted) Navigator.pop(context);
-                  },
-                  child: const Text('Delete'),
-                ),
-              const Spacer(),
-              FilledButton(onPressed: _save, child: const Text('Save')),
-            ],
-          ),
-        ],
+            if (widget.goal != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Reached or put away'),
+                value: _archived,
+                onChanged: (v) => setState(() => _archived = v),
+              ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                if (widget.goal != null)
+                  TextButton(
+                    style: TextButton.styleFrom(foregroundColor: p.danger),
+                    onPressed: () async {
+                      final yes = await confirmDelete(context, 'Delete "${widget.goal!.name}" and its history?');
+                      if (!yes || !context.mounted) return;
+                      await context.db.deleteGoal(widget.goal!.id);
+                      if (context.mounted) Navigator.pop(context);
+                    },
+                    child: const Text('Delete'),
+                  ),
+                const Spacer(),
+                FilledButton(onPressed: _save, child: const Text('Save')),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

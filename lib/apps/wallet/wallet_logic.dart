@@ -53,49 +53,41 @@ BudgetStatus budgetStatus({required int spent, required int budget, required Dat
   return BudgetStatus(spent: spent, budget: budget, state: state, expected: expected);
 }
 
-/// Whether [e] matches a search: words can hit the note, category, account or type, and a number
-/// matches the amount ("12", "12.5" and "12,50" all find €12.50).
-bool entryMatches(Entry e, String query) => EntryQuery(query).matches(e);
-
-/// A search over many transactions: the words are looked at once, not again for every row.
-class EntryQuery {
-  EntryQuery(String query)
+/// A search over transactions, read once so a long list only compares: every word has to hit the note, the
+/// other side, the category, account or type, and a number also matches the amount ("12", "12.5" and "12,50"
+/// all find €12.50).
+class EntrySearch {
+  EntrySearch(String query)
     : _words = [
-        for (final w in query.toLowerCase().trim().split(_spaces))
-          if (w.isNotEmpty) (w, _amount(w)),
+        for (final w in query.toLowerCase().trim().split(RegExp(r'\s+')))
+          if (w.isNotEmpty) (w, _number.hasMatch(w) ? parseMoney(w) : null, w.contains('.') || w.contains(',')),
       ];
 
-  static final _spaces = RegExp(r'\s+');
   static final _number = RegExp(r'^\d+([.,]\d{1,2})?$');
 
-  /// Each word, and the test on the amount when it is a number.
-  final List<(String, bool Function(int cents)?)> _words;
+  /// Each word, the cents it stands for, and whether those cents were typed.
+  final List<(String, int?, bool)> _words;
 
   bool get isEmpty => _words.isEmpty;
 
-  static bool Function(int cents)? _amount(String w) {
-    if (!_number.hasMatch(w)) return null;
-    final cents = parseMoney(w);
-    if (cents == null) return null;
-    final exact = w.contains('.') || w.contains(',');
-    return exact ? (c) => c == cents : (c) => c ~/ 100 == cents ~/ 100;
-  }
+  /// What [matches] looks through; a page that searches the same entries on every letter keeps it.
+  static String textOf(Entry e) =>
+      '${e.note} ${e.category} ${e.account} ${e.kind.label} ${e.counterparty}'.toLowerCase();
 
-  /// What a search looks through in [e]. Keep it when the same rows are searched on every letter.
-  static String textOf(Entry e) => '${e.note} ${e.category} ${e.account} ${e.kind.label}'.toLowerCase();
-
-  /// The same with who was paid and where the row came from. No word holds a line break, so none matches across parts.
-  static String fullTextOf(Entry e) => '${textOf(e)}\n${e.counterparty.toLowerCase()}\n${e.source.toLowerCase()}';
-
-  bool matches(Entry e) => isEmpty || matchesText(textOf(e), e.amountCents);
-
-  bool matchesText(String text, int cents) {
-    for (final (w, amount) in _words) {
-      if (!text.contains(w) && !(amount?.call(cents) ?? false)) return false;
+  bool matches(Entry e, [String? text]) {
+    if (isEmpty) return true;
+    final t = text ?? textOf(e);
+    for (final (word, cents, exact) in _words) {
+      if (t.contains(word)) continue;
+      if (cents != null && (exact ? e.amountCents == cents : e.amountCents ~/ 100 == cents ~/ 100)) continue;
+      return false;
     }
     return true;
   }
 }
+
+/// Whether [e] matches [query], as [EntrySearch] reads it.
+bool entryMatches(Entry e, String query) => EntrySearch(query).matches(e);
 
 /// Everyday spending (expenses only) per weekday, Monday first.
 List<int> weekdayTotals(Iterable<Entry> entries) {

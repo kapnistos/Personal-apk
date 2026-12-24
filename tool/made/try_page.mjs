@@ -16,7 +16,7 @@ const dark = look === 'dark';
 const theme = dark
   ? { dark: true, colors: { bg: '#0f1113', raised: '#1a1d21', fill: '#23272d', ink: '#f2f3f5', muted: '#9aa0a8', line: '#2a2e34', accent: '#5b8cff', 'on-accent': '#ffffff', danger: '#f87171', positive: '#4ade80' } }
   : { dark: false, colors: { bg: '#ffffff', raised: '#f4f5f7', fill: '#e8eaee', ink: '#111214', muted: '#6b7078', line: '#eaecef', accent: '#1a63ff', 'on-accent': '#ffffff', danger: '#dc2626', positive: '#16a34a' } };
-const boot = { app: 'App', currency: 'EUR', locale: 'en-GB', userName: 'Sam', theme, data: {}, lines: 0 };
+const boot = { app: 'App', currency: 'EUR', locale: 'en-GB', userName: 'Sam', theme, data: process.env.MADE_DATA ? JSON.parse(readFileSync(process.env.MADE_DATA, 'utf8')) : {}, lines: 0 };
 const head = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${read('kit.css')}</style>`;
 boot.lines = (head.match(/\n/g) || []).length + (read('runtime.js').match(/\n/g) || []).length;
 const json = JSON.stringify(boot).replace(/</g, '\\u003c');

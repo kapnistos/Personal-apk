@@ -38,7 +38,7 @@ class ShoppingPage extends StatefulWidget {
 class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver, ClaudeAnswerWatcher {
   final _input = TextEditingController();
   final _focus = FocusNode();
-  bool _byShop = true;
+  late bool _byShop = context.settings.raw('shopping.view') != 'aisle';
   bool _checking = false;
   List<ShoppingItem> _items = const [];
 
@@ -59,22 +59,53 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
   }
 
   Future<void> _add() async {
+    // Clear first so a second Enter while this saves cannot add the same items again.
+    final text = _input.text;
+    _input.clear();
+    try {
+      await _put(parseShoppingInput(text));
+    } catch (e) {
+      debugPrint('Shopping: $e');
+      if (!mounted) return;
+      // Nothing was added: the words go back in the box, before anything typed since.
+      _input.text = [text, _input.text].where((t) => t.trim().isNotEmpty).join(', ');
+      ScaffoldMessenger.of(context)
+          .showOnly(const SnackBar(persist: false, content: Text('Could not add that. Try again.')));
+    }
+    if (mounted) _focus.requestFocus();
+  }
+
+  Future<void> _put(List<(String, String)> items) async {
+    if (items.isEmpty) return;
     final db = context.db;
     final settings = context.settings;
     final cheapest = cheapestMap(settings);
     final remembered = rememberedStores(settings);
-    // Clear first so a second Enter while this saves cannot add the same items again.
-    final text = _input.text;
-    _input.clear();
-    for (final (name, qty) in parseShoppingInput(text)) {
-      await db.addShoppingItem(
-        name,
-        quantity: qty,
-        category: categorize(name),
-        store: suggestStore(name, cheapest, remembered),
-      );
-    }
-    if (mounted) _focus.requestFocus();
+    // All of them or none, and one redraw of the list.
+    await db.transaction(() async {
+      for (final (name, qty) in items) {
+        await db.addShoppingItem(
+          name,
+          quantity: qty,
+          category: categorize(name),
+          store: suggestStore(name, cheapest, remembered),
+        );
+      }
+    });
+    await countUsualItems(settings, [for (final (name, _) in items) name]);
+  }
+
+  /// A tap on something bought before: it goes on the list and takes the place of the letters typed for it.
+  Future<void> _addUsual(String name) async {
+    HapticFeedback.selectionClick();
+    _input.text = withoutLastPart(_input.text);
+    await _put([(name, '')]);
+    if (mounted) setState(() {});
+  }
+
+  void _show(bool byShop) {
+    setState(() => _byShop = byShop);
+    context.settings.setRaw('shopping.view', byShop ? 'shop' : 'aisle', quiet: true);
   }
 
   Future<void> _sortAll(List<ShoppingItem> items) async {
@@ -109,11 +140,11 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     // This week's offers and the regular shelf prices, side by side; either one alone is still useful.
     final (dealsResult, shelfResult) = await (
       fetchOffers(api, open.map((i) => i.name).toList()).then<Object>((v) => v, onError: (Object e) => e),
-      ShelfPrices.load().then<Object>((v) => v, onError: (Object e) => e),
+      ShelfPrices.compareAll(open.map((i) => dutchQuery(i.name))).then<Object>((v) => v, onError: (Object e) => e),
     ).wait;
     api.close();
     final deals = dealsResult is Map<String, Offer?> ? dealsResult : null;
-    final shelf = shelfResult is ShelfPrices ? shelfResult : null;
+    final shelf = shelfResult is Map<String, List<ShelfMatch>> ? shelfResult : null;
     if (deals == null && shelf == null) {
       // No connection to either, or both are down: the AI check still works. The banner says what went wrong.
       if (mounted) {
@@ -123,15 +154,19 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
         });
       }
       messenger.removeCurrentSnackBar();
-      if (!askAi) return;
+      if (!askAi || !mounted) return;
       await _askClaude(items);
       return;
     }
     final found = <String, Offer?>{
-      for (final i in open) i.name.trim().toLowerCase(): cheapestOf(deals?[i.name.trim().toLowerCase()], shelf, i.name),
+      for (final i in open) i.name.trim().toLowerCase(): betterOf(
+        deals?[i.name.trim().toLowerCase()],
+        shelf?[dutchQuery(i.name)] ?? const [],
+      ),
     };
     final offers = savedOffers(settings);
     final rest = <ShoppingItem>[];
+    final usual = <String, String>{};
     for (final i in open) {
       final key = i.name.trim().toLowerCase();
       final o = found[key];
@@ -142,8 +177,10 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
       }
       offers[key] = o;
       await db.updateShoppingItem(i.id, store: o.store);
-      await rememberStore(settings, i.name, o.store);
+      // This week's offer is no reason to put the item there next month too.
+      if (!o.onOffer) usual[i.name] = o.store;
     }
+    await rememberStores(settings, usual);
     await saveOffers(settings, offers);
     if (!mounted) return;
     setState(() {
@@ -383,11 +420,25 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
               : (i.category.isEmpty ? otherCategory : i.category);
           (groups[key] ??= []).add(i);
         }
+        // In the order you walk past them, also within one shop.
+        for (final g in groups.values) {
+          g.sort((a, b) {
+            final by = aisleRank(a.category).compareTo(aisleRank(b.category));
+            return by != 0 ? by : a.id.compareTo(b.id);
+          });
+        }
+        // The shop with most on the list first. What is in the basket counts too, so shops stay put while you tick.
+        final sizes = <String, int>{};
+        for (final i in items) {
+          sizes[i.store] = (sizes[i.store] ?? 0) + 1;
+        }
         final keys = groups.keys.toList()
           ..sort((a, b) {
+            if (!_byShop) return aisleRank(a).compareTo(aisleRank(b));
             if (a == 'Anywhere') return 1;
             if (b == 'Anywhere') return -1;
-            return groups[b]!.length.compareTo(groups[a]!.length);
+            final by = (sizes[b] ?? 0).compareTo(sizes[a] ?? 0);
+            return by != 0 ? by : a.compareTo(b);
           });
         return Scaffold(
           appBar: HubBar(
@@ -460,6 +511,33 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                     ),
                   ),
                 ),
+                ContentWidth(
+                  child: ValueListenableBuilder(
+                    valueListenable: _input,
+                    builder: (context, typed, _) {
+                      final names = suggestItems(usualItems(context.settings), typed.text, open.map((i) => i.name));
+                      if (names.isEmpty) return const SizedBox(width: double.infinity);
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Row(
+                          children: [
+                            for (final n in names)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ActionChip(
+                                  avatar: Icon(Icons.add_rounded, size: 16, color: p.muted),
+                                  label: Text(n),
+                                  tooltip: 'Add $n',
+                                  onPressed: () => _addUsual(n),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
                 const SizedBox(height: 10),
                 ContentWidth(
                   // Full width, so the toggle lines up with the list's left edge and Best prices sits on the right
@@ -474,7 +552,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                           dense: true,
                           options: const [(true, 'By shop'), (false, 'By aisle')],
                           value: _byShop,
-                          onChanged: (v) => setState(() => _byShop = v),
+                          onChanged: _show,
                         ),
                         if (open.isNotEmpty)
                           TextButton.icon(
@@ -554,7 +632,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                       ),
                     // Both sources ask for a visible credit wherever their prices show.
                     ...() {
-                      final saved = savedOffers(context.settings);
+                      final saved = offersNow(context.settings);
                       final shown = [
                         for (final i in open)
                           if (saved[i.name.trim().toLowerCase()] case final o? when o.store == i.store && !_ended(o)) o,
@@ -618,7 +696,7 @@ class _ItemTile extends StatelessWidget {
     final p = Palette.of(context);
     final db = context.db;
     // This week's offer, while it runs and while the item is still at that shop.
-    final saved = item.done ? null : savedOffers(context.settings)[item.name.trim().toLowerCase()];
+    final saved = item.done ? null : offersNow(context.settings)[item.name.trim().toLowerCase()];
     final offer = saved != null && saved.store == item.store && !_ended(saved) ? saved : null;
     return Dismissible(
       key: ValueKey('shop-${item.id}'),
@@ -757,7 +835,8 @@ class _ShopRulesPageState extends State<ShopRulesPage> {
             child: TextField(
               controller: _city,
               decoration: const InputDecoration(labelText: 'Your city, for Claude'),
-              onChanged: (v) => settings.setRaw('shopping.city', v.trim()),
+              // Quiet: a loud write would redraw every open screen on each letter.
+              onChanged: (v) => settings.setRaw('shopping.city', v.trim(), quiet: true),
             ),
           ),
         ],

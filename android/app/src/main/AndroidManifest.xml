@@ -23,6 +23,7 @@
         android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="true">
         <activity
@@ -82,9 +83,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/ember_files"/>
         </provider>
-        <!-- "Share to Ember" from other apps. It only hands the text or file to MainActivity and closes. -->
+        <!-- "Share to Ember" from other apps. It only hands the text or file to MainActivity and closes.
+             configChanges: turning the phone while a big file is copied must not start the copy again. -->
         <activity
             android:name=".ShareReceiverActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"

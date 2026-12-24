@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,6 +76,100 @@ void main() {
       expect(rangeOf(r.id), isNotNull, reason: '${r.id} ${r.title}');
       if (r.alarm) expect(rangeOf(r.id), 'alarms');
     }
+    await db.close();
+  });
+
+  test('a full plan gives every kind its own ids, also after a hundred thousand rows', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final later = DateTime(2026, 12, 17, 12);
+    for (final id in [1, 99999, 100002, 200003]) {
+      await db
+          .into(db.todos)
+          .insert(TodosCompanion.insert(id: Value(id), title: 'Task $id', remindAt: Value(later), due: Value(later)));
+      await db
+          .into(db.applications)
+          .insert(
+            ApplicationsCompanion.insert(
+              id: Value(id),
+              company: 'Firm $id',
+              remindAt: Value(later),
+              deadline: Value(DateTime(2026, 12, 24)),
+            ),
+          );
+      await db
+          .into(db.habits)
+          .insert(HabitsCompanion.insert(id: Value(id), name: 'Habit $id', color: 0, remindAt: const Value('20:00')));
+    }
+    for (var i = 0; i < 40; i++) {
+      await db
+          .into(db.subscriptions)
+          .insert(
+            SubscriptionsCompanion.insert(
+              name: 'Bill $i',
+              amountCents: 100,
+              kind: EntryKind.expense,
+              category: '',
+              nextDate: later,
+            ),
+          );
+    }
+    final calendar = (await db.allCalendars().get()).first.id;
+    for (var i = 0; i < 12; i++) {
+      await db.saveEvent(
+        EventsCompanion.insert(
+          calendarId: calendar,
+          title: 'Event $i',
+          start: DateTime(2026, 12, 17, 9, i),
+          end: DateTime(2026, 12, 17, 10, i),
+          repeat: const Value('daily'),
+          remindMinutes: const Value(0),
+        ),
+      );
+    }
+    await db.writeSetting(
+      alarmsKey,
+      writeAlarms([
+        for (final id in [1, maxAlarmId]) Alarm(id: id, minutes: 7 * 60, days: 0x7f),
+      ]),
+    );
+    await db.writeSetting('auto.evening', '21:00');
+
+    final plan = await planReminders(db, now);
+    expect(plan.map((r) => r.id).toSet(), hasLength(plan.length));
+    final kinds = <String, String>{for (final r in plan) rangeOf(r.id)!: r.payload.split(':').first};
+    expect(kinds, {
+      'to-dos': 'todo',
+      'events': 'event',
+      'applications': 'application',
+      'deadlines': 'application',
+      'habits': 'habit',
+      'bills': 'wallet',
+      'alarms': 'alarm',
+      'overdue': 'todo',
+      'briefing': 'today',
+      'end of day': 'today',
+      'week ahead': 'today',
+    });
+
+    // On screen, each is matched with its own row.
+    final task = todoIds + 100002 % rowIds;
+    expect(await finishedNotifications(db, {task}, DateTime(2026, 12, 17, 13)), isEmpty);
+    await db.setTodoDone(100002, true);
+    expect(await finishedNotifications(db, {task}, DateTime(2026, 12, 17, 13)), [task]);
+    await db.close();
+  });
+
+  test('the nudge about overdue tasks goes once they are done, on any day', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final id = await db.addTodo('Report', due: DateTime(2026, 12, 14));
+    final shown = {
+      for (final r in await planReminders(db, now))
+        if (rangeOf(r.id) == 'overdue') r.id,
+    };
+    expect(shown, hasLength(overdueDays));
+    expect(await finishedNotifications(db, shown, now), isEmpty);
+    await db.setTodoDone(id, true);
+    expect(await finishedNotifications(db, shown, now), unorderedEquals(shown));
     await db.close();
   });
 

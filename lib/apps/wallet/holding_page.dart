@@ -260,8 +260,11 @@ class _HoldingPageState extends State<HoldingPage> {
     );
   }
 
-  static String _qty(double q) =>
-      q == q.roundToDouble() ? q.toStringAsFixed(0) : q.toStringAsFixed(6).replaceFirst(RegExp(r'0+$'), '');
+  static String _qty(double q) => hideMoneyAmounts
+      ? '••••'
+      : q == q.roundToDouble()
+      ? q.toStringAsFixed(0)
+      : q.toStringAsFixed(6).replaceFirst(RegExp(r'0+$'), '');
 }
 
 class _ActivityRow extends StatelessWidget {
