@@ -1,6 +1,8 @@
 /// Unit conversion, as plain data so it can be tested.
 library;
 
+import 'dart:math' as math;
+
 class Unit {
   const Unit(this.id, this.name, this.factor, {this.offset = 0});
   final String id;
@@ -60,7 +62,7 @@ const unitKinds = [
     Unit('kmh', 'km/h', 1 / 3.6),
     Unit('ms', 'm/s', 1),
     Unit('mph', 'mph', 0.44704),
-    Unit('kn', 'Knots', 0.514444),
+    Unit('kn', 'Knots', 1852 / 3600),
   ]),
   UnitKind('area', 'Area', [
     Unit('m2', 'Square metres', 1),
@@ -85,16 +87,55 @@ double convertUnit(UnitKind kind, String from, String to, double v) =>
 /// [value] in a currency worth [fromPerEur] per euro, as one worth [toPerEur] per euro.
 double convertCurrency(double value, double fromPerEur, double toPerEur) => value / fromPerEur * toPerEur;
 
-/// A number shown without noise: up to 6 significant decimals, no trailing zeros.
+/// A number shown without noise: fewer decimals the larger it is, no trailing zeros. A small one keeps its first
+/// digits (0.0000000929) instead of ending up as 0.
 String tidyNumber(double v) {
   if (v.isNaN || v.isInfinite) return '–';
-  if (v == v.roundToDouble() && v.abs() < 1e15) return v.toInt().toString();
   final abs = v.abs();
-  final digits = abs >= 1000 ? 2 : (abs >= 1 ? 4 : 6);
-  var s = v.toStringAsFixed(digits);
-  if (s.contains('.')) s = s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
-  return s;
+  if (abs >= 1e15 || (abs > 0 && abs < 1e-12)) {
+    // Too long to read written out: 1.5e+21.
+    final parts = v.toStringAsExponential(5).split('e');
+    return '${_trimZeros(parts[0])}e${parts[1]}';
+  }
+  if (v == v.roundToDouble()) return v.toInt().toString();
+  final digits = abs >= 1000
+      ? 2
+      : abs >= 1
+      ? 4
+      : abs >= 0.001
+      ? 6
+      // Four digits after the leading zeros.
+      : 3 - (math.log(abs) / math.ln10).floor();
+  return _trimZeros(v.toStringAsFixed(digits));
 }
 
-/// Reads "1,5" or "1.5" or "1 000".
-double? parseAmount(String s) => double.tryParse(s.replaceAll(RegExp(r'\s'), '').replaceAll(',', '.'));
+String _trimZeros(String s) =>
+    s.contains('.') ? s.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '') : s;
+
+/// Reads "1,5", "1.5", "1 000", "1,234.56" and "1.234,56": with both signs the last one is the decimal sign, and
+/// one that appears twice only groups thousands.
+double? parseAmount(String s) {
+  var t = s.replaceAll(RegExp(r'\s'), '');
+  final comma = t.lastIndexOf(','), dot = t.lastIndexOf('.');
+  if (comma >= 0 && dot >= 0) {
+    final grouping = comma > dot ? '.' : ',';
+    t = t.replaceAll(grouping, '');
+  }
+  for (final sign in [',', '.']) {
+    if (sign.allMatches(t).length > 1) t = t.replaceAll(sign, '');
+  }
+  return double.tryParse(t.replaceAll(',', '.'));
+}
+
+/// Whether the ECB has published newer rates than those of [newest] (yyyy-mm-dd): it does so on working days
+/// around 16:00 Central European time, 15:00 UTC at the latest. On its few holidays this asks once for nothing.
+bool ratesAreOld(String? newest, DateTime now) {
+  if (newest == null) return true;
+  final utc = now.toUtc();
+  var day = DateTime.utc(utc.year, utc.month, utc.day);
+  if (utc.hour < 15) day = DateTime.utc(day.year, day.month, day.day - 1);
+  while (day.weekday > DateTime.friday) {
+    day = DateTime.utc(day.year, day.month, day.day - 1);
+  }
+  return newest.compareTo(day.toIso8601String().substring(0, 10)) < 0;
+}
