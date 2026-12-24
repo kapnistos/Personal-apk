@@ -70,6 +70,20 @@ void main() {
     });
   }
 
+  test('only another computer makes a phone compare everything again', () async {
+    final e = SyncEngine(phone);
+    Future<bool> meet(String? id, String mark) => e.meet(id: id, mark: mark);
+    await e.saveState(lastPull: 5, lastPush: 5);
+    expect(await meet(null, 'k1'), isFalse, reason: 'the first one after this update, still an older version');
+    expect(await meet('a', 'k1'), isFalse, reason: 'that computer was updated');
+    expect(await meet('a', 'k2'), isFalse, reason: 'the same computer with a new key');
+    expect(await e.state(), {'lastPull': 5, 'lastPush': 5});
+    expect(await meet('b', 'k2'), isTrue);
+    expect(await e.state(), {'lastPull': 0, 'lastPush': -1});
+    expect(await meet('b', 'k2'), isFalse);
+    expect(await meet(null, 'k3'), isTrue, reason: 'an older version, known by its key only');
+  });
+
   test('a PC that used to follow another computer hands out everything it has', () async {
     // It came by sync, so on this PC it does not count as its own change.
     final engine = SyncEngine(laptop);
