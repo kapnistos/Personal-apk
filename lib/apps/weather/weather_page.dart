@@ -33,6 +33,57 @@ String formatTemp(double celsius, TempUnit unit, {bool withUnit = false}) {
   return withUnit ? '$s${unit == TempUnit.celsius ? 'C' : 'F'}' : s;
 }
 
+/// Runs [refreshSeen] every [every] while the page is really on screen, and once when it comes back. On a tab that
+/// is not open, under another page, or with Ember in the background, nothing runs: the app can stay alive there
+/// for hours and would load the weather for nobody.
+mixin _WhileSeen<T extends StatefulWidget> on State<T>, WidgetsBindingObserver {
+  Timer? _timer;
+  bool _shown = false;
+  bool _inFront = true;
+
+  Duration get every => const Duration(minutes: 5);
+  void refreshSeen();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = TickerMode.valuesOf(context).enabled;
+    if (shown == _shown) return;
+    _shown = shown;
+    _update();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Inactive is still visible: a call on top, or another window in use on the computer.
+    final inFront = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+    if (inFront == _inFront) return;
+    _inFront = inFront;
+    _update();
+  }
+
+  void _update() {
+    final first = _timer == null;
+    _timer?.cancel();
+    if (!_shown || !_inFront) return;
+    _timer = Timer.periodic(every, (_) => refreshSeen());
+    if (!first) refreshSeen();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+}
+
 class WeatherPage extends StatefulWidget {
   const WeatherPage({super.key});
 
@@ -122,7 +173,8 @@ class _WeatherPageState extends State<WeatherPage> {
                         ),
                       ),
                     Expanded(
-                      child: _CityForecast(key: ValueKey(city!.id), city: city),
+                      // "My location" keeps its id when it moves, so the place is part of the key.
+                      child: _CityForecast(key: ValueKey((city!.id, city.latitude, city.longitude)), city: city),
                     ),
                   ],
                 ),
@@ -140,7 +192,7 @@ class _CityForecast extends StatefulWidget {
   State<_CityForecast> createState() => _CityForecastState();
 }
 
-class _CityForecastState extends State<_CityForecast> {
+class _CityForecastState extends State<_CityForecast> with WidgetsBindingObserver, _WhileSeen {
   Forecast? _forecast;
   Object? _error;
 
@@ -152,12 +204,30 @@ class _CityForecastState extends State<_CityForecast> {
     final fresh = WeatherService.instance.cached(lat, lon);
     _forecast = fresh ?? WeatherService.instance.lastKnown(lat, lon);
     if (fresh == null) _load();
+    WeatherService.instance.sourceChanges.addListener(refreshSeen);
   }
+
+  @override
+  void dispose() {
+    WeatherService.instance.sourceChanges.removeListener(refreshSeen);
+    super.dispose();
+  }
+
+  /// Cheap while the forecast is fresh; the redraw also moves the hours along.
+  @override
+  void refreshSeen() => _load();
 
   final _nowcastKey = GlobalKey<RainNowcastCardState>();
 
   Future<void> _load({bool force = false}) async {
     if (force) _nowcastKey.currentState?.reload();
+    if (_forecast == null) {
+      // What was loaded before Ember was last closed, while the new one is on its way.
+      await WeatherService.instance.restore();
+      final old = WeatherService.instance.lastKnown(widget.city.latitude, widget.city.longitude);
+      if (!mounted) return;
+      if (old != null) setState(() => _forecast = old);
+    }
     try {
       final f = await WeatherService.instance.forecast(widget.city.latitude, widget.city.longitude, force: force);
       if (mounted) {
@@ -225,7 +295,7 @@ class _CityForecastState extends State<_CityForecast> {
           const SizedBox(height: 12),
           ContentWidth(
             child: Text(
-              ['Updated ${DateFormat.Hm().format(f.fetchedAt)} · ${f.source}', ?f.note].join('\n'),
+              ['Updated ${loadedWhen(f.fetchedAt)} · ${f.source}', ?f.note].join('\n'),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Palette.of(context).muted),
             ),
@@ -244,7 +314,7 @@ class _NowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final today = f.days.firstOrNull;
+    final today = f.daysFrom().firstOrNull;
     const white = Colors.white;
     final dim = Colors.white.withValues(alpha: 0.78);
     return Container(
@@ -262,6 +332,8 @@ class _NowCard extends StatelessWidget {
         children: [
           Text(city.name, style: Theme.of(context).textTheme.titleLarge?.copyWith(color: white)),
           if (city.region.isNotEmpty) Text(city.region, style: TextStyle(color: dim)),
+          if (f.utcOffset != null && f.utcOffset != DateTime.now().timeZoneOffset)
+            _LocalTime(offset: f.utcOffset!, style: TextStyle(color: dim)),
           const SizedBox(height: 18),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -300,6 +372,33 @@ class _NowCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// "It is 03:20 there", with the weekday when the place is on another day.
+class _LocalTime extends StatefulWidget {
+  const _LocalTime({required this.offset, required this.style});
+  final Duration offset;
+  final TextStyle style;
+
+  @override
+  State<_LocalTime> createState() => _LocalTimeState();
+}
+
+class _LocalTimeState extends State<_LocalTime> with WidgetsBindingObserver, _WhileSeen {
+  @override
+  Duration get every => const Duration(seconds: 15);
+  @override
+  void refreshSeen() => setState(() {});
+
+  @override
+  Widget build(BuildContext context) {
+    final there = placeNow(widget.offset);
+    final sameDay = dateOnly(there) == dateOnly(DateTime.now());
+    return Text(
+      'It is ${DateFormat.Hm().format(there)}${sameDay ? '' : ' on ${DateFormat.EEEE().format(there)}'} there',
+      style: widget.style,
     );
   }
 }
@@ -351,40 +450,72 @@ class _HourlyStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
+    final hours = f.hoursFrom().take(24).toList();
+    if (hours.isEmpty) return const SizedBox.shrink();
     return GroupSection(
       title: 'Next 24 hours',
-      child: SizedBox(
-        height: 108,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          itemCount: f.hours.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 4),
-          itemBuilder: (context, i) {
-            final h = f.hours[i];
-            final day = f.days.where((d) => dateOnly(d.date) == dateOnly(h.time)).firstOrNull;
-            // The first slot is the hour we are in: show what it is like right now, not the hour's average.
-            final now = i == 0;
-            final isDay = now ? f.isDay : day == null || (h.time.isAfter(day.sunrise) && h.time.isBefore(day.sunset));
-            final code = now ? f.code : h.code;
-            final temp = now ? f.temperature : h.temperature;
-            return SizedBox(
-              width: 56,
+      child: _Hours(f: f, unit: unit, hours: hours, startsNow: true),
+    );
+  }
+}
+
+/// Hours side by side: time, sky, chance of rain and temperature.
+class _Hours extends StatelessWidget {
+  const _Hours({required this.f, required this.unit, required this.hours, this.startsNow = false});
+  final Forecast f;
+  final TempUnit unit;
+  final List<HourForecast> hours;
+  final bool startsNow;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    // Grows with the text, so large letters are not cut off.
+    final scale = math.max(1.0, MediaQuery.textScalerOf(context).scale(14) / 14);
+    return SizedBox(
+      height: 46 + 62 * scale,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        itemCount: hours.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 4),
+        itemBuilder: (context, i) {
+          final h = hours[i];
+          final day = f.days.where((d) => dateOnly(d.date) == dateOnly(h.time)).firstOrNull;
+          final now = startsNow && i == 0;
+          // While the forecast is new its first hour shows what it is like right now, not the hour's average.
+          final measured = now && identical(h, f.hours.first);
+          final isDay = measured
+              ? f.isDay
+              : h.isDay ?? (day == null || (h.time.isAfter(day.sunrise) && h.time.isBefore(day.sunset)));
+          final code = measured ? f.code : h.code;
+          final temp = formatTemp(measured ? f.temperature : h.temperature, unit);
+          return Semantics(
+            label: [
+              now ? 'Now' : DateFormat.Hm().format(h.time),
+              WeatherCode.label(code),
+              temp,
+              if (h.rainChance >= 20) '${h.rainChance}% chance of rain',
+            ].join(', '),
+            excludeSemantics: true,
+            child: SizedBox(
+              width: 24 + 32 * scale,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    i == 0 ? 'Now' : DateFormat.H().format(h.time),
+                    now ? 'Now' : DateFormat.H().format(h.time),
+                    maxLines: 1,
                     style: TextStyle(color: p.muted, fontSize: 13, fontWeight: FontWeight.w500),
                   ),
                   const SizedBox(height: 8),
                   Icon(WeatherCode.icon(code, isDay: isDay), size: 22, color: p.ink),
                   SizedBox(
-                    height: 16,
+                    height: 16 * scale,
                     child: h.rainChance >= 20
                         ? Text(
                             '${h.rainChance}%',
+                            maxLines: 1,
                             style: const TextStyle(
                               fontSize: 12,
                               color: TileColors.weather,
@@ -393,12 +524,16 @@ class _HourlyStrip extends StatelessWidget {
                           )
                         : null,
                   ),
-                  Text(formatTemp(temp, unit), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                  Text(
+                    temp,
+                    maxLines: 1,
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
                 ],
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -412,29 +547,39 @@ class _DailyList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    if (f.days.isEmpty) return const SizedBox.shrink();
-    final lo = f.days.map((d) => d.min).reduce(math.min);
-    final hi = f.days.map((d) => d.max).reduce(math.max);
+    final now = f.localNow;
+    final days = f.daysFrom(now);
+    if (days.isEmpty) return const SizedBox.shrink();
+    final lo = days.map((d) => d.min).reduce(math.min);
+    final hi = days.map((d) => d.max).reduce(math.max);
     final span = math.max(1.0, hi - lo);
+    final scale = math.max(1.0, MediaQuery.textScalerOf(context).scale(14) / 14);
+    final large = scale > 1.2;
     return GroupSection(
-      title: '${f.days.length}-day forecast',
+      title: days.length == 1 ? 'Today' : '${days.length}-day forecast',
       child: Column(
         children: [
-          for (final d in f.days)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 92,
-                    child: Text(friendlyDay(d.date), style: const TextStyle(fontWeight: FontWeight.w500)),
-                  ),
-                  Icon(WeatherCode.icon(d.code), size: 20, color: p.ink),
-                  SizedBox(
-                    width: 40,
+          for (final d in days)
+            _row(
+              context,
+              d,
+              now,
+              Builder(
+                builder: (context) {
+                  // Today where the forecast is for, which can be tomorrow here.
+                  final name = Text(
+                    large ? _shortDay(d.date, now) : friendlyDay(d.date, now: now),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w500),
+                  );
+                  final icon = Icon(WeatherCode.icon(d.code), size: 20, color: p.ink);
+                  final rain = SizedBox(
+                    width: 40 * scale,
                     child: d.rainChance >= 20
                         ? Text(
                             ' ${d.rainChance}%',
+                            maxLines: 1,
                             style: const TextStyle(
                               fontSize: 12,
                               color: TileColors.weather,
@@ -442,52 +587,58 @@ class _DailyList extends StatelessWidget {
                             ),
                           )
                         : null,
-                  ),
-                  SizedBox(
-                    width: 36,
+                  );
+                  final low = SizedBox(
+                    width: 36 * scale,
                     child: Text(
                       formatTemp(d.min, unit),
+                      maxLines: 1,
                       textAlign: TextAlign.right,
                       style: TextStyle(color: p.muted),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, c) {
-                        final left = (d.min - lo) / span * c.maxWidth;
-                        final width = math.max(6.0, (d.max - d.min) / span * c.maxWidth);
-                        return SizedBox(
-                          height: 6,
-                          child: Stack(
+                  );
+                  final high = SizedBox(
+                    width: 36 * scale,
+                    child: Text(
+                      formatTemp(d.max, unit),
+                      maxLines: 1,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  );
+                  // Large text needs the room of the bar, and the sky goes under the day.
+                  if (large) {
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(3)),
-                              ),
-                              Positioned(
-                                left: left,
-                                width: math.min(width, c.maxWidth - left),
-                                top: 0,
-                                bottom: 0,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(3),
-                                    gradient: const LinearGradient(colors: [Color(0xFF6FB1E8), Color(0xFFE9A23B)]),
-                                  ),
-                                ),
-                              ),
+                              name,
+                              Row(children: [icon, Flexible(child: rain)]),
                             ],
                           ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: 36,
-                    child: Text(formatTemp(d.max, unit), style: const TextStyle(fontWeight: FontWeight.w600)),
-                  ),
-                ],
+                        ),
+                        low,
+                        const SizedBox(width: 10),
+                        high,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      SizedBox(width: 92 * scale, child: name),
+                      icon,
+                      rain,
+                      low,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _RangeBar(from: (d.min - lo) / span, to: (d.max - lo) / span),
+                      ),
+                      const SizedBox(width: 10),
+                      high,
+                    ],
+                  );
+                },
               ),
             ),
           const SizedBox(height: 6),
@@ -495,6 +646,139 @@ class _DailyList extends StatelessWidget {
       ),
     );
   }
+
+  static String _shortDay(DateTime d, DateTime now) =>
+      dateOnly(d) == dateOnly(now) ? 'Today' : DateFormat('EEE').format(d);
+
+  Widget _row(BuildContext context, DayForecast d, DateTime now, Widget content) {
+    final hours = _hoursOf(f, d, now);
+    return Semantics(
+      button: hours.isNotEmpty,
+      label: [
+        friendlyDay(d.date, now: now),
+        WeatherCode.label(d.code),
+        'low ${formatTemp(d.min, unit)}',
+        'high ${formatTemp(d.max, unit)}',
+        if (d.rainChance >= 20) '${d.rainChance}% chance of rain',
+      ].join(', '),
+      onTap: hours.isEmpty ? null : () => _showDay(context, f, d, hours, unit, now),
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: hours.isEmpty ? null : () => _showDay(context, f, d, hours, unit, now),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: content,
+        ),
+      ),
+    );
+  }
+}
+
+/// The day's range from coldest to warmest within the whole forecast, as fractions.
+class _RangeBar extends StatelessWidget {
+  const _RangeBar({required this.from, required this.to});
+  final double from;
+  final double to;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return LayoutBuilder(
+      builder: (context, c) {
+        // At least a dot, also at the far right.
+        final dot = math.min(6.0, c.maxWidth);
+        final left = math.min(from * c.maxWidth, c.maxWidth - dot);
+        return SizedBox(
+          height: 6,
+          child: Stack(
+            children: [
+              Container(
+                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(3)),
+              ),
+              Positioned(
+                left: left,
+                width: math.min(math.max(dot, (to - from) * c.maxWidth), c.maxWidth - left),
+                top: 0,
+                bottom: 0,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(3),
+                    gradient: const LinearGradient(colors: [Color(0xFF6FB1E8), Color(0xFFE9A23B)]),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// What is known hour by hour about [d], without the hours that are over.
+List<HourForecast> _hoursOf(Forecast f, DayForecast d, DateTime now) => [
+  for (final h in f.hoursFrom(now))
+    if (dateOnly(h.time) == dateOnly(d.date)) h,
+];
+
+String _sunLine(DayForecast d) => d.sunUpAllDay
+    ? 'Up all day'
+    : d.sunDownAllDay
+    ? 'Down all day'
+    : '${DateFormat.Hm().format(d.sunrise)} · ${DateFormat.Hm().format(d.sunset)}';
+
+/// One day hour by hour.
+void _showDay(
+  BuildContext context,
+  Forecast f,
+  DayForecast d,
+  List<HourForecast> hours,
+  TempUnit unit,
+  DateTime now,
+) {
+  final wettest = hours.reduce((a, b) => b.rainChance > a.rainChance ? b : a);
+  showSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) {
+      final p = Palette.of(context);
+      final muted = TextStyle(color: p.muted, fontSize: 14);
+      return SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(friendlyDay(d.date, now: now), style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${WeatherCode.label(d.code)} · High ${formatTemp(d.max, unit)} · Low ${formatTemp(d.min, unit)}',
+                      style: TextStyle(color: p.ink, fontSize: 15),
+                    ),
+                    const SizedBox(height: 2),
+                    if (wettest.rainChance >= 20)
+                      Text(
+                        'Rain most likely around ${DateFormat.Hm().format(wettest.time)} (${wettest.rainChance}%)',
+                        style: muted,
+                      ),
+                    Text('Sun: ${_sunLine(d)}', style: muted),
+                  ],
+                ),
+              ),
+              _Hours(f: f, unit: unit, hours: hours),
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _Details extends StatelessWidget {
@@ -504,12 +788,12 @@ class _Details extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final today = f.days.firstOrNull;
+    final today = f.daysFrom().firstOrNull;
     final dir = f.windDirection == null ? '' : ' ${compassPoint(f.windDirection!)}';
     final gusts = f.gusts;
     final items = [
       (Icons.thermostat_rounded, 'Feels like', formatTemp(f.feelsLike, unit)),
-      (Icons.water_drop_outlined, 'Humidity', '${f.humidity}%'),
+      if (f.humidity > 0) (Icons.water_drop_outlined, 'Humidity', '${f.humidity}%'),
       (Icons.air_rounded, 'Wind', '${formatSpeed(f.wind, unit)}$dir'),
       if (gusts != null) (Icons.storm_outlined, 'Gusts', formatSpeed(gusts, unit)),
       if (f.uvIndex != null) (Icons.wb_sunny_outlined, 'UV index', '${f.uvIndex!.round()} · ${uvLabel(f.uvIndex!)}'),
@@ -517,7 +801,7 @@ class _Details extends StatelessWidget {
         (
           Icons.wb_twilight_rounded,
           'Sunrise and sunset',
-          '${DateFormat.Hm().format(today.sunrise)} · ${DateFormat.Hm().format(today.sunset)}',
+          _sunLine(today),
         ),
       if (today != null) (Icons.umbrella_outlined, 'Rain chance today', '${today.rainChance}%'),
       if (f.pressure != null) (Icons.speed_rounded, 'Pressure', '${f.pressure!.round()} hPa'),
@@ -588,6 +872,8 @@ class _CityManager extends StatefulWidget {
 }
 
 class _CityManagerState extends State<_CityManager> {
+  // Kept so typing or the keyboard sliding in doesn't start a new database query.
+  late final _cities = context.db.watchCities();
   final _controller = TextEditingController();
   Timer? _debounce;
   List<Place> _results = [];
@@ -646,12 +932,17 @@ class _CityManagerState extends State<_CityManager> {
           _error = null;
         });
       }
-    } on WeatherException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Search is not working right now. Try again in a moment.');
+    } catch (e) {
+      // An answer to older text says nothing about what is typed now.
+      if (mounted && _controller.text == text) {
+        setState(
+          () => _error = e is WeatherException ? e.message : 'Search is not working right now. Try again in a moment.',
+        );
+      }
     } finally {
-      if (mounted) setState(() => _searching = false);
+      if (mounted && (_controller.text == text || _controller.text.trim().length < 2)) {
+        setState(() => _searching = false);
+      }
     }
   }
 
@@ -723,7 +1014,10 @@ class _CityManagerState extends State<_CityManager> {
                               subtitle: Text(r.region),
                               trailing: const Icon(Icons.add_rounded),
                               onTap: () async {
+                                _debounce?.cancel();
                                 await db.addCity(r.name, r.region, r.latitude, r.longitude);
+                                // The sheet can be swiped away in the meantime.
+                                if (!mounted) return;
                                 _controller.clear();
                                 setState(() => _results = []);
                               },
@@ -741,7 +1035,7 @@ class _CityManagerState extends State<_CityManager> {
                       ],
                     )
                   : StreamBuilder<List<City>>(
-                      stream: db.watchCities(),
+                      stream: _cities,
                       builder: (context, snap) {
                         final cities = snap.data ?? const <City>[];
                         return ReorderableListView.builder(
@@ -792,25 +1086,20 @@ class RainNowcastCard extends StatefulWidget {
   State<RainNowcastCard> createState() => RainNowcastCardState();
 }
 
-class RainNowcastCardState extends State<RainNowcastCard> {
+class RainNowcastCardState extends State<RainNowcastCard> with WidgetsBindingObserver, _WhileSeen {
   Nowcast? _data;
   bool _failed = false;
   RainPoint? _touched;
-  Timer? _tick;
 
   @override
   void initState() {
     super.initState();
     reload(force: false);
-    // Radar moves on every five minutes; keep the chart starting at now while the page stays open.
-    _tick = Timer.periodic(const Duration(minutes: 5), (_) => reload(force: false));
   }
 
+  /// Radar moves on every five minutes; keep the chart starting at now while the page stays open.
   @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
+  void refreshSeen() => reload(force: false);
 
   Future<void> reload({bool force = true}) async {
     try {
@@ -844,13 +1133,14 @@ class RainNowcastCardState extends State<RainNowcastCard> {
         title: 'Rain, next hours',
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-          child: Row(
+          // The button goes below when large text leaves no room beside it.
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Text(
-                  _failed ? 'Rain radar is not reachable right now.' : 'No short-term rain data for this place.',
-                  style: TextStyle(color: p.muted, fontSize: 14),
-                ),
+              Text(
+                _failed ? 'Rain radar is not reachable right now.' : 'No short-term rain data for this place.',
+                style: TextStyle(color: p.muted, fontSize: 14),
               ),
               TextButton(onPressed: () => reload(), child: const Text('Try again')),
             ],
