@@ -3,6 +3,32 @@ import '../../core/format.dart';
 
 bool _habitDueOn(Habit h, DateTime d) => h.days.length != 7 || h.days[d.weekday - 1] == '1';
 
+/// The first day that counts for [h]: when it was added, or earlier when older days were ticked. Days before that
+/// were never missed, so they must not pull a new habit's percentage down.
+DateTime habitCountsFrom(Habit h, Iterable<String> done) {
+  var from = dateOnly(h.createdAt);
+  for (final key in done) {
+    final d = DateTime.tryParse(key);
+    if (d != null && d.isBefore(from)) from = dateOnly(d);
+  }
+  return from;
+}
+
+/// How many of the days [h] applied to in the last [days] days (ending on [today]) it was done, and how many there were.
+({int completed, int due}) habitConsistency(Habit h, Set<String> done, DateTime today, {int days = 30}) {
+  final end = dateOnly(today);
+  final from = habitCountsFrom(h, done);
+  var completed = 0, due = 0;
+  for (var i = 0; i < days; i++) {
+    final d = addDays(end, -i);
+    if (d.isBefore(from)) break;
+    if (!_habitDueOn(h, d)) continue;
+    due++;
+    if (done.contains(AppDatabase.dayKey(d))) completed++;
+  }
+  return (completed: completed, due: due);
+}
+
 int _bestStreakForHabit(Habit h, Set<String> done, DateTime today) {
   if (done.isEmpty) return 0;
   DateTime? first;
@@ -43,32 +69,19 @@ int _bestStreakForHabit(Habit h, Set<String> done, DateTime today) {
   }
 
   final end = dateOnly(today);
-  var completed = 0;
-  var due = 0;
-
-  if (days > 0) {
-    for (var i = 0; i < days; i++) {
-      final d = addDays(end, -i);
-      final key = AppDatabase.dayKey(d);
-      for (final h in habits) {
-        if (_habitDueOn(h, d)) {
-          due++;
-          if (doneKeys.contains((h.id, key))) {
-            completed++;
-          }
-        }
-      }
-    }
-  }
-
   final byHabit = <int, Set<String>>{};
   for (final (habitId, day) in doneKeys) {
     (byHabit[habitId] ??= <String>{}).add(day);
   }
 
+  var completed = 0;
+  var due = 0;
   var bestStreak = 0;
   for (final h in habits) {
     final done = byHabit[h.id];
+    final c = habitConsistency(h, done ?? const {}, end, days: days);
+    completed += c.completed;
+    due += c.due;
     if (done == null || done.isEmpty) continue;
     final streak = _bestStreakForHabit(h, done, end);
     if (streak > bestStreak) bestStreak = streak;

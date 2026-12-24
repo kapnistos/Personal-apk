@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Expression, RawValuesInsertable, Value;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -20,6 +22,7 @@ import '../../core/widgets.dart';
 import '../research/research_steps.dart';
 import '../research/research_store.dart';
 import '../spaces/space_model.dart';
+import 'todo_steps.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -51,6 +54,10 @@ class TodoPage extends StatefulWidget {
 class _TodoPageState extends State<TodoPage> {
   TodoFilter _filter = TodoFilter.open;
   TodoSort? _sort;
+
+  /// Finished tasks pile up for years and every row on this page is built, so the Done list starts with the newest.
+  static const _donePage = 60;
+  int _doneShown = _donePage;
 
   TodoSort get sort => _sort ?? TodoSort.values.asNameMap()[context.settings.raw('todo.sort')] ?? TodoSort.smart;
 
@@ -129,12 +136,16 @@ class _TodoPageState extends State<TodoPage> {
                   if (!snap.hasData) return const SizedBox.shrink();
                   final all = snap.data!;
                   final research = researchStepsFor(researchSnap.data ?? const [], _filter);
+                  // Done shows no number, so it is not counted (that would sort every finished task on each redraw).
                   final counts = {
                     for (final f in TodoFilter.values)
-                      f: applyTodoFilter(all, f).length + researchStepsFor(researchSnap.data ?? const [], f).length,
+                      if (f != TodoFilter.done)
+                        f: applyTodoFilter(all, f).length + researchStepsFor(researchSnap.data ?? const [], f).length,
                   };
+                  final matching = applyTodoFilter(all, _filter);
+                  final older = _filter == TodoFilter.done ? math.max(0, matching.length - _doneShown) : 0;
                   final groups = groupTodos(
-                    applyTodoFilter(all, _filter),
+                    older > 0 ? matching.sublist(0, _doneShown) : matching,
                     byDate: _filter != TodoFilter.done,
                     sort: sort,
                   );
@@ -151,11 +162,14 @@ class _TodoPageState extends State<TodoPage> {
                                 TodoFilter.today => 'Today',
                                 TodoFilter.important => 'Important',
                                 TodoFilter.done => 'Done',
-                              }}${counts[f]! > 0 && f != TodoFilter.done ? '  ${counts[f]}' : ''}',
+                              }}${(counts[f] ?? 0) > 0 ? '  ${counts[f]}' : ''}',
                             ),
                         ],
                         value: _filter,
-                        onChanged: (f) => setState(() => _filter = f),
+                        onChanged: (f) => setState(() {
+                          _filter = f;
+                          _doneShown = _donePage;
+                        }),
                       ),
                       Expanded(
                         // Isolate the task list layer so typing/cursor blinks in _QuickAdd never repaint it.
@@ -206,7 +220,7 @@ class _TodoPageState extends State<TodoPage> {
                                                           SectionLabel(label),
                                                           const SizedBox(width: 6),
                                                           Text(
-                                                            '${items.length}',
+                                                            '${items.length + older}',
                                                             style: TextStyle(
                                                               fontSize: 13,
                                                               color: Palette.of(context).muted,
@@ -263,6 +277,14 @@ class _TodoPageState extends State<TodoPage> {
                                                 ),
                                             ],
                                           ),
+                                          if (older > 0)
+                                            Padding(
+                                              padding: const EdgeInsets.only(top: 8),
+                                              child: TextButton(
+                                                onPressed: () => setState(() => _doneShown += _donePage),
+                                                child: Text('Show older ($older)'),
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -270,7 +292,7 @@ class _TodoPageState extends State<TodoPage> {
                           ),
                         ),
                       ),
-                      _QuickAdd(spaceId: widget.spaceId),
+                      _QuickAdd(spaceId: widget.spaceId, filter: _filter),
                     ],
                   );
                 },
@@ -376,7 +398,7 @@ Future<void> toggleTodoDone(BuildContext context, Todo todo) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final done = !todo.done;
   if (done) HapticFeedback.lightImpact();
-  await db.setTodoDone(todo.id, done);
+  await setTodoDoneFresh(db, todo.id, done);
   if (!done || messenger == null) return;
   messenger
     ..removeCurrentSnackBar()
@@ -437,7 +459,7 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
                       ('today', 'Today'),
                       ('tomorrow', 'Tomorrow'),
                       ('monday', 'Next week'),
-                      if (todo.due != null) ('nodate', 'No date'),
+                      if (todo.due != null || todo.remindAt != null) ('nodate', 'No date'),
                     ])
                       ActionChip(label: Text(label), onPressed: () => Navigator.pop(context, key)),
                   ],
@@ -531,6 +553,7 @@ class TodoTile extends StatelessWidget {
     final now = DateTime.now();
     final overdue = !todo.done && todo.due != null && daysBetween(now, todo.due!) < 0;
     final remind = todo.remindAt;
+    final (text, steps) = splitSteps(todo.details);
     final parts = <List<InlineSpan>>[
       if (space != null)
         [
@@ -572,7 +595,21 @@ class TodoTile extends StatelessWidget {
             child: Icon(Icons.repeat_rounded, size: 13, color: p.muted),
           ),
         ],
-      if (todo.details.isNotEmpty) [TextSpan(text: todo.details.split('\n').first)],
+      if (steps.isNotEmpty)
+        [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 3),
+              child: Icon(Icons.checklist_rounded, size: 13, color: p.muted),
+            ),
+          ),
+          TextSpan(
+            text: '${steps.where((s) => s.done).length}/${steps.length}',
+            semanticsLabel: '${steps.where((s) => s.done).length} of ${steps.length} steps done',
+          ),
+        ],
+      if (text.isNotEmpty) [TextSpan(text: text.split('\n').first)],
     ];
     final spans = <InlineSpan>[
       for (var i = 0; i < parts.length; i++) ...[if (i > 0) const TextSpan(text: '  ·  '), ...parts[i]],
@@ -684,6 +721,16 @@ class QuickTask {
   final DateTime? remindAt;
   final String repeat;
   final bool important;
+
+  /// As typed while looking at [filter]: a task added under Today is for today, one under Important is important, so
+  /// it does not vanish from the list it was added to.
+  QuickTask under(TodoFilter filter, {DateTime? now}) => QuickTask(
+    title,
+    due: due ?? (filter == TodoFilter.today ? dateOnly(now ?? DateTime.now()) : null),
+    remindAt: remindAt,
+    repeat: repeat,
+    important: important || filter == TodoFilter.important,
+  );
 }
 
 const _weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
@@ -777,8 +824,35 @@ int? _weekday(String w) {
   return null;
 }
 
+/// The minutes in "in 30 minutes", "in 2 hours", "in an hour" and "in half an hour" at the end of [words], and how
+/// many words that takes.
+(int, int)? _minutesAtEnd(List<String> words) {
+  final m = RegExp(r' in (?:(half an)|an?|(\d{1,3})) (?:(min|mins|minutes?)|(?:h|hrs?|hours?))$')
+      .firstMatch(words.join(' ').toLowerCase());
+  if (m == null) return null;
+  final n = int.parse(m[2] ?? '1');
+  if (m[1] != null && m[3] != null) return null;
+  final minutes = m[1] != null ? 30 : n * (m[3] != null ? 1 : 60);
+  return (minutes, m[0]!.trim().split(' ').length);
+}
+
+/// Takes the "on" of "on friday", the "by" of "by friday" and the "this" of "this friday" out of the title, now that
+/// the day is known. "Stop by tomorrow" and "Carry on tomorrow" keep theirs.
+void _dropPreposition(List<String> words) {
+  if (words.length > 1 && words.last.toLowerCase() == 'this') words.removeLast();
+  if (words.length < 2) return;
+  final before = words[words.length - 2].toLowerCase();
+  const verbs = {
+    'by': {'stop', 'drop', 'come', 'pass', 'swing', 'go', 'stand'},
+    'on': {'carry', 'move', 'go', 'hold', 'follow', 'keep', 'turn', 'switch', 'put', 'try'},
+  };
+  final kept = verbs[words.last.toLowerCase()];
+  if (kept != null && !kept.contains(before)) words.removeLast();
+}
+
 /// Understands trailing words like "tomorrow", "fri 18:00", "at 9am", "every week" and "!", and also
-/// "next friday", "next week", "in 3 days", "in 2 weeks", "on the 15th" and "every other week".
+/// "next friday", "next week", "in 3 days", "in 2 weeks", "in 30 minutes", "tonight at 8", "on the 15th",
+/// "every other friday" and "every 1st".
 /// [on] is the day that is meant when none is named.
 QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
   final clock = now ?? DateTime.now();
@@ -789,14 +863,35 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
   var repeat = 'none';
   var important = false;
   var everyWeekday = false;
+  var tonight = false;
+  // Whole-number words, so "in a week" and "every two weeks" read like "in 1 week" and "every 2 weeks".
+  bool everyOther(String? w) => w == 'other' || w == '2' || w == 'two';
+  int? count(String w) => w == 'a' || w == 'an' ? 1 : (RegExp(r'^\d{1,3}$').hasMatch(w) ? int.parse(w) : null);
   // Eat recognised words from the end, keeping at least one word of title.
   while (words.length > 1) {
     final w = words.last.toLowerCase();
     final prev = words.length > 2 ? words[words.length - 2].toLowerCase() : null;
     final prev2 = words.length > 3 ? words[words.length - 3].toLowerCase() : null;
     final ordinal = RegExp(r'^(\d{1,2})(st|nd|rd|th)$').firstMatch(w);
+    final hadDay = day != null;
     if (w == '!' && !important) {
       important = true;
+    } else if (time == null && (w == 'am' || w == 'pm') && prev != null && _time('$prev$w') != null) {
+      // "9 am"
+      words.removeLast();
+      words.last = '$prev$w';
+      continue;
+    } else if (day == null && time == null && _minutesAtEnd(words) != null) {
+      final (minutes, used) = _minutesAtEnd(words)!;
+      // Real time, not the clock's: half an hour stays half an hour when summer time starts.
+      final at = clock.add(Duration(minutes: minutes));
+      day = dateOnly(at);
+      time = (at.hour, at.minute);
+      words.length -= used;
+      continue;
+    } else if (time == null && w == 'noon' && (prev == 'at' || day != null)) {
+      time = (12, 0);
+      if (prev == 'at') words.removeLast();
     } else if (time == null && _time(w) != null && (!w.contains('.') || _dotIsTime(words, dayNamed: day != null))) {
       time = _time(w);
       if (prev == 'at') words.removeLast();
@@ -807,18 +902,28 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
       final (date, used) = _dateAtEnd(words, today)!;
       day = date;
       words.length -= used;
+      // "every 5 march"
+      if (repeat == 'none' && words.length > 1 && words.last.toLowerCase() == 'every') {
+        repeat = 'yearly';
+        words.removeLast();
+      }
+      _dropPreposition(words);
       continue;
-    } else if (repeat == 'none' &&
-        prev2 == 'every' &&
-        (prev == 'other' || prev == '2') &&
-        (w == 'week' || w == 'weeks')) {
+    } else if (repeat == 'none' && prev2 == 'every' && everyOther(prev) && (w == 'week' || w == 'weeks')) {
       // "every other week", "every 2 weeks"
       repeat = 'biweekly';
       words.removeLast();
       words.removeLast();
-    } else if (day == null && prev2 == 'in' && prev != null && RegExp(r'^\d{1,3}$').hasMatch(prev)) {
-      // "in 3 days", "in 2 weeks", "in 1 month"
-      final n = int.parse(prev);
+    } else if (repeat == 'none' && day == null && prev2 == 'every' && everyOther(prev) && _weekday(w) != null) {
+      // "every other friday"
+      repeat = 'biweekly';
+      day = addDays(today, (_weekday(w)! - today.weekday) % 7);
+      everyWeekday = true;
+      words.removeLast();
+      words.removeLast();
+    } else if (day == null && prev2 == 'in' && prev != null && count(prev) != null) {
+      // "in 3 days", "in 2 weeks", "in a month"
+      final n = count(prev)!;
       final d = switch (w) {
         'day' || 'days' => addDays(today, n),
         'week' || 'weeks' => addDays(today, 7 * n),
@@ -851,8 +956,9 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
       day = d;
       if (prev == 'the' && words.length > 2) {
         words.removeLast();
-        if (prev2 == 'on' && words.length > 2) words.removeLast();
-      } else if (prev == 'on' && words.length > 2) {
+      } else if (prev == 'every' && words.length > 2 && repeat == 'none') {
+        // "Rent every 1st"
+        repeat = 'monthly';
         words.removeLast();
       }
     } else if (repeat == 'none' && prev == 'every' && (day == null || _weekday(w) == null)) {
@@ -874,11 +980,12 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
         everyWeekday = true;
       }
       words.removeLast();
-    } else if (day == null && w == 'today') {
+    } else if (day == null && (w == 'today' || w == 'tonight')) {
       day = today;
-    } else if (day == null && w == 'tomorrow') {
+      tonight = w == 'tonight';
+    } else if (day == null && const {'tomorrow', 'tmrw', 'tmr'}.contains(w)) {
       day = addDays(today, 1);
-    } else if (day == null && _weekday(w) != null) {
+    } else if (day == null && _weekday(w) != null && !(w == 'sun' && prev == 'the')) {
       var delta = _weekday(w)! - today.weekday;
       if (delta <= 0) delta += 7;
       day = addDays(today, delta);
@@ -886,7 +993,10 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
       break;
     }
     words.removeLast();
+    if (!hadDay && day != null) _dropPreposition(words);
   }
+  // "tonight at 8" is not eight in the morning.
+  if (tonight && time != null && time.$1 >= 1 && time.$1 < 12) time = (time.$1 + 12, time.$2);
   if (day == null && time == null && repeat == 'none' && !important) return QuickTask(input.trim());
   DateTime? remind;
   if (time != null) {
@@ -906,7 +1016,11 @@ QuickTask parseQuickTask(String input, {DateTime? now, DateTime? on}) {
     day ??= dateOnly(remind);
   }
   // A repeating task needs a date to repeat from.
-  if (repeat != 'none') day ??= on ?? today;
+  if (repeat != 'none' && day == null) {
+    day = on ?? today;
+    // "every weekday", typed at the weekend, starts on Monday.
+    if (repeat == 'weekdays' && day.weekday > DateTime.friday) day = addDays(day, 8 - day.weekday);
+  }
   return QuickTask(words.join(' '), due: day, remindAt: remind, repeat: repeat, important: important);
 }
 
@@ -925,8 +1039,9 @@ List<(IconData, String)> quickTaskChips(QuickTask q, {DateTime? now}) => [
 ];
 
 class _QuickAdd extends StatefulWidget {
-  const _QuickAdd({this.spaceId});
+  const _QuickAdd({this.spaceId, required this.filter});
   final int? spaceId;
+  final TodoFilter filter;
 
   @override
   State<_QuickAdd> createState() => _QuickAddState();
@@ -945,8 +1060,16 @@ class _QuickAddState extends State<_QuickAdd> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(_QuickAdd old) {
+    super.didUpdateWidget(old);
+    if (widget.filter != old.filter) _updatePreview(_controller.text);
+  }
+
   void _updatePreview(String raw) {
-    final next = raw.trim().isEmpty ? const <(IconData, String)>[] : quickTaskChips(parseQuickTask(raw));
+    final next = raw.trim().isEmpty
+        ? const <(IconData, String)>[]
+        : quickTaskChips(parseQuickTask(raw).under(widget.filter));
     final cur = _chips.value;
     if (next.length == cur.length) {
       var same = true;
@@ -964,7 +1087,12 @@ class _QuickAddState extends State<_QuickAdd> {
   Future<void> _submit() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-    final q = parseQuickTask(text);
+    final q = parseQuickTask(text).under(widget.filter);
+    // Emptied before anything is waited for: a second tap must not add the task twice, and what is typed while the
+    // permission question is open must not be wiped.
+    _controller.clear();
+    _chips.value = const [];
+    _focus.requestFocus();
     await context.db.addTodo(
       q.title,
       due: q.due,
@@ -974,10 +1102,6 @@ class _QuickAddState extends State<_QuickAdd> {
       spaceId: widget.spaceId,
     );
     if (q.remindAt != null) await Reminders.instance.ensurePermission();
-    if (!mounted) return;
-    _controller.clear();
-    _chips.value = const [];
-    _focus.requestFocus();
   }
 
   @override
@@ -1094,7 +1218,10 @@ class _TodoEditor extends StatefulWidget {
 
 class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
   late final _title = TextEditingController(text: widget.todo.title);
-  late final _details = TextEditingController(text: widget.todo.details);
+  late final _details = TextEditingController(text: splitSteps(widget.todo.details).$1);
+  late List<TaskStep> _steps = splitSteps(widget.todo.details).$2;
+  final _newStep = TextEditingController();
+  final _newStepFocus = FocusNode();
   late DateTime? _due = widget.todo.due;
   late bool _important = widget.todo.important;
   late DateTime? _remind = widget.todo.remindAt;
@@ -1130,8 +1257,36 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
   void _keep() {
     final edited = _closed ? null : _edited();
     if (edited == null || edited == _stored) return;
+    unawaited(_write(edited));
+  }
+
+  /// Writes only what was changed here. The task may have been ticked off from its notification, or starred on another
+  /// device, while this sheet was open, and that must not be turned back.
+  Future<void> _write(Todo edited) async {
+    final before = _stored.toColumns(false);
     _stored = edited;
-    _db.updateTodo(edited);
+    final changed = <String, Expression>{
+      for (final MapEntry(:key, :value) in edited.toColumns(false).entries)
+        if (before[key] != value) key: value,
+    };
+    if (changed.isEmpty) return;
+    await (_db.update(_db.todos)..where((t) => t.id.equals(edited.id))).write(RawValuesInsertable(changed));
+  }
+
+  void _addStep() {
+    final text = _newStep.text.trim();
+    if (text.isEmpty) return;
+    setState(() => _steps = [..._steps, TaskStep(text)]);
+    _newStep.clear();
+    _newStepFocus.requestFocus();
+  }
+
+  /// The text and the steps as one. Untouched details stay letter for letter what they were.
+  String _allDetails() {
+    final steps = [..._steps, if (_newStep.text.trim().isNotEmpty) TaskStep(_newStep.text.trim())];
+    final (text, before) = splitSteps(widget.todo.details);
+    if (_details.text.trim() == text.trim() && listEquals(steps, before)) return widget.todo.details;
+    return joinSteps(_details.text, steps);
   }
 
   Todo? _edited() {
@@ -1139,7 +1294,7 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
     if (title.isEmpty) return null;
     return widget.todo.copyWith(
       title: title,
-      details: _details.text.trim(),
+      details: _allDetails(),
       due: Value(_due),
       remindAt: Value(_remind),
       important: _important,
@@ -1157,6 +1312,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
     _keep();
     _title.dispose();
     _details.dispose();
+    _newStep.dispose();
+    _newStepFocus.dispose();
     super.dispose();
   }
 
@@ -1170,7 +1327,7 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
       firstDate: _due != null && _due!.isBefore(first) ? dateOnly(_due!) : first,
       lastDate: _due != null && _due!.isAfter(DateTime(now.year + 5)) ? dateOnly(_due!) : DateTime(now.year + 5),
     );
-    if (picked != null) setState(() => _due = picked);
+    if (picked != null && mounted) setState(() => _due = picked);
   }
 
   Future<void> _pickReminder() async {
@@ -1195,9 +1352,97 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
     final edited = _edited();
     if (edited == null) return;
     _closed = true;
-    await _db.updateTodo(edited);
+    await _write(edited);
     if (_remind != null && _remind != widget.todo.remindAt) await Reminders.instance.ensurePermission();
     if (mounted) Navigator.of(context).pop();
+  }
+
+  Widget _stepList(Palette p) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ReorderableListView(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        buildDefaultDragHandles: false,
+        proxyDecorator: (child, _, _) =>
+            Material(color: p.raised, borderRadius: BorderRadius.circular(8), child: child),
+        onReorderItem: (from, to) {
+          HapticFeedback.selectionClick();
+          setState(() {
+            final list = [..._steps];
+            list.insert(to, list.removeAt(from));
+            _steps = list;
+          });
+        },
+        children: [
+          for (final (i, s) in _steps.indexed)
+            Row(
+              key: ValueKey((s.text, _steps.take(i).where((x) => x.text == s.text).length)),
+              children: [
+                Expanded(
+                  child: MergeSemantics(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => _tickStep(i),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: s.done,
+                            shape: const CircleBorder(),
+                            activeColor: TileColors.todo,
+                            onChanged: (_) => _tickStep(i),
+                          ),
+                          Expanded(
+                            child: Text(
+                              s.text,
+                              style: TextStyle(
+                                fontSize: 15,
+                                color: s.done ? p.muted : p.ink,
+                                decoration: s.done ? TextDecoration.lineThrough : null,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Remove step',
+                  icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
+                  onPressed: () => setState(() => _steps = [..._steps]..removeAt(i)),
+                ),
+                if (_steps.length > 1)
+                  ReorderableDragStartListener(
+                    index: i,
+                    child: Semantics(
+                      label: 'Drag to move',
+                      child: SizedBox(width: 40, height: 44, child: Icon(Icons.drag_indicator_rounded, color: p.muted)),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+      TextField(
+        controller: _newStep,
+        focusNode: _newStepFocus,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.next,
+        // Next adds the step and stays here for the one after it.
+        onEditingComplete: _addStep,
+        decoration: InputDecoration(
+          hintText: 'Add a step',
+          prefixIcon: Icon(Icons.checklist_rounded, size: 20, color: p.muted),
+          suffixIcon: IconButton(tooltip: 'Add step', icon: const Icon(Icons.add_rounded), onPressed: _addStep),
+        ),
+      ),
+    ],
+  );
+
+  void _tickStep(int i) {
+    HapticFeedback.selectionClick();
+    setState(() => _steps = [..._steps]..[i] = TaskStep(_steps[i].text, done: !_steps[i].done));
   }
 
   @override
@@ -1233,6 +1478,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(hintText: 'Details'),
             ),
+            const SizedBox(height: 6),
+            _stepList(p),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
@@ -1296,8 +1543,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: StreamBuilder<List<Space>>(
-                    stream: context.db.watchSpaces(),
+                  child: WatchBuilder<List<Space>>(
+                    watch: () => _db.watchSpaces(),
                     builder: (context, snap) {
                       final spaces = snap.data ?? const <Space>[];
                       return DropdownButtonFormField<int?>(
@@ -1321,7 +1568,10 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
               ],
             ),
             const SizedBox(height: 18),
-            Row(
+            // One below the other when large text leaves no room side by side.
+            OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
               children: [
                 TextButton.icon(
                   style: TextButton.styleFrom(foregroundColor: p.danger),
@@ -1329,6 +1579,8 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
                     final db = context.db;
                     final messenger = ScaffoldMessenger.of(context);
                     _closed = true;
+                    // As last saved, which can be newer than what the sheet opened with.
+                    final last = _stored;
                     db.deleteTodo(widget.todo.id);
                     Navigator.of(context).pop();
                     messenger
@@ -1337,14 +1589,13 @@ class _TodoEditorState extends State<_TodoEditor> with WidgetsBindingObserver {
                         SnackBar(
                           persist: false,
                           content: const Text('Task deleted'),
-                          action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreTodo(widget.todo)),
+                          action: SnackBarAction(label: 'Undo', onPressed: () => db.restoreTodo(last)),
                         ),
                       );
                   },
                   icon: const Icon(Icons.delete_outline_rounded),
                   label: const Text('Delete'),
                 ),
-                const Spacer(),
                 FilledButton(onPressed: _save, child: const Text('Save')),
               ],
             ),
