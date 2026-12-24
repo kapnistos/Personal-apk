@@ -18,6 +18,34 @@ import 'reminder_queue.dart';
 import 'repeat.dart';
 import 'snoozes.dart';
 
+/// Why reminders or alarms would not come, or not on time.
+enum ReminderTrouble {
+  off('Notifications are off', 'No alarm or reminder from Ember can ring or show on this device.', 'Allow'),
+  alarmsOff('Alarms are switched off', 'Alarms and timers of Ember are off in the settings of your phone.', 'Settings'),
+  remindersOff('Reminders are switched off', 'They are off for Ember in the settings of your phone.', 'Settings'),
+  late('Alarms can be late', 'Your phone does not let Ember ring at an exact time.', 'Allow'),
+  failed('Not every reminder is set', 'Your phone refused one or more alarms or reminders.', 'Try again');
+
+  const ReminderTrouble(this.title, this.text, this.action);
+  final String title;
+  final String text;
+  final String action;
+
+  /// The worst first. [silenced]: the kinds of notification that are switched off in the phone's settings.
+  static ReminderTrouble? of({
+    required bool? allowed,
+    Set<String> silenced = const {},
+    bool exact = true,
+    bool failed = false,
+  }) {
+    if (allowed == false) return off;
+    if (silenced.contains('alarms')) return alarmsOff;
+    if (silenced.contains('reminders')) return remindersOff;
+    if (!exact) return late;
+    return failed ? ReminderTrouble.failed : null;
+  }
+}
+
 /// Schedules local notifications for to-do, calendar and internship reminders.
 ///
 /// Every reminder is derived from the database, so [resync] can rebuild the
@@ -36,6 +64,11 @@ class Reminders {
   final bool _windows;
   bool _ready = false;
   bool _exact = false;
+
+  /// Whether the last schedule could not be handed over whole, or notifications did not start at all.
+  bool _failed = false;
+  @visibleForTesting
+  bool get failed => _failed;
 
   /// Whether Done and Snooze are answered without opening Ember (see reminder_queue.dart).
   bool _quietActions = false;
@@ -59,7 +92,7 @@ class Reminders {
     android: AndroidNotificationDetails(
       'reminders',
       'Reminders',
-      channelDescription: 'To-do, calendar and internship reminders',
+      channelDescription: _remindersText,
       importance: Importance.high,
       priority: Priority.high,
       category: AndroidNotificationCategory.reminder,
@@ -120,7 +153,7 @@ class Reminders {
     android: AndroidNotificationDetails(
       'alarms',
       'Alarms and timers',
-      channelDescription: 'Your alarms and the timer. They ring on the alarm volume until you stop them.',
+      channelDescription: _alarmsText,
       importance: Importance.max,
       priority: Priority.max,
       category: AndroidNotificationCategory.alarm,
@@ -172,6 +205,7 @@ class Reminders {
         ),
         onDidReceiveNotificationResponse: _handle,
       );
+      await _makeChannels();
       _quietActions = await answersWhileClosed();
       _ready = true;
       await _refreshExact();
@@ -181,7 +215,74 @@ class Reminders {
         if (r != null) await _handle(r);
       }
     } catch (e) {
+      _failed = true;
       debugPrint('Notifications unavailable: $e');
+    }
+  }
+
+  AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+
+  /// The kinds of notification the phone may have to show by itself (PlanKeeper.kt), before Ember showed one: Android
+  /// drops what belongs to a kind it does not know. The same as [_details] and [_alarmDetails] would make.
+  Future<void> _makeChannels() async {
+    if (!Platform.isAndroid) return;
+    for (final c in const [
+      AndroidNotificationChannel('reminders', 'Reminders', description: _remindersText, importance: Importance.high),
+      AndroidNotificationChannel(
+        'alarms',
+        'Alarms and timers',
+        description: _alarmsText,
+        importance: Importance.max,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+      ),
+    ]) {
+      await _android?.createNotificationChannel(c);
+    }
+  }
+
+  static const _remindersText = 'To-do, calendar and internship reminders';
+  static const _alarmsText = 'Your alarms and the timer. They ring on the alarm volume until you stop them.';
+
+  /// What keeps reminders or alarms from coming, or null when all is well (or not known).
+  Future<ReminderTrouble?> trouble() async {
+    if (!supported) return null;
+    if (!_ready) return _failed ? ReminderTrouble.failed : null;
+    var silenced = <String>{};
+    if (Platform.isAndroid) {
+      await _refreshExact();
+      silenced = {
+        for (final c in await _android?.getNotificationChannels() ?? const <AndroidNotificationChannel>[])
+          if (c.importance == Importance.none) c.id,
+      };
+    }
+    return ReminderTrouble.of(allowed: await allowed(), silenced: silenced, exact: _exact, failed: _failed);
+  }
+
+  /// Asks the phone to put [t] right, in its settings where it no longer asks. Then the schedule is made again.
+  Future<void> fix(ReminderTrouble t, AppDatabase db) async {
+    if (!_ready) await init(db);
+    switch (t) {
+      case ReminderTrouble.off:
+        await askToNotify();
+        if (await allowed() == false) await _openSettings();
+      case ReminderTrouble.alarmsOff || ReminderTrouble.remindersOff:
+        await _openSettings();
+      case ReminderTrouble.late:
+        await _android?.requestExactAlarmsPermission();
+      case ReminderTrouble.failed:
+        _lastPlan = null;
+    }
+    await resync(db);
+  }
+
+  Future<void> _openSettings() async {
+    if (Platform.isAndroid) {
+      await _android?.openAppNotificationSettings();
+    } else if (Platform.isIOS) {
+      await _plugin
+          .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>()
+          ?.openAppNotificationSettings();
     }
   }
 
@@ -345,6 +446,8 @@ class Reminders {
     do {
       _again = false;
       try {
+        // It can be given or taken back in the phone's settings at any time.
+        if (Platform.isAndroid) await _refreshExact();
         var plan = await planReminders(db, DateTime.now());
         // iOS keeps at most 64 pending notifications, so it gets the soonest ones.
         if (!kIsWeb && Platform.isIOS && plan.length > 60) {
@@ -352,12 +455,14 @@ class Reminders {
         }
         await _clearFinished(db);
         // The offset is part of it: after a trip "07:00" is another moment, though the plan reads the same.
-        final key = '$_exact ${DateTime.now().timeZoneOffset}\n${plan.join('\n')}';
+        final clock = DateTime.now();
+        final key = '$_exact ${clock.timeZoneOffset} ${clock.timeZoneName}\n${plan.join('\n')}';
         if (key == _lastPlan) {
-          await snoozesPlanned();
+          await planMade();
           continue;
         }
         _lastPlan = null;
+        await planStarts();
         // Everything that waits goes, not only what the plan replaces: the first run after an update also clears ids
         // an older version used (alarms moved out of the automation range in December 2026). What is on screen
         // stays, and an alarm that rings keeps ringing.
@@ -383,12 +488,14 @@ class Reminders {
           }
         }
         // One that failed is tried again next time.
+        _failed = !all;
         if (all) {
           _lastPlan = key;
-          await snoozesPlanned();
+          await planMade();
         }
       } catch (e) {
         _lastPlan = null;
+        _failed = true;
         debugPrint('Could not schedule reminders: $e');
       }
     } while (_again);

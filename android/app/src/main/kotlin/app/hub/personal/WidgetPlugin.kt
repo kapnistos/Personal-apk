@@ -21,6 +21,9 @@ class WidgetPlugin(context: Context, engine: FlutterEngine, private val backgrou
     /// Tells Ember that a task was ticked on the widget.
     fun onTick() = channel.invokeMethod("onTick", null)
 
+    /// Tells Ember that the phone's clock or time zone changed, so it makes its reminders again.
+    fun onClock() = channel.invokeMethod("onClock", null)
+
     /// The page a tapped widget row asked for, kept until Ember takes it ("takeOpen").
     private var pendingPage: String? = null
 
@@ -60,7 +63,12 @@ class WidgetPlugin(context: Context, engine: FlutterEngine, private val backgrou
                 // Whether the lock hid the lines last time; unknown counts as locked.
                 "locked" -> result.success(TodayWidgetProvider.locked(app))
                 "answersReminders" -> result.success(ReminderActions.ready)
-                "snoozesPlanned" -> {
+                "planStarts" -> {
+                    PlanKeeper.started(app)
+                    result.success(null)
+                }
+                "planMade" -> {
+                    PlanKeeper.made(app)
                     ReminderSnoozes.settle(app)
                     result.success(null)
                 }

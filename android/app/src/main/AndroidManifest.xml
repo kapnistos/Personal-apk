@@ -26,7 +26,7 @@
         android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:appComponentFactory=".EmberComponentFactory"
+        android:appComponentFactory="app.hub.personal.EmberComponentFactory"
         tools:replace="android:appComponentFactory"
         tools:targetApi="28"
         android:allowBackup="false"
@@ -73,10 +73,28 @@
             android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"
             android:exported="false"/>
         <!-- Rings a snoozed reminder again while Ember is closed. -->
-        <receiver android:name=".ReminderRingReceiver" android:exported="false">
+        <receiver android:name=".ReminderRingReceiver" android:exported="false"/>
+        <!-- Sets every reminder and alarm again after a restart or an update, and keeps them right in another time zone.
+             It calls the notifications plugin's own ScheduledNotificationBootReceiver, which is not listed here so that
+             it never runs before this one. -->
+        <receiver android:name=".PlanReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
+        <!-- Rings alarms after a restart in the night, while the phone is still locked. -->
+        <receiver
+            android:name=".LockedAlarmReceiver"
+            android:directBootAware="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
             </intent-filter>
         </receiver>
         <!-- The "Today" home screen widget. -->
@@ -164,14 +182,6 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"/>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
-        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED"/>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
-                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
-            </intent-filter>
-        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

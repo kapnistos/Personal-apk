@@ -16,6 +16,7 @@ import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
+import '../../shell/reminder_trouble_card.dart';
 import '../../shell/shell.dart' show aboveBar;
 import 'alarms.dart';
 
@@ -65,6 +66,8 @@ class _ClockPageState extends State<ClockPage> {
               value: _view,
               onChanged: (v) => setState(() => _view = v),
             ),
+            if (_view != ClockView.stopwatch)
+              const ReminderTroubleCard(alarms: true, padding: EdgeInsets.fromLTRB(16, 12, 16, 0)),
             Expanded(
               child: SwapFade(
                 scale: 1,

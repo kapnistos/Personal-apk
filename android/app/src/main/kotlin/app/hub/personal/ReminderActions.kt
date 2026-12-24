@@ -77,7 +77,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
 }
 
 /// Reminders that ring again by themselves, even when Ember is never opened. Once Ember has a snooze in its own
-/// schedule ("snoozesPlanned") it is dropped here.
+/// schedule ("planMade") it is dropped here.
 object ReminderSnoozes {
     private const val PREFS = "ember_snoozes"
     private const val KEY = "waiting"
@@ -214,12 +214,9 @@ object ReminderSnoozes {
     }
 }
 
-/// Rings a snoozed reminder, and sets the snoozes again after a restart or an update. Not exported.
+/// Rings a snoozed reminder. After a restart or an update PlanReceiver sets them again. Not exported.
 class ReminderRingReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            ReminderSnoozes.ACTION_RING -> ReminderSnoozes.ring(context, intent.getIntExtra("id", -1))
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> ReminderSnoozes.armAll(context)
-        }
+        if (intent.action == ReminderSnoozes.ACTION_RING) ReminderSnoozes.ring(context, intent.getIntExtra("id", -1))
     }
 }

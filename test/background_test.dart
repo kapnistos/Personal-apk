@@ -66,8 +66,9 @@ void main() {
     setUp(() => db = AppDatabase(NativeDatabase.memory()));
     tearDown(() => db.close());
 
-    Future<int> habit(String name) =>
-        db.saveHabit(HabitsCompanion.insert(name: name, days: const Value('1111111'), remindAt: const Value('08:00')));
+    Future<int> habit(String name) => db.saveHabit(
+      HabitsCompanion.insert(name: name, color: 1, days: const Value('1111111'), remindAt: const Value('08:00')),
+    );
 
     test('Done finishes the task', () async {
       final id = await db.addTodo('Call the bank', remindAt: soon(-5));
@@ -283,6 +284,33 @@ void main() {
       expect(closedFirst, isTrue);
       expect(await look(BackgroundSync.last), isNull);
       expect(await look((db) async => (await db.readSettings())['syncMode']), 'client');
+    });
+
+    // The database as the app opens it, on a thread of its own, and stopped in the middle of writing.
+    test('stopped halfway a write, it lets go at once and leaves the database whole', () async {
+      final writing = Completer<void>();
+      final run = BackgroundSync.runClosed(
+        open: () => AppDatabase(NativeDatabase.createInBackground(file)),
+        sync: (db, _) async {
+          await db.transaction(() async {
+            await db.addTodo('Half');
+            writing.complete();
+            await Future<void>.delayed(const Duration(seconds: 3));
+            await db.addTodo('Other half');
+          });
+          return true;
+        },
+      );
+      await writing.future;
+      await stop();
+      await run.timeout(const Duration(seconds: 2));
+      expect(calls.last.$1, 'finished');
+      final titles = await look((db) async => [for (final t in await db.watchTodos().first) t.title]);
+      expect(titles, isEmpty);
+      expect(
+        await look((db) async => (await db.customSelect('PRAGMA integrity_check').getSingle()).data.values.single),
+        'ok',
+      );
     });
 
     test('leaves a database from before an update to the app', () async {

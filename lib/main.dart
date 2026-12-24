@@ -243,7 +243,12 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     if (await TodayWidget.takeTicks(db, settings, locked: locked)) await Reminders.instance.resync(db);
   }
 
-  TodayWidget.listenOpen((page) => Reminders.instance.onOpen?.call(page), onTick: takeTicks);
+  TodayWidget.listenOpen(
+    (page) => Reminders.instance.onOpen?.call(page),
+    onTick: takeTicks,
+    // Another time zone, or the clock was set back: what rings when is another moment now.
+    onClock: () => unawaited(Reminders.instance.resync(db)),
+  );
   await takeTicks();
   await step(() => Reminders.instance.init(db));
   // The plan reaches a week ahead. A computer left on beside the clock may not open Ember or change anything for that
@@ -274,6 +279,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
     onResume: () {
       unawaited(takeTicks());
       widgetLater();
+      // The time zone or a permission may have changed while Ember was away.
+      later();
     },
   );
   settings.addListener(widgetLater);

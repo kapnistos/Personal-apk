@@ -27,6 +27,7 @@ import 'package:hub/core/snack.dart';
 import '../core/missing_from_backup.dart';
 import 'backup_reminder.dart';
 import 'missing_page.dart';
+import 'reminder_trouble_card.dart';
 
 /// What Ember tells you by itself, and when: summaries, alerts and quiet hours.
 class NotificationsPage extends StatefulWidget {
@@ -170,6 +171,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     ? 'Ember works everything here out on this device, from your own data.'
                     : 'This device cannot show notifications from Ember.',
                 children: [
+                  const ReminderTroubleCard(),
                   Press(
                     child: ListTile(
                       leading: const RowIcon(Icons.notifications_active_outlined),

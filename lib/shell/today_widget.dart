@@ -220,11 +220,12 @@ class TodayWidget {
   }
 
   /// Opens the page a tapped widget row asked for: at start, and whenever one is tapped while Ember runs.
-  static void listenOpen(void Function(String page) open, {void Function()? onTick}) {
+  static void listenOpen(void Function(String page) open, {void Function()? onTick, void Function()? onClock}) {
     if (!_here) return;
     channel.setMethodCallHandler((call) async {
       if (call.method == 'onOpen') await _takeOpen(open);
       if (call.method == 'onTick') onTick?.call();
+      if (call.method == 'onClock') onClock?.call();
       return null;
     });
     unawaited(_takeOpen(open));

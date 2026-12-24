@@ -41,14 +41,19 @@ Future<bool> answersWhileClosed() async {
   }
 }
 
-/// Tells the phone the schedule is up to date: it drops the snoozes it was going to ring itself, but for those Ember
-/// has not taken from the queue yet.
-Future<void> snoozesPlanned() async {
+Future<void> _tell(String what) async {
   if (kIsWeb || !Platform.isAndroid) return;
   try {
-    await reminderChannel.invokeMethod<void>('snoozesPlanned');
+    await reminderChannel.invokeMethod<void>(what);
   } catch (_) {}
 }
+
+/// Tells the phone that a schedule is made now, so it knows in which time zone (PlanKeeper.kt).
+Future<void> planStarts() => _tell('planStarts');
+
+/// Tells the phone the schedule is up to date: it drops the snoozes it was going to ring itself, but for those Ember
+/// has not taken from the queue yet, and keeps the times of the alarms for a restart in the night.
+Future<void> planMade() => _tell('planMade');
 
 /// Does one thing from the queue: a task ("gid" or "todo") or habit ("habit" and "day") that is "done" or not, or to
 /// ring again at "snooze" (ms). What is gone since, or a snooze that already rang, is left alone.
