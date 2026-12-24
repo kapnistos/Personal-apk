@@ -17,7 +17,13 @@ class Daily {
     final today = AppDatabase.dayKey(_clock());
     if (_done == today) return;
     _done = today;
-    await job();
+    try {
+      await job();
+    } catch (_) {
+      // Not done after all: the next hour, or coming back to Ember, tries again.
+      if (_done == today) _done = null;
+      rethrow;
+    }
   }
 
   /// Runs it now, and looks again every hour. Call [check] too when the app comes back to the front.

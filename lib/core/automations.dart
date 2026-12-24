@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../apps/calendar/calendar_model.dart' show expand;
 import '../apps/wallet/accounts_page.dart' show AccountState;
 import '../apps/wallet/wallet_model.dart';
@@ -80,6 +82,24 @@ DateTime afterQuietHours(DateTime at, ((int, int), (int, int))? quiet) {
   // The end on the same morning, or the next one when it's still evening.
   final nextDay = s > e && m >= s;
   return DateTime(at.year, at.month, at.day + (nextDay ? 1 : 0), end.$1, end.$2);
+}
+
+/// Raw key: when each low-balance warning rings or rang, as JSON {card, day and payment: milliseconds}, so a payment
+/// is warned about once and not again every morning until it leaves.
+const lowBalanceSaidKey = 'auto.lowBalance.said';
+
+Map<String, int> _readSaid(String? raw) {
+  try {
+    final j = jsonDecode(raw ?? '{}');
+    return j is Map
+        ? {
+            for (final e in j.entries)
+              if (e.value is int) '${e.key}': e.value as int,
+          }
+        : {};
+  } catch (_) {
+    return {};
+  }
 }
 
 /// The automation settings as one string, to tell when any of them changed.
@@ -305,13 +325,15 @@ Future<List<PlannedNote>> planAutomations(
     var i = 0;
     for (final x in subs.where((x) => x.kind.sign < 0)) {
       final eve = addDays(dateOnly(x.nextDate), -1);
-      final at = DateTime(eve.year, eve.month, eve.day, 18);
+      // Held here and not only when it is scheduled: a schedule made again during quiet hours must keep it.
+      final at = afterQuietHours(DateTime(eve.year, eve.month, eve.day, 18), s.quiet);
       if (!at.isAfter(n) || at.isAfter(addDays(n, 8))) continue;
+      final day = dateOnly(at) == eve ? 'Tomorrow' : 'Today';
       out.add(
         PlannedNote(
           billIds + i++,
           at,
-          hidden ? 'Tomorrow: ${x.name}' : 'Tomorrow: ${x.name} ${_euro(x.amountCents)}',
+          hidden ? '$day: ${x.name}' : '$day: ${x.name} ${_euro(x.amountCents)}',
           x.account.isEmpty ? 'Recurring payment' : 'From ${x.account}',
           'wallet',
         ),
@@ -322,6 +344,7 @@ Future<List<PlannedNote>> planAutomations(
   // A warning two days before a card would drop below the threshold.
   final low = s.lowBalanceCents;
   if (low != null) {
+    final said = _readSaid(raw[lowBalanceSaidKey]), saidBefore = jsonEncode(said);
     final accounts = (await db.watchAccounts().first).where((a) => a.balanceAt != null).toList();
     var i = 0;
     for (final a in accounts) {
@@ -341,11 +364,17 @@ Future<List<PlannedNote>> planAutomations(
       for (final (d, cents, name) in moves) {
         balance += cents;
         if (balance < low) {
-          var at = DateTime(d.year, d.month, d.day - 2, 9);
+          final key = '${a.id}|${AppDatabase.dayKey(d)}|$name';
+          final before = said[key];
+          var at = afterQuietHours(DateTime(d.year, d.month, d.day - 2, 9), s.quiet);
           if (!at.isAfter(n)) {
+            // Found out late: the next morning, once.
+            if (before != null && before <= n.millisecondsSinceEpoch) break;
             at = n.hour < 9 ? DateTime(n.year, n.month, n.day, 9) : DateTime(n.year, n.month, n.day + 1, 9);
+            at = afterQuietHours(at, s.quiet);
             if (!at.isBefore(d)) break; // Already past; nothing useful to say.
           }
+          said[key] = at.millisecondsSinceEpoch;
           out.add(
             PlannedNote(
               lowBalanceIds + i++,
@@ -360,6 +389,10 @@ Future<List<PlannedNote>> planAutomations(
         }
       }
     }
+    // Two months is well past any payment these were about.
+    final old = addDays(n, -60).millisecondsSinceEpoch;
+    said.removeWhere((_, at) => at < old);
+    if (jsonEncode(said) != saidBefore) await db.writeSetting(lowBalanceSaidKey, jsonEncode(said));
   }
 
   // Sunday evening: the week ahead, and what this week cost.
@@ -400,14 +433,18 @@ Future<List<PlannedNote>> planAutomations(
 
   // 20:00 nudge while tasks are overdue, also on the days Ember is not opened.
   if (s.overdue) {
-    for (var i = 0; i < 7; i++) {
-      final day = addDays(today, i);
+    // From yesterday: quiet hours that begin before 20:00 hold its nudge until this morning.
+    var i = 0;
+    for (var d = -1; d < 7 && i < 7; d++) {
+      final day = addDays(today, d);
+      final at = afterQuietHours(DateTime(day.year, day.month, day.day, 20), s.quiet);
+      if (!at.isAfter(n)) continue;
       final late = todos.where((t) => !t.done && t.due != null && t.due!.isBefore(day)).toList();
-      final at = DateTime(day.year, day.month, day.day, 20);
-      if (late.isEmpty || !at.isAfter(n)) continue;
+      final id = overdueId + i++;
+      if (late.isEmpty) continue;
       out.add(
         PlannedNote(
-          overdueId + i,
+          id,
           at,
           '${late.length} overdue ${late.length == 1 ? 'task' : 'tasks'}',
           late.take(3).map((t) => t.title).join(', '),

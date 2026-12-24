@@ -39,8 +39,15 @@ final _map = {
 
 /// [s] as Search compares it: lower case and without accents, so "ψωνια" finds "Ψώνια" and "cafe" finds "Café".
 String foldText(String s) {
-  final out = StringBuffer();
-  for (final c in s.toLowerCase().runes) {
+  final low = s.toLowerCase();
+  // Most text has no marks at all, and then lower case is all there is to do.
+  var i = 0;
+  while (i < low.length && low.codeUnitAt(i) < 0x80) {
+    i++;
+  }
+  if (i == low.length) return low;
+  final out = StringBuffer(low.substring(0, i));
+  for (final c in low.substring(i).runes) {
     // Marks that stand on their own after the letter.
     if (c >= 0x300 && c <= 0x36f) continue;
     final plain = c < 0x80 ? null : _map[c];
