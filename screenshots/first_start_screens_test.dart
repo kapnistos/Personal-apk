@@ -17,11 +17,15 @@ import 'package:hub/apps/spaces/my_spaces.dart';
 import 'package:hub/apps/spaces/space_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
 import 'package:hub/apps/weather/weather_page.dart';
+import 'package:hub/apps/weather/weather_service.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/first_start.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/core/theme.dart';
 import 'package:hub/main.dart';
 import 'package:hub/shell/apps_page.dart';
+import 'package:hub/shell/first_start_page.dart';
+import 'package:hub/shell/help_page.dart';
 import 'package:hub/shell/settings_page.dart';
 
 import 'screenshots_test.dart' show loadFonts;
@@ -29,6 +33,59 @@ import 'screenshots_test.dart' show loadFonts;
 void main() {
   AiSetup.store = MemoryAiKeyStore();
   setUpAll(loadFonts);
+  setUp(() => AppDatabase.oldStarterRows = false);
+  final town = Place(
+    name: 'Lyon',
+    region: 'Auvergne-Rhone-Alpes, France',
+    latitude: 45.75,
+    longitude: 4.85,
+    country: 'FR',
+  );
+  deviceZone = () async => 'Europe/Paris';
+  findPlaces = (_) async => [town];
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  // The first start itself, page by page.
+  for (final (device, size, dpr, scale, dark) in [
+    ('phone', const Size(1080, 2340), 2.625, 1.0, false),
+    ('phone-dark', const Size(1080, 2340), 2.625, 1.0, true),
+    ('small-2x', const Size(320, 568), 1.0, 2.0, false),
+    ('desktop', const Size(1440, 900), 1.0, 1.0, false),
+  ]) {
+    testWidgets('$device first start', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = dpr;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final db = AppDatabase(NativeDatabase.memory());
+      final settings = AppSettings(db);
+      await tester.runAsync(() async {
+        await settings.load();
+        await settings.setThemeMode(dark ? ThemeMode.dark : ThemeMode.light);
+      });
+      final app = HubApp(db: db, settings: settings, firstStart: true);
+      await tester.pumpWidget(app);
+      for (final page in ['1-welcome', '2-name', '3-uses', '4-place', '5-privacy']) {
+        await settle(tester);
+        if (page == '3-uses') {
+          await tester.tap(find.text('Plan my days'));
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+        await expectLater(find.byWidget(app), matchesGoldenFile('new/$device-start-$page.png'));
+        if (page != '5-privacy') await tester.tap(find.byType(FilledButton));
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 15));
+      await tester.runAsync(db.close);
+    });
+  }
 
   final shots = <String, Widget Function()?>{
     'home': null,
@@ -50,6 +107,7 @@ void main() {
     'habits': () => const HabitsPage(),
     'chat': () => const AiChatPage(agent: true),
     'settings': () => const SettingsPage(),
+    'help': () => const HelpPage(contact: 'help@example.com'),
   };
 
   for (final (device, size, dpr) in [
@@ -66,7 +124,13 @@ void main() {
         NewsService.instance
           ..items = []
           ..fetchedAt = DateTime.now();
-        await tester.runAsync(settings.load);
+        await tester.runAsync(() async {
+          await settings.load();
+          final choices = StartChoices()
+            ..name = 'Alex'
+            ..place = town;
+          await finishFirstStart(db, settings, choices, Region.of(zone: 'Europe/Paris'));
+        });
         final Widget app = e.value == null
             ? HubApp(db: db, settings: settings)
             : Hub(
@@ -82,10 +146,7 @@ void main() {
                 ),
               );
         await tester.pumpWidget(app);
-        for (var i = 0; i < 6; i++) {
-          await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 60)));
-          await tester.pump(const Duration(milliseconds: 100));
-        }
+        await settle(tester);
         await expectLater(find.byWidget(app), matchesGoldenFile('new/$device-${e.key}.png'));
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 15));

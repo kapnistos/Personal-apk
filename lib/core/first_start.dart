@@ -56,6 +56,10 @@ Future<void> endFirstStartWithOwnData(AppSettings s) => s.setRaw(firstStartKey, 
 /// Whether this install began with the first start, so permissions are asked when something needs them.
 bool startedNew(AppSettings s) => s.raw(firstStartKey) != null;
 
+/// Whether an install from before the first start still has to ask for notifications as Ember opens. It does so once; a
+/// new install never does (see [hasReminderToCome]).
+bool asksAsItOpens(AppSettings s) => !startedNew(s) && s.raw('asked-notifications') == null;
+
 /// Asked before for notifications on this device. "device." keeps it out of backups: a new phone has to ask again.
 const askedToNotifyKey = 'device.askedToNotify';
 

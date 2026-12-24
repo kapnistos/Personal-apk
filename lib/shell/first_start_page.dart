@@ -252,7 +252,7 @@ class _FirstStartState extends State<FirstStart> {
     final p = Palette.of(context);
     return _Titled(
       title: 'What do you want to use it for?',
-      line: 'Pick a few. They go on the bar at the bottom; everything else is one tap away under Apps.',
+      line: 'Pick a few. They go on the bar and in the menu; everything else stays under Apps & Spaces.',
       child: GroupCard(
         children: [
           for (final u in StartUse.values)

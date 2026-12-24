@@ -243,7 +243,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // long, so the schedule is made again every new day as well.
   await step(Daily(() => Reminders.instance.resync(db)).start);
   // A new install asks for nothing until there is something to remind of (below). One from before that asks once.
-  if (!startedNew(settings) && settings.raw('asked-notifications') == null) {
+  if (asksAsItOpens(settings)) {
     await step(() async {
       await settings.setRaw('asked-notifications', '1', quiet: true);
       await Reminders.instance.requestPermission();

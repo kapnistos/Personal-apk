@@ -12,6 +12,7 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 | Shopping "Best prices" | PrijsProfeet (prijsprofeet.nl) | The names of the items on your list, one search each, no account or key |
 | Shopping "Best prices", at most once a day | Checkjebon (checkjebon.nl) | Nothing: Ember downloads their public price file and compares on the device |
 | Searching for a place | Open-Meteo geocoding | The search text |
+| The first start, on its page about the weather | Open-Meteo geocoding | The town that names your time zone (such as Paris), to fill in a first city. No location is read |
 | Investing prices refresh | Yahoo Finance | Ticker symbols you entered |
 | News refreshes | Each enabled feed's website | A normal web request |
 | Mail | Your mail provider (or Proton Mail Bridge) | Your login, over TLS |

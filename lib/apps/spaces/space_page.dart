@@ -65,7 +65,10 @@ class _SpaceLauncherState extends State<SpaceLauncher> {
 
   Future<void> _setUp() async {
     await context.db.addReadySpaces(job: widget.gid == 'seed-job', university: widget.gid == 'seed-uni');
-    if (mounted) setState(() => _space = _find());
+    if (!mounted) return;
+    setState(() {
+      _space = _find();
+    });
   }
 
   @override
