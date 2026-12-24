@@ -341,7 +341,10 @@ class _BatteryCard extends StatelessWidget {
           for (final cell in cells)
             Expanded(
               child: Semantics(
-                label: '${cell.label} ${cell.level == null ? 'unknown' : '${cell.level!.percent} percent'}',
+                label: [
+                  '${cell.label} ${cell.level == null ? 'unknown' : '${cell.level!.percent} percent'}',
+                  if (cell.state.trim().isNotEmpty) cell.state,
+                ].join(', '),
                 excludeSemantics: true,
                 child: Column(
                   children: [
@@ -350,12 +353,19 @@ class _BatteryCard extends StatelessWidget {
                       style: TextStyle(fontSize: 13, color: p.muted, fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(height: 6),
-                    Text(cell.level == null ? '–' : '${cell.level!.percent}%', style: numeralStyle(26, color: p.ink)),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        cell.level == null ? '–' : '${cell.level!.percent}%',
+                        style: numeralStyle(26, color: cell.level?.lastSeen == true ? p.muted : p.ink),
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     _Bar(level: cell.level, color: p),
                     const SizedBox(height: 6),
                     Text(
-                      cell.level?.charging == true ? 'Charging' : (cell.place?.label ?? ' '),
+                      cell.state,
+                      textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12.5, color: p.muted),
                     ),
                   ],
@@ -373,6 +383,12 @@ class _Cell {
   final String label;
   final BatteryLevel? level;
   final PodPlace? place;
+
+  String get state => level?.charging == true
+      ? 'Charging'
+      : level?.lastSeen == true
+      ? 'Last seen'
+      : place?.label ?? ' ';
 }
 
 class _Bar extends StatelessWidget {
