@@ -139,8 +139,10 @@ void main() {
       final field = find.widgetWithText(TextField, 'Things to do');
       await down(t, field);
       await t.enterText(field, 'Pack bags');
-      await t.tap(find.byIcon(Icons.arrow_upward_rounded));
-      await t.tap(find.byIcon(Icons.arrow_upward_rounded));
+      // Both before the first one is stored: two calls of t.tap leave time for that in between.
+      final arrow = t.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.arrow_upward_rounded));
+      arrow.onPressed!();
+      arrow.onPressed!();
       await settle(t);
       expect(await t.runAsync(() => db.watchSpaceTodos(id).first), hasLength(1));
       await done(t, db);

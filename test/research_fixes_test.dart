@@ -289,8 +289,10 @@ void main() {
       form = () => const TestEditorPage();
       await open(t);
       await t.enterText(field('Title'), 'Twice');
-      await t.tap(find.text('Save'));
-      await t.tap(find.text('Save'));
+      // Both before the first one is stored: two calls of t.tap leave time for that in between.
+      final save = t.widget<TextButton>(find.widgetWithText(TextButton, 'Save'));
+      save.onPressed!();
+      save.onPressed!();
       await settle(t, 8);
       expect(find.text('open'), findsOneWidget);
       expect(await rows(t, db), hasLength(1));
@@ -363,6 +365,7 @@ void main() {
     expect(find.text('2000 (1 of 3)', skipOffstage: false), findsOneWidget);
     // In the table, each unit has its own column.
     expect(find.text('Yield stress (GPa)', skipOffstage: false), findsOneWidget);
+    expect(find.text('0.05', skipOffstage: false), findsOneWidget);
     await t.tap(find.text('Select none'));
     await settle(t);
     expect(find.text('Average of 3 repeats', skipOffstage: false), findsNothing);
