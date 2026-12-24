@@ -704,6 +704,8 @@ void main() {
                 ..bcc = [for (final h in hidden) MailAddress('Hidden Name', h)]
                 ..subject = 'Trip')
               .buildMimeMessage();
+      // The email itself has them, for the copy in Sent.
+      expect(m.renderMessage(), contains('Bcc: '));
       final smtp = SmtpClient('hub.local');
       await smtp.connectToServer('127.0.0.1', server.port, isSecure: false);
       await smtp.ehlo();
