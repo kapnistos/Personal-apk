@@ -1005,7 +1005,7 @@ class AgentAction {
     return occurrences(e, day, addDays(day, 1)).where((s) => dateOnly(s) == day).firstOrNull;
   }
 
-  static String _when(Event e) => e.allDay ? HubDates.short(e.start) : HubDates.withTime(e.start);
+  static String _when(Event e) => e.allDay ? HubDates.short(atHome(e).start) : HubDates.withTime(e.start);
 
   /// "Today" is the day it was said. Without this, a card tapped the next morning would land on that day instead.
   void _pinDay(DateTime? now) {

@@ -23,7 +23,11 @@ export function resolveDbPath(explicit?: string): string | null {
   const home = process.env.HOME ?? process.env.USERPROFILE ?? homedir();
   const appData = process.env.APPDATA ?? '';
   const localAppData = process.env.LOCALAPPDATA ?? '';
-  const candidates: string[] = [];
+  // The app keeps its database in Documents, which Windows may have moved into OneDrive.
+  const candidates: string[] = [join(home, 'Documents', 'hub.sqlite')];
+  for (const drive of [process.env.OneDrive, process.env.OneDriveConsumer, join(home, 'OneDrive')]) {
+    if (drive) candidates.push(join(drive, 'Documents', 'hub.sqlite'));
+  }
 
   if (process.platform === 'win32') {
     for (const base of [appData, localAppData]) {
