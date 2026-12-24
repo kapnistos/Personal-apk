@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -153,8 +154,15 @@ class BackupVerificationResult {
 const lastVerifiedBackupKey = 'backup.lastVerified';
 
 /// Runs a full dry-run restore of [raw] into a fresh in-memory SQLite database and runs
-/// `PRAGMA integrity_check` to prove the backup is readable, decryptable, and restorable.
+/// `PRAGMA integrity_check` to prove the backup is readable, decryptable, and restorable. Beside the app, not in it:
+/// this is seconds of work for a big backup.
 Future<BackupVerificationResult> verifyBackup(String raw, {String? password}) async {
+  // The keystore can only be asked from here.
+  final effective = password ?? await BackupPasswordStore.forLocalCopy() ?? '';
+  return Isolate.run(() => _verify(raw, effective));
+}
+
+Future<BackupVerificationResult> _verify(String raw, String password) async {
   final now = DateTime.now();
   final encrypted = isEncryptedBackup(raw);
   try {
@@ -174,7 +182,7 @@ Future<BackupVerificationResult> verifyBackup(String raw, {String? password}) as
     final tableCount = (decoded['tables'] as Map).length;
     final testDb = AppDatabase(NativeDatabase.memory());
     try {
-      final restoredRows = await restoreBackup(testDb, plain, replace: true);
+      final restoredRows = await _restoreRows(testDb, decoded, replace: true);
       final check = await testDb.customSelect('PRAGMA integrity_check').get();
       final integrityOk = check.length == 1 && check.first.data.values.first?.toString().toLowerCase() == 'ok';
       return BackupVerificationResult(
@@ -215,6 +223,16 @@ BackupVerificationResult? readBackupVerification(AppSettings settings) =>
 Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) async {
   final data = jsonDecode(json) as Map<String, dynamic>;
   if (data['app'] != 'Hub' || data['tables'] is! Map) throw const FormatException('Not an Ember backup');
+  final count = await _restoreRows(db, data, replace: replace);
+  // Drift's streams don't see raw SQL writes; tell them everything changed.
+  db.notifyUpdates({for (final t in db.allTables) TableUpdate.onTable(t)});
+  await checkImportedApps(db);
+  await restoreResearchFiles(data['researchFiles']);
+  return count;
+}
+
+/// The rows of [restoreBackup], without anything outside [db].
+Future<int> _restoreRows(AppDatabase db, Map<String, dynamic> data, {required bool replace}) async {
   final tables = (data['tables'] as Map).cast<String, dynamic>();
   final existing = {
     for (final r in await db.customSelect("SELECT name FROM sqlite_master WHERE type = 'table'").get())
@@ -279,10 +297,6 @@ Future<int> restoreBackup(AppDatabase db, String json, {bool replace = false}) a
       }
     }
   });
-  // Drift's streams don't see raw SQL writes; tell them everything changed.
-  db.notifyUpdates({for (final t in db.allTables) TableUpdate.onTable(t)});
-  await checkImportedApps(db);
-  await restoreResearchFiles(data['researchFiles']);
   return count;
 }
 

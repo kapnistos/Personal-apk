@@ -398,7 +398,7 @@ Future<void> toggleTodoDone(BuildContext context, Todo todo) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final done = !todo.done;
   if (done) HapticFeedback.lightImpact();
-  await setTodoDoneFresh(db, todo.id, done);
+  await db.setTodoDone(todo.id, done);
   if (!done || messenger == null) return;
   messenger
     ..removeCurrentSnackBar()
