@@ -1,12 +1,19 @@
 // Sending, reading and drafts in Mail, against a stand-in for the mail server. Nothing here ever leaves the test.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:enough_mail/enough_mail.dart';
+// Comes with flutter_test.
+// ignore: depend_on_referenced_packages
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:hub/apps/mail/mail_attachments.dart';
 import 'package:hub/apps/mail/mail_page.dart';
 import 'package:hub/apps/mail/mail_service.dart';
@@ -32,6 +39,16 @@ const account = MailboxAccount(
   allowSelfSigned: false,
 );
 
+/// The line under a [FakeClient].
+class FakeLine extends Fake implements SmtpClient {
+  FakeLine(this.up);
+  final bool Function() up;
+  @override
+  bool get isConnected => up();
+  @override
+  Future<void> disconnect() async {}
+}
+
 /// Records what would be sent and answers from memory.
 class FakeClient extends Fake implements MailClient {
   final sent = <MimeMessage>[];
@@ -45,8 +62,56 @@ class FakeClient extends Fake implements MailClient {
   MimeMessage? inboxMessage;
   MimeMessage? fullMessage;
 
+  /// What went wrong when connecting, and when signing in to send.
+  Object? connectError;
+  Object? outgoingError;
+  Object? readError;
+  int connects = 0;
+  int closed = 0;
+  bool up = false;
+  Future<void>? connecting;
+  final events = StreamController<MailEvent>.broadcast();
+  List<Mailbox> folders = const [];
+
   @override
-  List<Mailbox>? get mailboxes => const [];
+  Stream<MailEvent> get eventStream => events.stream;
+
+  @override
+  bool get isConnected => up;
+
+  @override
+  late final SmtpClient lowLevelIncomingMailClient = FakeLine(() => up);
+  @override
+  late final SmtpClient lowLevelOutgoingMailClient = FakeLine(() => up);
+
+  @override
+  Future<void> connect({Duration timeout = const Duration(seconds: 20)}) async {
+    connects++;
+    await connecting;
+    if (connectError case final e?) throw e;
+    up = true;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    closed++;
+    up = false;
+  }
+
+  @override
+  Future<bool> supports8BitEncoding() async {
+    if (outgoingError case final e?) throw e;
+    return true;
+  }
+
+  @override
+  Future<List<Mailbox>> listMailboxes({List<MailboxFlag>? order}) async => folders;
+
+  @override
+  Future<UidResponseCode?> appendMessage(MimeMessage message, Mailbox targetMailbox, {List<String>? flags}) async {
+    copies.add(message);
+    return null;
+  }
 
   @override
   Future<Mailbox> selectInbox({bool enableCondStore = false, QResyncParameters? qresync}) async =>
@@ -58,7 +123,10 @@ class FakeClient extends Fake implements MailClient {
     int count = 20,
     int page = 1,
     FetchPreference fetchPreference = FetchPreference.fullWhenWithinSize,
-  }) async => [inboxMessage!];
+  }) async {
+    if (readError case final e?) throw e;
+    return [inboxMessage!];
+  }
 
   @override
   Future<MimeMessage> fetchMessageContents(
@@ -67,7 +135,10 @@ class FakeClient extends Fake implements MailClient {
     bool markAsSeen = false,
     List<MediaToptype>? includedInlineTypes,
     Duration? responseTimeout,
-  }) async => fullMessage!;
+  }) async {
+    if (readError case final e?) throw e;
+    return fullMessage!;
+  }
 
   @override
   Future<void> sendMessage(
@@ -279,6 +350,209 @@ void main() {
       expect(to.map((a) => a.email), ['sam@example.org', 'kim@example.org']);
       expect(to.first.personalName, 'Sam Berg');
       await flows.done(t, db);
+    });
+  });
+
+  group('connections', () {
+    final mail = MailService.instance;
+    const other = FormatException('odd');
+
+    test('two questions at once share one connection, and closing Mail closes it', () async {
+      client
+        ..inboxMessage = message('first', 'Hi')
+        ..connecting = Future.delayed(const Duration(milliseconds: 10));
+      mail.pageOpened();
+      await Future.wait([
+        mail.inbox([account]),
+        mail.inbox([account]),
+      ]);
+      expect(client.connects, 1);
+      expect(client.closed, 0);
+      mail.pageClosed();
+      expect(client.closed, greaterThan(0));
+    });
+
+    test('a refused sign-in closes the line, or the library would try again forever', () async {
+      client.connectError = MailException(client, 'NO LOGIN failed');
+      final (_, errors) = await mail.inbox([account]);
+      expect(errors.single.message, contains('Wrong email or password'));
+      expect(errors.single.passing, isFalse);
+      expect(client.closed, greaterThan(0));
+    });
+
+    test('a connection the server ended is closed, not kept trying', () async {
+      client.inboxMessage = message('first', 'Hi');
+      mail.pageOpened();
+      addTearDown(mail.pageClosed);
+      await mail.inbox([account]);
+      client.events.add(MailConnectionLostEvent(client));
+      await pumpEventQueue();
+      expect(client.closed, greaterThan(0));
+    });
+
+    test('one that died while the phone slept is replaced', () async {
+      final made = <FakeClient>[];
+      mail.debugClient = (_) {
+        made.add(FakeClient()..inboxMessage = message('m${made.length}', 'Mail ${made.length}'));
+        return made.last;
+      };
+      mail.pageOpened();
+      addTearDown(mail.pageClosed);
+      await mail.inbox([account]);
+      made.single.readError = other;
+      final (items, errors) = await mail.inbox([account]);
+      expect(made, hasLength(2));
+      expect(errors, isEmpty);
+      expect(items.single.subject, 'Mail 1');
+    });
+
+    test('an account that can not be reached keeps what it showed', () async {
+      client.inboxMessage = message('first', 'Kept');
+      await mail.inbox([account]);
+      client.connectError = const SocketException('Connection refused');
+      final (items, errors) = await mail.inbox([account]);
+      expect(items.single.subject, 'Kept');
+      expect(errors.single.passing, isTrue);
+    });
+
+    test('a sender without a name or address still has a letter to show', () {
+      final m = message('first', 'Hi')..from = [const MailAddress('', '')];
+      expect(MailItem(account, m).sender, 'Unknown');
+    });
+  });
+
+  group('sent or not', () {
+    final mail = MailService.instance;
+    MailException smtp(String line) =>
+        MailException.fromSmtp(client, SmtpException(SmtpClient('x'), SmtpResponse([line])));
+
+    test('a line that drops while sending is neither sent nor "not sent"', () async {
+      client.sendError = MailException.fromSmtp(client, SmtpException.message(SmtpClient('x'), 'connection lost: x'));
+      await expectLater(mail.send(account, message('a', 'One')), throwsA(isA<MailMaybeSent>()));
+      expect(client.copies, isEmpty);
+    });
+
+    test('a server that never answers does not keep it sending forever', () {
+      fakeAsync((time) {
+        client.wait = Completer<void>().future;
+        Object? error;
+        mail.send(account, message('a', 'One')).catchError((Object e) => error = e);
+        time.elapse(const Duration(minutes: 3));
+        expect(error, isA<MailMaybeSent>());
+        // And the next email is not stuck behind it.
+        client.wait = null;
+        var sent = false;
+        mail.send(account, message('b', 'Two')).then((_) => sent = true);
+        time.elapse(const Duration(seconds: 1));
+        expect(sent, isTrue);
+      });
+    });
+
+    test('a refusal, and a problem before anything was handed over, are "not sent" with the reason', () async {
+      client.sendError = smtp('550 5.1.1 No such user here');
+      await expectLater(
+        mail.send(account, message('a', 'One')),
+        throwsA(
+          isA<MailProblem>().having((p) => p.text, 'text', 'The mail server refused it. 550 5.1.1 No such user here'),
+        ),
+      );
+      client.outgoingError = TimeoutException('slow');
+      await expectLater(
+        mail.send(account, message('a', 'One')),
+        throwsA(isA<MailProblem>().having((p) => p.kind, 'kind', MailProblemKind.unreachable)),
+      );
+    });
+
+    test('a server that does not mark its Sent folder still gets the copy', () async {
+      client.folders = [Mailbox(encodedName: 'Sent Items', encodedPath: 'Sent Items', flags: [], pathSeparator: '/')];
+      client.copyError = 'no folder with that flag';
+      await mail.send(account, message('a', 'One'));
+      await pumpEventQueue();
+      expect(client.copies, hasLength(1));
+    });
+
+    test('a slow server is not a wrong password because of a name in the stack trace', () {
+      final p = describeMailError(
+        MailException(
+          client,
+          'null:  timeout',
+          stackTrace: StackTrace.fromString('#0      PlainAuthentication.authenticate (package:enough_mail/x.dart:1)'),
+        ),
+        provider: 'gmail',
+        host: 'imap.gmail.com',
+        port: 993,
+      );
+      expect(p.kind, MailProblemKind.unreachable);
+    });
+  });
+
+  group('Microsoft sign-in', () {
+    OauthToken token(String name, {bool old = false}) => OauthToken(
+      accessToken: 'key-$name',
+      expiresIn: 3600,
+      refreshToken: 'renew-$name',
+      scope: 'x',
+      tokenType: 'Bearer',
+      created: DateTime.now().toUtc().subtract(Duration(hours: old ? 2 : 0)),
+    );
+    var asked = 0;
+    Future<OauthToken> renew(OauthToken t, {Future<void> Function()? during}) => http.runWithClient(
+      () => MailService.instance.renew(1, 'app', t),
+      () => MockClient((_) async {
+        asked++;
+        await during?.call();
+        return http.Response(
+          jsonEncode({
+            'access_token': 'key-new',
+            'refresh_token': 'renew-new',
+            'expires_in': 3600,
+            'scope': 'x',
+            'token_type': 'Bearer',
+          }),
+          200,
+        );
+      }),
+    );
+    Future<String?> saved() async =>
+        MailSecret.parse((await MailService.instance.savedSecret(1)) ?? '').token?.accessToken;
+    setUp(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      asked = 0;
+      FlutterSecureStorage.setMockInitialValues({'mail-pass-1': MailService.oauthSecret('app', token('a', old: true))});
+    });
+
+    test('is renewed once for everyone who asks', () async {
+      final got = await Future.wait([renew(token('a', old: true)), renew(token('a', old: true))]);
+      expect(got.map((t) => t.accessToken), ['key-new', 'key-new']);
+      expect(asked, 1);
+      expect(await saved(), 'key-new');
+      // Someone still holding the old one gets what is saved.
+      expect((await renew(token('a', old: true))).accessToken, 'key-new');
+      expect(asked, 1);
+    });
+
+    test('does not write over a sign-in made in the meantime, or bring back a removed one', () async {
+      await renew(
+        token('a', old: true),
+        during: () => MailService.instance.savePassword(1, MailService.oauthSecret('app', token('b'))),
+      );
+      expect(await saved(), 'key-b');
+
+      FlutterSecureStorage.setMockInitialValues({'mail-pass-1': MailService.oauthSecret('app', token('a', old: true))});
+      await renew(token('a', old: true), during: () => MailService.instance.forget(1));
+      expect(await MailService.instance.savedSecret(1), isNull);
+    });
+
+    test('without a connection it does not ask to sign in again', () {
+      MailProblemKind kind(String why) => describeMailError(
+        'MailException: Unable to refresh token: $why',
+        provider: 'outlook',
+        host: 'x',
+        port: 993,
+        oauth: true,
+      ).kind;
+      expect(kind("ClientException with SocketException: Failed host lookup: 'login'"), MailProblemKind.unreachable);
+      expect(kind('AADSTS70000: The grant was revoked'), MailProblemKind.signInExpired);
     });
   });
 

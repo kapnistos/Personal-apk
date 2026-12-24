@@ -398,7 +398,7 @@ class _MailAccountFormState extends State<MailAccountForm> {
       _step = 'incoming';
     });
     try {
-      await MailService.instance.test(
+      final tested = await MailService.instance.test(
         _draft(),
         secret,
         onStep: (s) {
@@ -406,6 +406,7 @@ class _MailAccountFormState extends State<MailAccountForm> {
         },
       );
       if (!mounted) return;
+      if (_microsoft) _oauthSecret = tested;
       setState(() => _test = _Test.passed);
     } catch (e) {
       if (!mounted) return;
@@ -473,6 +474,8 @@ class _MailAccountFormState extends State<MailAccountForm> {
       await MailService.instance.forget(accountId);
       await MailService.instance.savePassword(accountId, secret);
       if (_microsoft && _oauthClientId != null) await MailService.instance.saveMicrosoftClientId(_oauthClientId!);
+      // The list of accounts changed before the password was there; now the inbox can load.
+      MailService.instance.signIns.value++;
     } catch (e) {
       if (!mounted) return;
       setState(() {
