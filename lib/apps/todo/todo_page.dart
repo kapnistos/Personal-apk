@@ -20,6 +20,7 @@ import '../../core/widgets.dart';
 import '../research/research_steps.dart';
 import '../research/research_store.dart';
 import '../spaces/space_model.dart';
+import 'plan_task.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -450,6 +451,8 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
                 todo.important ? Icons.star_rounded : Icons.star_outline_rounded,
                 todo.important ? 'Unmark important' : 'Mark important',
               ),
+              if (!todo.done) item('time', Icons.schedule_rounded, 'Set a time…'),
+              if (!todo.done && timeOfTask(todo) != null) item('notime', Icons.timer_off_outlined, 'Take the time off'),
               item('copy', Icons.copy_rounded, 'Duplicate'),
               item('delete', Icons.delete_outline_rounded, 'Delete', color: p.danger),
             ],
@@ -481,6 +484,10 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
       await toggleTodoDone(context, todo);
     case 'star':
       await db.updateTodo(todo.copyWith(important: !todo.important));
+    case 'time':
+      await pickTaskTime(context, db, todo);
+    case 'notime':
+      await planTask(db, messenger, todo, null);
     case 'copy':
       await db.addTodo(
         todo.title,
