@@ -39,6 +39,14 @@ void main() {
       expect(parseMoney('1,234.56'), 123456);
       expect(parseMoney('abc'), isNull);
     });
+    test('parseMoney reads one group of three as thousands', () {
+      expect(parseMoney('1.500'), 150000);
+      expect(parseMoney('€ 12,500'), 1250000);
+      expect(parseMoney('-1.500'), -150000);
+      expect(parseMoney('0.125'), 13);
+      expect(parseMoney('1500.00'), 150000);
+      expect(parseMoney('12.5'), 1250);
+    });
     test('friendlyDay', () {
       final now = DateTime(2026, 10, 29, 12);
       expect(friendlyDay(DateTime(2026, 10, 29), now: now), 'Today');
