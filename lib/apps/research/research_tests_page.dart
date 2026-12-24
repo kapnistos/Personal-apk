@@ -758,7 +758,7 @@ class _ResearchTestsPageState extends State<ResearchTestsPage> {
                       if ('${m['date'] ?? ''}'.isNotEmpty) '${m['date']}',
                       if (machLabel.isNotEmpty) machLabel,
                       if (teff.isNotEmpty) 'Teff $teff °C',
-                      if (m['curve'] is Map) 'Curve',
+                      if (m['curve'] is Map) hasOutdatedResults(row) ? 'Curve: results to check' : 'Curve',
                       if (attachments.isNotEmpty) '${attachments.length} ${attachments.length == 1 ? 'file' : 'files'}',
                     ];
                     final resultLine = [
@@ -929,6 +929,10 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
   late List<Map<String, dynamic>> _attachments;
   ResearchCurve? _curve;
   CurveAnalysis? _curveSummary;
+
+  /// The summary as it was stored with the test. It says which results an earlier Auto-fill wrote, so it stays until
+  /// they are filled in again.
+  CurveAnalysis? _savedSummary;
   String? _rawCsv;
 
   // Staging area when importing CSV before picking columns
@@ -1007,8 +1011,8 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
       final rawAtt = (src?['attachments'] as List?) ?? (src?['files'] as List?) ?? const [];
       _attachments = rawAtt.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
       _curve = ResearchCurve.fromJson(src?['curve']);
-      _curveSummary =
-          CurveAnalysis.fromJson(src?['curveSummary']) ?? (_curve != null ? analyzeResearchCurve(_curve!) : null);
+      _curveSummary = _curve != null ? analyzeResearchCurve(_curve!) : null;
+      _savedSummary = CurveAnalysis.fromJson(src?['curveSummary']) ?? _curveSummary;
       _rawCsv = src?['rawCsv'] as String?;
     }
 
@@ -1127,14 +1131,22 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
     _mopts = _mergeTemplateRows(mTpl, _mopts);
   }
 
-  void _recomputeAutoTeff() {
-    if (!_teffAuto) return;
+  /// T_eff as this form gives it now, or empty.
+  String _workedOutTeff() {
     // The test temperature, also when an annealing or room temperature is listed before it.
-    Map<String, dynamic>? called(String words) =>
-        _params.where((p) => '${p['n']}'.toLowerCase().contains(words)).firstOrNull;
-    final tempRow = called('test temp') ?? called('temperature');
+    final other = RegExp(r'anneal|\bag(e|ed|eing|ing)\b|mou?ld|process|melt|glass|storage|dry|condition');
+    final room = RegExp('room|ambient');
+    final temps = [
+      for (final p in _params)
+        if ('${p['n']}'.toLowerCase() case final n when n.contains('temperature') || n.contains('test temp')) (n, p),
+    ];
+    final tempRow =
+        (temps.where((t) => t.$1.contains('test temp')).firstOrNull ??
+                temps.where((t) => !other.hasMatch(t.$1) && !room.hasMatch(t.$1)).firstOrNull ??
+                temps.where((t) => !other.hasMatch(t.$1)).firstOrNull)
+            ?.$2;
     var testT = parseResearchNum(tempRow?['v']);
-    if (testT != null && '${tempRow?['u']}'.trim() == 'K') testT -= 273.15;
+    if (testT != null && RegExp(r'^\W*(K|[Kk]elvin)\W*$').hasMatch('${tempRow?['u']}')) testT -= 273.15;
     final rate = parseResearchNum(_strainRate.text);
     final ref = parseResearchNum(_refRate.text);
     final eaKj = parseResearchNum(_activationKj.text);
@@ -1146,8 +1158,28 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
       activationEnergyJ: eaKj != null ? eaKj * 1000 : null,
       shiftC: shift,
     );
+    return computed == null ? '' : formatCsvNum(computed, 4);
+  }
+
+  void _recomputeAutoTeff() {
     // Without a test temperature the last answer belongs to nothing on this form any more.
-    _teff.text = computed == null ? '' : formatCsvNum(computed, 4);
+    if (_teffAuto) _teff.text = _workedOutTeff();
+  }
+
+  /// What T_eff was worked out from, and whether the saved one still agrees.
+  String _teffHelp() {
+    final now = _workedOutTeff();
+    final saved = parseResearchNum(_teff.text), value = parseResearchNum(now);
+    if (saved != null && value != null && (saved - value).abs() > 0.05 + value.abs() * 0.0005) {
+      return 'Saved. Works out to $now °C now';
+    }
+    double? n(TextEditingController c) => switch (parseResearchNum(c.text)) {
+      final v? when v > 0 => v,
+      _ => null,
+    };
+    return n(_strainRate) != null && n(_refRate) != null && n(_activationKj) != null
+        ? 'From test temperature and rates; the offset is not used'
+        : 'From test temperature and offset';
   }
 
   @override
@@ -1199,7 +1231,7 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
       'checklist': _checked.toList(),
       if (_rawCsv != null && _rawCsv!.isNotEmpty) 'rawCsv': _rawCsv,
       if (_curve != null) 'curve': _curve!.toJson(),
-      if (_curveSummary != null) 'curveSummary': _curveSummary!.toJson(),
+      if (_savedSummary != null) 'curveSummary': _savedSummary!.toJson(),
       'attachments': _attachments,
       'obs': _obs.text.trim(),
       'concl': _concl.text.trim(),
@@ -1325,6 +1357,7 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
     setState(() {
       _curve = curve;
       _curveSummary = summary;
+      _savedSummary = summary;
       _rawCsv = _pendingRaw;
       _pendingCsv = null;
     });
@@ -1333,7 +1366,7 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
   void _autoFillFromCurve() {
     final curve = _curve;
     if (curve == null) return;
-    final a = _curveSummary ?? analyzeResearchCurve(curve);
+    final a = _curveSummary;
     if (a == null) {
       ScaffoldMessenger.of(context).showOnly(const SnackBar(persist: false, content: Text('Not enough curve points')));
       return;
@@ -1345,13 +1378,15 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
       r['v'] = formatCsvNum(value, 5);
       filled++;
     }
-    setState(() {});
+    setState(() => _savedSummary = a);
     ScaffoldMessenger.of(context).showOnly(
       SnackBar(
         persist: false,
         content: Text(
           filled > 0
               ? 'Filled $filled ${filled == 1 ? 'result' : 'results'} from curve'
+                    // Without a drop there is no yield point to see, only a highest stress.
+                    '${a.softening > 0 ? '' : '. The stress never drops, so yield is its highest value'}'
               : 'No matching result rows (Yield stress, Strain at yield, Strain softening)',
         ),
       ),
@@ -1411,7 +1446,12 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
                   final messenger = ScaffoldMessenger.of(context);
                   try {
                     final docs = await getApplicationDocumentsDirectory();
-                    final dir = await openTestFolderWindows(_collect(), filesBaseDir: docs);
+                    final id = _keeper.id;
+                    final gid = id == null
+                        ? null
+                        : (await _db.customSelect('SELECT gid FROM research_items WHERE id = $id').getSingleOrNull())
+                              ?.readNullable<String>('gid');
+                    final dir = await openTestFolderWindows(_collect(), testId: gid, filesBaseDir: docs);
                     messenger.showOnly(SnackBar(persist: false, content: Text('Opened ${dir.path}')));
                   } catch (e) {
                     messenger.showOnly(SnackBar(persist: false, content: Text('Could not open folder: $e')));
@@ -1675,19 +1715,25 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
   Widget _buildEffectiveTempCard(Palette p) {
     return GroupSection(
       title: 'Effective temperature',
-      trailing: PillToggle<bool>(
-        dense: true,
-        options: const [(false, 'Manual'), (true, 'Auto')],
-        value: _teffAuto,
-        onChanged: (v) {
-          setState(() {
-            _teffAuto = v;
-            final typed = _teff.text;
-            if (v) _recomputeAutoTeff();
-            // Nothing to work it out from yet: what was typed stays.
-            if (_teff.text.isEmpty) _teff.text = typed;
-          });
-        },
+      // Beside the title there is not always room for it at the largest text size.
+      trailing: Flexible(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: PillToggle<bool>(
+            dense: true,
+            options: const [(false, 'Manual'), (true, 'Auto')],
+            value: _teffAuto,
+            onChanged: (v) {
+              setState(() {
+                _teffAuto = v;
+                final typed = _teff.text;
+                if (v) _recomputeAutoTeff();
+                // Nothing to work it out from yet: what was typed stays.
+                if (_teff.text.isEmpty) _teff.text = typed;
+              });
+            },
+          ),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -1703,7 +1749,8 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
                     keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
                     decoration: InputDecoration(
                       labelText: 'T_eff (°C)',
-                      helperText: _teffAuto ? 'Computed from test temp & shift / rate' : null,
+                      helperText: _teffAuto ? _teffHelp() : null,
+                      helperMaxLines: 3,
                     ),
                   ),
                 ),
@@ -1854,6 +1901,7 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
                   '${_curveSummary!.modulus != null ? ' · Slope: ${formatCsvNum(_curveSummary!.modulus!, 4)}' : ''}',
                   style: TextStyle(fontSize: 13, color: p.muted),
                 ),
+              _OutdatedResults(_results, outdatedResults(_results, _curve!, _savedSummary, now: _curveSummary)),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
@@ -1869,6 +1917,7 @@ class _TestEditorPageState extends State<TestEditorPage> with WidgetsBindingObse
                     onPressed: () => setState(() {
                       _curve = null;
                       _curveSummary = null;
+                      _savedSummary = null;
                     }),
                     child: Text('Remove', style: TextStyle(color: p.danger)),
                   ),
@@ -2104,34 +2153,113 @@ class _KeyValueRowState extends State<_KeyValueRow> {
   }
 }
 
-/// Tests of the same specimen type, condition and effective temperature: repeats of one experiment.
+/// Says which saved results the curve no longer gives. Only that: the numbers may be in a report already, so replacing
+/// them is up to the owner.
+class _OutdatedResults extends StatelessWidget {
+  const _OutdatedResults(this.results, this.outdated);
+  final List<Map<String, dynamic>> results;
+  final Map<int, double?> outdated;
+
+  @override
+  Widget build(BuildContext context) {
+    if (outdated.isEmpty) return const SizedBox.shrink();
+    final p = Palette.of(context);
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Text(
+            'Filled in from this curve earlier, and different when worked out now:',
+            style: TextStyle(fontSize: 13, color: p.muted),
+          ),
+          for (final MapEntry(key: i, :value) in outdated.entries)
+            Text(
+              () {
+                final r = results[i], unit = '${r['u'] ?? ''}'.trim();
+                final u = unit.isEmpty ? '' : ' $unit';
+                return value == null
+                    ? '${r['n']}: ${r['v']}$u saved, but this curve does not give it'
+                    : '${r['n']}: ${r['v']}$u saved, ${formatCsvNum(value)}$u now';
+              }(),
+              style: const TextStyle(fontSize: 13.5),
+            ),
+          Text(
+            'Your saved numbers stay as they are. Auto-fill puts in the new ones.',
+            style: TextStyle(fontSize: 13, color: p.muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const _outdatedLimit = 512;
+final _outdatedCache = <(int, String), bool>{};
+
+/// Whether the saved results of a test differ from what its curve gives now. Remembered, as the list asks on every
+/// scroll and working it out means reading the whole curve.
+bool hasOutdatedResults(ResearchItem row) {
+  final key = (row.id, row.data);
+  final known = _outdatedCache[key];
+  if (known != null) return known;
+  final m = researchFields(row);
+  final saved = CurveAnalysis.fromJson(m['curveSummary']);
+  final curve = saved == null ? null : ResearchCurve.fromJson(m['curve']);
+  if (_outdatedCache.length >= _outdatedLimit) _outdatedCache.clear();
+  return _outdatedCache[key] = curve != null && outdatedResults(_readRowList(m['results']), curve, saved).isNotEmpty;
+}
+
+/// Tests of the same specimen type, condition, temperature, rate and way of loading: repeats of one experiment.
 class RepeatGroup {
-  RepeatGroup(this.type, this.condition, this.teff);
+  RepeatGroup(this.type, this.condition, this.teff, this.settings);
   final String type;
   final String condition;
 
   /// As shown, or empty.
   final String teff;
+
+  /// The strain rate and the parameters that make it another experiment, "Loading mode: compression".
+  final String settings;
   final tests = <ResearchItem>[];
 
   /// By result name and unit, for the results of at least one test that are numbers.
   final stats = <(String, String), RepeatStats>{};
 }
 
+/// Parameters that are chosen for a test, unlike its measured dimensions, which differ a little every time.
+final _settingRe = RegExp(r'temp|rate|speed|mode|pressure|humidity|direction|condition', caseSensitive: false);
+
 /// The repeats among [rows], two tests or more each, in the order they first appear.
 List<RepeatGroup> repeatGroups(List<ResearchItem> rows) {
-  final groups = <(String, String, String), RepeatGroup>{};
+  final groups = <(String, String, String, String), RepeatGroup>{};
+  String plain(Object? v) => switch (parseResearchNum(v)) {
+    null => '${v ?? ''}'.trim(),
+    final n => formatCsvNum(n),
+  };
   for (final r in rows) {
     final m = researchFields(r);
     final type = '${m['specimenType'] ?? m['type'] ?? ''}'.trim();
     final condition = '${m['condition'] ?? ''}'.trim();
     final rawTeff = '${m['effectiveTemp'] ?? m['teff'] ?? ''}'.trim();
     // 80, 80.0 and "80,0" are one temperature.
-    final teff = switch (parseResearchNum(rawTeff)) {
-      null => rawTeff,
-      final n => formatCsvNum(n),
-    };
-    (groups[(type, condition.toLowerCase(), teff)] ??= RepeatGroup(type, condition, teff)).tests.add(r);
+    final teff = plain(rawTeff);
+    final rate = plain(m['strainRate']);
+    final settings = [
+      if (rate.isNotEmpty) 'Rate $rate 1/s',
+      for (final row in _readRowList(m['parameters'] ?? m['params']))
+        if (_settingRe.hasMatch('${row['n']}') && plain(row['v']).isNotEmpty)
+          '${row['n']}: ${plain(row['v'])}${row['u'] == '' ? '' : ' ${row['u']}'}',
+    ].join(' · ');
+    (groups[(type, condition.toLowerCase(), teff, settings.toLowerCase())] ??= RepeatGroup(
+      type,
+      condition,
+      teff,
+      settings,
+    )).tests.add(r);
   }
   final out = [
     for (final g in groups.values)
@@ -2450,6 +2578,7 @@ class _RepeatCard extends StatelessWidget {
       if (type.isNotEmpty) type,
       if (group.condition.isNotEmpty) group.condition,
       if (group.teff.isNotEmpty) 'Teff ${group.teff} °C',
+      if (group.settings.isNotEmpty) group.settings,
     ].join(' · ');
     return GroupSection(
       title: 'Average of $n repeats',
@@ -2461,7 +2590,7 @@ class _RepeatCard extends StatelessWidget {
           await Clipboard.setData(
             ClipboardData(
               text: [
-                '${about.isEmpty ? 'Tests' : about} (n = $n, mean ± SD)',
+                '${about.isEmpty ? 'Tests' : about} (n = $n, mean ± sample SD, n − 1)',
                 for (final e in group.stats.entries)
                   '${_label(e.key)}: ${e.value}${e.value.count == n ? '' : ' (n = ${e.value.count})'}',
               ].join('\n'),
@@ -2476,7 +2605,11 @@ class _RepeatCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              [if (about.isNotEmpty) about, 'mean ± standard deviation'].join(' · '),
+              [
+                if (about.isNotEmpty) about,
+                'mean ± sample standard deviation (n − 1)',
+                if (group.tests.any(hasOutdatedResults)) 'some tests have results to check',
+              ].join(' · '),
               style: TextStyle(color: p.muted, fontSize: 13),
             ),
             for (final e in group.stats.entries)
