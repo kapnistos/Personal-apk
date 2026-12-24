@@ -41,6 +41,12 @@ String friendlyDay(DateTime d, {DateTime? now}) {
   return DateFormat('d MMM y').format(d);
 }
 
+/// [friendlyDay] inside a sentence: "Moved to tomorrow", but "Moved to Friday" and "Next 1 Jan 2027".
+String dayInSentence(DateTime d, {DateTime? now}) {
+  final day = friendlyDay(d, now: now);
+  return const {'Today', 'Tomorrow', 'Yesterday'}.contains(day) ? day.toLowerCase() : day;
+}
+
 /// The shortest "how long ago", for the corner of a card: now, 5m, 1h, 3d, 6 Nov.
 String shortAge(DateTime d, {DateTime? now}) {
   final n = now ?? DateTime.now();

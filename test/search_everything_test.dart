@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/weather/weather_page.dart';
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/format.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/shell/quick_money.dart';
 import 'package:hub/shell/search_index.dart';
@@ -102,6 +103,27 @@ void main() {
       await settle(tester);
       expect(find.text('CARD 0011'), findsOneWidget);
       expect(find.text('Shop hours of the corner bakery'), findsNothing);
+    });
+  });
+
+  testWidgets('a recurring payment keeps the capital of its month', (tester) async {
+    await run(tester, (db) async {
+      final next = DateTime(DateTime.now().year + 1, 1, 1 + 14);
+      await tester.runAsync(
+        () => db
+            .into(db.subscriptions)
+            .insert(
+              SubscriptionsCompanion.insert(
+                name: 'Quokka club',
+                amountCents: 500,
+                kind: EntryKind.subscription,
+                category: 'Other',
+                nextDate: next,
+              ),
+            ),
+      );
+      await search(tester, 'quokka');
+      expect(find.textContaining('Next ${dayInSentence(next)} ·'), findsOneWidget);
     });
   });
 

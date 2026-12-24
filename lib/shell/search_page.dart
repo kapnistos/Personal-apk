@@ -839,7 +839,7 @@ class _SearchPageState extends State<SearchPage> {
                             leading: RowIcon(categoryInfo(x.category).icon, color: categoryInfo(x.category).color),
                             title: Text(x.name),
                             subtitle: Text(
-                              x.active ? 'Next ${friendlyDay(x.nextDate).toLowerCase()} · ${x.category}' : 'Paused',
+                              x.active ? 'Next ${dayInSentence(x.nextDate)} · ${x.category}' : 'Paused',
                               style: TextStyle(color: p.muted),
                             ),
                             trailing: Text(money(x.kind.sign * x.amountCents, currency, signed: x.kind.sign != 0)),
@@ -943,7 +943,7 @@ class _SearchPageState extends State<SearchPage> {
                             subtitle: Text(
                               [
                                 if (a.role.isNotEmpty) a.role,
-                                if (a.deadline != null) 'Deadline ${friendlyDay(a.deadline!).toLowerCase()}',
+                                if (a.deadline != null) 'Deadline ${dayInSentence(a.deadline!)}',
                                 if (a.role.isEmpty && a.deadline == null) 'Internship',
                               ].join(' · '),
                               maxLines: 1,

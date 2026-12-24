@@ -495,7 +495,7 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
         ..showOnly(
           SnackBar(
             persist: false,
-            content: Text(day == null ? 'Date removed' : 'Moved to ${friendlyDay(day).toLowerCase()}'),
+            content: Text(day == null ? 'Date removed' : 'Moved to ${dayInSentence(day)}'),
             action: SnackBarAction(label: 'Undo', onPressed: () => db.updateTodo(todo)),
           ),
         );
