@@ -10,6 +10,7 @@ import '../../core/db/database.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import '../ai/ai_chat_page.dart';
 import 'research_files.dart';
@@ -52,8 +53,16 @@ String buildPapersContextPrompt(List<ResearchItem> items, {String? question}) {
       if ('${m['abstract'] ?? ''}'.trim().isNotEmpty) 'Abstract / passages: ${m['abstract']}',
     ];
     final entry = '${lines.join('\n')}\n\n';
-    if (buf.length + entry.length > maxContextChars) break;
-    buf.write(entry);
+    final room = maxContextChars - buf.length;
+    if (entry.length <= room) {
+      buf.write(entry);
+      continue;
+    }
+    // Say what is missing, or the answer would speak for papers it never saw.
+    if (room > 500) buf.write('${entry.substring(0, room - 3)}...\n\n');
+    final left = papers.length - i - (room > 500 ? 1 : 0);
+    if (left > 0) buf.write('($left more ${left == 1 ? 'paper' : 'papers'} left out: the list is too long.)');
+    break;
   }
 
   final q = (question ?? '').trim();
@@ -158,8 +167,7 @@ Future<List<int>> addPdfsToLibrary(AppDatabase db, {String? paperRef, Directory?
   final inserted = <int>[];
   final now = DateTime.now().millisecondsSinceEpoch;
   for (final f in files) {
-    final bytes = await f.xFile.readAsBytes();
-    final saved = await savePdfFileBytes(fileName: f.name, bytes: bytes, baseDir: baseDir);
+    final saved = await savePdfFile(fileName: f.name, bytes: f.xFile.openRead(), baseDir: baseDir);
     final stem = f.name.replaceFirst(RegExp(r'\.[^.]+$'), '').replaceAll('_', ' ').trim();
     final id = await db.saveResearch('pdfs', {
       'title': stem.isEmpty ? f.name : stem,
@@ -241,6 +249,9 @@ class _PdfLibraryViewState extends State<PdfLibraryView> {
   final _search = TextEditingController();
   String _category = '';
   Map<int, String> _paperGids = const {};
+
+  /// How many papers there were when [_paperGids] was read.
+  int _gidsFor = 0;
   bool _busy = false;
 
   @override
@@ -285,14 +296,18 @@ class _PdfLibraryViewState extends State<PdfLibraryView> {
   Widget build(BuildContext context) {
     final db = context.db;
     final p = Palette.of(context);
-    return StreamBuilder<List<ResearchItem>>(
-      stream: db.watchResearch('pdfs'),
+    return WatchBuilder<List<ResearchItem>>(
+      watch: () => db.watchResearch('pdfs'),
       builder: (context, pdfSnap) {
-        return StreamBuilder<List<ResearchItem>>(
-          stream: db.watchResearch('papers'),
+        return WatchBuilder<List<ResearchItem>>(
+          watch: () => db.watchResearch('papers'),
           builder: (context, paperSnap) {
             final allPdfs = pdfSnap.data ?? const <ResearchItem>[];
             final papers = paperSnap.data ?? const <ResearchItem>[];
+            if (_gidsFor != papers.length) {
+              _gidsFor = papers.length;
+              unawaited(_refreshGids());
+            }
             final q = _search.text.trim().toLowerCase();
 
             final filtered = allPdfs.where((row) {
@@ -391,7 +406,7 @@ class _PdfLibraryViewState extends State<PdfLibraryView> {
                             final row = filtered[i];
                             final m = researchFields(row);
                             final cat = '${m['category'] ?? m['cat'] ?? 'Paper'}';
-                            final size = formatResearchBytes((m['size'] as num?)?.toInt());
+                            final size = formatResearchBytes(m['size']);
                             final linked = _resolvePaperTitle(
                               '${m['paperId'] ?? m['paper'] ?? ''}',
                               papers,
@@ -432,7 +447,7 @@ class _PdfLibraryViewState extends State<PdfLibraryView> {
                                     icon: const Icon(Icons.open_in_new_rounded),
                                     onPressed: () => openResearchFile(context, m['relPath'] as String?),
                                   ),
-                                  onTap: () => openPdfEditor(context, row, papers: papers, paperGids: _paperGids),
+                                  onTap: () => openPdfEditor(context, row, papers: papers),
                                   onLongPress: () => _deletePdf(context, row),
                                 ),
                               ),
@@ -464,11 +479,12 @@ Future<void> openPdfEditor(
   BuildContext context,
   ResearchItem row, {
   List<ResearchItem>? papers,
-  Map<int, String>? paperGids,
 }) async {
   final db = context.db;
   final paperList = papers ?? await db.watchResearch('papers').first;
-  final gids = paperGids ?? await _loadPaperGids(db);
+  // Looked up each time: a paper added since the library opened would otherwise be linked by its row number, which is
+  // another paper on another device.
+  final gids = await _loadPaperGids(db);
   if (!context.mounted) return;
   await Navigator.of(context).push(
     MaterialPageRoute(
@@ -577,12 +593,14 @@ class _PdfEditorPageState extends State<_PdfEditorPage> with WidgetsBindingObser
   }
 
   Future<void> _save() async {
+    if (_done) return;
     _done = true;
     await _keeper.save(_db, _collect());
     if (mounted) Navigator.pop(context);
   }
 
   Future<void> _createPaperFromPdf() async {
+    if (_done) return;
     _done = true;
     final db = context.db;
     final title = _title.text.trim().isEmpty ? '${_fields['name'] ?? 'Untitled paper'}' : _title.text.trim();
@@ -606,7 +624,7 @@ class _PdfEditorPageState extends State<_PdfEditorPage> with WidgetsBindingObser
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final relPath = _fields['relPath'] as String?;
-    final size = formatResearchBytes((_fields['size'] as num?)?.toInt());
+    final size = formatResearchBytes(_fields['size']);
     final paperItems = <DropdownMenuItem<String>>[
       const DropdownMenuItem(value: '', child: Text('None')),
       for (final paper in widget.papers)
@@ -759,15 +777,15 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
   Widget build(BuildContext context) {
     final db = context.db;
     final p = Palette.of(context);
-    return StreamBuilder<List<ResearchItem>>(
-      stream: db.watchResearch('pdfs'),
+    return WatchBuilder<List<ResearchItem>>(
+      watch: () => db.watchResearch('pdfs'),
       builder: (context, snap) {
         final all = snap.data ?? const <ResearchItem>[];
         final attached = all.where((r) => pdfMatchesPaper(researchFields(r), widget.paper.id, _paperGid)).toList();
         return GroupSection(
           title: 'Attached PDFs',
           trailing: TextButton.icon(
-            onPressed: () async => addPdfsToLibrary(db, paperRef: await _paperRef(db, widget.paper.id)),
+            onPressed: () => _attach(db),
             icon: const Icon(Icons.attach_file_rounded, size: 18),
             label: const Text('Attach PDF'),
           ),
@@ -784,7 +802,7 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
                 ListTile(
                   leading: const Icon(Icons.picture_as_pdf_outlined),
                   title: Text(pdf.title.isEmpty ? 'Untitled PDF' : pdf.title),
-                  subtitle: Text(formatResearchBytes((researchFields(pdf)['size'] as num?)?.toInt())),
+                  subtitle: Text(formatResearchBytes(researchFields(pdf)['size'])),
                   trailing: IconButton(
                     tooltip: 'Open PDF',
                     icon: const Icon(Icons.open_in_new_rounded),
@@ -797,6 +815,15 @@ class _PaperAttachmentsSectionState extends State<PaperAttachmentsSection> {
         );
       },
     );
+  }
+
+  Future<void> _attach(AppDatabase db) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await addPdfsToLibrary(db, paperRef: await _paperRef(db, widget.paper.id));
+    } catch (e) {
+      messenger.showOnly(SnackBar(persist: false, content: Text('Could not attach that file: $e')));
+    }
   }
 
   Future<void> _pickExisting(BuildContext context, AppDatabase db, List<ResearchItem> all) async {
