@@ -264,6 +264,101 @@ void main() {
       expect((await b.handle('drop', null))['error'], contains('no ember.drop'));
     });
 
+    test('does what the page asks in the order it asked', () async {
+      await addMade(db);
+      final b = bridge();
+      await Future.wait([
+        b.handle('set', {'key': 'sets/1', 'value': 1}),
+        b.handle('remove', {'key': 'sets/1'}),
+        b.handle('remove', {'key': 'goal'}),
+        b.handle('set', {'key': 'goal', 'value': 5}),
+      ]);
+      expect(await db.madeValues('gym'), {'goal': 5});
+    });
+
+    test('many saves at once do not get past the room an app has', () async {
+      await addMade(db);
+      final b = bridge();
+      final big = 'x' * (madeMaxValue - 10);
+      final out = await Future.wait([
+        for (var i = 0; i < 30; i++) b.handle('set', {'key': 'k$i', 'value': big}),
+      ]);
+      expect(out.where((r) => r.containsKey('error')).length, 10);
+      expect((await db.madeRoom('gym')).$2, lessThanOrEqualTo(madeMaxTotal));
+      // Making one smaller gives room again.
+      await b.handle('set', {'key': 'k0', 'value': 1});
+      await b.handle('remove', {'key': 'k1'});
+      expect(await b.handle('set', {'key': 'k29', 'value': big}), {'value': null});
+    });
+
+    test('saving the same again writes nothing, so nothing has to sync', () async {
+      await addMade(db);
+      Future<List<Object?>> stamps() async => [
+        for (final r in await db.customSelect('SELECT "key", modified FROM made_data ORDER BY 1').get())
+          (r.read<String>('key'), r.read<int>('modified')),
+      ];
+      Future<void> open() async {
+        final b = bridge();
+        await b.handle('set', {'key': 'goal', 'value': 5});
+        await b.handle('status', '3 sets');
+        await b.handle('card', {'big': '3', 'label': 'sets'});
+      }
+
+      await open();
+      final before = await stamps();
+      expect(before, hasLength(3));
+      await tick();
+      await open();
+      expect(await stamps(), before);
+    });
+
+    test('a page cannot start itself again or keep asking', () async {
+      await addMade(db);
+      final b = bridge();
+      var opened = 0;
+      b.onHostReady = () => opened++;
+      await b.handle('hostReady', null);
+      await b.handle('hostReady', null);
+      expect(opened, 1);
+      for (var i = 0; i < 50; i++) {
+        await b.handle('toast', 'x$i');
+      }
+      expect(screen.asked.length, lessThan(10));
+      screen.asked.clear();
+      screen.answer = false;
+      for (var i = 0; i < 10; i++) {
+        await b.handle('confirm', {'text': 'Really?'});
+      }
+      expect(screen.asked, hasLength(3));
+      expect(await b.handle('openLink', 'https://x.org/${'a' * 3000}'), _refused);
+    });
+
+    test('the card of an app with outside information knows how old that is', () async {
+      await addMade(db, needs: 'web:api.site.com', granted: 'web:api.site.com');
+      await db.changeMadeApp('gym', const MadeAppsCompanion(refreshMinutes: Value(60)));
+      var up = true;
+      MadeBridge.newClient = () => MockClient((_) async => up ? http.Response('1', 200) : http.Response('', 500));
+      var now = DateTime(2026, 12, 10, 12);
+      Future<MadeCard> open() async {
+        final b = MadeBridge(db: db, settings: settings, uid: 'gym', clock: () => now);
+        await b.handle('fetch', {'url': 'https://api.site.com/'});
+        // What the page says about the time does not count.
+        await b.handle('card', {'big': '12°', 'at': 1, 'every': 9999});
+        return MadeCard.read(jsonDecode((await db.madeValueJson('gym', madeCardKey))!))!;
+      }
+
+      expect((await open()).at, now);
+      final first = now;
+      now = now.add(const Duration(hours: 3));
+      up = false;
+      final old = await open();
+      expect(old.at, first);
+      expect(old.staleAt(first.add(const Duration(minutes: 90))), isFalse);
+      expect(old.staleAt(now), isTrue);
+      up = true;
+      expect((await open()).at, now);
+    });
+
     test('keeps what its card shows, cut to size, apart from its data', () async {
       await addMade(db);
       final b = bridge();
