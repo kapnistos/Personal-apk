@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { openDb, resolveDbPath } from './db.ts';
 import { runAgent, modelName, modelConfig, type AgentMode, type ChatMessage } from './agent.ts';
+import { refusal } from './guard.ts';
 import { Turns } from './turns.ts';
 
 /**
@@ -68,8 +69,9 @@ const server = createServer(async (req, res) => {
       json(res, 404, { error: 'Nothing here. Use POST /agent.' });
       return;
     }
-    if (token !== '' && req.headers.authorization !== `Bearer ${token}`) {
-      json(res, 401, { error: 'Wrong token.' });
+    const no = refusal(req.headers, token);
+    if (no) {
+      json(res, no.status, { error: no.error });
       return;
     }
 
