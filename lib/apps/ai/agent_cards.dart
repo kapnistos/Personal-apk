@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../core/ai_access.dart';
 import '../../core/db/database.dart';
 import 'agent_activity.dart';
 import 'hub_agent.dart';
@@ -15,14 +16,14 @@ import 'hub_tools.dart';
 Future<(List<AgentAction>, List<String>)> settleCards(
   AppDatabase db,
   List<AgentAction> actions, {
-  Set<String> blocked = const {},
+  required AiAccess access,
   bool elsewhere = false,
   DateTime? now,
 }) async {
   final kept = <AgentAction>[];
   final problems = <String>[];
   for (final a in actions) {
-    if (blocked.contains(agentAreaOf(a.type))) {
+    if (a.type != 'bring_back' && !access.changes(agentAreaOf(a.type))) {
       problems.add('Changes to this part of Ember are switched off in AI settings.');
       continue;
     }
@@ -30,7 +31,7 @@ Future<(List<AgentAction>, List<String>)> settleCards(
     if (problem == null && a.type == 'bring_back') {
       // Which part it belongs to only shows once the deleted things are looked up.
       final areas = {for (final d in await a.deletedItems(db)) agentAreaOfTable(d.tbl)};
-      if (areas.any(blocked.contains)) problem = 'Changes to this part of Ember are switched off in AI settings.';
+      if (!areas.every(access.changes)) problem = 'Changes to this part of Ember are switched off in AI settings.';
     }
     if (problem == null) {
       kept.add(a);

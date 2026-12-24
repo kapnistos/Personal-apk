@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../../core/settings.dart';
+import 'agent_activity.dart';
 import '../../core/sync/sync_service.dart' show SyncService;
 import 'agent_cards.dart' show blocksWithoutRowRefs, withoutRowRefs;
 import 'ai_blocks.dart';
@@ -83,7 +84,37 @@ class MastraAgent {
     }
   }
 
+  static const cannotObey =
+      'The agent on your computer is an older version that would not keep to what you switched off for AI, so Ember '
+      'did not ask it. Update server/agent there first.';
+
+  /// Finds out whether the agent there keeps to the switches, before it gets the question: an older one would answer
+  /// this too, but only says that it stopped. Gives back the answer when it is an error, which then counts as the answer
+  /// to the question; null when the question may go.
+  static Future<http.Response?> _refusal(String url, String token, http.Client client) async {
+    final res = await client
+        .post(
+          SyncService.endpoint(url, '/agent'),
+          headers: {'authorization': 'Bearer $token', 'content-type': 'application/json'},
+          body: jsonEncode({'stop': newAskId()}),
+        )
+        .timeout(const Duration(seconds: 15));
+    Object? j;
+    try {
+      j = jsonDecode(utf8.decode(res.bodyBytes));
+    } catch (_) {}
+    if (j is Map && j['obeys_access'] == true && res.statusCode == 200) return null;
+    if (res.statusCode == 200 || res.statusCode == 400) {
+      throw const MastraException(cannotObey, MastraFailure.notSetup);
+    }
+    return res;
+  }
+
   /// Asks the agent, with [agent] true to let it propose changes.
+  ///
+  /// What the owner lets the AI read goes along, and the agent keeps to it. One too old for that is not asked at all
+  /// while something is switched off. [mail] are the latest emails when the question is about them: only this device can
+  /// reach the inbox.
   ///
   /// [plain] asks the model alone, with [system] as its instructions and none of the owner's data. [strict] refuses an
   /// answer from an agent too old to know that. When [stopped] ends first, the question is given up on, there too.
@@ -94,10 +125,12 @@ class MastraAgent {
     bool plain = false,
     bool strict = false,
     String? system,
+    String? mail,
     Future<void>? stopped,
     http.Client? client,
     Duration timeout = const Duration(seconds: 100),
   }) async {
+    final access = aiAccessOf(settings), mustObey = !plain && access.needsObeying;
     final r = route(settings);
     if (r == null) throw const MastraException(setupHelp, MastraFailure.notSetup);
     final (url, token) = r;
@@ -115,24 +148,31 @@ class MastraAgent {
     try {
       http.Response res;
       try {
-        res = await c
-            .post(
-              SyncService.endpoint(url, '/agent'),
-              headers: {'authorization': 'Bearer $token', 'content-type': 'application/json'},
-              body: jsonEncode({
-                'mode': plain ? 'plain' : (agent ? 'agent' : 'chat'),
-                'ask': id,
-                // Cards about something that is there are looked up here by what it is called on every device.
-                'gids': true,
-                if (plain) 'system': ?system,
-                'messages': [
-                  for (final m in messages) {'role': m.role, 'content': m.content},
-                ],
-                if (settings.currency.isNotEmpty) 'currency': settings.currency,
-                if (settings.name.trim().isNotEmpty) 'name': settings.name.trim(),
-              }),
-            )
-            .timeout(timeout);
+        final no = mustObey ? await _refusal(url, token, c) : null;
+        res =
+            no ??
+            await c
+                .post(
+                  SyncService.endpoint(url, '/agent'),
+                  headers: {'authorization': 'Bearer $token', 'content-type': 'application/json'},
+                  body: jsonEncode({
+                    'mode': plain ? 'plain' : (agent ? 'agent' : 'chat'),
+                    'ask': id,
+                    // Cards about something that is there are looked up here by what it is called on every device.
+                    'gids': true,
+                    if (plain) 'system': ?system,
+                    if (!plain) 'access': access.toJson(),
+                    if (!plain && access.reads('mail')) 'mail': ?mail,
+                    'messages': [
+                      for (final m in messages) {'role': m.role, 'content': m.content},
+                    ],
+                    if (settings.currency.isNotEmpty) 'currency': settings.currency,
+                    if (settings.name.trim().isNotEmpty) 'name': settings.name.trim(),
+                  }),
+                )
+                .timeout(timeout);
+      } on MastraException {
+        rethrow;
       } on TimeoutException {
         giveUp();
         throw const MastraException('The agent took too long to answer. Try again.', MastraFailure.other);
@@ -165,6 +205,7 @@ class MastraAgent {
         throw MastraException(error, res.statusCode == 429 ? MastraFailure.busy : MastraFailure.other);
       }
       if (plain && strict && j['mode'] != 'plain') throw const MastraException(tooOld, MastraFailure.notSetup);
+      if (mustObey && j['obeys_access'] != true) throw const MastraException(cannotObey, MastraFailure.notSetup);
       final actions = <AgentAction>[
         if (agent && !plain)
           if (j['actions'] is List)

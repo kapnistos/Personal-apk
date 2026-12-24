@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:intl/intl.dart';
 
+import '../../core/ai_access.dart';
 import '../../core/db/database.dart';
 import '../../core/fold.dart';
 import '../../core/format.dart';
@@ -27,6 +28,7 @@ class SavedTurn {
     this.actions = const [],
     this.blocks = const [],
     this.done = const {},
+    this.off = const {},
     this.at,
   });
   final String role; // user, assistant or note
@@ -51,6 +53,9 @@ class SavedTurn {
   /// Laid-out answers the agent composed, as their JSON.
   final List<Map<String, dynamic>> blocks;
   final Map<int, String> done;
+
+  /// The parts of Ember this answer needed and that are switched off for the AI.
+  final Set<String> off;
   final DateTime? at;
 
   int get tokens => inputTokens + outputTokens;
@@ -68,6 +73,7 @@ class SavedTurn {
     if (actions.isNotEmpty) 'a': actions,
     if (blocks.isNotEmpty) 'u': blocks,
     if (done.isNotEmpty) 'd': {for (final e in done.entries) '${e.key}': e.value},
+    if (off.isNotEmpty) 'w': [...off],
     if (at != null) 'at': at!.toIso8601String(),
   };
 
@@ -100,6 +106,7 @@ class SavedTurn {
           for (final e in d.entries)
             if (int.tryParse('${e.key}') != null && e.value is String) int.parse('${e.key}'): e.value as String,
       },
+      off: {for (final x in (j['w'] is List ? j['w'] as List : const [])) ?(x is String ? x : null)},
       at: DateTime.tryParse('${j['at'] ?? ''}'),
     );
   }
@@ -498,62 +505,71 @@ const agentSuggestions = [
   'Buy milk and eggs',
 ];
 
-/// A compact picture of today from your own data, for the model to answer with.
-Future<String> hubContext(AppDatabase db, {DateTime? now, String currency = 'EUR'}) async {
+/// A compact picture of today from your own data, for the model to answer with. It goes along with every question, so
+/// it holds only the parts [access] lets the AI read.
+Future<String> hubContext(AppDatabase db, {required AiAccess access, DateTime? now, String currency = 'EUR'}) async {
   final n = now ?? DateTime.now();
   final today = dateOnly(n);
   final tomorrow = addDays(today, 1);
   String eur(int c) => money(c, currency);
   final lines = <String>['Today is ${DateFormat('EEEE d MMMM y, HH:mm').format(n)}.'];
 
-  final todos = (await db.watchTodos().first).where((t) => !t.done).toList();
-  final dueToday = todos.where((t) => t.due != null && dateOnly(t.due!) == today).toList();
-  final overdue = todos.where((t) => t.due != null && t.due!.isBefore(today)).toList();
-  final undated = todos.where((t) => t.due == null).take(5).toList();
-  String titles(List<Todo> l) => l.take(8).map((t) => t.important ? '${t.title} (important)' : t.title).join('; ');
-  if (dueToday.isNotEmpty) lines.add('Tasks due today: ${titles(dueToday)}.');
-  if (overdue.isNotEmpty) lines.add('Overdue tasks: ${titles(overdue)}.');
-  if (undated.isNotEmpty) lines.add('Other open tasks: ${titles(undated)}.');
-  if (todos.isEmpty) lines.add('No open tasks.');
+  if (access.reads('tasks')) {
+    final todos = (await db.watchTodos().first).where((t) => !t.done).toList();
+    final dueToday = todos.where((t) => t.due != null && dateOnly(t.due!) == today).toList();
+    final overdue = todos.where((t) => t.due != null && t.due!.isBefore(today)).toList();
+    final undated = todos.where((t) => t.due == null).take(5).toList();
+    String titles(List<Todo> l) => l.take(8).map((t) => t.important ? '${t.title} (important)' : t.title).join('; ');
+    if (dueToday.isNotEmpty) lines.add('Tasks due today: ${titles(dueToday)}.');
+    if (overdue.isNotEmpty) lines.add('Overdue tasks: ${titles(overdue)}.');
+    if (undated.isNotEmpty) lines.add('Other open tasks: ${titles(undated)}.');
+    if (todos.isEmpty) lines.add('No open tasks.');
+  }
 
-  final cals = {for (final c in await db.watchCalendars().first) c.id: c};
-  final events = expand(await db.watchEventsBetween(today, addDays(today, 2)).first, cals, today, addDays(today, 2))
-    ..sort((a, b) => a.start.compareTo(b.start));
-  String ev(Occurrence o) =>
-      o.allDay ? '${o.event.title} (all day)' : '${DateFormat.Hm().format(o.start)} ${o.event.title}';
-  final todayEvents = events.where((o) => o.touches(today)).toList();
-  final tomorrowEvents = events.where((o) => o.touches(tomorrow) && !o.touches(today)).toList();
-  lines.add(todayEvents.isEmpty ? 'No events today.' : 'Events today: ${todayEvents.take(10).map(ev).join('; ')}.');
-  if (tomorrowEvents.isNotEmpty) lines.add('Tomorrow: ${tomorrowEvents.take(6).map(ev).join('; ')}.');
+  if (access.reads('calendar')) {
+    final cals = {for (final c in await db.watchCalendars().first) c.id: c};
+    final events = expand(await db.watchEventsBetween(today, addDays(today, 2)).first, cals, today, addDays(today, 2))
+      ..sort((a, b) => a.start.compareTo(b.start));
+    String ev(Occurrence o) =>
+        o.allDay ? '${o.event.title} (all day)' : '${DateFormat.Hm().format(o.start)} ${o.event.title}';
+    final todayEvents = events.where((o) => o.touches(today)).toList();
+    final tomorrowEvents = events.where((o) => o.touches(tomorrow) && !o.touches(today)).toList();
+    lines.add(todayEvents.isEmpty ? 'No events today.' : 'Events today: ${todayEvents.take(10).map(ev).join('; ')}.');
+    if (tomorrowEvents.isNotEmpty) lines.add('Tomorrow: ${tomorrowEvents.take(6).map(ev).join('; ')}.');
+  }
 
-  final monthStart = DateTime(n.year, n.month);
-  final weekStart = addDays(today, 1 - today.weekday);
-  final entries = (await db.watchEntries(monthStart.isBefore(weekStart) ? monthStart : weekStart, tomorrow).first)
-      .where((e) => !e.date.isAfter(n))
-      .toList();
-  final month = MonthSummary(entries.where((e) => !e.date.isBefore(monthStart)).toList());
-  final week = MonthSummary(entries.where((e) => !e.date.isBefore(weekStart)).toList());
-  final top = month.byCategory.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-  lines.add(
-    'Spent this week (since Monday): ${eur(week.out)}. Spent this month: ${eur(month.out)}, income ${eur(month.income)}'
-    '${top.isEmpty ? '' : '. Top: ${top.take(4).map((e) => '${e.key} ${eur(e.value)}').join(', ')}'}.',
-  );
+  if (access.reads('money')) {
+    final monthStart = DateTime(n.year, n.month);
+    final weekStart = addDays(today, 1 - today.weekday);
+    final entries = (await db.watchEntries(monthStart.isBefore(weekStart) ? monthStart : weekStart, tomorrow).first)
+        .where((e) => !e.date.isAfter(n))
+        .toList();
+    final month = MonthSummary(entries.where((e) => !e.date.isBefore(monthStart)).toList());
+    final week = MonthSummary(entries.where((e) => !e.date.isBefore(weekStart)).toList());
+    final top = month.byCategory.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    lines.add(
+      'Spent this week (since Monday): ${eur(week.out)}. Spent this month: ${eur(month.out)}, income ${eur(month.income)}'
+      '${top.isEmpty ? '' : '. Top: ${top.take(4).map((e) => '${e.key} ${eur(e.value)}').join(', ')}'}.',
+    );
+  }
 
-  final notes =
-      await (db.select(db.notes)
-            // Archived notes were put away; the AI still finds them when it searches.
-            ..where((x) => x.archived.equals(false))
-            ..orderBy([(x) => OrderingTerm.desc(x.updatedAt)])
-            ..limit(8))
-          .get();
-  if (notes.isNotEmpty) {
-    String one(Note x) {
-      final body = x.body.replaceAll(RegExp(r'\s+'), ' ').trim();
-      final head = x.title.isEmpty ? '' : '${x.title}: ';
-      return '- $head${body.length > 160 ? '${body.substring(0, 160)}...' : body}';
+  if (access.reads('notes')) {
+    final notes =
+        await (db.select(db.notes)
+              // Archived notes were put away; the AI still finds them when it searches.
+              ..where((x) => x.archived.equals(false))
+              ..orderBy([(x) => OrderingTerm.desc(x.updatedAt)])
+              ..limit(8))
+            .get();
+    if (notes.isNotEmpty) {
+      String one(Note x) {
+        final body = x.body.replaceAll(RegExp(r'\s+'), ' ').trim();
+        final head = x.title.isEmpty ? '' : '${x.title}: ';
+        return '- $head${body.length > 160 ? '${body.substring(0, 160)}...' : body}';
+      }
+
+      lines.add('Recent notes:\n${notes.take(8).map(one).join('\n')}');
     }
-
-    lines.add('Recent notes:\n${notes.take(8).map(one).join('\n')}');
   }
   return lines.join('\n');
 }

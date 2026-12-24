@@ -784,6 +784,8 @@ Sure!
         expect(rows.values.where((v) => v.contains('sk-or-v1-widget')), isEmpty);
 
         // The list sheet: suggestions on top, search narrows it.
+        await tester.ensureVisible(find.text('Change'));
+        await tester.pump();
         await tester.tap(find.text('Change'));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));

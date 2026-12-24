@@ -16,7 +16,7 @@ import '../../core/settings.dart';
 import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
-import '../claude/claude_bridge.dart';
+import '../ai/ai_access_page.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -1533,7 +1533,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           IconButton(
             tooltip: 'Ask Claude about this note',
             icon: const Icon(Icons.chat_bubble_outline_rounded),
-            onPressed: () => ClaudeBridge.ask(context, 'Help me with this note.\n\n# ${_title.text}\n\n${_body.text}'),
+            onPressed: () =>
+                handOver(context, 'notes', 'this note', 'Help me with this note.\n\n# ${_title.text}\n\n${_body.text}'),
           ),
           PopupMenuButton<String>(
             onSelected: (v) async {

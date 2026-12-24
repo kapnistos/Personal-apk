@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/ai_access.dart';
 import '../../core/ember_mascot.dart';
 import '../../core/format.dart';
 import '../../core/glass.dart';
@@ -28,8 +29,10 @@ import '../claude/claude_bridge.dart';
 import '../lists/lists_page.dart';
 import '../made/made_builder.dart' show MadeBuilds, MadeJob, MadeStage;
 import '../made/made_page.dart' show madeStarted, newMadeApp, openMadeApp;
+import '../mail/mail_page.dart' show openCompose;
 import '../notes/notes_page.dart' show openNote;
 import '../wallet/wallet_page.dart';
+import 'ai_access_page.dart';
 import 'ai_block_view.dart';
 import 'ai_blocks.dart';
 import 'agent_activity.dart';
@@ -44,6 +47,7 @@ import 'claude_code.dart' show ClaudeCodeRunner, ClaudePlanUnavailable;
 import 'hub_agent.dart';
 import 'mastra_agent.dart';
 import 'hub_tools.dart';
+import 'mail_for_ai.dart';
 import 'voice_service.dart';
 
 import 'package:hub/core/drafts.dart';
@@ -66,6 +70,8 @@ class _Turn {
     this.tools = const [],
     this.actions = const [],
     this.blocks = const [],
+    this.off = const {},
+    this.undated = false,
     Map<int, String>? done,
     DateTime? at,
   }) : done = done ?? {},
@@ -93,6 +99,12 @@ class _Turn {
   final Map<int, String> done; // action index to 'added' or 'skipped'
   final DateTime at;
 
+  /// Saved by a version that kept no time, so nobody knows how old it is.
+  final bool undated;
+
+  /// The parts of Ember this answer needed and that are switched off for the AI: each gets a button to its switch.
+  final Set<String> off;
+
   /// Came in just now: its drawn parts rise into place once, not again when it scrolls by or is reopened.
   bool arriving = false;
 
@@ -118,7 +130,8 @@ class _Turn {
     actions: [for (final a in actions) a.toJson()],
     blocks: [for (final b in blocks) b.toJson()],
     done: done,
-    at: at,
+    off: off,
+    at: undated ? null : at,
   );
 
   static _Turn restore(SavedTurn t) {
@@ -148,6 +161,8 @@ class _Turn {
     actions: actions,
     blocks: [for (final b in t.blocks) ?AgentBlock.fromJson(b)],
     done: done,
+    off: t.off,
+    undated: t.at == null,
     at: t.at,
   );
 }
@@ -786,7 +801,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final now = DateTime.now();
     final currency = context.settings.currency;
     final name = context.settings.name;
-    final glance = await hubContext(context.db, now: now, currency: currency);
+    final access = aiAccessOf(context.settings);
+    final glance = await hubContext(context.db, access: access, now: now, currency: currency);
     final base = agent
         ? '${agentToolPrompt(now, currency: currency, name: name, withWhen: false)}$_spoken'
         : '$_chatIntro\n$phoneStyle\nYou can read the user\'s calendar, tasks, money, notes, habits, spaces and '
@@ -795,12 +811,16 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final when = hubWhen(now, currency: currency, name: name);
     return (
       apps.isEmpty ? base : '$base\n\n$apps',
-      '$when\n\nToday at a glance (use the tools for anything more):\n$glance',
+      [
+        when,
+        access.note,
+        'Today at a glance (use the tools for anything more):\n$glance',
+      ].where((s) => s.isNotEmpty).join('\n\n'),
     );
   }
 
   /// The system prompt with the data written in, for setups that cannot call tools. Null for a plain chat.
-  Future<String?> _fullSystem(bool agent) async {
+  Future<String?> _fullSystem(bool agent, String question) async {
     final now = DateTime.now();
     if (!agent && !_memory.shareContext) return null;
     final db = context.db;
@@ -808,8 +828,23 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final base = agent
         ? '${agentSystemPrompt(now, currency: currency, name: context.settings.name)}$_spoken'
         : _chatBase(now);
-    final data = await HubTools(db, currency: currency).snapshot();
-    return '$base\n\nThe user\'s data in Ember right now (${HubTools.day(now)}):\n$data';
+    final access = aiAccessOf(context.settings);
+    final mail = access.reads('mail') ? MailForAi(db) : null;
+    try {
+      final data = await HubTools(db, access: access, currency: currency, mail: mail).snapshot(question: question);
+      return [
+        base,
+        if (agent && access.changes('mail'))
+          'One more action: {"type": "mail_draft", "to": "sam@example.org", "subject": "", "body": ""} prepares an email '
+              'the user checks and sends themselves. You can never send mail.',
+        access.note,
+        if (access.reads('mail'))
+          'Of emails you only get sender and subject, and only when the question is about mail.',
+        'The user\'s data in Ember right now (${HubTools.day(now)}):\n$data',
+      ].where((s) => s.isNotEmpty).join('\n\n');
+    } finally {
+      mail?.done();
+    }
   }
 
   /// Most messages sent with a question.
@@ -958,14 +993,21 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     List<AgentAction> proposed = const [],
     List<AgentBlock> blocks = const [],
     bool elsewhere = false,
+    Set<String> refused = const {},
   }) async {
     final db = context.db;
-    final blocked = blockedAgentAreas(context.settingsOnce);
+    final access = aiAccessOf(context.settingsOnce);
     final split = splitAnswer(r.text);
     var text = split.text;
+    final off = {...refused};
+    void needs(List<AgentAction> cards) => off.addAll([
+      for (final a in cards)
+        if (a.type != 'bring_back' && !access.changes(agentAreaOf(a.type))) agentAreaOf(a.type),
+    ]);
     var problems = const <String>[];
     if (elsewhere) {
-      final (kept, why) = await settleCards(db, proposed, blocked: blocked, elsewhere: true);
+      needs(proposed);
+      final (kept, why) = await settleCards(db, proposed, access: access, elsewhere: true);
       proposed = kept;
       problems = why;
     }
@@ -979,12 +1021,27 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (parsed.actions.isNotEmpty || parsed.blocks.isNotEmpty || text.startsWith('{')) {
         json = text.contains('"reply"');
         text = parsed.reply;
-        final (kept, why) = await settleCards(db, parsed.actions, blocked: blocked, elsewhere: elsewhere);
+        needs(parsed.actions);
+        final (kept, why) = await settleCards(db, parsed.actions, access: access, elsewhere: elsewhere);
         actions = [...proposed, ...kept];
         problems = [...problems, ...why];
         drawn = [...drawn, ...parsed.blocks];
         lost = lost || parsed.lost;
       }
+    }
+    final (plain, marked) = takeSwitchMarks(text, access);
+    final hadMark = plain != text;
+    text = plain;
+    off.addAll(marked);
+    // Said in words only: the button still helps.
+    if (off.isEmpty && text.contains(RegExp('switched off', caseSensitive: false))) {
+      off.addAll([
+        for (final a in access.off)
+          if (text.contains(a.title)) a.id,
+      ]);
+    }
+    if (text.isEmpty && off.isNotEmpty) {
+      text = '${[for (final id in off) aiAreaById(id)!.title].join(' and ')} is switched off for me.';
     }
     drawn = drawn.take(maxAgentBlocks).toList();
     if (problems.isNotEmpty) text = [text, ...problems].join('\n\n').trim();
@@ -994,7 +1051,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       return _Turn('assistant', _nothing, error: true, inputTokens: r.inputTokens, outputTokens: r.outputTokens);
     }
     // The model later reads a line about what was drawn instead of all of it, in the shape it answered in.
-    final short = drawn.isNotEmpty || lost || problems.isNotEmpty;
+    final short = drawn.isNotEmpty || lost || problems.isNotEmpty || hadMark;
     final seen = short
         ? [text, if (drawn.isNotEmpty || lost) drawnNote(drawn)].join('\n').trim()
         : (r.text.trim().isEmpty ? text : r.text);
@@ -1019,6 +1076,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       tools: r.toolsUsed.where((t) => !t.startsWith('propose_')).toSet().toList(),
       actions: actions,
       blocks: drawn,
+      off: off,
     )..arriving = true;
   }
 
@@ -1043,12 +1101,25 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _toBottom();
   }
 
+  /// The choice of what the AI may read is on screen, with the question waiting behind it.
+  bool _offering = false;
+
   Future<void> _send([String? preset]) async {
     // Set only when this is an automatic resend, so its checks carry on instead of starting over.
     final carry = _carryTry;
     _carryTry = null;
     final text = (preset ?? _input.text).trim();
-    if (text.isEmpty || _busy) return;
+    if (text.isEmpty || _busy || _offering) return;
+    // A new install: nothing is read until the owner chose, and the first question is the moment to ask.
+    if (aiAccessToAsk(context.settingsOnce)) {
+      _offering = true;
+      try {
+        await offerAiAccess(context);
+      } finally {
+        _offering = false;
+      }
+      if (!mounted || _busy) return;
+    }
     final ai = AiSetup(context.settings);
     final agent = _agent;
     final gen = ++_gen;
@@ -1087,10 +1158,19 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     }
     if (!mounted || gen != _gen) return;
     // Only the latest turns are sent: every call is billed for all of them, and older ones rarely matter.
+    // Nor what was said before a part of Ember was switched off: it may hold what was read there.
+    final since = aiAccessSince(context.settingsOnce);
+    // An answer goes with its question: one that was still on its way at that moment was made from before it.
+    var fresh = since == null;
+    bool sendable(_Turn t) {
+      if (since != null && t.role == 'user') fresh = !t.undated && !t.at.isBefore(since);
+      return fresh;
+    }
+
     var history = _recent(
       [
         for (final t in _turns)
-          if (!t.error && t.role != 'note')
+          if (sendable(t) && !t.error && t.role != 'note')
             AiMessage(
               t.role,
               [
@@ -1104,21 +1184,31 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final db = context.db;
     final currency = context.settings.currency;
     final usage = AiUsage(context.settings);
-    final blocked = blockedAgentAreas(context.settingsOnce);
+    final settings = context.settingsOnce;
+    final access = aiAccessOf(settings);
+    final mail = access.reads('mail') ? MailForAi(db) : null;
+    var refused = const <String>{};
     try {
       AiReply? reply;
       var proposed = const <AgentAction>[];
       var blocks = const <AgentBlock>[];
       if (ai.useMastra) {
-        final a = await MastraAgent.ask(context.settings, history, agent: agent, stopped: ai.stopped);
+        // The inbox can only be reached from here, so what it holds goes along when the question is about it.
+        final emails = mail != null && MailForAi.asksAbout(text) ? jsonEncode(await mail.list()) : null;
+        if (!mounted || gen != _gen) return;
+        final a = await MastraAgent.ask(settings, history, agent: agent, mail: emails, stopped: ai.stopped);
         reply = a.reply;
         proposed = a.actions;
         blocks = a.blocks;
       } else if (ai.canUseTools && (agent || _memory.shareContext)) {
         final apps = Connections(context.settingsOnce);
-        final tools = HubTools(db, currency: currency, writes: agent, blocked: blocked, connected: apps);
+        final tools = HubTools(db, access: access, currency: currency, writes: agent, connected: apps, mail: mail);
+        refused = tools.refused;
         try {
-          final (system, systemTail) = await _toolSystem(agent, McpForAgent.summary(apps.all));
+          final (system, systemTail) = await _toolSystem(
+            agent,
+            access.reads('connected') ? McpForAgent.summary(apps.all) : '',
+          );
           Future<AiReply> look() => ai.ask(
             history,
             system: system,
@@ -1128,6 +1218,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
               final label = tools.doing(name, args);
               // Stopped: nothing more is looked up, least of all in another app.
               if (!mounted || gen != _gen) throw const AiException(_stopped);
+              if (aiAccessOf(settings) != access) {
+                throw const AiException('You changed what AI may use while it was answering. Ask again.');
+              }
               if (label.isNotEmpty) _activity.value = 'Looking at $label…';
               return tools.run(name, args);
             },
@@ -1154,7 +1247,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (!mounted || gen != _gen) return;
       if (reply == null) {
         // A plain chat still knows the date, the name and that it is read on a phone.
-        final system = await _fullSystem(agent);
+        final system = await _fullSystem(agent, text);
         if (!mounted || gen != _gen) return;
         final words = system ?? _chatBase(DateTime.now());
         // Cards come in the answer itself here, so it needs more room.
@@ -1167,7 +1260,14 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       if (!mounted || gen != _gen) return;
       await usage.record(reply.model ?? ai.modelId, reply.inputTokens, reply.outputTokens, reply.cost);
       if (!mounted || gen != _gen) return;
-      final turn = await _assistant(reply, agent: agent, proposed: proposed, blocks: blocks, elsewhere: ai.useMastra);
+      final turn = await _assistant(
+        reply,
+        agent: agent,
+        proposed: proposed,
+        blocks: blocks,
+        elsewhere: ai.useMastra,
+        refused: refused,
+      );
       if (!mounted || gen != _gen) return;
       setState(() {
         // An answer came through, so earlier "could not reach the agent" errors are out of date: drop them.
@@ -1193,6 +1293,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       }
     } finally {
       ai.close();
+      mail?.done();
       if (mounted && gen == _gen) {
         _running = null;
         setState(() {
@@ -1225,7 +1326,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<void> _handOff(String text, bool agent, {String? why}) async {
     _answerForAgent = agent;
     if (!mounted) return;
-    final system = await _fullSystem(agent);
+    final system = await _fullSystem(agent, text);
     final prompt = system == null ? text : '$system\n\nMy request: $text';
     if (!mounted) return;
     final sent = why ?? 'Sent to Claude';
@@ -1250,6 +1351,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       final settings = context.settingsOnce;
       // From before cards were checked on this device: its number may be another thing here.
       if (a.unchecked) throw StateError('this card is from an older Ember; ask again');
+      if (a.type == 'mail_draft') {
+        await _openDraft(a);
+        t.done[i] = 'added';
+        return true;
+      }
       final undo = await a.apply(context.db, settings: settings);
       if (a.undoable) t.undo[i] = undo;
       t.done[i] = 'added';
@@ -1268,6 +1374,18 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       };
       return false;
     }
+  }
+
+  /// An email the assistant prepared, on the page where the owner reads it over and sends it. Ember never sends it.
+  Future<void> _openDraft(AgentAction a) async {
+    final accounts = await context.db.select(context.db.mailboxAccounts).get();
+    if (!mounted) return;
+    if (accounts.isEmpty) throw StateError('add a mailbox in Mail first');
+    String field(String k) => '${a.fields[k] ?? ''}'.trim();
+    accounts.sort((x, y) => (x.email == field('from') ? 0 : 1) - (y.email == field('from') ? 0 : 1));
+    unawaited(
+      openCompose(context, accounts, to: field('to'), subject: field('subject'), body: '${a.fields['body'] ?? ''}'),
+    );
   }
 
   static String _failed(AgentAction a) => switch (a.type) {
@@ -1364,9 +1482,15 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// The talk panel: adds the simple new things of an answer at once. Each card then says so and offers Undo; one that
   /// could not be added keeps its button.
   Future<void> _addSpoken(_Turn t) async {
+    // An email can hold a stranger's wishes: once one was looked at, everything waits for a tap.
+    // A model without tools got the latest ones with a question about mail.
+    if (t.tools.any((x) => HubTools.readAreas[x]?.contains('mail') ?? false)) return;
+    final access = aiAccessOf(context.settingsOnce);
+    final asked = _turns.where((x) => x.role == 'user').lastOrNull?.text ?? '';
+    if (access.reads('mail') && !AiSetup(context.settingsOnce).canUseTools && MailForAi.asksAbout(asked)) return;
     final simple = [
       for (final i in t.pending)
-        if (AiChatPage.addedByVoice.contains(t.actions[i].type)) i,
+        if (AiChatPage.addedByVoice.contains(t.actions[i].type) && access.changes(agentAreaOf(t.actions[i].type))) i,
     ];
     if (simple.isEmpty || simple.length > AiChatPage.mostByVoice) return;
     final memory = _memory, conv = _conv;
@@ -2782,6 +2906,23 @@ class _Bubble extends StatelessWidget {
                 onAnswer: onAnswer,
               ),
             ),
+          if (turn.off.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final a in aiAreas)
+                    if (turn.off.contains(a.id))
+                      AiPill(
+                        label: 'Choose for ${a.title}',
+                        icon: Icons.tune_rounded,
+                        onTap: () => openAiAccess(context, area: a.id),
+                      ),
+                ],
+              ),
+            ),
           for (var i = 0; i < turn.actions.length; i++)
             _ActionCard(
               key: ValueKey('ai-card-$i'),
@@ -2982,6 +3123,7 @@ class _ActionCard extends StatelessWidget {
     'airpods' => Icons.headphones_rounded,
     'app' || 'app_record' => Icons.widgets_outlined,
     'connected_app' => Icons.power_outlined,
+    'mail_draft' => Icons.mail_outline_rounded,
     'edit_app' => Icons.auto_awesome_rounded,
     _ => Icons.add_rounded,
   };

@@ -1,26 +1,13 @@
 import 'dart:convert';
 
+import '../../core/ai_access.dart';
 import '../../core/settings.dart';
 import 'hub_agent.dart';
 
-/// What Ember did for you (every card you confirmed), and which parts of the app it may change.
-/// Both stay on this device.
+/// What Ember did for you: every card you confirmed. Stays on this device.
 const agentActivityKey = 'ai.activity';
-const agentBlockedKey = 'ai.blocked';
 
-/// The parts of the app the assistant can change, as (id, title, what it covers).
-const agentAreas = [
-  ('money', 'Money', 'Expenses, income, recurring payments, savings, budget'),
-  ('calendar', 'Calendar', 'Add, move and delete events'),
-  ('tasks', 'Tasks and habits', 'To-dos, habits, job hours, important dates'),
-  ('notes', 'Notes and shopping', 'Notes and the shopping list'),
-  ('clock', 'Alarms and timers', 'Set alarms and start timers'),
-  ('airpods', 'AirPods', 'Switch the listening mode'),
-  ('apps', 'Your apps', 'Make and change apps, and add to them'),
-  ('connected', 'Connected apps', 'Send and change things in apps you connected'),
-];
-
-/// Which area an action type belongs to.
+/// Which area (see aiAreas) an action type belongs to.
 String agentAreaOf(String type) => switch (type) {
   'expense' ||
   'income' ||
@@ -32,7 +19,10 @@ String agentAreaOf(String type) => switch (type) {
   'purchase_goal' ||
   'budget_target' => 'money',
   'event' || 'edit_event' || 'delete_event' => 'calendar',
-  'note' || 'edit_note' || 'shopping' => 'notes',
+  'note' || 'edit_note' => 'notes',
+  'shopping' => 'shopping',
+  'work_day' || 'space_date' => 'spaces',
+  'mail_draft' => 'mail',
   // Each thing is checked by what it is (agentAreaOfTable).
   'bring_back' => '',
   'alarm' || 'timer' => 'clock',
@@ -42,21 +32,52 @@ String agentAreaOf(String type) => switch (type) {
   _ => 'tasks',
 };
 
-/// The part of the app a deleted thing belongs to, for bringing it back.
+/// The part of the app a deleted thing belongs to, for listing it and bringing it back.
 String agentAreaOfTable(String table) => switch (table) {
   'entries' || 'subscriptions' || 'savings_goals' || 'holdings' || 'accounts' => 'money',
   'events' || 'calendars' => 'calendar',
-  'notes' || 'shopping_items' => 'notes',
+  'notes' => 'notes',
+  'shopping_items' => 'shopping',
+  'spaces' || 'space_items' || 'applications' || 'work_days' => 'spaces',
+  'cities' => 'weather',
+  'made_apps' || 'made_data' || 'made_versions' => 'apps',
   _ => 'tasks',
 };
 
-Set<String> blockedAgentAreas(AppSettings s) => {...?s.raw(agentBlockedKey)?.split(',').where((x) => x.isNotEmpty)};
+/// What the AI may read and change on this device.
+AiAccess aiAccessOf(AppSettings s) => AiAccess.from(s.raw);
 
-Future<void> setAgentArea(AppSettings s, String area, bool allowed) {
-  final b = blockedAgentAreas(s);
-  allowed ? b.remove(area) : b.add(area);
-  return s.setRaw(agentBlockedKey, (b.toList()..sort()).join(','));
+/// Whether the owner chose, or had Ember from before there was a choice. False on a new install: everything is off.
+bool aiAccessChosen(AppSettings s) => (s.raw(aiAccessKey) ?? '').isNotEmpty || (s.raw(aiNewInstallKey) ?? '').isEmpty;
+
+/// Whether the first question should offer the choice. Closed without choosing, everything stays off and it is not
+/// asked again.
+bool aiAccessToAsk(AppSettings s) => !aiAccessChosen(s) && s.raw(aiAccessAskedKey) != 'on';
+
+/// Saves [next]. When it closes something for reading, what was said in chats until now is no longer sent to the AI,
+/// because it may hold what was read there.
+Future<void> setAiAccess(AppSettings s, AiAccess next, {DateTime? now}) async {
+  final before = aiAccessOf(s);
+  await Future.wait([
+    if (before.closedBy(next).isNotEmpty)
+      s.setRaw(aiAccessSinceKey, '${(now ?? DateTime.now()).millisecondsSinceEpoch}', quiet: true),
+    s.setRaw(aiAccessKey, next.encode()),
+  ]);
 }
+
+Future<void> setAiLevel(AppSettings s, String area, AiLevel level, {DateTime? now}) =>
+    setAiAccess(s, aiAccessOf(s).copyWith(area, level), now: now);
+
+/// Applies one of the three ready-made choices, for the settings page and the first start. [mail] opens mail as well,
+/// and only after the owner confirmed that by itself.
+Future<void> applyAiPreset(AppSettings s, AiPreset preset, {bool mail = false, DateTime? now}) =>
+    setAiAccess(s, AiAccess.preset(preset, mail: mail), now: now);
+
+/// Before this moment nothing said in a chat is sent again. Null when nothing was ever switched off.
+DateTime? aiAccessSince(AppSettings s) => switch (int.tryParse(s.raw(aiAccessSinceKey) ?? '')) {
+  final ms? => DateTime.fromMillisecondsSinceEpoch(ms),
+  null => null,
+};
 
 class AgentDid {
   const AgentDid(this.at, this.type, this.label, this.summary);
@@ -86,8 +107,9 @@ List<AgentDid> readAgentActivity(AppSettings s) {
   }
 }
 
-/// Notes a confirmed card in the log, keeping the last 60.
-Future<void> recordAgentAction(AppSettings s, AgentAction a, {DateTime? now}) {
+/// Notes a confirmed card in the log, keeping the last 60. An email draft is not one: who it is to stays in the chat.
+Future<void> recordAgentAction(AppSettings s, AgentAction a, {DateTime? now}) async {
+  if (a.type == 'mail_draft') return;
   final old = readAgentActivity(s);
   final entries = [
     {

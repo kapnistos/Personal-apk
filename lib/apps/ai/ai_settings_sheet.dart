@@ -7,6 +7,7 @@ import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../made/made_model_sheet.dart';
+import 'ai_access_page.dart';
 import 'ai_service.dart';
 import 'ai_usage.dart';
 import 'ai_usage_sheet.dart';
@@ -52,11 +53,13 @@ class AiSettingsSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text('AI settings', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  const AiAccessRow(),
                   const AiLabel('Answers come from', top: 16),
                   AiCheckRow(
                     title: 'Ember agent',
                     subtitle:
-                        'Runs on your computer, next to your data. It reads everything and suggests changes you '
+                        'Runs on your computer, next to your data. It reads what you allow and suggests changes you '
                         'approve with a tap.',
                     selected: billing == AiSettings.mastra,
                     onTap: () => setBilling(AiSettings.mastra),

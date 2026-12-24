@@ -14,6 +14,7 @@ import 'package:hub/apps/ai/chat_memory.dart';
 import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
 import 'package:hub/core/backup.dart';
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/main.dart';
@@ -131,7 +132,7 @@ void main() {
     setUp(() async {
       db = AppDatabase(NativeDatabase.memory());
       await seedHub(db);
-      tools = HubTools(db, clock: () => now, weather: (_) => Future.error('offline'));
+      tools = HubTools(db, access: AiAccess.legacy({}), clock: () => now, weather: (_) => Future.error('offline'));
     });
     tearDown(() => db.close());
 
@@ -208,7 +209,10 @@ void main() {
       expect((spotify.amountCents, spotify.category, spotify.kind), (1099, 'Streaming', EntryKind.subscription));
       expect((await db.todoById(todo.id))!.done, isTrue);
       // Read-only tools for Chat.
-      expect(HubTools(db, writes: false).tools.where((t) => t.name.startsWith('propose_')), isEmpty);
+      expect(
+        HubTools(db, access: AiAccess.legacy({}), writes: false).tools.where((t) => t.name.startsWith('propose_')),
+        isEmpty,
+      );
     });
 
     test('the snapshot for models without tools has the recurring list and the next days', () async {
@@ -277,7 +281,7 @@ void main() {
           return json(openAiOk('Rent, Netflix and car insurance. Sat 1 Nov is the open day.'));
         }),
       );
-      final tools = HubTools(db, clock: () => now);
+      final tools = HubTools(db, access: AiAccess.legacy({}), clock: () => now);
       expect(ai.canUseTools, isTrue);
       final reply = await ai.ask(
         const [AiMessage('user', 'What subscriptions do I have, and what is on the next days?')],
@@ -327,7 +331,7 @@ void main() {
           return json(anthropicOk('Open day on Saturday, exam week from Sunday.'));
         }),
       );
-      final tools = HubTools(db, clock: () => now);
+      final tools = HubTools(db, access: AiAccess.legacy({}), clock: () => now);
       final reply = await ai.ask(const [AiMessage('user', 'Next days?')], tools: tools.tools, runTool: tools.run);
       expect((bodies.first['tools'] as List).first['input_schema'], isA<Map>());
       final msgs = bodies.last['messages'] as List;
@@ -365,7 +369,7 @@ void main() {
           return json(anthropicOk('Done.'));
         }),
       );
-      final tools = HubTools(db, clock: () => now);
+      final tools = HubTools(db, access: AiAccess.legacy({}), clock: () => now);
       await ai.ask(
         const [AiMessage('user', 'Next days?')],
         system: 'Fixed',
@@ -427,7 +431,7 @@ void main() {
           }, 404),
         ),
       );
-      final tools = HubTools(db, clock: () => now);
+      final tools = HubTools(db, access: AiAccess.legacy({}), clock: () => now);
       await expectLater(
         ai.ask(const [AiMessage('user', 'x')], tools: tools.tools, runTool: tools.run),
         throwsA(isA<AiToolsUnsupported>()),

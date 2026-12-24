@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import 'open_db_cli.dart' if (dart.library.ui) 'open_db_flutter.dart';
 
+import '../ai_access.dart' show aiNewInstallKey;
 import '../format.dart';
 import '../sync/sync_schema.dart';
 import '../edition.dart';
@@ -455,6 +456,10 @@ class AppDatabase extends _$AppDatabase {
   /// Off in the background sync: only the opened app, which keeps a safety copy first, changes an older database.
   static bool mayUpgrade = true;
 
+  /// Whether a new database is marked as a new install, where the AI may read nothing until the owner chose. Tests
+  /// switch it off to stand for the devices that had Ember before.
+  static bool marksNewInstall = true;
+
   @override
   int get schemaVersion => 16;
 
@@ -462,6 +467,8 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
+      // First of all, so a start that breaks off here can't make a new install look like an old one.
+      if (marksNewInstall) await writeSetting(aiNewInstallKey, 'on');
       await into(cities).insert(
         CitiesCompanion.insert(
           name: 'Amsterdam',

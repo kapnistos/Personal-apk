@@ -13,6 +13,7 @@ import 'package:hub/apps/ai/hub_agent.dart';
 import 'package:hub/apps/ai/hub_tools.dart';
 import 'package:hub/apps/ai/mastra_agent.dart';
 import 'package:hub/core/automations.dart';
+import 'package:hub/core/ai_access.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/notification_ids.dart';
 import 'package:hub/core/settings.dart';
@@ -27,7 +28,7 @@ void main() {
   setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
     await seedHub(db);
-    tools = HubTools(db, clock: () => now, weather: (_) => Future.error('offline'));
+    tools = HubTools(db, access: AiAccess.legacy({}), clock: () => now, weather: (_) => Future.error('offline'));
   });
   tearDown(() => db.close());
 
@@ -42,6 +43,7 @@ void main() {
     test('go by the gid, not by the number the row has there', () async {
       final report = await task('Hand in report'), gift = await task('Buy birthday gift for mum');
       final (kept, why) = await settleCards(
+        access: AiAccess.legacy({}),
         db,
         [
           AgentAction('delete_task', {'id': gift.id, 'gid': await gidOf('todos', report.id)}),
@@ -58,6 +60,7 @@ void main() {
     test('of an older agent without gids never touch another row', () async {
       final gift = await task('Buy birthday gift for mum');
       final (kept, why) = await settleCards(
+        access: AiAccess.legacy({}),
         db,
         [
           AgentAction('delete_task', {'id': gift.id}),
@@ -78,6 +81,7 @@ void main() {
 
     test('about something this device does not have yet say so', () async {
       final (kept, why) = await settleCards(
+        access: AiAccess.legacy({}),
         db,
         [
           AgentAction('delete_task', {'id': 1, 'gid': 'made-elsewhere'}),
@@ -102,7 +106,7 @@ void main() {
         AgentAction('expense', {'amount': 5, 'category': 'Groceries'}),
         AgentAction('task', {'title': 'Fine'}),
       ],
-      blocked: {'money'},
+      access: AiAccess.legacy({'money'}),
       now: now,
     );
     expect(kept.single.title, 'Fine');
@@ -137,7 +141,7 @@ void main() {
     // A model without tools only ever saw the start.
     final (kept, why) = await settleCards(db, [
       AgentAction('edit_note', {'id': id, 'body': 'New'}),
-    ], now: now);
+    ], access: AiAccess.legacy({}), now: now);
     expect(kept, isEmpty);
     expect(why.single, contains('too long'));
   });

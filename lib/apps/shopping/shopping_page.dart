@@ -12,6 +12,7 @@ import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
+import '../ai/ai_access_page.dart';
 import '../ai/ai_service.dart';
 import '../ai/claude_code.dart' show ClaudePlanUnavailable;
 import '../claude/claude_bridge.dart';
@@ -159,10 +160,11 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
       return;
     }
     final found = <String, Offer?>{
-      for (final i in open) i.name.trim().toLowerCase(): betterOf(
-        deals?[i.name.trim().toLowerCase()],
-        shelf?[dutchQuery(i.name)] ?? const [],
-      ),
+      for (final i in open)
+        i.name.trim().toLowerCase(): betterOf(
+          deals?[i.name.trim().toLowerCase()],
+          shelf?[dutchQuery(i.name)] ?? const [],
+        ),
     };
     final offers = savedOffers(settings);
     final rest = <ShoppingItem>[];
@@ -215,6 +217,7 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     if (open.isEmpty || _checking) return;
     final settings = context.settings;
     final messenger = ScaffoldMessenger.of(context);
+    if (!await mayHandOver(context, 'shopping', 'this list') || !mounted) return;
     final city = settings.raw('shopping.city') ?? 'Eindhoven';
     final prompt = shoppingPrompt(open.toList(), city);
     final ai = AiSetup(settings);
