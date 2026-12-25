@@ -56,6 +56,8 @@ class CalendarPage extends StatefulWidget {
 class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderStateMixin {
   CalView? _view;
 
+  final _times = _Times();
+
   /// How far the month is pulled open: from sharing the page with the chosen day (0) to filling it with the names of its
   /// events (1).
   late final _open = AnimationController(vsync: this);
@@ -246,7 +248,7 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
     return WatchBuilder<List<Calendar>>(
       watch: () => db.watchCalendars(),
       builder: (context, calSnap) {
-        final cals = {for (final c in calSnap.data ?? const <Calendar>[]) c.id: c};
+        final cals = _times.calendars(calSnap.data ?? const []);
         return Scaffold(
           appBar: HubBar(
             titleSpacing: wide ? 20 : null,
@@ -394,7 +396,7 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
                   watch: () => db.watchEventsBetween(from, to),
                   args: (from, to),
                   builder: (context, snap) {
-                    final occ = expand(snap.data ?? const [], cals, from, to);
+                    final occ = _times.of(snap.data ?? const [], cals, from, to);
                     if (!tasksOn) return shown(occ, const []);
                     return WatchBuilder<List<Todo>>(
                       watch: () => db.watchTodosDue(from, to),
@@ -467,6 +469,39 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
   ];
 
   DateTime _defaultStart() => defaultEventStart(_selected, DateTime.now());
+}
+
+/// What happens when on the pages that are there, kept while nothing about it changes. Picking a day or coming to the next
+/// page builds all of them again, and working out a year of repeating events each time is what made that slow.
+class _Times {
+  List<Calendar>? _list;
+  Map<int, Calendar> _byId = const {};
+  final _kept = <(DateTime, DateTime), (List<Event>, Map<int, Calendar>, String, List<Occurrence>)>{};
+
+  Map<int, Calendar> calendars(List<Calendar> list) {
+    if (!identical(list, _list)) {
+      _list = list;
+      _byId = {for (final c in list) c.id: c};
+    }
+    return _byId;
+  }
+
+  /// [expand], or the answer it gave before to the same question. The lists from the database are new ones when anything
+  /// in them changed.
+  List<Occurrence> of(List<Event> events, Map<int, Calendar> calendars, DateTime from, DateTime to) {
+    // On a trip the same moment is another time of day.
+    final now = DateTime.now(), clock = '${now.timeZoneOffset} ${now.timeZoneName}';
+    if (_kept.remove((from, to)) case final k?
+        when identical(k.$1, events) && identical(k.$2, calendars) && k.$3 == clock) {
+      _kept[(from, to)] = k;
+      return k.$4;
+    }
+    final occ = expand(events, calendars, from, to);
+    _kept[(from, to)] = (events, calendars, clock, occ);
+    // The page that shows, those beside it, and the ones of the view that is fading out.
+    if (_kept.length > 6) _kept.remove(_kept.keys.first);
+    return occ;
+  }
 }
 
 /// The pages of one view. It owns [controller], which has to last until the pages are gone from the screen.
@@ -815,8 +850,8 @@ class _MonthView extends StatelessWidget {
                   inMonth: day.month == anchor.month,
                   isToday: day == today,
                   isSelected: day == selected,
-                  occ: occ.where((o) => o.touches(day)).toList(),
-                  tasks: tasks.where((t) => dateOnly(t.due!) == day).toList(),
+                  occ: onDay(occ, day),
+                  tasks: tasks.where((t) => _sameDay(t.due!, day)).toList(),
                   open: compact ? open : null,
                   // With the day list out of sight, a tap opens the day itself.
                   onTap: () => compact && open.value > 0.5 ? onOpenDay(day) : onSelect(day),
@@ -861,8 +896,8 @@ class _MonthView extends StatelessWidget {
                     child: RepaintBoundary(
                       child: DayAgenda(
                         day: selected,
-                        occ: occ.where((o) => o.touches(selected)).toList(),
-                        tasks: tasks.where((t) => dateOnly(t.due!) == selected).toList(),
+                        occ: onDay(occ, selected),
+                        tasks: tasks.where((t) => _sameDay(t.due!, selected)).toList(),
                         onNew: () => onNewOn(selected),
                       ),
                     ),
@@ -916,6 +951,8 @@ class _MonthView extends StatelessWidget {
     );
   }
 }
+
+bool _sameDay(DateTime a, DateTime b) => a.day == b.day && a.month == b.month && a.year == b.year;
 
 /// Moves its child down as [by] goes from 0 to 1.
 class _Slid extends StatelessWidget {
@@ -1524,17 +1561,15 @@ class _AgendaState extends State<_Agenda> {
       builder: (context, snap) {
         final occ = expand(snap.data ?? const [], widget.calendars, _from, to);
         final byDay = <DateTime, List<Occurrence>>{};
+        final dayOf = daysOf();
         for (final o in occ) {
-          final d = dateOnly(o.start.isBefore(_from) ? _from : o.start);
+          final d = dayOf(o.start.isBefore(_from) ? _from : o.start);
           (byDay[d] ??= []).add(o);
         }
         final today = dateOnly(DateTime.now());
         if (!today.isBefore(_from) && today.isBefore(to)) {
           // What began earlier and still goes on belongs to today as well.
-          byDay[today] = [
-            for (final o in occ)
-              if (o.touches(today)) o,
-          ];
+          byDay[today] = onDay(occ, today);
         }
         final days = byDay.keys.toList()..sort();
         // Rows: month headings and days.

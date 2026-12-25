@@ -118,3 +118,42 @@ Future<void> addOne(AppDatabase db, int i) async {
   ]);
   await db.customStatement('INSERT INTO notes (title, body) VALUES (?, ?)', ['Extra $i', 'mark']);
 }
+
+/// Repeating events as an imported calendar has them: rules, dates left out, whole days.
+Future<void> seedRules(AppDatabase db, {int count = 60, int seed = 11, DateTime? now}) async {
+  final r = Random(seed);
+  now ??= DateTime.now();
+  final calendar = (await db.allCalendars().get()).first.id;
+  const rules = [
+    'FREQ=WEEKLY;BYDAY=TU,TH',
+    'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+    'FREQ=WEEKLY;INTERVAL=2;BYDAY=FR',
+    'FREQ=MONTHLY;BYDAY=-1FR',
+    'FREQ=MONTHLY;BYMONTHDAY=15',
+    'FREQ=DAILY;INTERVAL=3',
+    'FREQ=WEEKLY;BYDAY=WE;COUNT=200',
+    'FREQ=YEARLY',
+  ];
+  for (var i = 0; i < count; i++) {
+    final whole = i % 7 == 0;
+    final start = DateTime(now.year, now.month, now.day - r.nextInt(1000), whole ? 0 : 8 + r.nextInt(10));
+    final end = whole
+        ? DateTime(start.year, start.month, start.day + 1 + r.nextInt(3))
+        : DateTime(start.year, start.month, start.day, start.hour + 1);
+    await db.customStatement(
+      'INSERT INTO events (calendar_id, title, start, "end", all_day, repeat, rule, skips) '
+      "VALUES (?, ?, ?, ?, ?, 'custom', ?, ?)",
+      [
+        calendar,
+        'Series $i',
+        _secs(start),
+        _secs(end),
+        whole ? 1 : 0,
+        rules[i % rules.length],
+        i % 5 == 0
+            ? [for (var k = 0; k < 10; k++) '${now.year}${'${1 + r.nextInt(12)}'.padLeft(2, '0')}15T0900'].join(',')
+            : null,
+      ],
+    );
+  }
+}

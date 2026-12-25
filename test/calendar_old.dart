@@ -1,0 +1,301 @@
+// How the Calendar worked out when events happen until December 2026, kept as it was: the faster way has to say the same.
+// Only for tests (calendar_same_test.dart). Do not improve it. No Flutter here, as the test also runs it on its own.
+import 'package:hub/core/db/database.dart';
+import 'package:hub/core/format.dart' hide addMonths;
+import 'package:intl/intl.dart';
+
+class RepeatRule {
+  const RepeatRule({
+    this.freq = 'DAILY',
+    this.interval = 1,
+    this.count,
+    this.until,
+    this.days = const [],
+    this.monthDays = const [],
+    this.months = const [],
+    this.positions = const [],
+  });
+
+  /// DAILY, WEEKLY, MONTHLY or YEARLY.
+  final String freq;
+  final int interval;
+
+  /// How many times in all, or the last moment it may start. Null means it goes on.
+  final int? count;
+  final DateTime? until;
+
+  /// Weekdays (1 is Monday) and which one in the month: 0 each, 1 the first, -1 the last.
+  final List<(int, int)> days;
+
+  /// Days of the month; -1 is the last.
+  final List<int> monthDays;
+  final List<int> months;
+
+  /// Which of a month's days count, when [days] gives several: -1 with the five working days is the last working day.
+  final List<int> positions;
+
+  static const _names = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+
+  /// Null when [text] is no rule. Anything in it this class does not know is left out.
+  static RepeatRule? parse(String? text) {
+    if (text == null || text.trim().isEmpty) return null;
+    final parts = {
+      for (final kv in text.trim().replaceFirst(RegExp('^RRULE:', caseSensitive: false), '').split(';'))
+        if (kv.contains('=')) kv.split('=')[0].trim().toUpperCase(): kv.split('=')[1].trim().toUpperCase(),
+    };
+    final freq = parts['FREQ'] ?? 'DAILY';
+    if (!const ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].contains(freq)) return null;
+    List<int> numbers(String key) => [for (final n in (parts[key] ?? '').split(',')) ?int.tryParse(n)];
+    final every = int.tryParse(parts['INTERVAL'] ?? '1') ?? 1;
+    return RepeatRule(
+      freq: freq,
+      interval: every < 1 ? 1 : every,
+      count: int.tryParse(parts['COUNT'] ?? ''),
+      until: _until(parts['UNTIL']),
+      days: [
+        for (final d in (parts['BYDAY'] ?? '').split(','))
+          if (RegExp(r'^([+-]?\d+)?([A-Z]{2})$').firstMatch(d) case final m? when _names.contains(m[2]))
+            (int.parse(m[1] ?? '0'), _names.indexOf(m[2]!) + 1),
+      ],
+      monthDays: numbers('BYMONTHDAY'),
+      months: numbers('BYMONTH'),
+      positions: numbers('BYSETPOS'),
+    );
+  }
+
+  static DateTime? _until(String? s) {
+    final m = RegExp(r'^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$').firstMatch(s ?? '');
+    if (m == null) return null;
+    int g(int i) => int.parse(m[i] ?? '0');
+    // A date alone means that whole day.
+    if (m[4] == null) return DateTime(g(1), g(2), g(3), 23, 59, 59);
+    return m[7] == null
+        ? DateTime(g(1), g(2), g(3), g(4), g(5), g(6))
+        : DateTime.utc(g(1), g(2), g(3), g(4), g(5), g(6)).toLocal();
+  }
+
+  RepeatRule ending({int? count, DateTime? until}) => RepeatRule(
+    freq: freq,
+    interval: interval,
+    count: count,
+    until: until,
+    days: days,
+    monthDays: monthDays,
+    months: months,
+    positions: positions,
+  );
+
+  /// The same rule for a series moved by [by] days: "every Tuesday" follows to Wednesday.
+  RepeatRule movedBy(int by, DateTime start) {
+    if (by == 0) return this;
+    // The last day moves along, or the last date of the series would fall off.
+    final until = this.until == null ? null : addDays(this.until!, by);
+    if (freq == 'WEEKLY') {
+      final moved = [for (final (n, d) in days) (n, (d - 1 + by) % 7 + 1)]..sort((a, b) => a.$2.compareTo(b.$2));
+      return RepeatRule(freq: freq, interval: interval, count: count, until: until, days: moved, months: months);
+    }
+    final to = addDays(start, by);
+    if (freq == 'DAILY') return ending(count: count, until: until);
+    return RepeatRule(
+      freq: freq,
+      interval: interval,
+      count: count,
+      until: until,
+      days: days.isEmpty || positions.isNotEmpty ? days : [nthWeekday(to)],
+      monthDays: monthDays.isEmpty ? const [] : [to.day],
+      months: months.isEmpty ? const [] : [to.month],
+      positions: positions,
+    );
+  }
+
+  /// Which weekday of its month [d] is: the second Tuesday, or the last one when there is no next.
+  static (int, int) nthWeekday(DateTime d) => (isLastWeekday(d) ? -1 : (d.day - 1) ~/ 7 + 1, d.weekday);
+
+  static bool isLastWeekday(DateTime d) => DateTime(d.year, d.month, d.day + 7).month != d.month;
+
+  /// The end of the rule alone, for the plain repeats ("weekly") that have no other use for one.
+  String get endPart => [
+    if (count != null) 'COUNT=$count',
+    if (until != null) 'UNTIL=${DateFormat("yyyyMMdd'T'HHmmss").format(until!)}',
+  ].join(';');
+
+  @override
+  String toString() => [
+    'FREQ=$freq',
+    if (interval > 1) 'INTERVAL=$interval',
+    if (days.isNotEmpty) 'BYDAY=${[for (final (n, d) in days) '${n == 0 ? '' : n}${_names[d - 1]}'].join(',')}',
+    if (monthDays.isNotEmpty) 'BYMONTHDAY=${monthDays.join(',')}',
+    if (months.isNotEmpty) 'BYMONTH=${months.join(',')}',
+    if (positions.isNotEmpty) 'BYSETPOS=${positions.join(',')}',
+    if (endPart.isNotEmpty) endPart,
+  ].join(';');
+
+  /// The starts from [from] up to [to], for a series that began at [start]. The first one is always [start]'s own
+  /// period; days before [start] do not count. With times in UTC it counts on a clock without summer time, which is how
+  /// a series is followed on the clock of another time zone.
+  Iterable<DateTime> starts(DateTime start, DateTime from, DateTime to) sync* {
+    final last = until;
+    final on = start.isUtc ? DateTime.utc : DateTime.new;
+    final day0 = on(start.year, start.month, start.day);
+    DateTime at(DateTime d) => on(d.year, d.month, d.day, start.hour, start.minute, start.second);
+    // Straight to the neighbourhood of [from], unless the times have to be counted.
+    final skip = count != null || !from.isAfter(start)
+        ? 0
+        : switch (freq) {
+            'DAILY' => daysBetween(day0, from) ~/ interval - 1,
+            'WEEKLY' => daysBetween(day0, from) ~/ (7 * interval) - 1,
+            'MONTHLY' => ((from.year - start.year) * 12 + from.month - start.month) ~/ interval - 1,
+            _ => (from.year - start.year) ~/ interval - 1,
+          };
+    var made = 0;
+    var i = skip < 0 ? 0 : skip;
+    for (var steps = 0; steps < 5000; steps++, i++) {
+      final DateTime period;
+      final List<DateTime> batch;
+      switch (freq) {
+        case 'WEEKLY':
+          period = on(day0.year, day0.month, day0.day - (day0.weekday - 1) + 7 * interval * i);
+          final week = days.isEmpty ? [day0.weekday] : ({for (final (_, d) in days) d}.toList()..sort());
+          batch = [for (final d in week) on(period.year, period.month, period.day + d - 1)];
+        case 'MONTHLY':
+          period = on(day0.year, day0.month + interval * i);
+          batch = _inMonth(period, day0.day);
+        case 'YEARLY':
+          period = on(day0.year + interval * i);
+          batch = [
+            for (final m in months.isEmpty ? [day0.month] : ([...months]..sort()))
+              ..._inMonth(on(period.year, m), day0.day),
+          ];
+        default:
+          period = on(day0.year, day0.month, day0.day + interval * i);
+          batch = days.isEmpty || days.any((d) => d.$2 == period.weekday) ? [period] : const [];
+      }
+      if (!period.isBefore(to) || last != null && period.isAfter(last)) return;
+      for (final d in batch) {
+        if (freq != 'YEARLY' && months.isNotEmpty && !months.contains(d.month)) continue;
+        final s = at(d);
+        if (s.isBefore(start)) continue;
+        if (!s.isBefore(to) || last != null && s.isAfter(last)) return;
+        if (count != null && made >= count!) return;
+        made++;
+        if (!s.isBefore(from)) yield s;
+      }
+    }
+  }
+
+  List<DateTime> _inMonth(DateTime month, int ownDay) {
+    final on = month.isUtc ? DateTime.utc : DateTime.new;
+    final size = on(month.year, month.month + 1, 0).day;
+    Iterable<int> picked = [for (var d = 1; d <= size; d++) d];
+    if (days.isEmpty && monthDays.isEmpty) {
+      // A month without that day is left out, as every calendar does.
+      picked = picked.where((d) => d == ownDay);
+    }
+    if (monthDays.isNotEmpty) picked = picked.where((d) => monthDays.contains(d) || monthDays.contains(d - size - 1));
+    if (days.isNotEmpty) {
+      picked = picked.where((d) {
+        final wd = on(month.year, month.month, d).weekday;
+        return days.any((x) => x.$2 == wd && (x.$1 == 0 || x.$1 == (d - 1) ~/ 7 + 1 || x.$1 == -((size - d) ~/ 7 + 1)));
+      });
+    }
+    final all = [for (final d in picked) on(month.year, month.month, d)];
+    if (positions.isEmpty) return all;
+    return [
+      for (final (i, d) in all.indexed)
+        if (positions.contains(i + 1) || positions.contains(i - all.length)) d,
+    ];
+  }
+}
+
+DateTime addMonths(DateTime d, int months) {
+  final total = d.year * 12 + (d.month - 1) + months;
+  final year = total ~/ 12;
+  final month = total % 12 + 1;
+  final lastDay = DateTime(year, month + 1, 0).day;
+  return DateTime(year, month, d.day > lastDay ? lastDay : d.day, d.hour, d.minute);
+}
+
+/// [e] with its whole days on this phone's own clock. An all-day event is kept as the moment its day began where it was
+/// made; an hour further west that is 23:00 the evening before, and it would show on two days.
+Event atHome(Event e) {
+  if (!e.allDay || e.start == dateOnly(e.start)) return e;
+  // Noon is as far from both midnights: it stays on its own day, as for one made in Amsterdam and seen in Auckland.
+  DateTime nearest(DateTime d) => dateOnly(d.add(const Duration(hours: 11, minutes: 59)));
+  return e.copyWith(start: nearest(e.start), end: nearest(e.end));
+}
+
+/// When the occurrence of [e] starting at [start] ends. All-day events last whole days, also across a clock change.
+DateTime occurrenceEnd(Event e, DateTime start) {
+  if (!e.allDay) return start.add(e.end.difference(e.start));
+  final home = atHome(e);
+  return addDays(start, daysBetween(home.start, home.end));
+}
+
+/// A start as it is kept in [Event.skips]: to the minute, on the clock.
+String skipKey(DateTime start) {
+  // By hand: a DateFormat for every date of every series is a good part of opening a month.
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${start.year.toString().padLeft(4, '0')}${two(start.month)}${two(start.day)}'
+      'T${two(start.hour)}${two(start.minute)}';
+}
+
+Set<String> skipsOf(Event e) => {
+  for (final s in (e.skips ?? '').split(','))
+    if (s.isNotEmpty) s,
+};
+
+/// Start times of [e] that fall in [from, to), expanding repeats and leaving out the dates taken out of the series.
+List<DateTime> occurrences(Event e, DateTime from, DateTime to) {
+  e = atHome(e);
+  final length = e.end.difference(e.start);
+  bool shows(DateTime start) =>
+      occurrenceEnd(e, start).isAfter(from) || (length == Duration.zero && !start.isBefore(from));
+  if (e.repeat == 'none') return e.start.isBefore(to) && shows(e.start) ? [e.start] : const [];
+  // By day: no series has two on one day, and in another time zone the hour is a different one.
+  final skips = {for (final s in skipsOf(e)) s.split('T').first};
+  bool skipped(DateTime s) => skips.isNotEmpty && skips.contains(skipKey(s).substring(0, 8));
+  final rule = RepeatRule.parse(e.rule);
+  if (e.repeat == 'custom') {
+    if (rule == null) return e.start.isBefore(to) && shows(e.start) ? [e.start] : const [];
+    return [
+      for (final s in rule.starts(e.start, from.subtract(length + const Duration(hours: 2)), to))
+        if (shows(s) && !skipped(s)) s,
+    ];
+  }
+  final out = <DateTime>[];
+  // Jump close to [from] so old daily or weekly events don't need thousands of steps.
+  final gap = daysBetween(e.start, from) - length.inDays - 1;
+  var i = switch (e.repeat) {
+    'daily' when gap > 0 => gap,
+    'weekly' when gap > 0 => gap ~/ 7,
+    'biweekly' when gap > 0 => gap ~/ 14,
+    'monthly' when gap > 31 => gap ~/ 31,
+    'yearly' when gap > 366 => gap ~/ 366,
+    _ => 0,
+  };
+  DateTime? nth(int n) => switch (e.repeat) {
+    'daily' => DateTime(e.start.year, e.start.month, e.start.day + n, e.start.hour, e.start.minute),
+    'weekly' => DateTime(e.start.year, e.start.month, e.start.day + 7 * n, e.start.hour, e.start.minute),
+    'biweekly' => DateTime(e.start.year, e.start.month, e.start.day + 14 * n, e.start.hour, e.start.minute),
+    'monthly' => addMonths(e.start, n),
+    'yearly' => addMonths(e.start, 12 * n),
+    // A repeat from a newer version: at least its first time shows.
+    _ => n == 0 ? e.start : null,
+  };
+  for (var steps = 0; steps < 1000; steps++, i++) {
+    final start = nth(i);
+    if (start == null || !start.isBefore(to)) break;
+    if (rule?.count != null && i >= rule!.count!) break;
+    if (rule?.until != null && start.isAfter(rule!.until!)) break;
+    if (shows(start) && !skipped(start)) out.add(start);
+  }
+  return out;
+}
+
+/// What [Occurrence.touches] said.
+bool touches(DateTime start, DateTime end, DateTime day) {
+  final d0 = dateOnly(day);
+  final d1 = addDays(d0, 1);
+  if (end == start) return !start.isBefore(d0) && start.isBefore(d1);
+  return start.isBefore(d1) && end.isAfter(d0);
+}

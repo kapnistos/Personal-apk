@@ -32,7 +32,7 @@ DateTime addMonths(DateTime d, int months) {
   final total = d.year * 12 + (d.month - 1) + months;
   final year = total ~/ 12;
   final month = total % 12 + 1;
-  final lastDay = DateTime(year, month + 1, 0).day;
+  final lastDay = DateTime.utc(year, month + 1, 0).day;
   return DateTime(year, month, d.day > lastDay ? lastDay : d.day, d.hour, d.minute);
 }
 
