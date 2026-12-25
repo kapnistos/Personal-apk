@@ -21,6 +21,7 @@ import 'sync_addresses.dart';
 import 'sync_engine.dart';
 import 'sync_log.dart';
 import 'sync_schema.dart';
+import 'sync_seal.dart';
 
 const syncPort = 8787;
 
@@ -86,6 +87,9 @@ class SyncService {
   /// Applies the saved configuration. Safe to call again after settings change.
   Future<void> configure(AppDatabase db, {required String mode, required String url, required String token}) async {
     await stop();
+    _db = db;
+    encrypted.value = null;
+    plainDevice.value = false;
     failures.value = 0;
     await log.load(db);
     bigDeletion.value = readBigDeletion((await db.readSettings())[bigDeletionKey]);
@@ -145,6 +149,41 @@ class SyncService {
     _server = null;
   }
 
+  // Encryption (see sync_seal.dart)
+
+  /// Whether the last answer of the computer was encrypted; null before the first. False only with 1.1.0.
+  final encrypted = ValueNotifier<bool?>(null);
+
+  /// On the computer: whether a device synced without encryption since it started.
+  final plainDevice = ValueNotifier<bool>(false);
+
+  AppDatabase? _db;
+  final _seals = SealedServer();
+
+  /// Marks of the sync keys that were used encrypted. With those nothing goes out readable any more.
+  static const sealedKey = 'device.sync.sealed';
+
+  Future<bool> _pinned(String token) async {
+    final db = _db;
+    // Not known: rather nothing than readable.
+    return db == null || _marks(await db.readSettings()).contains(helloProof(token, 'sealed'));
+  }
+
+  static List<String> _marks(Map<String, String> settings) => (settings[sealedKey] ?? '').split(' ');
+
+  Future<void> _used(String token, {required bool sealed}) async {
+    encrypted.value = sealed;
+    final db = _db;
+    if (sealed && db != null && !await _pinned(token)) {
+      final marks = [helloProof(token, 'sealed'), ..._marks(await db.readSettings())].take(20);
+      await db.writeSetting(sealedKey, marks.join(' ').trim());
+    }
+  }
+
+  /// [inner], for requests to the person's own computer. Everything that carries the sync key goes through this: it
+  /// encrypts them and keeps the key here.
+  static http.Client own(http.Client inner) => SealedClient(inner, pinned: instance._pinned, onUsed: instance._used);
+
   // Server
 
   Future<void> _startServer(SyncEngine engine, String token) async {
@@ -182,13 +221,26 @@ class SyncService {
     throw const FormatException('Not a sync request');
   }
 
-  /// Answers one request to the server. Every path needs the sync key.
+  /// Answers one request to the server, encrypted when it came that way. Every path needs the sync key.
   @visibleForTesting
   Future<void> handle(HttpRequest req, SyncEngine engine, String token) async {
+    if (!SealedServer.isSealed(req)) return _answer(req, engine, token, sealed: false);
+    HttpRequest? inner;
+    try {
+      inner = await _seals.open(req, token);
+    } catch (_) {}
+    if (inner != null) return _answer(inner, engine, token, sealed: true);
+    try {
+      req.response.statusCode = HttpStatus.unauthorized;
+      await req.response.close();
+    } catch (_) {}
+  }
+
+  Future<void> _answer(HttpRequest req, SyncEngine engine, String token, {required bool sealed}) async {
     final res = req.response..headers.contentType = ContentType.json;
     try {
       // Lets a phone check this is its computer before it sends the key here (see sync_addresses.dart).
-      if (req.method == 'GET' && req.uri.path == '/hello') {
+      if (!sealed && req.method == 'GET' && req.uri.path == '/hello') {
         final nonce = req.uri.queryParameters['n'] ?? '';
         if (!isNonce(nonce)) {
           res.statusCode = HttpStatus.badRequest;
@@ -201,10 +253,10 @@ class SyncService {
           host: req.headers.host ?? '',
           mine: [...await ownAddresses(), if (local) '127.0.0.1'],
         );
-        res.write(jsonEncode(answer));
+        res.write(jsonEncode({...answer, 'ticket': _seals.ticket(nonce)}));
         return;
       }
-      if (!rightKey(req.headers.value('authorization'), token)) {
+      if (!sealed && !rightKey(req.headers.value('authorization'), token)) {
         res.statusCode = HttpStatus.unauthorized;
         res.write(jsonEncode({'error': 'wrong token'}));
         // Beside the answer, not before it: the log never holds a device up.
@@ -251,6 +303,7 @@ class SyncService {
             'name': computerName,
           }),
         );
+        if (!sealed) plainDevice.value = true;
         status.value = 'Last device synced at ${_hm(DateTime.now())}';
         unawaited(
           log.record(
@@ -665,7 +718,7 @@ class SyncService {
   /// Sends the changes and waits for the answer. A first sync holds everything there is: the computer needs time for
   /// that, and a phone on a slow connection needs time to load it, so what counts there is that something still comes.
   static Future<http.Response> _exchange(Uri to, String token, String body, {required bool everything}) async {
-    final client = IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15));
+    final client = own(IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15)));
     try {
       final req = http.Request('POST', to)
         ..headers.addAll({'authorization': 'Bearer $token', 'content-type': 'application/json'})
@@ -743,11 +796,18 @@ class SyncService {
         _debounce = Timer(const Duration(seconds: 1), syncNow);
       }
       // Then the files those rows point at. A file that doesn't make it is tried again next time.
-      final files = await syncResearchFiles(
-        engine.db,
-        (path, [query]) => endpoint(url, path).replace(queryParameters: query),
-        token,
-      );
+      final client = own(http.Client());
+      final ResearchFileSyncResult files;
+      try {
+        files = await syncResearchFiles(
+          engine.db,
+          (path, [query]) => endpoint(url, path).replace(queryParameters: query),
+          token,
+          client: client,
+        );
+      } finally {
+        client.close();
+      }
       final via = url == saved.trim() ? '' : ' over ${endpoint(url, '').host}';
       status.value = files.failed == 0
           ? 'Synced at ${_hm(DateTime.now())}$via'
@@ -774,6 +834,8 @@ class SyncService {
       _failed(
         e == otherKeyThere
             ? '$e Copy the key from the computer again, or this is another computer with Ember.'
+            : e is NotSealedAnyMore
+            ? '$e'
             : 'Sync failed: $e',
       );
       await log.failed(engine.db, e);

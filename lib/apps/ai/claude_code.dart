@@ -361,7 +361,7 @@ class ClaudePlan {
 
   /// Gives up on an unreachable laptop after 5 seconds.
   static http.Client Function() newRemoteClient = () =>
-      IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 5));
+      SyncService.own(IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 5)));
 
   static const setupHelp =
       'To use your Claude plan, install Claude Code on this computer and run `claude` once to sign in. '

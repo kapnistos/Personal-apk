@@ -156,6 +156,16 @@ class _SyncSectionState extends State<SyncSection> {
               _copyRow(context, 'Sync key', s.syncToken),
               if (_ips.length > 1)
                 Text('Other addresses: ${_ips.skip(1).join(', ')}', style: TextStyle(color: p.muted, fontSize: 13)),
+              ValueListenableBuilder<bool>(
+                valueListenable: SyncService.instance.plainDevice,
+                builder: (context, plain, _) => plain
+                    ? Text(
+                        'A device still syncs without encryption, so others on a shared network could read along. '
+                        'Update Ember on it.',
+                        style: TextStyle(color: p.danger, fontSize: 13),
+                      )
+                    : const SizedBox.shrink(),
+              ),
             ],
             if (mode == 'client') ...[
               TextField(
@@ -278,12 +288,17 @@ class SyncWhere extends StatelessWidget {
   const SyncWhere({super.key, this.onUse});
   final ValueChanged<String>? onUse;
 
+  static const encryptedText = 'Encrypted: others on the same network can\'t read it.';
+  static const plainText =
+      'Not encrypted: Ember on your computer is too old for that, so others on a shared network could read along. '
+      'Update Ember there.';
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context), sync = SyncService.instance;
     final style = TextStyle(color: p.muted, height: 1.45);
     return ListenableBuilder(
-      listenable: Listenable.merge([sync.place, sync.search, sync.olderFound]),
+      listenable: Listenable.merge([sync.place, sync.search, sync.olderFound, sync.encrypted]),
       builder: (context, _) {
         final older = sync.olderFound.value;
         final text = sync.search.value ?? (older == null ? sync.place.value?.text : null);
@@ -301,12 +316,19 @@ class SyncWhere extends StatelessWidget {
             ],
           );
         }
-        return text == null
-            ? const SizedBox.shrink()
-            : Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(text, style: style),
-              );
+        final safe = sync.encrypted.value;
+        if (text == null && safe == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (text != null) Text(text, style: style),
+              if (safe != null)
+                Text(safe ? encryptedText : plainText, style: safe ? style : style.copyWith(color: p.danger)),
+            ],
+          ),
+        );
       },
     );
   }

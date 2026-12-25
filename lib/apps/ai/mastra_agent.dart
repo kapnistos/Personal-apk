@@ -40,7 +40,7 @@ class MastraAnswer {
 class MastraAgent {
   /// Swapped for a fake in tests.
   static http.Client Function() newClient = () =>
-      IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 5));
+      SyncService.own(IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 5)));
 
   /// Where the agent service answers, and with which key: the computer you sync
   /// with, or this one when it is the server. Null when sync is not set up.

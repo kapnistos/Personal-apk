@@ -246,7 +246,8 @@ void main() {
       // After a restart: straight there.
       real.hellos = 0;
       await connect('127.0.0.250:$port');
-      expect((s.failures.value, looks, real.hellos), (0, 1, 1));
+      // One to find it, one for the encryption.
+      expect((s.failures.value, looks, real.hellos), (0, 1, 2));
       // Another address in Settings starts afresh.
       await connect('127.0.0.251:$port');
       expect(looks, 1, reason: 'the same network a moment ago');
@@ -318,7 +319,7 @@ void main() {
       expect(s.place.value?.host, '127.0.0.9');
       expect(between.hellos, greaterThan(0));
       between.expectNoKey();
-      expect(real.seen.any((x) => x.contains(_key)), isTrue);
+      real.expectNoKey();
     });
 
     test('checking a typed address says what is wrong, without giving the key away', () async {
