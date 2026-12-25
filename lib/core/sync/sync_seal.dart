@@ -234,6 +234,10 @@ class SealedServer {
   /// How long a ticket is good. A request that started in time may take longer.
   static const life = Duration(minutes: 15);
 
+  /// How long the first frame of a request may take to come. It is a hundred bytes, and whoever holds it back has either
+  /// lost the connection or keeps the computer waiting on purpose.
+  static const patience = Duration(minutes: 1);
+
   /// Not the time of day, which can be set back.
   final Duration Function() _clock;
   static final _since = Stopwatch()..start();
@@ -293,7 +297,7 @@ class SealedServer {
     final Uri uri;
     final int length;
     try {
-      final head = await opener.head();
+      final head = await opener.head().timeout(patience);
       if (head case {'m': final String m, 'p': final String p, 'l': final int l}) {
         (method, uri, length) = (m, Uri.parse(p), l);
       } else {
@@ -304,6 +308,11 @@ class SealedServer {
       return null;
     }
     // From here to the end nothing waits, so of two copies that come at once only one is taken.
+    // Once more: a copy held back until its session is forgotten below would otherwise count as new.
+    if (_good(ticket, nonce) == null) {
+      unawaited(opener.cancel().catchError((_) {}));
+      return null;
+    }
     final now = _clock();
     _taken.removeWhere((_, s) => s.until < now);
     final made = Duration(milliseconds: ByteData.sublistView(good).getUint64(0));
