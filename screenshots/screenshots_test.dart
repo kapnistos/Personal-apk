@@ -1,5 +1,9 @@
 // Renders the main screens with demo data into screenshots/out/.
 // Run: flutter test screenshots --update-goldens
+//
+// The pictures for Google Play, without names of other companies and never into the repo:
+// flutter test screenshots/screenshots_test.dart --update-goldens --plain-name store --dart-define=STORE_SCREENS=<folder>
+//   --dart-define=AIRPODS=false --dart-define=BANK_LINKS=false
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -63,6 +67,48 @@ Future<void> loadFonts() async {
       ),
     );
   await icons.load();
+}
+
+/// Where the store pictures go; empty makes the ones for the docs.
+const storeFolder = String.fromEnvironment('STORE_SCREENS');
+
+/// The demo data names real shops and banks. A store picture shows no other company.
+const _madeUpNames = {
+  ...{'ABN AMRO': 'Current account', 'Revolut': 'Travel card', 'Eurobank': 'Savings', 'DEGIRO': 'Investments'},
+  ...{'Albert Heijn': 'Supermarket', 'Thuisbezorgd': 'Pizza night', 'NS train': 'Train ticket', 'Jumbo': 'Market'},
+  ...{'Gemeente Eindhoven': 'City taxes', 'Coolblue': 'Headphones', 'Kruidvat': 'Pharmacy', 'Lidl': 'Bakery'},
+  ...{'Netflix': 'Films', 'Spotify': 'Music', 'Claude Pro': 'Cloud storage', 'Proton Unlimited': 'Mail plan'},
+  ...{'Odido': 'Phone plan', 'Basic-Fit': 'Sports centre', 'Renew Proton plan': 'Renew passport'},
+  ...{'Vanguard FTSE All-World': 'World fund', 'iShares Core MSCI EM': 'Growth fund', 'Bitcoin': 'Other'},
+};
+
+Future<void> _useMadeUpNames(AppDatabase db) async {
+  for (final (i, (name, color)) in const [
+    ('Read 20 minutes', 0xFF2D8C9E),
+    ('Walk', 0xFF1F7A5A),
+    ('Practise Greek', 0xFF7A5BC0),
+    ('In bed by 23:00', 0xFF5B6B7A),
+  ].indexed) {
+    final id = await db.saveHabit(HabitsCompanion.insert(name: name, color: color, position: Value(i)));
+    for (var back = 1; back < 60; back++) {
+      if ((back + i) % (5 + i * 3) != 0) await db.setHabitDone(id, addDays(dateOnly(DateTime.now()), -back), true);
+    }
+    if (i < 2) await db.setHabitDone(id, dateOnly(DateTime.now()), true);
+  }
+  for (final (table, columns) in const [
+    ('entries', ['note', 'account', 'counterparty']),
+    ('accounts', ['name']),
+    ('subscriptions', ['name', 'account']),
+    ('todos', ['title']),
+    ('events', ['title', 'location']),
+    ('holdings', ['name', 'account']),
+  ]) {
+    for (final c in columns) {
+      for (final MapEntry(:key, :value) in _madeUpNames.entries) {
+        await db.customStatement('UPDATE $table SET $c = replace($c, ?, ?)', [key, value]);
+      }
+    }
+  }
 }
 
 int cal0(String name, List<Calendar> cals) => cals.firstWhere((c) => c.name == name).id;
@@ -635,12 +681,21 @@ void main() {
     ),
   };
 
+  const store = storeFolder != '';
+  const storeShots = ['home', 'calendar', 'todo', 'weather', 'wallet', 'notes', 'habits', 'savings'];
   for (final (device, size, dpr) in [
-    ('phone', const Size(1080, 2340), 2.625),
-    ('desktop', const Size(1440, 900), 1.0),
+    if (store) ...[
+      ('store-phone', const Size(1080, 1920), 2.625),
+      ('store-tablet-7', const Size(1080, 1920), 1.8),
+      ('store-tablet-10', const Size(1440, 2560), 1.8),
+    ] else ...[
+      ('phone', const Size(1080, 2340), 2.625),
+      ('desktop', const Size(1440, 900), 1.0),
+    ],
   ]) {
-    for (final dark in [false, true]) {
+    for (final dark in [false, if (!store) true]) {
       for (final e in shots.entries) {
+        if (store && !storeShots.contains(e.key)) continue;
         if (device == 'desktop' && !['home', 'calendar', 'wallet', 'weather', 'apps', 'me'].contains(e.key)) continue;
         if (e.key == 'dashboard' && device == 'desktop') continue;
         if (dark &&
@@ -679,6 +734,7 @@ void main() {
           await tester.runAsync(() async {
             await settings.load();
             await seed(db, settings);
+            if (store) await _useMadeUpNames(db);
             if (e.key == 'apps') await settings.setRaw('apps.view', 'apps');
             await settings.setThemeMode(dark ? ThemeMode.dark : ThemeMode.light);
           });
@@ -712,7 +768,11 @@ void main() {
           }
           await expectLater(
             find.byWidget(app),
-            matchesGoldenFile('out/$device-${dark ? 'dark' : 'light'}-${e.key}.png'),
+            matchesGoldenFile(
+              store
+                  ? Uri.directory(storeFolder).resolve('$device-${storeShots.indexOf(e.key) + 1}-${e.key}.png')
+                  : 'out/$device-${dark ? 'dark' : 'light'}-${e.key}.png',
+            ),
           );
           await tester.pumpWidget(const SizedBox());
           await tester.pump(const Duration(seconds: 15));
