@@ -13,7 +13,6 @@ import 'package:hub/core/db/database.dart';
 import 'package:hub/core/finance/own_transfers.dart';
 import 'package:hub/core/finance/your_share.dart';
 import 'package:hub/core/launch_actions.dart';
-import 'package:hub/core/settings.dart';
 import 'package:hub/core/startup.dart';
 import 'package:hub/main.dart';
 import 'package:hub/shell/shell.dart';
