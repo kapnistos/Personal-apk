@@ -304,7 +304,12 @@ class SealedServer {
     final now = _clock();
     _taken.removeWhere((_, s) => s.until < now);
     final made = Duration(milliseconds: ByteData.sublistView(good).getUint64(0));
-    final session = _taken['$nonce $ticket'] ??= (until: made + life + const Duration(minutes: 1), numbers: {});
+    // By its bytes, not as it was written: base64 can write the same ticket in more than one way, and each would count
+    // as a new session with the same keys.
+    final session = _taken['$nonce ${base64Url.encode(good)}'] ??= (
+      until: made + life + const Duration(minutes: 1),
+      numbers: {},
+    );
     if (!session.numbers.add(number)) {
       unawaited(opener.cancel().catchError((_) {}));
       return null;

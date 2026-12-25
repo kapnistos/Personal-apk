@@ -240,6 +240,27 @@ void main() {
       expect(codes.where((c) => c == 200).length, lessThanOrEqualTo(1));
     });
 
+    test('nor when its ticket is written in another way', () async {
+      final between = await _Between.start(await computer());
+      await phone.saveNote(title: 'once', body: 'x');
+      await connect(between.url);
+      expect(await titles(laptop), contains('once'));
+      final sent = between.requests.lastWhere((r) => r.uri.path == '/sealed');
+      final [nonce, ticket, no] = sent.headers[sealHeader]!.split(' ');
+      // The same forty bytes for whoever decodes them.
+      for (final other in {
+        ticket.replaceAll('-', '+').replaceAll('_', '/'),
+        ticket.replaceAll('=', '%3D'),
+        ticket.replaceAll('=', '%3d'),
+      }) {
+        final again = await between.send(
+          _Sent(sent.method, sent.uri, {...sent.headers, sealHeader: '$nonce $other $no'}, sent.body),
+        );
+        expect(again.headers[sealHeader], isNull, reason: 'answered $other a second time');
+        expect(again.statusCode, isNot(200));
+      }
+    });
+
     test('an answer from before is not taken for a new one', () async {
       final between = await _Between.start(await computer());
       await connect(between.url);
