@@ -143,16 +143,16 @@ void main() {
     expect(entryDelta(entry('a', EntryKind.transfer, 100, d)), 0);
   });
 
-  test('snapshotsInEur keeps euro snapshots and scales foreign ones by today', () {
+  test('snapshotsInWallet keeps euro snapshots and scales foreign ones by today', () {
     final eur = account('Main', cents: 5000, at: now);
-    expect(snapshotsInEur(eur, [snap('Main', '2026-06-01', 4000), snap('Other', '2026-06-01', 1)]), {
+    expect(snapshotsInWallet(eur, [snap('Main', '2026-06-01', 4000), snap('Other', '2026-06-01', 1)], 'EUR'), {
       '2026-06-01': 4000,
     });
     final usd = account('Dollars', cents: 9000, at: now, currency: 'USD');
-    final m = snapshotsInEur(usd, [
+    final m = snapshotsInWallet(usd, [
       snap('Dollars', '2026-06-01', 5000, currency: 'USD'),
       snap('Dollars', '2026-06-15', 10000, currency: 'USD'),
-    ]);
+    ], 'EUR');
     expect(m, {'2026-06-01': 4500, '2026-06-15': 9000});
   });
 
@@ -167,6 +167,7 @@ void main() {
         ],
         from: DateTime(2026, 6, 14),
         now: now,
+        currency: 'EUR',
       );
       expect(h.balance, 9000);
       expect(h.values, [10000, 9000]);
@@ -174,7 +175,13 @@ void main() {
     });
 
     test('an account with no balance set has none to walk from', () {
-      final h = AccountHistory.of(account('Main'), entries: const [], from: DateTime(2026, 6, 14), now: now);
+      final h = AccountHistory.of(
+        account('Main'),
+        entries: const [],
+        from: DateTime(2026, 6, 14),
+        now: now,
+        currency: 'EUR',
+      );
       expect(h.hasBalance, isFalse);
     });
   });
@@ -213,6 +220,7 @@ void main() {
         ],
         from: DateTime(2026, 6, 13),
         now: now,
+        currency: 'EUR',
       );
       expect(s.length, 3);
       // Main: 100000 until the 14th, then 90000. Savings 2000 from the 14th.
@@ -236,6 +244,7 @@ void main() {
         entries: const [],
         from: DateTime(2026, 6, 13),
         now: now,
+        currency: 'EUR',
       );
       expect(s.cash, [0, 0, 3000]);
     });

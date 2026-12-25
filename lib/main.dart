@@ -25,6 +25,7 @@ import 'core/diagnostics.dart';
 import 'core/finance/bank_link.dart';
 import 'core/lock/app_lock.dart';
 import 'core/lock/lock_screen.dart';
+import 'core/finance/currency_change.dart';
 import 'core/finance/finance_sync.dart';
 import 'core/kept_files.dart';
 import 'core/recently_deleted.dart';
@@ -156,6 +157,22 @@ Future<void> _startHeavy(AppDatabase db, AppSettings settings, Daily daily) asyn
   unawaited(MadeBuilds.instance.resume(db, settings));
 }
 
+/// Banks and the broker, on the device that holds their keys.
+void _startBanks(AppDatabase db) {
+  FinanceSync.start(db);
+  // A bank consent coming back from the browser (ember://eb-callback?code=...).
+  try {
+    AppLinks().uriLinkStream.listen((uri) => finishBankLink(db, uri));
+    BankLinker.lastResult.addListener(() {
+      final msg = BankLinker.lastResult.value;
+      final ctx = navigatorKey.currentContext;
+      if (msg != null && ctx != null) {
+        ScaffoldMessenger.maybeOf(ctx)?.showOnly(SnackBar(persist: false, content: Text(msg)));
+      }
+    });
+  } catch (_) {}
+}
+
 /// Work that should not delay the first frame: it starts once the first frame is drawn.
 Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // One step that fails (a database another program holds for a moment) must not take the later ones with it.
@@ -163,6 +180,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       attempt(run, onError: (e, s) => Diagnostics.instance.record(e, s, where: 'startup'));
   // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
   settings.watchOwnTransfers();
+  // Amounts that came in while the wallet was in another currency. Nothing for a wallet in euro.
+  unawaited(step(() => WalletCurrency(db).settle()));
   // Reading the time zone table takes tens of milliseconds; only reminders and calendar feeds need it.
   tzdata.initializeTimeZones();
   await step(settings.startSync);
@@ -187,7 +206,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       // Not before the housekeeping of the start itself, which waits for Home.
       if (housekeeping) unawaited(daily.check());
       unawaited(booking.check().catchError((_) {}));
-      unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
+      if (hasBankLinks) unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
       Reminders.instance.resync(db);
       unawaited(PhoneCalendars.instance?.sync());
     },
@@ -203,19 +222,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // A device that follows the computer waits for its first sync, so nothing else waits with it.
   final booked = step(booking.start);
   settings.syncMode == 'client' ? unawaited(booked) : await booked;
-  // Banks and the broker, on the device that holds their keys.
-  await step(() => FinanceSync.start(db));
-  // A bank consent coming back from the browser (ember://eb-callback?code=...).
-  try {
-    AppLinks().uriLinkStream.listen((uri) => finishBankLink(db, uri));
-    BankLinker.lastResult.addListener(() {
-      final msg = BankLinker.lastResult.value;
-      final ctx = navigatorKey.currentContext;
-      if (msg != null && ctx != null) {
-        ScaffoldMessenger.maybeOf(ctx)?.showOnly(SnackBar(persist: false, content: Text(msg)));
-      }
-    });
-  } catch (_) {}
+  if (hasBankLinks) await step(() => _startBanks(db));
   // Text or a link shared from another app ("Share" → Ember): offer to keep it as a note or task.
   ShareIn.start((shared) {
     final ctx = navigatorKey.currentState?.overlay?.context;

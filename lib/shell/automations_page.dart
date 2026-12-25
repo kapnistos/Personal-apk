@@ -12,6 +12,7 @@ import '../core/backup.dart';
 import '../core/backup_crypto.dart';
 import '../core/backup_health.dart';
 import '../core/drive_backup.dart';
+import '../core/finance/currency_change.dart';
 import '../core/format.dart';
 import '../core/morning_brief.dart';
 import '../core/press.dart';
@@ -688,6 +689,8 @@ class _BackupPageState extends State<BackupPage> {
       await autoBackup(db, settings: settings);
       await requireSafetyBackup(db, replace ? 'replace' : 'merge');
       final n = replace ? await restoreBackup(db, json, replace: true) : await mergeBackup(db, json);
+      // Amounts of a wallet in another currency came along; what is still not right is told on Wallet.
+      await WalletCurrency(db).settle(imported: true).catchError((_) => false);
       // The import may have brought settings; the app must show them now, not after a restart.
       if (mounted) await context.settingsOnce.reload();
       messenger.showOnly(

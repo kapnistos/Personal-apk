@@ -10,6 +10,7 @@ import 'forecast.dart';
 import 'fx.dart' show dayKey;
 import 'own_transfers.dart';
 import 'planner.dart';
+import 'wallet_currency.dart';
 import 'your_share.dart';
 
 /// Read-only JSON-RPC 2.0 Model Context Protocol (MCP) server exposing Ember's
@@ -712,9 +713,13 @@ class EmberFinanceMcpServer {
     final twr = computeTimeWeightedReturn(snapshots, activities);
     final brokerInvestedCents = latest?.investedValueCents ?? positions.fold<int>(0, (s, p) => s + p.valueCents);
     final manualHoldingsCents = holdings.fold<int>(0, (s, h) => s + (h.units * h.price * 100).round());
+    // The broker's figures are in its own currency, holdings kept by hand in the wallet's.
+    final own = latest?.currency ?? currency;
+    final factor = own == currency ? 1.0 : brokerFactor(await db.select(db.accounts).get(), latest, currency);
+    final brokerTotalCents = brokerInvestedCents + (latest?.cashCents ?? 0);
 
     return {
-      'currency': latest?.currency ?? currency,
+      'currency': own,
       'summary': {
         'brokerCashCents': latest?.cashCents ?? 0,
         'brokerInvestedCents': brokerInvestedCents,
@@ -722,7 +727,9 @@ class EmberFinanceMcpServer {
         'brokerUnrealisedCents': latest?.unrealisedCents ?? positions.fold<int>(0, (s, p) => s + p.unrealisedCents),
         'brokerRealisedCents': latest?.realisedCents ?? 0,
         'manualHoldingsValueCents': manualHoldingsCents,
-        'totalValueCents': brokerInvestedCents + (latest?.cashCents ?? 0) + manualHoldingsCents,
+        if (own != currency) 'manualHoldingsCurrency': currency,
+        if (own != currency) 'totalValueCurrency': currency,
+        'totalValueCents': factor == null ? null : (brokerTotalCents * factor).round() + manualHoldingsCents,
         'timeWeightedReturn': twr == null ? null : double.parse((twr * 100).toStringAsFixed(2)),
         'snapshotCount': snapshots.length,
         'latestSnapshotDay': latest?.day,

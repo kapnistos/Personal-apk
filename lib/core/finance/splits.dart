@@ -410,6 +410,53 @@ class SplitBook {
     return copyWith(settlements: _byDate([s, ...settlements], (x) => x.date)).tidy();
   }
 
+  /// The same book after the amounts of some wallet entries changed currency: [factors] says by how much, per sync id,
+  /// and [round] leaves out coins the new currency does not have. The shares still add up to the whole.
+  SplitBook scaled(Map<String, double> factors, int Function(int cents) round) {
+    int by(int cents, double f) => round((cents * f).round());
+    SplitRecord record(SplitRecord r, double f) {
+      final total = by(r.totalCents, f);
+      final shares = [for (final s in r.shares) s.copyWith(cents: by(s.cents, f))];
+      if (shares.isNotEmpty) {
+        final whole = r.shares.fold<int>(0, (t, s) => t + s.cents) == r.totalCents;
+        final off = total - shares.fold<int>(0, (t, s) => t + s.cents);
+        if (whole && off != 0) shares[0] = shares[0].copyWith(cents: shares[0].cents + off);
+      }
+      return SplitRecord(
+        id: r.id,
+        entryGid: r.entryGid,
+        date: r.date,
+        title: r.title,
+        totalCents: total,
+        paidBy: r.paidBy,
+        shares: shares,
+        mode: r.mode,
+      );
+    }
+
+    return copyWith(
+      records: [
+        for (final r in records)
+          if (factors[r.entryGid] case final f?) record(r, f) else r,
+      ],
+      settlements: [
+        for (final s in settlements)
+          if (factors[s.entryGid] case final f?)
+            SplitSettlement(
+              id: s.id,
+              person: s.person,
+              cents: by(s.cents, f),
+              date: s.date,
+              incoming: s.incoming,
+              closed: s.closed,
+              entryGid: s.entryGid,
+            )
+          else
+            s,
+      ],
+    );
+  }
+
   /// Points everything linked to wallet entry [from] at [to], for when two entries become one.
   SplitBook moveEntryLink(String from, String to) => copyWith(
     records: [

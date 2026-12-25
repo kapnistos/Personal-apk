@@ -11,6 +11,8 @@ import '../clock/clock_page.dart' show addAlarm, removeAlarm, startClockTimer, s
 
 import '../../core/recently_deleted.dart';
 import '../../core/db/database.dart';
+import '../../core/build_switches.dart';
+import '../../core/finance/wallet_currency.dart';
 import '../../core/format.dart';
 import '../../core/repeat.dart';
 import '../../core/settings.dart';
@@ -235,7 +237,7 @@ class AgentAction {
     'habit',
     'alarm',
     'timer',
-    'airpods',
+    if (hasAirPods) 'airpods',
     'app',
     'edit_app',
     'app_record',
@@ -412,7 +414,7 @@ class AgentAction {
     'habit' => id != null || name.isNotEmpty,
     'alarm' => _clock('time') != null,
     'timer' => (_int('minutes') ?? 0) > 0 || (_int('seconds') ?? 0) > 0,
-    'airpods' => listeningMode != null,
+    'airpods' => hasAirPods && listeningMode != null,
     'app' => _s('what').length > 3,
     'connected_app' => _has('app') && _has('action'),
     'mail_draft' => _has('body') || _has('subject'),
@@ -494,7 +496,7 @@ class AgentAction {
       'habit' => '${name.isNotEmpty ? name : _s('target')}, ${_habitDayWords()}',
       'alarm' => '${_alarm.time}${_alarm.label.isEmpty ? '' : ', ${_alarm.label}'}',
       'timer' => '${clockText(_timerLength)}${_s('label').isEmpty ? '' : ', ${_s('label')}'}',
-      'airpods' => listeningMode?.label ?? '',
+      'airpods' => hasAirPods ? listeningMode?.label ?? '' : '',
       'app' => name.isEmpty ? _clip(_s('what'), 60) : name,
       'mail_draft' => [
         if (_has('to')) 'To ${_s('to')}',
@@ -769,7 +771,7 @@ class AgentAction {
     'habit' => 'Habit',
     'alarm' => 'Alarm',
     'timer' => 'Timer',
-    'airpods' => 'AirPods',
+    'airpods' => hasAirPods ? 'AirPods' : 'Earbuds',
     'app' => 'New app',
     'mail_draft' => 'Email draft',
     'connected_app' => _s('app_name').isEmpty ? 'Connected app' : _s('app_name'),
@@ -815,7 +817,7 @@ class AgentAction {
   String get doneMessage => switch (type) {
     'complete' => 'Marked done',
     'habit' => 'Habit ticked',
-    'airpods' => 'AirPods switched',
+    'airpods' => hasAirPods ? 'AirPods switched' : 'Done',
     'delete_task' => 'Task deleted',
     'bring_back' => 'Brought back',
     'delete_event' => 'Event deleted',
@@ -1226,7 +1228,7 @@ class AgentAction {
           old.copyWith(
             amountCents: cents > 0 ? cents : old.amountCents,
             // The amount in the bank's currency no longer goes with it.
-            currency: newAmount ? 'EUR' : old.currency,
+            currency: newAmount ? await walletCurrency(db) : old.currency,
             originalCents: newAmount ? const Value(null) : Value(old.originalCents),
             category: _has('category') ? category(old.kind) : old.category,
             categoryLocked: _has('category') || old.categoryLocked,
@@ -1480,11 +1482,14 @@ class AgentAction {
         await db.setHabitDone(h.id, day, true);
         return already ? () async {} : () => db.setHabitDone(h.id, day, false);
       case 'airpods':
-        final pods = AirPodsController.instance;
-        if (!pods.connected) throw StateError('The AirPods are not connected');
-        final before = pods.mode;
-        if (!await pods.setMode(listeningMode!)) throw StateError('The AirPods did not take it');
-        return before == null ? () async {} : () async => pods.setMode(before);
+        if (hasAirPods) {
+          final pods = AirPodsController.instance;
+          if (!pods.connected) throw StateError('The AirPods are not connected');
+          final before = pods.mode;
+          if (!await pods.setMode(listeningMode!)) throw StateError('The AirPods did not take it');
+          return before == null ? () async {} : () async => pods.setMode(before);
+        }
+        throw StateError('Not in this Ember');
     }
     switch (type) {
       case 'mail_draft':

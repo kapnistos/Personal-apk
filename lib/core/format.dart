@@ -94,6 +94,9 @@ String money(int cents, String currency, {bool signed = false, bool forceShow = 
   return cents > 0 ? '+$text' : '-$text';
 }
 
+/// The smallest amount in cents that [currency] has a coin for: 100 for yen, which has no cents.
+int coinStep(String currency) => _moneyFormat(currency).maximumFractionDigits == 0 ? 100 : 1;
+
 String currencySymbol(String currency) => _moneyFormat(currency).currencySymbol;
 
 /// One group of three behind a single comma or dot: "1.500" is fifteen hundred, as no price has three decimals.
