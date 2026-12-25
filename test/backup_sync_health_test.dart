@@ -276,6 +276,10 @@ void main() {
       final after = await waitFor(db, 2);
       expect(after.first.ok, isFalse);
       expect(after.first.reason, 'Wrong key');
+      // This phone kept its key to itself, as that computer has another one. One on 1.1.0 just sends it.
+      final old = await HttpClient().postUrl(Uri.parse('$url/sync'));
+      old.headers.set('authorization', 'Bearer secret');
+      expect((await old.close()).statusCode, HttpStatus.unauthorized);
       expect((await waitFor(server, 2)).first.reason, 'A device used the wrong key');
       expect((await db.readSettings())[syncLogKey], isNot(contains('secret')));
     });

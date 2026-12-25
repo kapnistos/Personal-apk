@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 
 import '../db/database.dart';
+import 'sync_seal.dart';
 
 /// Where this device keeps its last sync attempts (Settings → Sync → Sync details). A `device.` key: it stays on
 /// this device, is never in an export and an import never brings one in (see `deviceSetting` in backup.dart).
@@ -124,8 +125,10 @@ class SyncLog {
 String syncFailureReason(Object error) => switch (error) {
   SocketException() => 'Laptop not reachable',
   TimeoutException() => 'Timed out',
-  'The server refused the sync key.' => 'Wrong key',
+  'The server refused the sync key.' || 'The computer at that address has another sync key.' => 'Wrong key',
   String s when s.startsWith('Server answered') => 'The laptop answered with an error',
+  NotSealedAnyMore() => 'The laptop answered without encryption',
+  SealBroken() => 'The encrypted answer could not be opened',
   FormatException() || TypeError() => 'The laptop sent something unexpected',
   _ => 'Something went wrong',
 };

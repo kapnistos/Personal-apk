@@ -25,7 +25,7 @@ void main() {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
     server.listen((r) async {
-      if (r.uri.path == '/sync') await before?.call();
+      if (r.uri.path == '/sync' || r.uri.path == '/sealed') await before?.call();
       if (engine is OldSyncEngine) return oldHandle(r, engine, key);
       await s.handle(r, engine, key);
     });

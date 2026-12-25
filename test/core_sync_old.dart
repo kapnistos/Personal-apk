@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:http/http.dart' as http;
 import 'package:hub/core/db/database.dart';
+import 'package:hub/core/sync/sync_addresses.dart' show helloProof;
 import 'package:hub/core/sync/sync_engine.dart';
 import 'package:hub/core/sync/sync_schema.dart';
 
@@ -18,7 +19,10 @@ typedef _Part = ({String table, String gid, String column, String parent, String
 Future<void> oldHandle(HttpRequest req, SyncEngine engine, String token) async {
   final res = req.response..headers.contentType = ContentType.json;
   try {
-    if (req.headers.value('authorization') != 'Bearer $token') {
+    if (req.uri.path == '/hello') {
+      // As 1.1.0 answers it: the key, but not the address.
+      res.write(jsonEncode({'app': 'hub', 'proof': helloProof(token, req.uri.queryParameters['n'] ?? '')}));
+    } else if (req.headers.value('authorization') != 'Bearer $token') {
       res.statusCode = HttpStatus.unauthorized;
     } else if (req.method == 'POST' && req.uri.path == '/sync') {
       final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>;

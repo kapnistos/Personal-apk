@@ -21,8 +21,35 @@ import 'sync_addresses.dart';
 import 'sync_engine.dart';
 import 'sync_log.dart';
 import 'sync_schema.dart';
+import 'sync_seal.dart';
 
 const syncPort = 8787;
+
+/// The computer this device synced with: its [name] (empty from 1.1.0), the [host] it answered at, and whether Ember
+/// [found] it by looking around.
+@immutable
+class SyncPlace {
+  const SyncPlace({required this.host, this.name = '', this.found = false});
+  final String host, name;
+  final bool found;
+
+  /// Which computer and where, as a person would say it.
+  String get text {
+    final who = name.isEmpty ? 'Your computer' : name;
+    final a = InternetAddress.tryParse(host);
+    final tailscale = host.endsWith('.ts.net') || a != null && a.rawAddress[0] == 100 && isPrivateAddress(a);
+    final where = tailscale
+        ? 'over Tailscale'
+        : (found ? 'found on this Wi-Fi' : (isPrivateHost(host) ? 'on this network' : 'over the internet'));
+    return '$who, $where ($host)';
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SyncPlace && other.host == host && other.name == name && other.found == found;
+  @override
+  int get hashCode => Object.hash(host, name, found);
+}
 
 /// Runs Hub's sync, either as the server (the always-on laptop) or as a
 /// client (phone, other PCs). Status changes are published through [status].
@@ -60,6 +87,9 @@ class SyncService {
   /// Applies the saved configuration. Safe to call again after settings change.
   Future<void> configure(AppDatabase db, {required String mode, required String url, required String token}) async {
     await stop();
+    _db = db;
+    encrypted.value = null;
+    plainDevice.value = false;
     failures.value = 0;
     await log.load(db);
     bigDeletion.value = readBigDeletion((await db.readSettings())[bigDeletionKey]);
@@ -69,9 +99,16 @@ class SyncService {
       await _startServer(engine, token);
     } else if (mode == 'client' && url.isNotEmpty && token.isNotEmpty) {
       await engine.setRole('client');
-      _known = decodeKnown((await db.readSettings())[syncKnownKey]);
-      _active = null;
-      _probe = true;
+      final kept = await db.readSettings();
+      _known = decodeKnown(kept[syncKnownKey]);
+      // Kept with the address it stood in for, so another address in Settings starts afresh.
+      _active = switch ((kept[syncLastKey] ?? '').split(' ')) {
+        [final last, final instead] when instead == url.trim() => last,
+        _ => null,
+      };
+      place.value = null;
+      olderFound.value = null;
+      search.value = null;
       _startClient(engine, url, token);
     } else {
       await engine.setRole('none');
@@ -112,6 +149,41 @@ class SyncService {
     _server = null;
   }
 
+  // Encryption (see sync_seal.dart)
+
+  /// Whether the last answer of the computer was encrypted; null before the first. False only with 1.1.0.
+  final encrypted = ValueNotifier<bool?>(null);
+
+  /// On the computer: whether a device synced without encryption since it started.
+  final plainDevice = ValueNotifier<bool>(false);
+
+  AppDatabase? _db;
+  final _seals = SealedServer();
+
+  /// Marks of the sync keys that were used encrypted. With those nothing goes out readable any more.
+  static const sealedKey = 'device.sync.sealed';
+
+  Future<bool> _pinned(String token) async {
+    final db = _db;
+    // Not known: rather nothing than readable.
+    return db == null || _marks(await db.readSettings()).contains(helloProof(token, 'sealed'));
+  }
+
+  static List<String> _marks(Map<String, String> settings) => (settings[sealedKey] ?? '').split(' ');
+
+  Future<void> _used(String token, {required bool sealed}) async {
+    encrypted.value = sealed;
+    final db = _db;
+    if (sealed && db != null && !await _pinned(token)) {
+      final marks = [helloProof(token, 'sealed'), ..._marks(await db.readSettings())].take(20);
+      await db.writeSetting(sealedKey, marks.join(' ').trim());
+    }
+  }
+
+  /// [inner], for requests to the person's own computer. Everything that carries the sync key goes through this: it
+  /// encrypts them and keeps the key here.
+  static http.Client own(http.Client inner) => SealedClient(inner, pinned: instance._pinned, onUsed: instance._used);
+
   // Server
 
   Future<void> _startServer(SyncEngine engine, String token) async {
@@ -149,22 +221,42 @@ class SyncService {
     throw const FormatException('Not a sync request');
   }
 
-  /// Answers one request to the server. Every path needs the sync key.
+  /// Answers one request to the server, encrypted when it came that way. Every path needs the sync key.
   @visibleForTesting
   Future<void> handle(HttpRequest req, SyncEngine engine, String token) async {
+    if (!SealedServer.isSealed(req)) return _answer(req, engine, token, sealed: false);
+    HttpRequest? inner;
+    try {
+      inner = await _seals.open(req, token);
+    } catch (_) {}
+    if (inner != null) return _answer(inner, engine, token, sealed: true);
+    try {
+      req.response.statusCode = HttpStatus.unauthorized;
+      await req.response.close();
+    } catch (_) {}
+  }
+
+  Future<void> _answer(HttpRequest req, SyncEngine engine, String token, {required bool sealed}) async {
     final res = req.response..headers.contentType = ContentType.json;
     try {
       // Lets a phone check this is its computer before it sends the key here (see sync_addresses.dart).
-      if (req.method == 'GET' && req.uri.path == '/hello') {
+      if (!sealed && req.method == 'GET' && req.uri.path == '/hello') {
         final nonce = req.uri.queryParameters['n'] ?? '';
-        if (nonce.isEmpty || nonce.length > 64) {
+        if (!isNonce(nonce)) {
           res.statusCode = HttpStatus.badRequest;
           return;
         }
-        res.write(jsonEncode({'app': 'hub', 'proof': helloProof(token, nonce)}));
+        final local = req.connectionInfo?.remoteAddress.isLoopback ?? false;
+        final answer = helloAnswer(
+          token,
+          nonce,
+          host: req.headers.host ?? '',
+          mine: [...await ownAddresses(), if (local) '127.0.0.1'],
+        );
+        res.write(jsonEncode({...answer, 'ticket': _seals.ticket(nonce)}));
         return;
       }
-      if (!rightKey(req.headers.value('authorization'), token)) {
+      if (!sealed && !rightKey(req.headers.value('authorization'), token)) {
         res.statusCode = HttpStatus.unauthorized;
         res.write(jsonEncode({'error': 'wrong token'}));
         // Beside the answer, not before it: the log never holds a device up.
@@ -208,8 +300,10 @@ class SyncService {
             'addresses': await advertisedHosts(),
             'joins': true,
             'id': await engine.serverId(),
+            'name': computerName,
           }),
         );
+        if (!sealed) plainDevice.value = true;
         status.value = 'Last device synced at ${_hm(DateTime.now())}';
         unawaited(
           log.record(
@@ -340,18 +434,65 @@ class SyncService {
   @visibleForTesting
   static Future<List<String>> Function() advertisedHosts = () async => advertisable(await localAddresses());
 
+  /// The addresses this computer proves to have (see [helloAnswer]); tests swap it.
+  @visibleForTesting
+  static Future<List<String>> Function() ownAddresses = localAddresses;
+
+  /// What this computer is called on its network, so the phone can say which one it syncs with.
+  static String get computerName {
+    try {
+      return Platform.localHostname;
+    } catch (_) {
+      return '';
+    }
+  }
+
   // Client
 
   /// Hosts the server told about, newest first ([syncKnownKey]).
   List<String> _known = [];
 
-  /// The address that answered last, and whether to look again before the next sync.
+  /// The address that worked last; null until one did.
   String? _active;
-  bool _probe = true;
 
-  /// How an address is checked; tests swap it.
+  /// The computer of the last good sync: what it is called, where it answered, and whether looking around found it.
+  final place = ValueNotifier<SyncPlace?>(null);
+
+  /// A computer found by looking around that knows the key but runs 1.1.0, so it can't prove that it is not somebody
+  /// in between. Only the person can say it is the right one (see sync_addresses.dart).
+  final olderFound = ValueNotifier<String?>(null);
+
+  /// What looking for the computer comes to, in plain words; null when there was nothing to look for.
+  final search = ValueNotifier<String?>(null);
+
+  /// Someone asked to look around: then a look just before does not matter.
+  bool _askedToLook = false;
+
+  /// How an address is asked to prove itself, how the network is looked at, and which networks there are; tests swap
+  /// them.
   @visibleForTesting
-  AddressCheck? check;
+  Future<Proven> Function(String url, String token) prove = _prove;
+  @visibleForTesting
+  Future<Found?> Function(String me, String token, {required int port, bool Function()? stopped}) look = _look;
+  @visibleForTesting
+  Future<List<String>> Function() networks = wifiAddresses;
+
+  static Future<Proven> _prove(String url, String token) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    try {
+      return await askHello(client, endpoint(url, '/hello'), token, timeout: const Duration(seconds: 6));
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<Found?> _look(String me, String token, {required int port, bool Function()? stopped}) =>
+      lookOnNetwork(me, token, port: port, stopped: stopped);
+
+  /// Whether Ember may look around without being asked: on a phone that is in someone's hand.
+  @visibleForTesting
+  bool Function() mayLook = () =>
+      (Platform.isAndroid || Platform.isIOS) && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   /// Where to reach the computer saved as [saved] right now: another of its addresses when it moved networks.
   /// Sync, the laptop's AI and the agent all follow it.
@@ -361,18 +502,134 @@ class SyncService {
     return c != null && active != null && c.$2.trim() == saved.trim() ? active : saved;
   }
 
-  Future<String> _address(String saved, String token) async {
-    final active = _active;
-    if (!_probe && active != null) return active;
+  /// Where the computer is now: the address that worked last, else one of the others, else what looking around finds.
+  /// Asked before every sync and not only after one failed, as the phone can have moved to a network where a stranger
+  /// has that address.
+  /// Null when sync was set up again meanwhile.
+  Future<String?> _address((SyncEngine, String, String) c) async {
+    final (engine, saved, token) = c;
+    final asked = _askedToLook;
+    _askedToLook = false;
+    final settings = await engine.db.readSettings();
+    final mark = helloProof(token, 'proves');
+    final proves = settings[syncProvesKey] == mark;
+    var otherKey = false, sure = false;
+    Future<bool> right(String url) async {
+      final p = await prove(url, token);
+      // The address someone typed only has to know the key. The others also have to be the computer itself, once that
+      // computer has shown it can say so.
+      if (p == Proven.here) sure = true;
+      if (url == saved.trim() && p == Proven.otherKey) otherKey = true;
+      return p == Proven.here || p == Proven.key && (!proves || url == saved.trim());
+    }
+
     final candidates = candidateUrls(saved, _known);
-    final found = candidates.length == 1
-        ? saved
-        : await firstReachable(candidates, check ?? httpCheck(token, endpoint));
-    if (found == null) throw const SocketException('No address answered');
-    // Sync was set up again meanwhile: this address belongs to the setup before.
-    if (_client?.$2 != saved || _client?.$3 != token) return found;
-    _probe = false;
+    final last = _active;
+    var looked = false;
+    var found = last != null && await firstReachable([last], right) != null ? last : null;
+    if (found == null) {
+      candidates.remove(last);
+      found = await firstReachable(candidates, right);
+    }
+    if (found == null && _client == c) {
+      found = await _lookAround(c, settings, asked: asked);
+      looked = sure = found != null;
+    }
+    if (_client != c) return null;
+    if (found == null) throw otherKey ? otherKeyThere : const SocketException('No address answered');
+    olderFound.value = null;
+    search.value = null;
+    // A public address of the computer is only allowed once it proved itself.
+    PlainHttp.allowOwnComputer(address(found, '').host);
+    if (sure && !proves) await engine.db.writeSetting(syncProvesKey, mark);
+    if (found != last) await engine.db.writeSetting(syncLastKey, '$found ${saved.trim()}');
+    _foundByLooking = looked || found == last && _foundByLooking;
     return _active = found;
+  }
+
+  bool _foundByLooking = false;
+
+  /// What [syncFailureReason] knows as the wrong key.
+  @visibleForTesting
+  static const otherKeyThere = 'The computer at that address has another sync key.';
+
+  /// How long the same network is left alone after a look that nobody asked for.
+  static const _leaveAlone = Duration(hours: 6);
+
+  /// Looks for the computer on the Wi-Fi this phone is on, once: when the person [asked], or by itself at most once in
+  /// a while on the same network.
+  Future<String?> _lookAround(
+    (SyncEngine, String, String) c,
+    Map<String, String> settings, {
+    required bool asked,
+  }) async {
+    final (engine, saved, token) = c;
+    if (!asked && !mayLook()) return null;
+    final here = await networks();
+    if (here.isEmpty) {
+      if (asked) search.value = noWifi;
+      return null;
+    }
+    final now = SyncLog.clock();
+    if (!asked) {
+      final [net, at] = [...(settings[syncLookedKey] ?? '').split(' '), ''].take(2).toList();
+      final before = now.millisecondsSinceEpoch - (int.tryParse(at) ?? 0);
+      if (net == networkOf(here.first) && before >= 0 && before < _leaveAlone.inMilliseconds) return null;
+    }
+    await engine.db.writeSetting(syncLookedKey, '${networkOf(here.first)} ${now.millisecondsSinceEpoch}');
+    search.value = lookingAround;
+    final base = address(saved, '');
+    final found = await _lookOn(here, token, port: base.port, stopped: () => _client != c);
+    if (_client != c) return null;
+    if (found == null) {
+      search.value = notFound;
+    } else if (found.sure) {
+      return 'http://${found.host}:${base.port}';
+    } else {
+      olderFound.value = base.port == syncPort ? found.host : '${found.host}:${base.port}';
+      search.value = null;
+    }
+    return null;
+  }
+
+  Future<Found?> _lookOn(List<String> here, String token, {required int port, bool Function()? stopped}) async {
+    Found? maybe;
+    for (final me in here.take(2)) {
+      final f = await look(me, token, port: port, stopped: stopped);
+      if (f != null && f.sure) return f;
+      maybe ??= f;
+    }
+    return maybe;
+  }
+
+  static const lookingAround = 'Looking for your computer on this Wi-Fi…';
+  static const noWifi =
+      'This device is not on Wi-Fi, so Ember can\'t look for your computer. Connect to the Wi-Fi your '
+      'computer is on, or use Tailscale on both.';
+  static const notFound =
+      'Your computer was not found on this Wi-Fi. Check that it is on, that Ember is open there and '
+      'set to Server, that it uses the same Wi-Fi, and that its firewall lets Ember through. Many campus and cafe '
+      'networks keep devices apart; Tailscale on both works there.';
+
+  /// Find my computer: tries every address and then looks around, once.
+  Future<void> findComputer() async {
+    if (_client == null) return;
+    await settled();
+    _askedToLook = true;
+    await syncNow();
+  }
+
+  /// The same before sync is set up, with only the [token] known. Says in [search] when it finds nothing.
+  Future<Found?> findWith(String token) async {
+    final here = await networks();
+    if (here.isEmpty) {
+      search.value = noWifi;
+      return null;
+    }
+    search.value = lookingAround;
+    final found = await _lookOn(here, token.trim(), port: syncPort);
+    search.value = found == null ? notFound : null;
+    return found;
   }
 
   Future<void> _remember(AppDatabase db, Object? hosts) async {
@@ -412,11 +669,16 @@ class SyncService {
   (SyncEngine, String, String)? _client;
 
   static Uri endpoint(String base, String path) {
+    final u = address(base, path);
+    // Everything that goes to the person's own computer passes here: sync, files, their Claude plan, the agent.
+    PlainHttp.allowOwnComputer(u.host);
+    return u;
+  }
+
+  static Uri address(String base, String path) {
     var b = base.trim();
     if (!b.contains('://')) b = 'http://$b';
     final u = Uri.parse(b);
-    // Everything that goes to the person's own computer passes here: sync, files, their Claude plan, the agent.
-    PlainHttp.allowOwnComputer(u.host);
     return u.replace(port: u.hasPort ? u.port : syncPort, path: path);
   }
 
@@ -456,7 +718,7 @@ class SyncService {
   /// Sends the changes and waits for the answer. A first sync holds everything there is: the computer needs time for
   /// that, and a phone on a slow connection needs time to load it, so what counts there is that something still comes.
   static Future<http.Response> _exchange(Uri to, String token, String body, {required bool everything}) async {
-    final client = IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15));
+    final client = own(IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15)));
     try {
       final req = http.Request('POST', to)
         ..headers.addAll({'authorization': 'Bearer $token', 'content-type': 'application/json'})
@@ -495,7 +757,8 @@ class SyncService {
   Future<bool> _roundTrip((SyncEngine, String, String) c) async {
     final (engine, saved, token) = c;
     try {
-      final url = await _address(saved, token);
+      final url = await _address(c);
+      if (url == null) return false;
       final state = await engine.state();
       final pushStart = SyncEngine.now();
       final changes = await engine.collect(state['lastPush']!);
@@ -519,6 +782,11 @@ class SyncService {
       // The first time this device meets the server, keep a copy of how it was. Only once there is something to merge
       // in: a server that can't be reached would otherwise leave a new copy at every try.
       if (state['lastPull'] == 0) await safetyBackup(engine.db, 'first-sync');
+      place.value = SyncPlace(
+        host: endpoint(url, '').host,
+        name: body['name'] is String ? body['name'] as String : '',
+        found: _foundByLooking,
+      );
       final received = await _apply(engine, (body['changes'] as Map).cast<String, dynamic>());
       await _remember(engine.db, body['addresses']);
       await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
@@ -528,12 +796,19 @@ class SyncService {
         _debounce = Timer(const Duration(seconds: 1), syncNow);
       }
       // Then the files those rows point at. A file that doesn't make it is tried again next time.
-      final files = await syncResearchFiles(
-        engine.db,
-        (path, [query]) => endpoint(url, path).replace(queryParameters: query),
-        token,
-      );
-      final via = url == saved ? '' : ' over ${endpoint(url, '').host}';
+      final client = own(http.Client());
+      final ResearchFileSyncResult files;
+      try {
+        files = await syncResearchFiles(
+          engine.db,
+          (path, [query]) => endpoint(url, path).replace(queryParameters: query),
+          token,
+          client: client,
+        );
+      } finally {
+        client.close();
+      }
+      final via = url == saved.trim() ? '' : ' over ${endpoint(url, '').host}';
       status.value = files.failed == 0
           ? 'Synced at ${_hm(DateTime.now())}$via'
           : 'Synced at ${_hm(DateTime.now())}$via, ${files.failed} research ${files.failed == 1 ? 'file' : 'files'} still to send';
@@ -556,20 +831,23 @@ class SyncService {
       _failed('Server not reachable (timed out).');
       await log.failed(engine.db, e);
     } catch (e) {
-      _failed('Sync failed: $e');
+      _failed(
+        e == otherKeyThere
+            ? '$e Copy the key from the computer again, or this is another computer with Ember.'
+            : e is NotSealedAnyMore
+            ? '$e'
+            : 'Sync failed: $e',
+      );
       await log.failed(engine.db, e);
     }
     return false;
   }
 
   void _failed(String message) {
-    // Next time, look at every address again: the computer may be on another network now.
-    _probe = true;
     status.value = message;
     failures.value++;
   }
 
-  /// Checks a server address and key before saving them.
   /// Whether what goes to [url] can be read on the way: plain http to an address on the internet.
   static bool readableOnTheWay(String url) {
     var b = url.trim();
@@ -578,16 +856,19 @@ class SyncService {
     return u != null && u.isScheme('http') && u.host.contains(RegExp('[.:]')) && !isPrivateHost(u.host);
   }
 
+  /// Checks a server address and key before saving them. Null when they are right.
   static Future<String?> test(String url, String token) async {
+    const away = 'Could not reach the server. Check the address and that Tailscale is connected.';
+    // The key stays here until the computer proved it has it too.
     try {
-      final res = await http
-          .get(endpoint(url, '/ping'), headers: {'authorization': 'Bearer $token'})
-          .timeout(const Duration(seconds: 8));
-      if (res.statusCode == 401) return 'The server refused this sync key.';
-      if (res.statusCode != 200 || !res.body.contains('"hub"')) return 'That address is not an Ember server.';
-      return null;
+      final hello = endpoint(url, '/hello');
+      final proven = await instance.prove(url, token.trim());
+      if (proven == Proven.key || proven == Proven.here) return null;
+      if (proven == Proven.otherKey) return 'The server has another sync key.';
+      await (await Socket.connect(hello.host, hello.port, timeout: const Duration(seconds: 4))).close();
+      return 'That address is not an Ember server.';
     } catch (_) {
-      return 'Could not reach the server. Check the address and that Tailscale is connected.';
+      return away;
     }
   }
 
