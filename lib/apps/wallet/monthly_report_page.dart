@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -10,6 +11,7 @@ import '../../core/finance/balances.dart';
 import '../../core/finance/monthly_report.dart';
 import '../../core/finance/spending_insights.dart' show shortMoney;
 import '../../core/finance/own_transfers.dart';
+import '../../core/finance/wallet_currency.dart';
 import '../../core/finance/your_share.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
@@ -48,6 +50,7 @@ class _Rows {
     required this.goals,
     required this.holdings,
     required this.activity,
+    this.broker,
   });
   final List<Entry> entries;
   final List<Budget> budgets;
@@ -57,6 +60,16 @@ class _Rows {
   final List<SavingsGoal> goals;
   final List<Holding> holdings;
   final List<InvestActivityData> activity;
+  final PortfolioSnapshot? broker;
+
+  /// What moved at the broker, in the wallet's currency. Nothing while that can't be told (see wallet_currency.dart).
+  List<InvestActivityData> activityIn(String wallet) {
+    final factor = brokerFactor(accounts, broker, wallet);
+    if (factor == null) return const [];
+    return factor == 1
+        ? activity
+        : [for (final a in activity) a.copyWith(amountCents: (a.amountCents * factor).round(), currency: wallet)];
+  }
 }
 
 class _MonthlyReportPageState extends State<MonthlyReportPage> {
@@ -108,6 +121,7 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
               db.savingsGoals,
               db.holdings,
               db.investActivity,
+              db.portfolioSnapshots,
             },
           )
           .watch(),
@@ -125,6 +139,11 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
       goals: await db.select(db.savingsGoals).get(),
       holdings: await db.select(db.holdings).get(),
       activity: await db.select(db.investActivity).get(),
+      broker:
+          await (db.select(db.portfolioSnapshots)
+                ..orderBy([(s) => OrderingTerm.desc(s.day)])
+                ..limit(1))
+              .getSingleOrNull(),
     );
     if (!mounted || ticket != _loading) return;
     _rows = rows;
@@ -152,6 +171,7 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
             holdings: rows.holdings,
             from: start,
             now: now,
+            currency: _currency,
           );
     final hasBalances = rows.accounts.any((a) => a.balanceAt != null) || rows.snapshots.isNotEmpty;
     final report = MonthlyReport.compute(
@@ -161,7 +181,7 @@ class _MonthlyReportPageState extends State<MonthlyReportPage> {
       excludeIds: _transfers,
       budgets: rows.budgets,
       netWorth: hasBalances || rows.moves.isNotEmpty || rows.holdings.isNotEmpty ? worth : null,
-      activity: rows.activity,
+      activity: rows.activityIn(_currency),
       currency: _currency,
     );
     if (rebuild) {

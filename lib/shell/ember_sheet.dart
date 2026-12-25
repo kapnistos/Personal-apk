@@ -6,6 +6,7 @@ import '../apps/ai/ai_chat_page.dart' show HomeChat;
 import '../apps/ai/ai_settings_sheet.dart' show showAiSettings;
 import '../apps/ai/agent_activity.dart' show readAgentActivity;
 import '../apps/ai/chat_memory.dart';
+import '../core/build_switches.dart';
 import '../core/ember_mascot.dart';
 import '../core/format.dart';
 import '../core/motion.dart';
@@ -306,7 +307,12 @@ class _EmberSheetState extends State<EmberSheet> {
             'Which AI Ember uses, usage and cost',
             () => showAiSettings(context),
           ),
-        _link(Icons.power_outlined, 'Connections', 'Apps, banks, mail and AI', () => _push(const ConnectorsPage())),
+        _link(
+          Icons.power_outlined,
+          'Connections',
+          hasBankLinks ? 'Apps, banks, mail and AI' : 'Apps, mail, AI and your devices',
+          () => _push(const ConnectorsPage()),
+        ),
         _link(
           Icons.settings_outlined,
           'All settings',

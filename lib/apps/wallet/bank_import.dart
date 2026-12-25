@@ -20,7 +20,7 @@ class ImportedTx {
   final String description;
   final String account;
 
-  /// What the bank booked it in. Anything but EUR is converted before it is saved.
+  /// What the bank booked it in. Anything but the wallet's currency is converted before it is saved.
   final String currency;
 
   /// Stable id so importing the same file twice adds nothing.

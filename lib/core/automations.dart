@@ -128,9 +128,13 @@ String automationSignature(AppSettings s) => [
 
 String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
-String _euro(int cents) {
+/// An amount in a notification: whole when it is whole.
+String _amount(int cents, String currency) {
   final v = cents.abs() / 100;
-  return '€${v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2)}';
+  final whole = v == v.roundToDouble();
+  if (currency == 'EUR') return '€${whole ? v.toStringAsFixed(0) : v.toStringAsFixed(2)}';
+  final text = money(cents.abs(), currency, forceShow: true);
+  return whole ? text.replaceFirst(RegExp(r'[.,]00(?!\d)'), '') : text;
 }
 
 /// Every automation notification for the next week, worked out from what is in
@@ -151,6 +155,7 @@ Future<List<PlannedNote>> planAutomations(
   final out = <PlannedNote>[];
   // Anyone can read a notification on a locked phone, so hidden amounts stay out of all of them.
   final hidden = raw[hideAmountsKey] == 'on';
+  final currency = raw['currency'] ?? 'EUR';
 
   final subs = (await db.watchSubscriptions().first).where((x) => x.active).toList();
   final todos = await db.watchTodos().first;
@@ -204,7 +209,7 @@ Future<List<PlannedNote>> planAutomations(
             dueToday: brief.tasks ? open.where((t) => dateOnly(t.due!) == day).length : 0,
             overdue: brief.tasks ? open.where((t) => dateOnly(t.due!).isBefore(day)).length : 0,
             safeCents: i == 0 ? safe : null,
-            currency: raw['currency'] ?? 'EUR',
+            currency: currency,
             hideAmounts: hidden,
           ),
           'today',
@@ -230,7 +235,7 @@ Future<List<PlannedNote>> planAutomations(
           // Card payments come in without Ember seeing them, so only a review within a day names the spending.
           money: at.difference(n) <= const Duration(hours: 24),
           hideAmounts: hidden,
-          currency: raw['currency'] ?? 'EUR',
+          currency: currency,
         ),
         'review',
       ),
@@ -269,8 +274,8 @@ Future<List<PlannedNote>> planAutomations(
               '${timed.isEmpty ? '' : ', first ${_hm(timed.first.start)} ${timed.first.event.title}'}',
         if (dayTasks > 0) '$dayTasks ${dayTasks == 1 ? 'task' : 'tasks'}',
         if (overdue > 0) '$overdue overdue',
-        for (final x in bills) hidden ? '${x.name} due' : '${x.name} ${_euro(x.amountCents)} due',
-        for (final x in income) hidden ? '${x.name} comes in' : '${x.name} +${_euro(x.amountCents)}',
+        for (final x in bills) hidden ? '${x.name} due' : '${x.name} ${_amount(x.amountCents, currency)} due',
+        for (final x in income) hidden ? '${x.name} comes in' : '${x.name} +${_amount(x.amountCents, currency)}',
         for (final a in deadlines) 'apply to ${a.company} by ${dayInSentence(a.deadline!, now: day)}',
         if (habitCount > 0) '$habitCount ${habitCount == 1 ? 'habit' : 'habits'}',
       ];
@@ -301,7 +306,7 @@ Future<List<PlannedNote>> planAutomations(
         // Only today's own numbers are known now; later days are refreshed when Hub next runs.
         if (i == 0) ...[
           if (doneToday > 0) '$doneToday ${doneToday == 1 ? 'task' : 'tasks'} done',
-          if (!hidden) spentToday > 0 ? 'spent ${_euro(spentToday)}' : 'nothing spent',
+          if (!hidden) spentToday > 0 ? 'spent ${_amount(spentToday, currency)}' : 'nothing spent',
           if (habitsDue.isNotEmpty) '$habitsDone of ${habitsDue.length} habits',
         ],
         nextEvents.isEmpty
@@ -309,7 +314,8 @@ Future<List<PlannedNote>> planAutomations(
             : 'tomorrow ${nextEvents.length} ${nextEvents.length == 1 ? 'event' : 'events'}'
                   '${nextTimed.isEmpty ? '' : ', first ${_hm(nextTimed.first.start)} ${nextTimed.first.event.title}'}',
         if (nextTasks > 0) '$nextTasks ${nextTasks == 1 ? 'task' : 'tasks'} due tomorrow',
-        for (final x in nextBills) hidden ? '${x.name} tomorrow' : '${x.name} ${_euro(x.amountCents)} tomorrow',
+        for (final x in nextBills)
+          hidden ? '${x.name} tomorrow' : '${x.name} ${_amount(x.amountCents, currency)} tomorrow',
       ];
       final body = parts.join(' · ');
       out.add(
@@ -337,7 +343,7 @@ Future<List<PlannedNote>> planAutomations(
         PlannedNote(
           billIds + i++,
           at,
-          hidden ? '$day: ${x.name}' : '$day: ${x.name} ${_euro(x.amountCents)}',
+          hidden ? '$day: ${x.name}' : '$day: ${x.name} ${_amount(x.amountCents, currency)}',
           x.account.isEmpty ? 'Recurring payment' : 'From ${x.account}',
           'wallet',
         ),
@@ -385,7 +391,7 @@ Future<List<PlannedNote>> planAutomations(
               at,
               '${a.name} may run low',
               'After $name on ${dayInSentence(d, now: dateOnly(at))}'
-                  '${hidden ? '' : ' it would be at ${balance < 0 ? '-' : ''}${_euro(balance)}'}',
+                  '${hidden ? '' : ' it would be at ${balance < 0 ? '-' : ''}${_amount(balance, currency)}'}',
               'wallet',
             ),
           );
@@ -428,8 +434,8 @@ Future<List<PlannedNote>> planAutomations(
         [
           '$eventsAhead ${eventsAhead == 1 ? 'event' : 'events'}',
           '$tasksAhead ${tasksAhead == 1 ? 'task' : 'tasks'} due',
-          if (billsAhead > 0 && !hidden) '${_euro(billsAhead)} in bills',
-          if (spent > 0 && !hidden) 'spent ${_euro(spent)} so far this week',
+          if (billsAhead > 0 && !hidden) '${_amount(billsAhead, currency)} in bills',
+          if (spent > 0 && !hidden) 'spent ${_amount(spent, currency)} so far this week',
         ].join(' · '),
         'today',
       ),

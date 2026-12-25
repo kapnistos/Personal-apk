@@ -58,7 +58,7 @@ class TxPeriod {
 }
 
 /// Encodes [entries] to RFC-4180 CSV using `package:csv`.
-String transactionsToCsv(List<Entry> entries) {
+String transactionsToCsv(List<Entry> entries, {String currency = 'EUR'}) {
   final rows = <List<dynamic>>[
     [
       ...['Date', 'Kind', 'Category', 'Amount', 'Currency', 'Original Amount', 'Account', 'Counterparty', 'Note'],
@@ -70,9 +70,9 @@ String transactionsToCsv(List<Entry> entries) {
         e.kind.name,
         e.category,
         (e.kind.sign * e.amountCents / 100).toStringAsFixed(2),
-        // Amounts are kept in euros. Naming the bank's currency here made a $12 payment read as "11.20 USD", and
+        // Amounts are kept in the wallet's currency. Naming the bank's here made a $12 payment read as "11.20 USD", and
         // converted it a second time when the file was imported again.
-        'EUR',
+        currency,
         e.originalCents == null ? '' : (e.originalCents! / 100).toStringAsFixed(2),
         e.account,
         e.counterparty,
@@ -157,7 +157,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
   Future<void> _exportFiltered(List<Entry> rows) async {
     final messenger = ScaffoldMessenger.of(context);
-    final content = transactionsToCsv(rows);
+    final content = transactionsToCsv(rows, currency: context.settingsOnce.currency);
     try {
       final bytes = Uint8List.fromList(utf8.encode(content));
       final saved = await FilePicker.saveFile(
@@ -640,7 +640,7 @@ class _TransactionRow extends StatelessWidget {
                 color: sign > 0 ? p.positive : (sign == 0 ? p.muted : p.ink),
               ),
             ),
-            if (entry.currency != 'EUR' && entry.originalCents != null)
+            if (entry.currency != currency && entry.originalCents != null)
               Text(money(entry.originalCents!, entry.currency), style: TextStyle(fontSize: 11.5, color: p.muted)),
           ],
         ),

@@ -19,7 +19,7 @@ import io.flutter.plugin.common.MethodChannel
 
 /** The bridge between lib/apps/airpods/airpods_link.dart and [AirPodsLink]. */
 class AirPodsPlugin(context: Context, engine: FlutterEngine) :
-    MethodChannel.MethodCallHandler, EventChannel.StreamHandler, AirPodsLink.Listener {
+    MethodChannel.MethodCallHandler, EventChannel.StreamHandler, AirPodsLink.Listener, EnginePart {
 
     companion object {
         const val PERMISSION_CODE = 7302
@@ -60,7 +60,7 @@ class AirPodsPlugin(context: Context, engine: FlutterEngine) :
         } catch (_: Exception) {}
     }
 
-    fun onPermissionResult(code: Int, grants: IntArray): Boolean {
+    override fun onPermissionResult(code: Int, grants: IntArray): Boolean {
         if (code != PERMISSION_CODE) return false
         val ok = grants.isNotEmpty() && grants.all { it == PackageManager.PERMISSION_GRANTED }
         if (ok) watchConnected()
@@ -189,7 +189,7 @@ class AirPodsPlugin(context: Context, engine: FlutterEngine) :
         sink = null
     }
 
-    fun dispose() {
+    override fun dispose() {
         AirPodsLink.removeListener(this)
         sink = null
     }

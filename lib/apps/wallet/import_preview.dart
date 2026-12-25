@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/duplicates.dart';
 import '../../core/finance/fx.dart';
+import '../../core/finance/wallet_currency.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -23,20 +24,20 @@ enum ImportState {
   /// Looks like an entry that came in another way.
   match,
 
-  /// In a currency without a known rate, so there is no honest euro amount.
+  /// In a currency without a known rate, so there is no honest amount in the wallet's currency.
   noRate,
 }
 
 /// A row of the file, ready to be added or left out.
 class ImportRow {
-  ImportRow({required this.tx, required this.currency, required this.eurCents, required this.state, this.match})
+  ImportRow({required this.tx, required this.currency, required this.walletCents, required this.state, this.match})
     : picked = state == ImportState.fresh;
 
   final ImportedTx tx;
   final String currency;
 
-  /// Signed euro cents, or null without a rate.
-  final int? eurCents;
+  /// Signed, in the wallet's currency (see wallet_currency.dart), or null without a rate.
+  final int? walletCents;
   final ImportState state;
 
   /// The entry it looks like.
@@ -62,6 +63,7 @@ Future<List<ImportRow>> prepareImport(
     (byCents[e.amountCents] ??= []).add(e);
   }
   final rates = EcbRates(db);
+  final wallet = await walletCurrency(db);
   final known = <(String, String), double?>{};
   // One entry can only be one of the rows.
   final taken = <int>{};
@@ -69,20 +71,24 @@ Future<List<ImportRow>> prepareImport(
   for (final (i, tx) in txs.indexed) {
     final cur = currency ?? tx.currency;
     final at = (cur, dayKey(tx.date));
-    if (!known.containsKey(at)) known[at] = await rates.rateOn(cur, tx.date);
+    if (!known.containsKey(at)) known[at] = await rates.rateBetween(cur, wallet, tx.date);
     final rate = known[at];
-    final eur = rate == null ? null : (cur == 'EUR' ? tx.amountCents : convertToEur(tx.amountCents, rate));
+    final cents = rate == null
+        ? null
+        : cur == wallet
+        ? tx.amountCents
+        : await rates.convert(tx.amountCents, cur, wallet, tx.date);
     if (keys.contains(tx.key)) {
-      out.add(ImportRow(tx: tx, currency: cur, eurCents: eur, state: ImportState.imported));
+      out.add(ImportRow(tx: tx, currency: cur, walletCents: cents, state: ImportState.imported));
       continue;
     }
-    if (eur == null) {
-      out.add(ImportRow(tx: tx, currency: cur, eurCents: null, state: ImportState.noRate));
+    if (cents == null) {
+      out.add(ImportRow(tx: tx, currency: cur, walletCents: null, state: ImportState.noRate));
       continue;
     }
     final asEntry = Entry(
       id: -1 - i,
-      amountCents: eur.abs(),
+      amountCents: cents.abs(),
       kind: tx.kind,
       category: tx.category,
       note: tx.description,
@@ -95,7 +101,7 @@ Future<List<ImportRow>> prepareImport(
       categoryLocked: false,
     );
     Entry? match;
-    for (final e in byCents[eur.abs()] ?? const <Entry>[]) {
+    for (final e in byCents[cents.abs()] ?? const <Entry>[]) {
       if (!taken.contains(e.id) && looksLikeSamePayment(asEntry, e)) {
         match = e;
         break;
@@ -106,7 +112,7 @@ Future<List<ImportRow>> prepareImport(
       ImportRow(
         tx: tx,
         currency: cur,
-        eurCents: eur,
+        walletCents: cents,
         state: match == null ? ImportState.fresh : ImportState.match,
         match: match,
       ),
@@ -116,23 +122,25 @@ Future<List<ImportRow>> prepareImport(
 }
 
 /// Adds the picked rows. Returns how many came in; one that is there already is left out.
-Future<int> saveImport(AppDatabase db, List<ImportRow> rows, {Map<String, String> accounts = const {}}) =>
-    db.insertEntries([
-      for (final r in rows)
-        if (r.picked && r.canPick)
-          EntriesCompanion.insert(
-            amountCents: r.eurCents!.abs(),
-            kind: r.tx.kind,
-            category: r.tx.category,
-            note: Value(r.tx.description),
-            account: Value(accounts[r.tx.account] ?? r.tx.account),
-            date: r.tx.date,
-            importKey: Value(r.tx.key),
-            source: const Value('csv'),
-            currency: Value(r.currency),
-            originalCents: r.currency == 'EUR' ? const Value.absent() : Value(r.tx.amountCents.abs()),
-          ),
-    ]);
+Future<int> saveImport(AppDatabase db, List<ImportRow> rows, {Map<String, String> accounts = const {}}) async {
+  final wallet = await walletCurrency(db);
+  return db.insertEntries([
+    for (final r in rows)
+      if (r.picked && r.canPick)
+        EntriesCompanion.insert(
+          amountCents: r.walletCents!.abs(),
+          kind: r.tx.kind,
+          category: r.tx.category,
+          note: Value(r.tx.description),
+          account: Value(accounts[r.tx.account] ?? r.tx.account),
+          date: r.tx.date,
+          importKey: Value(r.tx.key),
+          source: const Value('csv'),
+          currency: Value(r.currency),
+          originalCents: r.currency == wallet ? const Value.absent() : Value(r.tx.amountCents.abs()),
+        ),
+  ]);
+}
 
 /// What is in a bank file before any of it is added: which rows are new, which are there already, and
 /// into which account they go. Pops with the number of rows added.
@@ -149,6 +157,8 @@ class _ImportPreviewPageState extends State<ImportPreviewPage> {
   final _accounts = <String, String>{};
   List<String> _known = const [];
   List<String> _currencies = const ['EUR'];
+
+  /// What a file that does not say its currency is taken for: the wallet's own, until another is picked.
   String? _currency;
   bool _started = false;
   bool _saving = false;
@@ -159,6 +169,7 @@ class _ImportPreviewPageState extends State<ImportPreviewPage> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+    if (!widget.result.currencyKnown) _currency = context.settings.currency;
     _load();
   }
 
@@ -166,11 +177,11 @@ class _ImportPreviewPageState extends State<ImportPreviewPage> {
     final db = context.db;
     final accounts = await db.select(db.accounts).get();
     _known = [for (final a in accounts) a.name];
-    var rows = await prepareImport(db, widget.result.rows);
+    var rows = await prepareImport(db, widget.result.rows, currency: _currency);
     if (rows.any((r) => r.state == ImportState.noRate)) {
       try {
         await EcbRates(db).refresh();
-        rows = await prepareImport(db, widget.result.rows);
+        rows = await prepareImport(db, widget.result.rows, currency: _currency);
       } catch (_) {
         // Offline: those rows stay out, and the page says why.
       }
@@ -179,7 +190,7 @@ class _ImportPreviewPageState extends State<ImportPreviewPage> {
     if (!mounted) return;
     setState(() {
       _rows = rows;
-      _currencies = {'EUR', for (final r in stored) r.read<String>('c')}.toList();
+      _currencies = {?_currency, 'EUR', for (final r in stored) r.read<String>('c')}.toList();
     });
   }
 
@@ -225,7 +236,7 @@ class _ImportPreviewPageState extends State<ImportPreviewPage> {
                     ),
                   ),
                 ),
-                for (final (state, title, note) in const [
+                for (final (state, title, note) in [
                   (ImportState.fresh, 'New', null),
                   (
                     ImportState.match,
@@ -235,7 +246,9 @@ class _ImportPreviewPageState extends State<ImportPreviewPage> {
                   (
                     ImportState.noRate,
                     'No exchange rate',
-                    'Ember has no rate for this currency, so it cannot say what this is in euros. Go online and try again.',
+                    'Ember has no rate for this currency, so it cannot say what this is in '
+                        '${context.settings.currency == 'EUR' ? 'euros' : context.settings.currency}. '
+                        'Go online and try again.',
                   ),
                   (ImportState.imported, 'Imported before', 'These are skipped.'),
                 ])
@@ -427,10 +440,11 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final tx = row.tx;
-    final eur = row.eurCents;
+    final cents = row.walletCents;
+    final wallet = context.settings.currency;
     final match = row.match;
     final sign = tx.kind == EntryKind.transfer ? 0 : tx.amountCents.sign;
-    final other = row.currency != 'EUR';
+    final other = row.currency != wallet;
     return CheckboxListTile(
       controlAffinity: ListTileControlAffinity.leading,
       value: row.picked,
@@ -452,12 +466,12 @@ class _Row extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          if (eur != null)
+          if (cents != null)
             Text(
-              money(eur, 'EUR', signed: sign != 0),
+              money(cents, wallet, signed: sign != 0),
               style: TextStyle(fontWeight: FontWeight.w600, color: sign > 0 ? p.positive : p.ink),
             ),
-          if (other || eur == null)
+          if (other || cents == null)
             Text(money(tx.amountCents, row.currency), style: TextStyle(fontSize: 11.5, color: p.muted)),
         ],
       ),

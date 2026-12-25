@@ -39,7 +39,7 @@ The demo data is made up; no real account or payment appears in the screenshots.
 2. Android APK (arm64), a Windows zip and an unsigned iPhone `Ember.ipa` (built on macOS).
 3. All three are attached to a single release tagged `latest`. If only the iPhone build fails, the release
    still goes out with the other two.
-4. `Ember-play-bundle`: the same app as a signed `.aab` for Google Play. It is kept with the run (Actions → the run →
+4. `Ember-play-bundle`: Ember as a signed `.aab` for Google Play, without the parts named in `WITHOUT` (see Editions). It is kept with the run (Actions → the run →
    Artifacts), not in the release, and nothing uploads it. `tool/check_bundle.py` checks it first: target API level,
    permissions, 16 KB memory pages, version code.
 
@@ -47,6 +47,19 @@ The iPhone build is deliberately unsigned (`--no-codesign`), so it needs no Appl
 Sideloadly or AltStore signs it with a free Apple ID at install time; such a signature lasts 7 days.
 
 `.github/workflows/keep-key.yml` runs twice a week so the cached Android signing key is not evicted.
+
+## Editions
+
+Two parts can be left out of a build. They are then not in the app at all: no pages, no code, no Android permissions.
+
+| Switch | Leaves out |
+| --- | --- |
+| `--dart-define=BANK_LINKS=false` | Linking banks and Trading 212. Data another Ember fetched still comes in, is shown and syncs on |
+| `--dart-define=AIRPODS=false` | The AirPods page, its Bluetooth permissions, background service and Android code |
+
+The Dart side is `lib/core/build_switches.dart`; `android/app/build.gradle.kts` reads the same switches. Only the bundle for
+Google Play uses them. To put one back in, take its word out of `WITHOUT` in the `bundle` job of `build.yml`. Their tests:
+`flutter test test_play --dart-define=AIRPODS=false --dart-define=BANK_LINKS=false`.
 
 ## Versions
 

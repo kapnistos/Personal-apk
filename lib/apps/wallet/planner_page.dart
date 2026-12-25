@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show ComparableExpr;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/build_switches.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/money_alerts.dart';
 import '../../core/finance/planner.dart';
@@ -633,7 +634,9 @@ class _Alerts extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
             child: Text(
-              'No alerts yet. They show up here after each bank sync.',
+              hasBankLinks
+                  ? 'No alerts yet. They show up here after each bank sync.'
+                  : 'No alerts yet. Tap Check now to look for some.',
               style: TextStyle(fontSize: 14, color: p.muted),
             ),
           ),
@@ -811,7 +814,9 @@ class _AlertSettingsSheetState extends State<_AlertSettingsSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Checked after each bank sync. Each one is told once.',
+                hasBankLinks
+                    ? 'Checked after each bank sync. Each one is told once.'
+                    : 'Checked when you tap Check now. Each one is told once.',
                 style: TextStyle(fontSize: 13, color: p.muted),
               ),
               const SizedBox(height: 8),

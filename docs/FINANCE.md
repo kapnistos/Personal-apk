@@ -11,7 +11,7 @@ place a trade.
 | Tables (schema 9) | `lib/core/db/finance_tables.dart`: `fin_connections`, `balance_snapshots`, `category_rules`, `broker_positions`, `invest_activity`, `portfolio_snapshots`, `fx_rates` (per device), `sync_runs`. Bank transactions are `entries` rows with `source = enablebanking`. |
 | Bank aggregator | `lib/core/finance/bank_provider.dart` (interface) and `enable_banking.dart`. Another aggregator (GoCardless Bank Account Data, Salt Edge) is one more implementation of `BankProvider`. |
 | Broker | `lib/core/finance/trading212.dart`: GET-only client, per-endpoint spacing, 30 s cache, back-off on HTTP 429. |
-| Exchange rates | `lib/core/finance/fx.dart`: ECB daily reference rates, amounts stored in EUR with the original currency kept. |
+| Exchange rates | `lib/core/finance/fx.dart`: ECB daily reference rates. Amounts are stored in the currency chosen in Settings, with the original kept; the rule is in `wallet_currency.dart`. |
 | Categories & rules | `lib/core/finance/categorize.dart`: your rules first (plus `learnCategoryRule` from overrides), then the built-in guesses. A category you set by hand (`categoryLocked`) is never overwritten. |
 | Transfers & dedup | `lib/core/finance/transfers.dart`: `dedupEntries` (±1 day, same account/amount/description) and `detectTransfers` (±3 days, cross-account opposite-sign within 2% FX tolerance). |
 | Budgets, forecast & TWR | `lib/core/finance/forecast.dart`: `wallet.categoryBudgets` + 80%/100% alerts, recurring payment detection, 1–3 month cash-flow forecast, and sub-period Time-Weighted Return (TWR). |
@@ -78,7 +78,7 @@ update by hand.
 ### Provider notes
 
 - **ABN AMRO** (`NL`): Enable Banking consents typically last 90–180 days. Manual `.TXT` (tab-separated) exports imported earlier are matched against synced entries by account, date, and amount so nothing is doubled.
-- **Revolut** (`LT` in Enable Banking): multi-currency sub-accounts get their own cards (`Revolut USD`, etc.) and amounts are converted to EUR using ECB reference rates while keeping the original currency and amount. Top-ups / internal moves between ABN AMRO and Revolut are treated as transfers between your own accounts (see below).
+- **Revolut** (`LT` in Enable Banking): multi-currency sub-accounts get their own cards (`Revolut USD`, etc.) and amounts are converted to the wallet's currency using ECB reference rates while keeping the original currency and amount. Top-ups / internal moves between ABN AMRO and Revolut are treated as transfers between your own accounts (see below).
 - **Eurobank** (`GR`): supports Enable Banking PSD2 sync as well as Greek-header CSV exports (UTF-8 or Windows-1252). Greek uppercase merchant names are accent-normalized when matching categorization rules.
 - **Trading 212**: read-only API key (account data, portfolio, history; leave order placing off). Daily `portfolio_snapshots` plus deposit/withdrawal `invest_activity` power the sub-period Time-Weighted Return (TWR) shown on Investing.
 

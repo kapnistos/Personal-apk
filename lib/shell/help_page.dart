@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/app_info.dart';
 import '../core/brand.dart';
+import '../core/build_switches.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/snack.dart';
@@ -60,7 +61,12 @@ class HelpPage extends StatelessWidget {
             'Your day',
             'Home shows what is coming up. Calendar and Lists hold your events, tasks, notes and shopping.',
           ),
-          text('Your money', 'Add what you spend by hand, import a file from your bank, or link the bank itself.'),
+          text(
+            'Your money',
+            hasBankLinks
+                ? 'Add what you spend by hand, import a file from your bank, or link the bank itself.'
+                : 'Add what you spend by hand, or import a file from your bank.',
+          ),
           text('Everything else', 'Habits, alarms, weather, news and mail are under Apps & Spaces.'),
           text('Your own way', 'Choose what is on the bar and in the menu under Settings, Menu and bar.'),
           if (context.settings.aiEnabled)

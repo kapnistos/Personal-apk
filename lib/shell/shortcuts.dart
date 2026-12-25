@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/build_switches.dart';
 import '../core/sheet.dart';
 
 /// A link on the home screen that jumps straight into another app or site.
@@ -68,7 +69,7 @@ const shortcutCatalog = [
   Shortcut('Tikkie', 'https://tikkie.me', 0xFF4C4DDC, label: 'Tk'),
   Shortcut('Piraeus', 'https://www.winbank.gr', 0xFFFFD100, label: 'Pi'),
   Shortcut('DEGIRO', 'https://trader.degiro.nl', 0xFF00A3E0, label: 'DG'),
-  Shortcut('Trading 212', 'https://app.trading212.com', 0xFF00A0DC, label: 'T2'),
+  if (hasBankLinks) Shortcut('Trading 212', 'https://app.trading212.com', 0xFF00A0DC, label: 'T2'),
   Shortcut('Binance', 'https://www.binance.com', 0xFFF0B90B, label: 'Bn'),
   Shortcut('DigiD', 'https://mijn.digid.nl', 0xFFE17000, label: 'Di'),
   Shortcut('Belastingdienst', 'https://mijn.belastingdienst.nl', 0xFF154273, label: 'Bd'),

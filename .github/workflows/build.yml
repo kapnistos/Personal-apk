@@ -29,6 +29,9 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
+      # The other tests run on the full Ember; these on what Google Play gets.
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - run: flutter test test_play --dart-define=AIRPODS=false --dart-define=BANK_LINKS=false
 
   # The tests, spread over four machines by file size. Whole files, as every machine has to compile what it runs.
   tests:
@@ -123,10 +126,14 @@ jobs:
           path: Ember.apk
 
   bundle:
-    # The same app as an .aab, the only kind of file Google Play takes. It stays with this run as "Ember-play-bundle":
+    # The app as an .aab, the only kind of file Google Play takes. It stays with this run as "Ember-play-bundle":
     # nothing uploads it, it is not part of the release, and a failure here holds nothing back.
+    #
+    # This is the Play edition. To put bank links or the AirPods back in, take the word out of WITHOUT below; that is all.
     needs: test
     runs-on: ubuntu-latest
+    env:
+      WITHOUT: airpods,banks
     steps:
       - uses: actions/checkout@v4
       # A pull request from a fork has no secrets, and a bundle without the real key is of no use.
@@ -151,9 +158,16 @@ jobs:
           cache: true
       - run: flutter pub get
         if: steps.key.outputs.here
+      - name: What this edition is built without
+        if: steps.key.outputs.here
+        run: |
+          D=""
+          case ",$WITHOUT," in *,airpods,*) D="$D --dart-define=AIRPODS=false";; esac
+          case ",$WITHOUT," in *,banks,*) D="$D --dart-define=BANK_LINKS=false";; esac
+          echo "EDITION=$D" >> "$GITHUB_ENV"
       # Ember.apk counts 2000 on top of the run number (its mark for arm64). The bundle gets the same number, so a phone
       # can go from the one to the other and Google Play always sees it rise.
-      - run: flutter build appbundle --release --build-number=${{ github.run_number }}
+      - run: flutter build appbundle --release $EDITION --build-number=${{ github.run_number }}
         if: steps.key.outputs.here
         env:
           HUB_VERSION_CODE_OFFSET: '2000'
@@ -164,7 +178,7 @@ jobs:
           cp build/app/outputs/bundle/release/app-release.aab Ember.aab
           jarsigner -verify Ember.aab | grep -q '^jar verified'
           manifest=$(find build/app/intermediates/merged_manifest*/release -name AndroidManifest.xml | head -1)
-          python3 tool/check_bundle.py Ember.aab "$manifest" $((2000 + ${{ github.run_number }}))
+          python3 tool/check_bundle.py Ember.aab "$manifest" $((2000 + ${{ github.run_number }})) --without "$WITHOUT"
         if: steps.key.outputs.here
       - uses: actions/upload-artifact@v4
         if: steps.key.outputs.here

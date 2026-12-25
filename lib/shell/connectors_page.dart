@@ -4,6 +4,7 @@ import '../apps/ai/ai_settings_sheet.dart' show showAiSettings;
 import '../apps/connect/connect_pages.dart' show ConnectedApps;
 import '../apps/mail/account_setup.dart' show MailAccountsPage;
 import '../apps/wallet/connections_page.dart';
+import '../core/build_switches.dart';
 import '../core/press.dart';
 import '../core/settings.dart';
 import '../core/widgets.dart';
@@ -36,12 +37,13 @@ class ConnectorsPage extends StatelessWidget {
             child: GroupSection(
               title: 'Built in',
               children: [
-                row(
-                  Icons.account_balance_outlined,
-                  'Banks and broker',
-                  'Bank links, Trading 212, sync log',
-                  () => push(const ConnectionsPage()),
-                ),
+                if (hasBankLinks)
+                  row(
+                    Icons.account_balance_outlined,
+                    'Banks and broker',
+                    'Bank links, Trading 212, sync log',
+                    () => push(const ConnectionsPage()),
+                  ),
                 row(Icons.mail_outline_rounded, 'Mail', 'Your mailboxes', () => push(const MailAccountsPage())),
                 if (context.settings.aiEnabled)
                   row(

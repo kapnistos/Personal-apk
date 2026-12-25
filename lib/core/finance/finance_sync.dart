@@ -18,6 +18,8 @@ import 'money_alerts.dart';
 import 'own_transfers.dart';
 import 'secrets.dart';
 import 'trading212.dart';
+import 'currency_change.dart';
+import 'wallet_currency.dart';
 
 export 'bank_consent.dart' show consentDaysLeft;
 
@@ -108,6 +110,15 @@ class FinanceSync {
       );
     }, quietFailure: true);
 
+    // Before anything new comes in: what is there may still be in the currency from before.
+    try {
+      if (!await WalletCurrency(db, fx: fx).settle()) {
+        result.errors.add('fx: There are no exchange rates yet. Your amounts will be converted later.');
+      }
+    } catch (e) {
+      debugPrint('wallet currency: $e');
+    }
+
     final t212 = await secrets.trading212();
     if (t212 != null) {
       final client = (trading212Factory ?? _defaultT212)(t212.$1, t212.$2, t212.$3);
@@ -125,6 +136,9 @@ class FinanceSync {
           await _step('enablebanking:${c.institution}', result, () => syncBank(provider, c));
         }
       }
+    }
+    if (_waiting && await walletCurrency(db) != 'EUR') {
+      result.errors.add('fx: Some payments wait for an exchange rate. They will be added when there is one.');
     }
     await _trimLog();
     try {
@@ -204,7 +218,7 @@ class FinanceSync {
     }
 
     var added = 0;
-    final eur = await _eur(summary.totalCents, summary.currency, now);
+    final eur = await _inWallet(summary.totalCents, summary.currency, now);
     await db.transaction(() async {
       final conn = await _connection('trading212', 'Trading 212');
       await (db.update(db.finConnections)..where((c) => c.id.equals(conn))).write(
@@ -395,9 +409,10 @@ class FinanceSync {
       txs = await provider.transactions(ext, from: recent);
     }
     final stored = await _storeTransactions(acc, txs, categorizer);
+    if (stored.held > 0) _waiting = true;
     // Payments still waiting for an exchange rate have to come by again, so the next sync asks from the same day.
     final syncedAt = stored.held > 0 ? const Value<DateTime?>.absent() : Value<DateTime?>(now);
-    final eur = bal == null ? null : await _eur(bal.cents, bal.currency, now);
+    final eur = bal == null ? null : await _inWallet(bal.cents, bal.currency, now);
     await db.transaction(() async {
       if (bal != null) {
         await (db.update(db.accounts)..where((a) => a.id.equals(acc.id))).write(
@@ -420,9 +435,7 @@ class FinanceSync {
               ),
             );
       } else {
-        await (db.update(
-          db.accounts,
-        )..where((a) => a.id.equals(acc.id))).write(AccountsCompanion(syncedAt: syncedAt));
+        await (db.update(db.accounts)..where((a) => a.id.equals(acc.id))).write(AccountsCompanion(syncedAt: syncedAt));
       }
     });
     return stored.added;
@@ -442,7 +455,16 @@ class FinanceSync {
     var held = 0;
     final todo = txs.where((t) => t.booked && t.cents != 0).toList();
     // Before the transaction: it can need the internet.
-    final inEur = [for (final t in todo) await _eur(t.cents, t.currency, t.date)];
+    final inEur = [for (final t in todo) await _inWallet(t.cents, t.currency, t.date)];
+    final wallet = await walletCurrency(db);
+    // What the bank said goes beside an entry that was typed, as it does with one the bank brings. A wallet in euro
+    // never did that.
+    EntriesCompanion said(BankTransaction t) => wallet == 'EUR'
+        ? const EntriesCompanion()
+        : EntriesCompanion(
+            currency: Value(t.currency),
+            originalCents: Value(t.currency == wallet ? null : t.cents.abs()),
+          );
     await db.transaction(() async {
       final accounts = await db.select(db.accounts).get();
       // The last four digits of the person's other accounts: money to or from one of those IBANs is
@@ -468,7 +490,7 @@ class FinanceSync {
           if (booked.counterparty.isEmpty) {
             // It keeps its own key: another device that books the same payment has to find it.
             await (db.update(db.entries)..where((e) => e.id.equals(booked.id))).write(
-              EntriesCompanion(amountCents: Value(eur.abs()), date: Value(t.date), counterparty: Value(who)),
+              said(t).copyWith(amountCents: Value(eur.abs()), date: Value(t.date), counterparty: Value(who)),
             );
           }
           continue;
@@ -499,7 +521,7 @@ class FinanceSync {
         if (twin != null) {
           // Same payment already there: let the bank's version mark it, keep the person's category.
           await (db.update(db.entries)..where((e) => e.id.equals(twin.id))).write(
-            EntriesCompanion(
+            said(t).copyWith(
               importKey: Value(key),
               source: const Value('enablebanking'),
               counterparty: Value(t.counterparty),
@@ -520,7 +542,7 @@ class FinanceSync {
                 date: t.date,
                 importKey: Value(key),
                 currency: Value(t.currency),
-                originalCents: Value(t.currency == 'EUR' ? null : t.cents.abs()),
+                originalCents: Value(t.currency == wallet ? null : t.cents.abs()),
                 counterparty: Value(t.counterparty),
                 source: const Value('enablebanking'),
                 transferMark: Value(own ? TransferMark.iban : null),
@@ -597,12 +619,12 @@ class FinanceSync {
     );
   }
 
-  /// [cents] in euro, null while no exchange rate can be had. A currency the ECB has no rate for counts one to one, as
-  /// it always did; the entry shows the currency.
-  Future<int?> _eur(int cents, String currency, DateTime day) async {
-    if (currency == 'EUR') return cents;
-    final eur = await fx.toEur(cents, currency, day);
-    if (eur != null) return eur;
+  /// [cents] in the wallet's currency (see wallet_currency.dart), null while no exchange rate can be had. In a wallet in
+  /// euro a currency the ECB has no rate for counts one to one, as it always did; the entry shows the currency.
+  Future<int?> _inWallet(int cents, String currency, DateTime day) async {
+    final wallet = await walletCurrency(db);
+    final known = await fx.convert(cents, currency, wallet, day);
+    if (known != null) return known;
     if (!_askedRates) {
       _askedRates = true;
       try {
@@ -611,10 +633,14 @@ class FinanceSync {
         // No internet for it; the next sync tries again.
       }
     }
-    return await fx.toEur(cents, currency, day) ?? (await fx.newestDay() == null ? null : cents);
+    return await fx.convert(cents, currency, wallet, day) ??
+        (wallet != 'EUR' || await fx.newestDay() == null ? null : cents);
   }
 
   bool _askedRates = false;
+
+  /// Whether payments wait for a rate.
+  bool _waiting = false;
 }
 
 /// The bank payments an account already has, or had until the person deleted them.

@@ -4,6 +4,8 @@ library;
 
 import 'dart:convert';
 
+import 'build_switches.dart';
+
 /// This device's own memory: "device." keeps these out of sync, exports and imports, and a full restore leaves them
 /// (see backup.dart). Another device, or an old backup, can never switch anything on here.
 const aiAccessKey = 'device.ai.access';
@@ -57,7 +59,7 @@ const aiAreas = [
   AiArea('spaces', 'Spaces', 'What you saved in a space, the work log and applications. Adding dates to a space'),
   AiArea('weather', 'Weather and place', 'The forecast, and the places you saved in Weather', changing: null),
   AiArea('clock', 'Alarms and timers', 'Set alarms and start timers', canRead: false, changing: 'Set'),
-  AiArea('airpods', 'AirPods', 'Battery and listening mode'),
+  if (hasAirPods) AiArea('airpods', 'AirPods', 'Battery and listening mode'),
   AiArea('apps', 'Your apps', 'The apps Ember made and what you keep in them. Making and changing apps'),
   AiArea('connected', 'Connected apps', 'Look things up in apps you connected, and send or change things there'),
 ];
