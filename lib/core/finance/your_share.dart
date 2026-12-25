@@ -22,7 +22,14 @@ import 'transfers.dart' show normalizeEntryDescription;
 Map<int, int> _others = const {};
 
 /// The part of [e] that counts as the person's own spending or income.
-int countedCents(Entry e) => math.max(0, e.amountCents - (_others[e.id] ?? 0));
+int countedCents(Entry e) {
+  totalsAsked?.call();
+  return math.max(0, e.amountCents - (_others[e.id] ?? 0));
+}
+
+/// Set while the app has not yet looked through all transactions (OwnTransferWatcher.whenAsked): the first total that is
+/// worked out calls it.
+void Function()? totalsAsked;
 
 /// For tests.
 void setOthersShares(Map<int, int> value) => _others = value;

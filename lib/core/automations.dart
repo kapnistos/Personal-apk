@@ -5,6 +5,7 @@ import '../apps/wallet/accounts_page.dart' show AccountState;
 import '../apps/wallet/wallet_model.dart';
 import '../apps/weather/weather_service.dart' show Forecast, WeatherService;
 import 'db/database.dart';
+import 'finance/own_transfers.dart' show ownTransfersReady;
 import 'finance/planner.dart' show buildPaydayPlan, planKeepAsideKey;
 import 'format.dart';
 import 'morning_brief.dart';
@@ -177,6 +178,7 @@ Future<List<PlannedNote>> planAutomations(
     if (brief.money && !hidden && times.isNotEmpty && times.first.difference(n) <= const Duration(hours: 24)) {
       final accounts = await db.watchAccounts().first;
       if (accounts.any((a) => a.balanceAt != null && a.kind != 'broker')) {
+        await ownTransfersReady();
         safe = buildPaydayPlan(
           accounts: accounts,
           entries: await db.entriesFrom(DateTime(n.year - 1, n.month, n.day)),
@@ -279,6 +281,7 @@ Future<List<PlannedNote>> planAutomations(
   // End of day: what got done and spent today, and a look at tomorrow.
   final e = s.evening;
   if (e != null) {
+    await ownTransfersReady();
     final spentToday = MonthSummary(
       (await db.watchEntries(today, addDays(today, 1)).first).where((x) => !x.date.isAfter(n)).toList(),
     ).out;
@@ -406,6 +409,7 @@ Future<List<PlannedNote>> planAutomations(
     }
     final weekStart = addDays(sunday, -6);
     final spentEntries = await db.watchEntries(weekStart, addDays(sunday, 1)).first;
+    await ownTransfersReady();
     final spent = MonthSummary(spentEntries.where((e) => !e.date.isAfter(n)).toList()).out;
     final mon = addDays(sunday, 1);
     final nextWeekEvents = await db.watchEventsBetween(mon, addDays(mon, 7)).first;

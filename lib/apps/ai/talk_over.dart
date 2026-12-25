@@ -15,6 +15,12 @@ class TalkOverBack with WidgetsBindingObserver {
   }
 }
 
+/// Done when Ember's own pages are there to open something on. Started for the panel alone they are not made until Ember
+/// itself is opened, and then with the next frame.
+Future<void> pagesReady() async {
+  if (!talkOver.value && !_TalkOverState._built && _TalkOverState._shown) await WidgetsBinding.instance.endOfFrame;
+}
+
 /// While the talk panel lies over another app ([talkOver]), shows only the panel and nothing of Ember, so the other app
 /// stays in view behind it. Ember's pages keep their place meanwhile.
 class TalkOver extends StatefulWidget {
@@ -28,6 +34,14 @@ class TalkOver extends StatefulWidget {
 class _TalkOverState extends State<TalkOver> {
   static final _navigator = GlobalKey<NavigatorState>();
 
+  /// Whether Ember's own pages were made. Started for the panel over another app, Ember needs only the chat: the pages
+  /// under it would load their lists for nobody, and hold up the panel. From then on they stay.
+  bool _pages = !talkOver.value;
+
+  /// The same, once they are on the screen.
+  static bool _built = false;
+  static bool _shown = false;
+
   /// Whether Ember's own pages have something for Back to close, as they last said.
   bool _pagesTakeBack = false;
 
@@ -35,42 +49,51 @@ class _TalkOverState extends State<TalkOver> {
   void initState() {
     super.initState();
     talkOver.addListener(_changed);
+    _shown = true;
+    _built = false;
     if (talkOver.value) SystemNavigator.setFrameworkHandlesBack(true);
   }
 
   @override
   void dispose() {
     talkOver.removeListener(_changed);
+    _shown = false;
     super.dispose();
   }
 
   void _changed() {
     SystemNavigator.setFrameworkHandlesBack(talkOver.value || _pagesTakeBack);
-    setState(() {});
+    setState(() {
+      if (!talkOver.value) _pages = true;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final over = talkOver.value;
+    _built = _pages;
     return Stack(
       // Hidden, Ember's pages take no room; the panel's layer must still fill the window, or taps would miss it.
       fit: StackFit.expand,
       children: [
-        Offstage(
-          offstage: over,
-          child: TickerMode(
-            enabled: !over,
-            child: NotificationListener<NavigationNotification>(
-              onNotification: (n) {
-                _pagesTakeBack = n.canHandlePop;
-                return over;
-              },
-              child: widget.child,
+        if (_pages)
+          Offstage(
+            key: const ValueKey('pages'),
+            offstage: over,
+            child: TickerMode(
+              enabled: !over,
+              child: NotificationListener<NavigationNotification>(
+                onNotification: (n) {
+                  _pagesTakeBack = n.canHandlePop;
+                  return over;
+                },
+                child: widget.child,
+              ),
             ),
           ),
-        ),
         if (over)
           Positioned.fill(
+            key: const ValueKey('panel'),
             child: NotificationListener<NavigationNotification>(
               onNotification: (_) => true,
               child: HeroControllerScope.none(

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/ai_access.dart';
 import '../../core/db/database.dart';
+import '../../core/finance/own_transfers.dart' show ownTransfersReady;
 import '../../core/fold.dart';
 import '../../core/format.dart';
 import '../../core/settings.dart';
@@ -544,6 +545,7 @@ Future<String> hubContext(AppDatabase db, {required AiAccess access, DateTime? n
     final entries = (await db.watchEntries(monthStart.isBefore(weekStart) ? monthStart : weekStart, tomorrow).first)
         .where((e) => !e.date.isAfter(n))
         .toList();
+    await ownTransfersReady();
     final month = MonthSummary(entries.where((e) => !e.date.isBefore(monthStart)).toList());
     final week = MonthSummary(entries.where((e) => !e.date.isBefore(weekStart)).toList());
     final top = month.byCategory.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
