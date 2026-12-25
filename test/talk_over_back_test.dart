@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/ai/ai_chat_page.dart';
+import 'package:hub/apps/ai/ai_service.dart';
 import 'package:hub/core/launch_actions.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/main.dart';
