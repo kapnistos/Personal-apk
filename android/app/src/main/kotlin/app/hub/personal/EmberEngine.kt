@@ -1,5 +1,6 @@
 package app.hub.personal
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.os.Handler
@@ -8,6 +9,12 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
+
+/// A bridge to Android that not every edition of Ember has (see extraParts).
+interface EnginePart {
+    fun onPermissionResult(code: Int, grants: IntArray): Boolean
+    fun dispose()
+}
 
 /// The one running Ember. Its window is MainActivity, or TalkOverActivity while the talk panel lies over another app:
 /// the same Ember moves between them, so there is never a second one working on the same data.
@@ -28,12 +35,15 @@ object EmberEngine {
     /// Whether the list of recent apps may not show Ember, as Dart last said.
     private var hideInRecents = false
 
+    @SuppressLint("StaticFieldLeak") // The app's own context, which lives as long as this does.
+    private var appContext: Context? = null
+
     private val main = Handler(Looper.getMainLooper())
     private val stop = Runnable { if (activity == null && mains == 0) destroy() }
 
     /// Ember's own bridges to Android. They live as long as Ember runs, whichever window it is in.
     class Plugins(context: Context, engine: FlutterEngine) {
-        val airPods = AirPodsPlugin(context, engine)
+        val extra = extraParts(context, engine)
         val calendars = PhoneCalendarPlugin(context, engine)
         val voice = VoicePlugin(context, engine)
         val widget = WidgetPlugin(context, engine)
@@ -42,7 +52,7 @@ object EmberEngine {
         val quick = QuickPlugin(engine)
 
         fun dispose() {
-            airPods.dispose()
+            extra.forEach { it.dispose() }
             calendars.dispose()
             voice.dispose()
             widget.dispose()
@@ -66,6 +76,7 @@ object EmberEngine {
         activity = host
         if (plugins == null) {
             val app = host.applicationContext
+            appContext = app
             plugins = Plugins(app, engine)
             MadeBuildService.connect(app, engine)
             MethodChannel(engine.dartExecutor.binaryMessenger, "app.hub.personal/recents")
@@ -97,7 +108,7 @@ object EmberEngine {
 
     fun onPermissionResult(requestCode: Int, grantResults: IntArray): Boolean {
         val p = plugins ?: return false
-        return p.airPods.onPermissionResult(requestCode, grantResults) ||
+        return p.extra.any { it.onPermissionResult(requestCode, grantResults) } ||
             p.calendars.onPermissionResult(requestCode) ||
             p.voice.onPermissionResult(requestCode, grantResults)
     }
@@ -112,13 +123,11 @@ object EmberEngine {
         main.removeCallbacks(stop)
         val engine = FlutterEngineCache.getInstance().get(ID) ?: return
         // A build of an app runs in here, and goes with it.
-        plugins?.let { MadeBuildService.show(engineContext ?: return@let, null) }
+        plugins?.let { MadeBuildService.show(appContext ?: return@let, null) }
         plugins?.dispose()
         plugins = null
         hideInRecents = false
         FlutterEngineCache.getInstance().remove(ID)
         engine.destroy()
     }
-
-    private val engineContext: Context? get() = AirPodsLink.appContext
 }

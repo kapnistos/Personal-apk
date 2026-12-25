@@ -27,7 +27,7 @@ List<MiniApp> get miniApps => _allApps
     .where((a) => personalEdition || !personalOnlyApps.contains(a.id) || (a.id == 'internships' && hasInternshipData))
     .where((a) => aiFeaturesOn || a.id != 'claude')
     // Only Android can open the AirPods control channel.
-    .where((a) => a.id != 'airpods' || AirPodsController.instance.supported)
+    .where((a) => !hasAirPods || a.id != 'airpods' || AirPodsController.instance.supported)
     .toList();
 
 final _allApps = <MiniApp>[
@@ -159,14 +159,15 @@ final _allApps = <MiniApp>[
     color: TileColors.mail,
     builder: (_) => const MailPage(),
   ),
-  MiniApp(
-    id: 'airpods',
-    title: 'AirPods',
-    subtitle: 'Battery, noise control, ear detection',
-    icon: Icons.headphones_rounded,
-    color: airPodsColor,
-    builder: (_) => const AirPodsPage(),
-  ),
+  if (hasAirPods)
+    MiniApp(
+      id: 'airpods',
+      title: 'AirPods',
+      subtitle: 'Battery, noise control, ear detection',
+      icon: Icons.headphones_rounded,
+      color: airPodsColor,
+      builder: (_) => const AirPodsPage(),
+    ),
   MiniApp(
     id: 'claude',
     title: 'Claude',
