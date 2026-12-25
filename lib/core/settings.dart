@@ -57,8 +57,11 @@ class AppSettings extends ChangeNotifier {
   OwnTransferWatcher? _transfers;
 
   /// Finds transfers between the person's accounts across all their transactions, and redraws
-  /// whatever shows totals when that changes. The app calls this once at start.
-  void watchOwnTransfers() => _transfers ??= OwnTransferWatcher(_db, notifyListeners)..start();
+  /// whatever shows totals when that changes. The app calls this once it has started.
+  void watchOwnTransfers() => (_transfers ??= OwnTransferWatcher(_db, notifyListeners)).start();
+
+  /// The same, but as soon as something works out a total. The app calls this before its first screen.
+  void watchOwnTransfersWhenAsked() => (_transfers ??= OwnTransferWatcher(_db, notifyListeners)).whenAsked();
 
   /// Persists [hideAmounts] and updates the global formatter immediately.
   Future<void> setHideAmounts(bool value) => setRaw(hideAmountsKey, value ? 'on' : 'off');

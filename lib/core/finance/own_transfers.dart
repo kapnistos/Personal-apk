@@ -208,11 +208,15 @@ Set<int> _known = {};
 TransferHints _hints = const TransferHints();
 
 /// The hints the last refresh used.
-TransferHints get currentTransferHints => _hints;
+TransferHints get currentTransferHints {
+  totalsAsked?.call();
+  return _hints;
+}
 
 /// The ids in [entries] to leave out of income and spending: none when the person switched this
 /// off, otherwise what [findOwnTransfers] finds in [entries] plus what the last full scan found.
 Set<int> ownTransferIds(List<Entry> entries, {bool? enabled}) {
+  totalsAsked?.call();
   if (!(enabled ?? excludeOwnTransfers)) {
     return {
       for (final e in entries)
@@ -229,6 +233,7 @@ Set<int> ownTransferIds(List<Entry> entries, {bool? enabled}) {
 /// Whether [e] is a transfer between the person's own accounts, whatever the on/off setting says.
 /// For labels; totals use [ownTransferIds].
 bool isOwnTransfer(Entry e) {
+  totalsAsked?.call();
   if (e.transferMark == TransferMark.not) return false;
   if (e.kind == EntryKind.transfer || e.transferMark == TransferMark.own || e.transferMark == TransferMark.iban) {
     return true;
@@ -270,6 +275,32 @@ int _revision = 0;
 /// From this many transactions on, the full scan runs in its own isolate. Changed only by tests.
 int isolateScanFrom = 400;
 
+/// Every transaction, read in parts: 20,000 at once keep the screen waiting for a fifth of a second. One that changes
+/// in between brings a new scan.
+Future<List<Entry>> _allEntries(AppDatabase db) async {
+  const part = 1000;
+  final all = <Entry>[];
+  while (true) {
+    final after = all.isEmpty ? null : all.last.id;
+    final q = db.select(db.entries)
+      ..orderBy([(e) => OrderingTerm.asc(e.id)])
+      ..limit(part);
+    if (after != null) q.where((e) => e.id.isBiggerThanValue(after));
+    final next = await q.get();
+    all.addAll(next);
+    if (next.length < part) return all;
+  }
+}
+
+Future<void>? _firstScan;
+
+/// Done when the first look through all transactions is, which this starts if it still waits to be asked. What works
+/// out a total to keep or to send (a notification) waits for this; a screen just draws again.
+Future<void> ownTransfersReady() {
+  totalsAsked?.call();
+  return _firstScan ?? Future.value();
+}
+
 /// Scans every transaction in [db] again and remembers the result. Returns whether it changed.
 /// Code that runs without the app's watcher (the MCP server, the AI's tools) calls this first.
 Future<bool> refreshOwnTransfers(AppDatabase db) async {
@@ -277,7 +308,7 @@ Future<bool> refreshOwnTransfers(AppDatabase db) async {
   excludeOwnTransfers = settings[ownTransfersKey] != 'off';
   final shares = await refreshYourShare(db);
   _hints = await loadTransferHints(db);
-  final all = await db.select(db.entries).get();
+  final all = await _allEntries(db);
   final hints = _hints;
   // Years of bank transactions take a while to look through: off the main thread, so scrolling stays smooth.
   final next = all.length < isolateScanFrom
@@ -303,20 +334,28 @@ class OwnTransferWatcher {
   /// A bank sync or a sync from the other device writes many rows in a row: one scan after the last is enough.
   static const settle = Duration(milliseconds: 300);
 
+  /// Starts with the first total anything works out, so a start that shows no money does not pay for it.
+  void whenAsked() => totalsAsked = start;
+
   void start() {
-    _sub ??= db.tableUpdates(TableUpdateQuery.onAllTables([db.entries, db.accounts, db.finConnections])).listen((_) {
+    totalsAsked = null;
+    if (_sub != null) return;
+    _sub = db.tableUpdates(TableUpdateQuery.onAllTables([db.entries, db.accounts, db.finConnections])).listen((_) {
       _wait?.cancel();
       _wait = Timer(settle, _refresh);
     });
     // The split book lives in this table: a new split changes what counts, not what is a transfer.
-    _splits ??= db.tableUpdates(TableUpdateQuery.onTable(db.researchMeta)).listen((_) async {
+    _splits = db.tableUpdates(TableUpdateQuery.onTable(db.researchMeta)).listen((_) async {
       try {
         if (await refreshYourShare(db)) onChange();
       } catch (_) {
         // As below.
       }
     });
-    _refresh();
+    final first = _firstScan = _refresh();
+    first.whenComplete(() {
+      if (identical(_firstScan, first)) _firstScan = null;
+    });
   }
 
   Future<void> _refresh() async {
@@ -330,6 +369,7 @@ class OwnTransferWatcher {
   }
 
   Future<void> stop() async {
+    if (totalsAsked == start) totalsAsked = null;
     _wait?.cancel();
     await _sub?.cancel();
     await _splits?.cancel();

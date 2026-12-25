@@ -4,7 +4,7 @@ import '../apps/calendar/calendar_model.dart' show Occurrence, expand, weekStart
 import 'automations.dart' show afterQuietHours;
 import '../apps/wallet/wallet_model.dart' show EntryKindX;
 import 'db/database.dart';
-import 'finance/own_transfers.dart' show ownTransferIds;
+import 'finance/own_transfers.dart' show ownTransferIds, ownTransfersReady;
 import 'finance/your_share.dart' show countedCents;
 import 'format.dart';
 
@@ -133,6 +133,7 @@ Future<WeekReview> loadWeekReview(AppDatabase db, {required DateTime at, DateTim
   // Money: only what is booked, never a payment dated later than now.
   final from = addDays(start, -7 * usualWeeks);
   final entries = (await db.entriesFrom(from)).where((e) => e.date.isBefore(end) && !e.date.isAfter(n)).toList();
+  await ownTransfersReady();
   final skip = ownTransferIds(entries);
   int spentIn(DateTime a, DateTime b) => entries
       .where((e) => !skip.contains(e.id) && e.kind.sign < 0 && !e.date.isBefore(a) && e.date.isBefore(b))

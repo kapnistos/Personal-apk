@@ -520,7 +520,7 @@ class _TimeGridState extends State<TimeGrid> {
                                           grid: this,
                                           index: i,
                                           day: d,
-                                          occ: timed.where((o) => o.touches(d)).toList(),
+                                          occ: onDay(timed, d),
                                           isToday: d == today,
                                           divider: n > 1 && i > 0,
                                         ),
@@ -855,8 +855,9 @@ class _AllDay extends StatelessWidget {
     }
 
     final bars = <(int, int, int, Widget)>[];
-    for (final o in occ) {
-      final from = days.indexWhere(o.touches), to = days.lastIndexWhere(o.touches);
+    final places = placesIn(days, occ);
+    for (final (i, o) in occ.indexed) {
+      final (from, to) = places[i];
       if (from < 0) continue;
       bars.add((place(from, to), from, to, _bar(context, o)));
     }
