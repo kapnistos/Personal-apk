@@ -14,6 +14,9 @@ class MainActivity : FlutterFragmentActivity() {
         var visible = false
             private set
 
+        /// A tap on a notification and on one of its buttons, as the notifications plugin names them.
+        private val NOTIFICATION_TAPS = setOf("SELECT_NOTIFICATION", "SELECT_FOREGROUND_NOTIFICATION")
+
         /// What came in while Ember was in the talk panel's window, for when this one has it back.
         private var missed: Intent? = null
     }
@@ -74,11 +77,19 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Ember runs already, for the talk panel or since Android closed an earlier window.
+        val running = flutterEngine.dartExecutor.isExecutingDart
         EmberEngine.attach(this, flutterEngine, over = false)
         // Opening from Recents relaunches with the intent that first started the task: not a new share or tap.
         val fresh = !restored && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         val plugins = EmberEngine.plugins
         if (fresh && (plugins?.share?.handle(intent) == true || plugins?.widget?.handleOpen(intent) == true)) {
+            setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
+        }
+        // The notifications plugin tells Ember about the tap that opened this window only while Ember starts. When it runs
+        // already, a Snooze would otherwise stop the alarm and never ring it again.
+        if (fresh && running && intent.action in NOTIFICATION_TAPS) {
+            flutterEngine.activityControlSurface.onNewIntent(intent)
             setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
         }
         // A long-press shortcut or the Quick Settings tile that started Ember ("New task", "New note", ...).
