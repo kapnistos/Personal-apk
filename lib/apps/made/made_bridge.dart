@@ -511,7 +511,7 @@ class MadeBridge {
     if (trial) throw const MadeRefused('No connection.');
     if (screen == null) throw const MadeRefused('The AI only answers while the app is open.');
     await _need('ai');
-    if (!settings.aiEnabled) throw const MadeRefused('AI help is switched off in Ember.');
+    if (!settings.aiEnabled) throw const MadeRefused('AI is switched off in Ember.');
     // The question can hold anything the app saved, also what it read from Ember earlier. Ember cannot tell which, so an
     // app that uses a part the AI may not read cannot ask the AI at all.
     final access = aiAccessOf(settings);

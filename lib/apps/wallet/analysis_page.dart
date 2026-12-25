@@ -445,18 +445,18 @@ class _NetCashFlowCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: SectionLabel(leaveOutOwnTransfers ? 'Net cash flow (transfer-adjusted)' : 'Net cash flow'),
-                ),
+                const SectionLabel('Left over this month'),
                 InkWell(
                   borderRadius: BorderRadius.circular(999),
                   onTap: () => onToggleLeaveOut(!leaveOutOwnTransfers),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 15),
                     child: Text(
-                      leaveOutOwnTransfers ? 'Own transfers off' : 'Own transfers on',
+                      leaveOutOwnTransfers ? 'Own transfers left out' : 'Own transfers counted',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.accent),
                     ),
                   ),
@@ -474,9 +474,12 @@ class _NetCashFlowCard extends StatelessWidget {
                     children: [
                       Text('Income', style: TextStyle(color: p.muted, fontSize: 13)),
                       const SizedBox(height: 2),
-                      Text(
-                        money(cur.income, currency),
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.positive),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          money(cur.income, currency),
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.positive),
+                        ),
                       ),
                     ],
                   ),
@@ -487,9 +490,12 @@ class _NetCashFlowCard extends StatelessWidget {
                     children: [
                       Text('Expenses', style: TextStyle(color: p.muted, fontSize: 13)),
                       const SizedBox(height: 2),
-                      Text(
-                        money(cur.expenses, currency),
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.ink),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          money(cur.expenses, currency),
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.ink),
+                        ),
                       ),
                     ],
                   ),
@@ -831,7 +837,7 @@ class _ForecastSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return WalletSection(
-      title: '3-month cash-flow forecast',
+      title: 'The next three months',
       child: Column(
         children: [
           for (var i = 0; i < forecast.length; i++) ...[
@@ -840,28 +846,18 @@ class _ForecastSection extends StatelessWidget {
               final m = forecast[i];
               return ListTile(
                 title: Text(DateFormat('MMMM y').format(m.month), style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text(
-                  'In ${money(m.projectedIncomeCents, currency)} · Bills ${money(m.recurringBillsCents, currency)} · '
-                  'Spend ${money(m.discretionarySpendCents, currency)}',
-                  style: TextStyle(color: p.muted, fontSize: 13),
-                ),
-                trailing: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      money(m.netCashFlowCents, currency, signed: true),
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: m.netCashFlowCents >= 0 ? p.positive : p.danger,
-                      ),
+                      'In ${money(m.projectedIncomeCents, currency)} · Bills ${money(m.recurringBillsCents, currency)} · '
+                      'Spend ${money(m.discretionarySpendCents, currency)}',
+                      style: TextStyle(color: p.muted, fontSize: 13),
                     ),
-                    Text(
-                      'End ${money(m.projectedEndingBalanceCents, currency)}',
-                      style: TextStyle(fontSize: 12, color: p.muted),
-                    ),
+                    if (below) end,
                   ],
                 ),
+                trailing: below ? null : end,
               );
             }(),
           ],
@@ -1093,7 +1089,7 @@ class _RuleEditorSheetState extends State<_RuleEditorSheet> {
               children: [
                 for (final c in cats)
                   ChoiceChip(
-                    avatar: Icon(c.icon, size: 17, color: _category == c.name ? p.onAccent : c.color),
+                    avatar: Icon(c.icon, size: 17, color: c.color),
                     label: Text(c.name),
                     selected: _category == c.name,
                     onSelected: (_) => setState(() => _category = c.name),

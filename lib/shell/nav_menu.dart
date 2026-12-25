@@ -237,7 +237,7 @@ class _NavMenuBody extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(22, 2, 22, 4),
                     child: Text(
-                      'Will appear here once you start one',
+                      'They appear here once you start one',
                       style: TextStyle(fontSize: 13.5, color: p.muted),
                     ),
                   )
@@ -392,24 +392,27 @@ class _NavMenuBody extends StatelessWidget {
                   customBorder: const StadiumBorder(),
                   onTap: () => _openPage(context, const SearchPage()),
                   child: Container(
-                    height: 46,
+                    height: 48,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Search',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.muted),
+                    child: LayoutBuilder(
+                      builder: (context, box) => Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Search',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.muted),
+                            ),
                           ),
-                        ),
-                        if (!isDrawer)
-                          Text(
-                            'Ctrl K',
-                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: p.muted),
-                          ),
-                      ],
+                          // The keys are an extra: at large text the word needs the room.
+                          if (!isDrawer && box.maxWidth >= MediaQuery.textScalerOf(context).scale(94))
+                            Text(
+                              'Ctrl K',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: p.muted),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -512,7 +515,7 @@ class _RoundButton extends StatelessWidget {
                 HapticFeedback.selectionClick();
                 onTap();
               },
-              child: SizedBox(width: 46, height: 46, child: Icon(icon, size: 20, color: p.ink)),
+              child: SizedBox(width: 48, height: 48, child: Icon(icon, size: 20, color: p.ink)),
             ),
           ),
         ),

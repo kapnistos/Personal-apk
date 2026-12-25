@@ -981,7 +981,7 @@ class _SubscriptionEditorState extends State<_SubscriptionEditor> {
                 for (final c in categoriesByKind[_kind]!)
                   ChoiceChip(
                     showCheckmark: false,
-                    avatar: Icon(c.icon, size: 17, color: _category == c.name ? p.onAccent : c.color),
+                    avatar: Icon(c.icon, size: 17, color: c.color),
                     label: Text(c.name),
                     selected: _category == c.name,
                     onSelected: (_) => setState(() => _category = c.name),

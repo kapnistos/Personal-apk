@@ -117,12 +117,12 @@ class AstryxNavItem extends StatelessWidget {
 
     if (collapsed) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Tooltip(
           message: label,
           child: Press(
             child: Material(
-              color: selected ? p.fill : Colors.transparent,
+              color: Colors.transparent,
               borderRadius: BorderRadius.circular(12),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
@@ -130,9 +130,16 @@ class AstryxNavItem extends StatelessWidget {
                   HapticFeedback.selectionClick();
                   onTap();
                 },
-                child: SizedBox(
-                  height: 44,
-                  child: Center(child: Icon(activeIcon, size: 22, color: resolvedIconColor)),
+                child: Container(
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      color: selected ? p.fill : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Center(child: Icon(activeIcon, size: 22, color: resolvedIconColor)),
+                  ),
                 ),
               ),
             ),
@@ -142,10 +149,10 @@ class AstryxNavItem extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Press(
         child: Material(
-          color: selected ? p.fill : Colors.transparent,
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(999),
           child: InkWell(
             borderRadius: BorderRadius.circular(999),
@@ -154,8 +161,15 @@ class AstryxNavItem extends StatelessWidget {
               onTap();
             },
             onLongPress: onLongPress,
+            // The pill is 44 high; the taps just above and below it count too.
             child: Container(
-              height: 44,
+              height: 48,
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Ink(
+              decoration: BoxDecoration(
+                color: selected ? p.fill : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
@@ -179,6 +193,7 @@ class AstryxNavItem extends StatelessWidget {
                       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: p.muted),
                     ),
                 ],
+              ),
               ),
             ),
           ),

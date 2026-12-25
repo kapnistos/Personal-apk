@@ -30,7 +30,7 @@ class ConnectorsPage extends StatelessWidget {
     return Scaffold(
       appBar: HubBar(title: const Text('Connections')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
         children: [
           const ContentWidth(child: ConnectedApps()),
           ContentWidth(
@@ -41,21 +41,21 @@ class ConnectorsPage extends StatelessWidget {
                   row(
                     Icons.account_balance_outlined,
                     'Banks and broker',
-                    'Bank links, Trading 212, sync log',
+                    'Linked accounts and when they last updated',
                     () => push(const ConnectionsPage()),
                   ),
                 row(Icons.mail_outline_rounded, 'Mail', 'Your mailboxes', () => push(const MailAccountsPage())),
                 if (context.settings.aiEnabled)
                   row(
-                    Icons.auto_awesome_outlined,
+                    Icons.forum_outlined,
                     'AI',
-                    'Ember agent or your own API key',
+                    'Which AI answers, with your plan or key',
                     () => showAiSettings(context),
                   ),
                 row(
-                  Icons.devices_outlined,
-                  'Your devices',
-                  'Sync between your phone and laptop',
+                  Icons.sync_rounded,
+                  'Sync',
+                  'Keep your phone and computer the same',
                   () => push(const SyncPage()),
                 ),
               ],

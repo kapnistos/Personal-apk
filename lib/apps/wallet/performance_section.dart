@@ -886,7 +886,7 @@ class DividendsPage extends StatefulWidget {
 class _DividendsPageState extends State<DividendsPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Dividends')),
+    appBar: HubBar(title: const Text('Dividends')),
     body: WatchBuilder<BrokerData>(
       watch: () => BrokerData.watch(context.db),
       builder: (context, snap) {

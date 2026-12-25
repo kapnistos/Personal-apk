@@ -129,7 +129,7 @@ class Reminders {
     android: AndroidNotificationDetails(
       'automations',
       'Briefings and alerts',
-      channelDescription: 'Morning briefing, bill reminders, low-balance alerts, weekly review and habits',
+      channelDescription: 'Day ahead, bill reminders, low-balance alerts, weekly review and habits',
       importance: Importance.defaultImportance,
       icon: 'ic_stat_hub',
       color: const Color(0xFF1F6F54),

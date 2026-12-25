@@ -64,29 +64,38 @@ class _AiUsageSheetState extends State<AiUsageSheet> {
               _Line(title: conv.$1, detail: '${formatTokens(conv.$2)} tokens', cost: conv.$3),
             ],
             const AiLabel('Totals', top: 16),
-            Row(
-              children: [
-                for (final (label, total) in [
-                  ('Today', usage.total(from: today)),
-                  ('This month', usage.total(from: month)),
-                  ('All time', usage.total()),
-                ]) ...[
-                  if (label != 'Today') const SizedBox(width: 8),
-                  Expanded(
-                    child: _Tile(label: label, total: total),
-                  ),
-                ],
-              ],
+            LayoutBuilder(
+              builder: (context, box) {
+                // Three beside each other, or below each other when large text leaves them no room.
+                final width = crampedText(context) ? box.maxWidth : (box.maxWidth - 16) / 3;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (label, total) in [
+                      ('Today', usage.total(from: today)),
+                      ('This month', usage.total(from: month)),
+                      ('All time', usage.total()),
+                    ])
+                      SizedBox(
+                        width: width,
+                        child: _Tile(label: label, total: total),
+                      ),
+                  ],
+                );
+              },
             ),
             Padding(
               padding: const EdgeInsets.only(top: 20, bottom: 4),
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'By model',
-                      style: TextStyle(color: p.muted, fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
+                  Text(
+                    'By model',
+                    style: TextStyle(color: p.muted, fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                   PillToggle<bool>(
                     dense: true,
@@ -188,7 +197,7 @@ class _Line extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                   ),

@@ -89,7 +89,7 @@ class HelpPage extends StatelessWidget {
           go(
             Icons.sync_rounded,
             'Use it on two devices',
-            'Your phone and computer can stay the same through your own computer.',
+            'Keep your phone and computer the same, through your own computer.',
             () => open(const SyncPage()),
           ),
           go(

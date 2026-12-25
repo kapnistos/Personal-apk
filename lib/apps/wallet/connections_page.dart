@@ -78,20 +78,17 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
     final db = context.db;
     final keysHere = (_hasT212 ?? false) || (_hasEb ?? false);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Connections',
-          style: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w500, letterSpacing: -0.3),
-        ),
+      appBar: HubBar(
+        title: Text(hasBankLinks ? 'Banks and broker' : 'Broker'),
         actions: [
           ValueListenableBuilder<bool>(
             valueListenable: FinanceSync.running,
-            builder: (context, busy, _) => TextButton.icon(
+            builder: (context, busy, _) => IconButton(
+              tooltip: 'Sync now',
               onPressed: busy || !keysHere ? null : _syncNow,
               icon: busy
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.sync_rounded),
-              label: const Text('Sync now'),
             ),
           ),
           const SizedBox(width: 8),
@@ -112,7 +109,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                       ? 'This device holds the keys, so it fetches your data: when the app opens (at most once an hour), '
                             'every 6 hours while it stays open, and when you tap Sync now. Your other devices get it through sync.'
                       : 'Keys live only on the device you enter them on. That device fetches the data and your other '
-                            'devices receive it through sync. Pick the one that is on most, like the laptop.',
+                            'devices receive it through sync. Pick the one that is on most, such as a computer.',
                   style: TextStyle(color: p.muted, fontSize: 14, height: 1.4),
                 ),
               ),

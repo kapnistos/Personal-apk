@@ -2157,7 +2157,11 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
-                        child: _ModelChip(label: ai.label, onTap: () => showAiSettings(context)),
+                        // On a phone only the model: with who answers behind it, both were too small to read.
+                        child: _ModelChip(
+                          label: width < 480 ? ai.label.split(' · ').first : ai.label,
+                          onTap: () => showAiSettings(context),
+                        ),
                       ),
                     ),
                   ),

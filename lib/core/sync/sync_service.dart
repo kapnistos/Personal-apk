@@ -189,12 +189,14 @@ class SyncService {
   Future<void> _startServer(SyncEngine engine, String token) async {
     try {
       _server = await HttpServer.bind(InternetAddress.anyIPv4, syncPort);
-    } catch (e) {
-      status.value = 'Could not open port $syncPort: $e';
+    } catch (_) {
+      status.value =
+          'Your devices can\'t reach this computer: something else here already uses port $syncPort. Close it, a second '
+          'Ember for example, then choose Off and Server again.';
       return;
     }
     final ips = await localAddresses();
-    status.value = 'Serving on ${ips.isEmpty ? 'port $syncPort' : ips.map((ip) => '$ip:$syncPort').join(', ')}';
+    status.value = ips.isEmpty ? 'Ready, but this computer is not on a network' : 'Ready for your devices';
     _server!.listen((req) => unawaited(handle(req, engine, token)));
   }
 
@@ -827,10 +829,13 @@ class SyncService {
       );
       return true;
     } on SocketException catch (e) {
-      _failed('Server not reachable. Is the laptop on and Tailscale connected?');
+      _failed(
+        'Your computer is not reachable. Check that it is on with Ember open, and that both are on the same Wi-Fi or '
+        'both on Tailscale.',
+      );
       await log.failed(engine.db, e);
     } on TimeoutException catch (e) {
-      _failed('Server not reachable (timed out).');
+      _failed('Your computer is not reachable right now: it took too long to answer.');
       await log.failed(engine.db, e);
     } catch (e) {
       _failed(
@@ -860,15 +865,17 @@ class SyncService {
 
   /// Checks a server address and key before saving them. Null when they are right.
   static Future<String?> test(String url, String token) async {
-    const away = 'Could not reach the server. Check the address and that Tailscale is connected.';
+    const away = 
+        'No answer from that address. Check it, and that Ember is open on your computer. Away from home, both need '
+        'Tailscale.';
     // The key stays here until the computer proved it has it too.
     try {
       final hello = endpoint(url, '/hello');
       final proven = await instance.prove(url, token.trim());
       if (proven == Proven.key || proven == Proven.here) return null;
-      if (proven == Proven.otherKey) return 'The server has another sync key.';
+      if (proven == Proven.otherKey) return 'Your computer has another sync key. Copy it again from Settings → Sync there.';
       await (await Socket.connect(hello.host, hello.port, timeout: const Duration(seconds: 4))).close();
-      return 'That address is not an Ember server.';
+      return 'Something answers at that address, but it is not Ember.';
     } catch (_) {
       return away;
     }

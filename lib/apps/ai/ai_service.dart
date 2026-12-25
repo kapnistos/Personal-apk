@@ -69,7 +69,7 @@ const aiModels = [
     'meta.llama',
     AiProvider.llama,
     'Llama',
-    'Open model. Can run on your own laptop, so nothing leaves home.',
+    'Open model. Can run on your own computer, so nothing leaves home.',
     'llama-3.3-70b-versatile',
   ),
   AiModel(

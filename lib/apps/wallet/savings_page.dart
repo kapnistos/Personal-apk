@@ -306,14 +306,14 @@ class GoalCard extends StatelessWidget {
                   if (pace != null) Text(pace, style: TextStyle(color: p.muted, fontSize: 14)),
                 ],
                 const SizedBox(height: 6),
-                Row(
+                Wrap(
+                  spacing: 8,
                   children: [
                     OutlinedButton.icon(
                       onPressed: () => moveMoney(context, goal, deposit: true),
                       icon: const Icon(Icons.add_rounded, size: 18),
                       label: const Text('Add money'),
                     ),
-                    const SizedBox(width: 8),
                     TextButton(
                       onPressed: saved > 0 ? () => moveMoney(context, goal, deposit: false) : null,
                       child: const Text('Take out'),

@@ -123,13 +123,13 @@ class SyncLog {
 
 /// What went wrong, as the owner would say it. Never repeats the error itself, which could hold an address or data.
 String syncFailureReason(Object error) => switch (error) {
-  SocketException() => 'Laptop not reachable',
+  SocketException() => 'Computer not reachable',
   TimeoutException() => 'Timed out',
   'The server refused the sync key.' || 'The computer at that address has another sync key.' => 'Wrong key',
-  String s when s.startsWith('Server answered') => 'The laptop answered with an error',
-  NotSealedAnyMore() => 'The laptop answered without encryption',
+  String s when s.startsWith('Server answered') => 'The computer answered with an error',
+  NotSealedAnyMore() => 'The computer answered without encryption',
   SealBroken() => 'The encrypted answer could not be opened',
-  FormatException() || TypeError() => 'The laptop sent something unexpected',
+  FormatException() || TypeError() => 'The computer sent something unexpected',
   _ => 'Something went wrong',
 };
 

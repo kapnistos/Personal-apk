@@ -107,7 +107,7 @@ class _QuickTaskSheetState extends State<QuickTaskSheet> {
                     onChanged: (raw) =>
                         setState(() => _chips = raw.trim().isEmpty ? const [] : quickTaskChips(parseQuickTask(raw))),
                     onSubmitted: (_) => _add(),
-                    decoration: const InputDecoration(hintText: 'Dentist friday 10:00'),
+                    decoration: const InputDecoration(hintText: 'Dentist Friday 10:00'),
                   ),
                 ),
                 const SizedBox(width: 8),

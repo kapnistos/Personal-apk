@@ -2065,7 +2065,7 @@ class _EntryEditorState extends State<_EntryEditor> {
                 for (final c in cats)
                   ChoiceChip(
                     showCheckmark: false,
-                    avatar: Icon(c.icon, size: 17, color: _category == c.name ? p.onAccent : c.color),
+                    avatar: Icon(c.icon, size: 17, color: c.color),
                     label: Text(c.name),
                     selected: _category == c.name,
                     onSelected: (_) => setState(() => _category = c.name),

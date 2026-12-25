@@ -126,11 +126,6 @@ class AiSettingsSheet extends StatelessWidget {
                     style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.35),
                   ),
                   TalkLanguageRows(settings: settings),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Coming soon: your own agents, such as Instinct, working on your data.',
-                    style: TextStyle(color: p.muted, fontSize: 13),
-                  ),
                 ],
               ),
             ),
@@ -358,7 +353,7 @@ class _ApiKeyBoxState extends State<ApiKeyBox> {
             decoration: const InputDecoration(
               labelText: 'Server address',
               hintText: AiSettings.defaultLlamaUrl,
-              helperText: 'Groq, or Ollama on your laptop: http://<laptop>:11434/v1',
+              helperText: 'Groq, or Ollama on your own computer: http://<address>:11434/v1',
             ),
             onChanged: (v) => widget.settings.setRaw(AiSettings.llamaUrl, v.trim(), quiet: true),
           ),
@@ -661,24 +656,24 @@ class _VoiceSettingsBoxState extends State<_VoiceSettingsBox> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AiCheckRow(
-          title: 'Free on-device dictation',
-          subtitle: 'Uses Android speech recognition at \$0 extra cost.',
+          title: 'Your phone listens',
+          subtitle: 'Turns speech into text with the phone itself. Free.',
           selected: mode == 'device',
           onTap: () => s.setRaw(voiceModeKey, 'device'),
         ),
         AiCheckRow(
-          title: 'Gemini Voice',
+          title: 'Gemini listens',
           subtitle:
-              'Records voice notes for Gemini 2.5 Flash (mixed languages & lab terms). '
-              'Uses your Google Gemini key or OpenRouter key (~\$0.0005 per 30s note).',
+              'Better with several languages and technical words. The recording goes to Google, on your Gemini or '
+              'OpenRouter key: about \$0.001 a minute.',
           selected: mode == 'gemini',
           onTap: () => s.setRaw(voiceModeKey, 'gemini'),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Send voice message immediately'),
+          title: const Text('Send when I stop talking'),
           subtitle: Text(
-            auto ? 'Sends right after you finish speaking' : 'Drops text into the box first so you can edit it',
+            auto ? 'The message goes at once' : 'The text waits in the box, so you can change it first',
             style: TextStyle(color: p.muted, fontSize: 13),
           ),
           value: auto,
@@ -693,8 +688,8 @@ class _VoiceSettingsBoxState extends State<_VoiceSettingsBox> {
                   controller: _key,
                   obscureText: true,
                   decoration: InputDecoration(
-                    labelText: 'Google Gemini API key (optional)',
-                    hintText: 'Leave empty to use OpenRouter key',
+                    labelText: 'Gemini key (optional)',
+                    hintText: 'Empty: the OpenRouter key',
                     helperText: _hasKey ? 'Google Gemini key saved on this device' : null,
                   ),
                   onSubmitted: (v) async {

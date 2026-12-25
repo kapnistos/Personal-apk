@@ -206,7 +206,7 @@ class MadeBuilds extends ChangeNotifier {
     );
     final ai = j._ai = AiSetup(settings);
     try {
-      if (!settings.aiEnabled) throw const AiException('AI help is switched off. Turn it on in Me first.');
+      if (!settings.aiEnabled) throw const AiException('AI is switched off. Turn it on under Settings, Privacy and app lock.');
       final choice = madeModelChoice(settings);
       final provider = choice?.model?.provider ?? (choice == null ? ai.model.provider : null);
       if (provider != null && !provider.keyOptional && (await ai.keyFor(provider)).isEmpty) {

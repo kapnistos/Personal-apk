@@ -324,7 +324,7 @@ void main() {
         await again();
         expect(s.failures.value, 1);
         expect(s.status.value, NotSealedAnyMore.text);
-        expect(s.log.entries.value.first.reason, 'The laptop answered without encryption');
+        expect(s.log.entries.value.first.reason, 'The computer answered without encryption');
         expect({for (final r in between.requests) r.uri.path}, {'/hello'});
         between.changeHello = null;
         await sync();

@@ -189,11 +189,11 @@ void main() {
     tearDown(() => db.close());
 
     test('failures are told in plain words, without the error itself', () {
-      expect(syncFailureReason(const SocketException('No address answered')), 'Laptop not reachable');
+      expect(syncFailureReason(const SocketException('No address answered')), 'Computer not reachable');
       expect(syncFailureReason(TimeoutException('x')), 'Timed out');
       expect(syncFailureReason('The server refused the sync key.'), 'Wrong key');
-      expect(syncFailureReason('Server answered 500.'), 'The laptop answered with an error');
-      expect(syncFailureReason(const FormatException('secret payload')), 'The laptop sent something unexpected');
+      expect(syncFailureReason('Server answered 500.'), 'The computer answered with an error');
+      expect(syncFailureReason(const FormatException('secret payload')), 'The computer sent something unexpected');
       expect(syncFailureReason(StateError('token=abc')), 'Something went wrong');
     });
 
@@ -296,7 +296,7 @@ void main() {
         db,
         SyncAttempt(at: DateTime(2026, 12, 16, 9, 30), ok: true, via: '100.64.0.2', sent: 3, received: 5),
       );
-      await log.record(db, SyncAttempt(at: DateTime(2026, 12, 16, 11, 2), ok: false, reason: 'Laptop not reachable'));
+      await log.record(db, SyncAttempt(at: DateTime(2026, 12, 16, 11, 2), ok: false, reason: 'Computer not reachable'));
     });
     await tester.pumpWidget(
       Hub(
@@ -311,8 +311,8 @@ void main() {
     expect(find.text('Today, 09:30'), findsOneWidget);
     expect(find.text('3 sent, 5 received'), findsOneWidget);
     expect(find.text('100.64.0.2'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Laptop not reachable'), 200);
-    expect(find.text('Laptop not reachable'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Computer not reachable'), 200);
+    expect(find.text('Computer not reachable'), findsOneWidget);
     expect(find.text('Today, 09:30 · 3 sent, 5 received'), findsOneWidget);
     expect(find.text('Sync now'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

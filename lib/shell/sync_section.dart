@@ -142,17 +142,18 @@ class _SyncSectionState extends State<SyncSection> {
             const SizedBox(height: 12),
             if (mode == 'off')
               Text(
-                'Sync keeps notes, tasks, calendars and the wallet the same on all your devices, '
-                'through your own always-on laptop. Nothing goes to a cloud.',
+                'Keep notes, tasks, calendars and the wallet the same on all your devices, through a computer of '
+                'your own. Nothing goes to a cloud.\n\n'
+                'Choose Server on the computer that is on most, then Connect on your phone.',
                 style: TextStyle(color: p.muted, height: 1.45),
               ),
             if (mode == 'server') ...[
               Text(
-                'Keep Ember running on this laptop. On your phone, choose "Connect" and enter:',
+                'Keep Ember open on this computer. On your phone, choose "Connect" and enter:',
                 style: TextStyle(color: p.muted, height: 1.45),
               ),
               const SizedBox(height: 10),
-              _copyRow(context, 'Address', _ips.firstOrNull ?? 'this computer\'s IP'),
+              _copyRow(context, 'Address', _ips.firstOrNull ?? 'Not on a network'),
               _copyRow(context, 'Sync key', s.syncToken),
               if (_ips.length > 1)
                 Text('Other addresses: ${_ips.skip(1).join(', ')}', style: TextStyle(color: p.muted, fontSize: 13)),
@@ -170,7 +171,7 @@ class _SyncSectionState extends State<SyncSection> {
             if (mode == 'client') ...[
               TextField(
                 controller: _url,
-                decoration: const InputDecoration(hintText: 'Server address, e.g. 100.101.102.103'),
+                decoration: const InputDecoration(hintText: 'Address of your computer, like 192.168.1.20'),
               ),
               ListenableBuilder(
                 listenable: _url,
@@ -191,13 +192,14 @@ class _SyncSectionState extends State<SyncSection> {
                 decoration: const InputDecoration(hintText: 'Sync key'),
               ),
               const SizedBox(height: 10),
-              Row(
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
                 children: [
                   FilledButton(
                     onPressed: _busy ? null : _connect,
                     child: Text(_busy ? 'Checking…' : (s.syncMode == 'client' && !_pendingClient ? 'Save' : 'Connect')),
                   ),
-                  const SizedBox(width: 10),
                   if (s.syncMode == 'client')
                     OutlinedButton(onPressed: SyncService.instance.syncNow, child: const Text('Sync now')),
                 ],
@@ -260,16 +262,17 @@ class _SyncSectionState extends State<SyncSection> {
 
   Widget _copyRow(BuildContext context, String label, String value) {
     final p = Palette.of(context);
+    final name = Text(label, style: TextStyle(color: p.muted));
+    final text = SelectableText(value, style: const TextStyle(fontWeight: FontWeight.w600));
+    // At large text the name goes above what it names.
+    final large = MediaQuery.textScalerOf(context).scale(10) > 13;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          SizedBox(
-            width: 72,
-            child: Text(label, style: TextStyle(color: p.muted)),
-          ),
+          if (!large) SizedBox(width: 72, child: name),
           Expanded(
-            child: SelectableText(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+            child: large ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [name, text]) : text,
           ),
           IconButton(
             tooltip: 'Copy',

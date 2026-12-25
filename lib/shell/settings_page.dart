@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../apps/ai/ai_access_page.dart' show AiAccessRow;
 import '../apps/ai/ai_settings_sheet.dart';
 import '../core/app_info.dart';
 import '../core/brand.dart';
@@ -166,29 +167,33 @@ class _SettingsList extends StatelessWidget {
 /// A row that opens a page, with what is set now beside the arrow.
 class _Go extends StatelessWidget {
   const _Go(this.icon, this.title, {this.value, required this.onTap});
-  final IconData icon;
+  final IconData? icon;
   final String title;
   final String? value;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Press(
-    child: ListTile(
-      leading: RowIcon(icon),
-      title: Text(title),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (value case final v?) ...[
-            Text(v, style: TextStyle(fontSize: 15, color: Palette.of(context).muted)),
-            const SizedBox(width: 4),
+  Widget build(BuildContext context) {
+    final below = crampedText(context);
+    final now = value == null
+        ? null
+        : Text(value!, style: TextStyle(fontSize: 15, color: Palette.of(context).muted));
+    return Press(
+      child: ListTile(
+        leading: icon == null ? null : RowIcon(icon!),
+        title: Text(title),
+        subtitle: below ? now : null,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (now != null && !below) ...[now, const SizedBox(width: 4)],
+            const Icon(Icons.chevron_right_rounded),
           ],
-          const Icon(Icons.chevron_right_rounded),
-        ],
+        ),
+        onTap: onTap,
       ),
-      onTap: onTap,
-    ),
-  );
+    );
+  }
 }
 
 /// Themes, light or dark, the accent, both backgrounds and the size of text.
@@ -230,7 +235,7 @@ class AppearancePage extends StatelessWidget {
                 child: LayoutBuilder(
                   builder: (context, box) {
                     const gap = 12.0;
-                    final columns = box.maxWidth < 260 ? 2 : (box.maxWidth < 520 ? 3 : 6);
+                    final columns = box.maxWidth < 260 || crampedText(context) ? 2 : (box.maxWidth < 520 ? 3 : 6);
                     final width = ((box.maxWidth - gap * (columns - 1)) / columns).floorToDouble();
                     return Wrap(
                       spacing: gap,
@@ -530,7 +535,15 @@ class PrivacyPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      _SettingsList(title: 'Privacy and app lock', children: (context) => const [PrivacySection()]);
+      _SettingsList(
+        title: 'Privacy and app lock',
+        children: (context) => [
+          const PrivacySection(),
+          // Where people look for it first; it is also in the AI settings.
+          if (context.settings.aiEnabled)
+            const GroupSection(title: 'AI', children: [AiAccessRow(inset: 16)]),
+        ],
+      );
 }
 
 class UnitsPage extends StatelessWidget {
@@ -558,13 +571,22 @@ class UnitsPage extends StatelessWidget {
                 onChanged: (v) => chooseCurrency(context, v ?? 'EUR'),
               ),
             ),
-            ListTile(
-              title: const Text('Temperature'),
-              trailing: PillToggle<TempUnit>(
-                dense: true,
-                options: const [(TempUnit.celsius, '°C'), (TempUnit.fahrenheit, '°F')],
-                value: s.tempUnit,
-                onChanged: s.setTempUnit,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  const Text('Temperature', style: TextStyle(fontSize: 16)),
+                  PillToggle<TempUnit>(
+                    dense: true,
+                    options: const [(TempUnit.celsius, '°C'), (TempUnit.fahrenheit, '°F')],
+                    value: s.tempUnit,
+                    onChanged: s.setTempUnit,
+                  ),
+                ],
               ),
             ),
           ],
@@ -575,30 +597,19 @@ class UnitsPage extends StatelessWidget {
               ? 'The forecast comes from Open-Meteo, free and without a key. With your own key it comes from Google.'
               : 'The forecast comes from Google, with your key.',
           children: [
-            Press(
-              child: ListTile(
-                title: const Text('Google Weather key'),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      s.googleWeatherKey.isEmpty ? 'None' : 'Set',
-                      style: TextStyle(fontSize: 15, color: Palette.of(context).muted),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.chevron_right_rounded),
-                  ],
-                ),
-                onTap: () async {
-                  final v = await _prompt(
-                    context,
-                    'Google Weather key',
-                    s.googleWeatherKey,
-                    help: 'Create a key in Google Cloud with the Weather API enabled. Leave empty to use Open-Meteo.',
-                  );
-                  if (v != null) s.setGoogleWeatherKey(v);
-                },
-              ),
+            _Go(
+              null,
+              'Google Weather key',
+              value: s.googleWeatherKey.isEmpty ? 'None' : 'Set',
+              onTap: () async {
+                final v = await _prompt(
+                  context,
+                  'Google Weather key',
+                  s.googleWeatherKey,
+                  help: 'Create a key in Google Cloud with the Weather API enabled. Leave empty to use Open-Meteo.',
+                );
+                if (v != null) s.setGoogleWeatherKey(v);
+              },
             ),
           ],
         ),
@@ -631,7 +642,7 @@ class AboutPage extends StatelessWidget {
       GroupSection(
         title: '',
         indent: 16,
-        note: 'Ember keeps your data on this device. The assistant sends only what you ask, to the AI you picked.',
+        note: 'Ember keeps your data on this device. The AI you pick gets your questions and only what you let it read.',
         children: [
           ListTile(
             title: const Text('Version'),

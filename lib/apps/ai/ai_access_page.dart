@@ -67,13 +67,16 @@ Future<void> openAiAccess(BuildContext context, {String? area}) =>
 
 /// The row in AI settings and on Ember's page that leads to [AiAccessPage].
 class AiAccessRow extends StatelessWidget {
-  const AiAccessRow({super.key});
+  const AiAccessRow({super.key, this.inset = 0});
+
+  /// Room at the sides, for a row on a card.
+  final double inset;
 
   @override
   Widget build(BuildContext context) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+    contentPadding: EdgeInsets.symmetric(horizontal: inset),
     leading: const RowIcon(Icons.shield_outlined),
-    title: const Text('What AI may read and change'),
+    title: const Text('What AI may use'),
     subtitle: Text(aiAccessLine(aiAccessOf(context.settings))),
     trailing: const Icon(Icons.chevron_right_rounded),
     onTap: () => openAiAccess(context),

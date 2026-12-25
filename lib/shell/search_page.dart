@@ -25,7 +25,9 @@ import '../apps/todo/todo_page.dart';
 import '../apps/wallet/subscriptions_page.dart';
 import '../apps/wallet/wallet_model.dart';
 import '../apps/wallet/wallet_page.dart';
+import '../apps/ai/ai_access_page.dart' show AiAccessPage;
 import '../apps/ai/ai_chat_page.dart';
+import '../apps/ai/ai_settings_sheet.dart' show showAiSettings;
 import '../apps/registry.dart';
 import '../core/db/database.dart';
 import '../core/diagnostics.dart';
@@ -40,7 +42,9 @@ import '../core/settings.dart';
 import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'automations_page.dart';
+import 'connectors_page.dart';
 import 'customize.dart';
+import 'help_page.dart';
 import 'menu_editor_page.dart';
 import 'settings_page.dart';
 import 'privacy_page.dart';
@@ -94,17 +98,32 @@ List<GoTo> goToPlaces({Diagnostics? usage, List<MiniApp> made = const []}) {
     'sync' => const SyncPage(),
     'tabs' => const MenuEditorPage(initial: MenuPlace.bar),
     'usage' => const DiagnosticsPage(),
+    'home' => const HomeSettingsPage(),
+    'aiAccess' => const AiAccessPage(),
+    'connections' => const ConnectorsPage(),
+    'units' => const UnitsPage(),
+    'help' => const HelpPage(),
+    'about' => const AboutPage(),
     _ => const SettingsPage(),
   };
   final pages = [
     for (final e in goToPages.entries)
+      if (aiFeaturesOn || !const {'ai', 'aiAccess'}.contains(e.key))
       GoTo(
         'page:${e.key}',
         e.value.$1,
-        'Settings',
+        e.key == 'settings' ? 'Everything you can set' : 'Settings',
         switch (e.key) {
           'appearance' => Icons.palette_outlined,
-          'automations' => Icons.auto_mode_rounded,
+          'automations' => Icons.notifications_none_rounded,
+          'settings' => Icons.settings_outlined,
+          'home' => Icons.home_outlined,
+          'ai' => Icons.forum_outlined,
+          'aiAccess' => Icons.shield_outlined,
+          'connections' => Icons.power_outlined,
+          'units' => Icons.straighten_rounded,
+          'help' => Icons.help_outline_rounded,
+          'about' => Icons.info_outline_rounded,
           'privacy' => Icons.lock_outline_rounded,
           'tabs' => Icons.space_dashboard_outlined,
           'backup' => Icons.import_export_rounded,
@@ -117,6 +136,8 @@ List<GoTo> goToPlaces({Diagnostics? usage, List<MiniApp> made = const []}) {
           d.opened('page:${e.key}');
           if (e.key == 'tabs') {
             showTabsSheet(context);
+          } else if (e.key == 'ai') {
+            showAiSettings(context);
           } else {
             _pushPage(context, pageFor(e.key));
           }
@@ -620,7 +641,19 @@ class _SearchPageState extends State<SearchPage> {
     final recent = RecentSearches.read(context.settings);
     // The places you open most, so the usual jump is one tap without typing.
     final usual = goToPlaces().where((g) => Diagnostics.instance.score(g.id) > 0).take(6).toList();
-    if (recent.isEmpty && usual.isEmpty) return const SizedBox.shrink();
+    if (recent.isEmpty && usual.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        children: [
+          ContentWidth(
+            child: Text(
+              'Find notes, tasks, events and payments, open an app or a setting, or type a sum such as 12% of 80.',
+              style: TextStyle(fontSize: 15, height: 1.45, color: p.muted),
+            ),
+          ),
+        ],
+      );
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
       children: [
@@ -1056,7 +1089,7 @@ class _SearchPageState extends State<SearchPage> {
           child: ListTile(
             leading: const RowIcon(Icons.chat_bubble_outline_rounded),
             title: Text('Ask "$text"'),
-            subtitle: Text('The assistant reads your data to answer', style: TextStyle(color: p.muted)),
+            subtitle: Text('Ember answers in the chat', style: TextStyle(color: p.muted)),
             onTap: () => _push(AiChatPage(agent: true, initialText: text)),
           ),
         ),

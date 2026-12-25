@@ -361,21 +361,26 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
                         },
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-                          child: Text(preview.time, style: numeralStyle(64)),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(preview.time, style: numeralStyle(64)),
+                          ),
                         ),
                       ),
                     ),
                   ),
                   if (at != null)
                     Center(
-                      child: Text('Rings ${ringsIn(at, DateTime.now())}', style: TextStyle(color: p.muted)),
+                      child: Text(
+                        'Rings ${ringsIn(at, DateTime.now())}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: p.muted),
+                      ),
                     ),
                   const SizedBox(height: 14),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
+                  Center(
+                    child: DayDots(
+                      children: [
                       for (var d = 1; d <= 7; d++)
                         DayDot(
                           letter: weekdayLetters[d - 1],
@@ -384,6 +389,7 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
                           onTap: () => setSheet(() => days ^= 1 << (d - 1)),
                         ),
                     ],
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -465,6 +471,7 @@ class DayDot extends StatelessWidget {
           selected: on,
           label: tooltip,
           child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: () {
               HapticFeedback.selectionClick();
               onTap();
@@ -472,6 +479,7 @@ class DayDot extends StatelessWidget {
             child: AnimatedContainer(
               duration: Motion.press,
               curve: Motion.out,
+              margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
               width: 40,
               height: 40,
               alignment: Alignment.center,
@@ -482,6 +490,8 @@ class DayDot extends StatelessWidget {
               ),
               child: Text(
                 letter,
+                // As large as the circle takes.
+                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
                 style: TextStyle(fontWeight: FontWeight.w600, color: on ? p.onAccent : p.ink),
               ),
             ),
@@ -490,6 +500,18 @@ class DayDot extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The seven [DayDot]s of a week on one line, however narrow the screen.
+class DayDots extends StatelessWidget {
+  const DayDots({super.key, required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 336),
+    child: Row(children: [for (final d in children) Expanded(child: d)]),
+  );
 }
 
 /// Starts the timer for [length] and schedules its ring. Used by the Timer tab and the assistant.
@@ -603,7 +625,11 @@ class _TimerViewState extends State<_TimerView> {
             ),
           ),
           Center(
-            child: Text('Tap the time to change it', style: TextStyle(color: p.muted)),
+            child: Text(
+              'Tap the time to change it',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: p.muted),
+            ),
           ),
           const SizedBox(height: 22),
           Wrap(
