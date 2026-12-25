@@ -11,7 +11,7 @@ import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
-import 'mail_service.dart';
+import 'mail_core.dart';
 import 'microsoft_auth.dart';
 
 import 'package:hub/core/snack.dart';

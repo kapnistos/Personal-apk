@@ -12,14 +12,22 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../shell/share_in.dart' show SharedText, pickSpace, saveSharedInSpace;
 import '../spaces/space_page.dart' show SpacePage;
+import 'mail_parts.dart';
 
-/// A file that came with an email. The whole message is on the device once it is open, so this needs no download.
+/// A file that came with an email. Those of a large email stay on the server until someone asks for one.
 class MailAttachment {
   MailAttachment(this.name, this.part);
   final String name;
   final MimePart part;
 
-  late final Uint8List? bytes = _read();
+  /// Set while the file is still on the server.
+  RemotePart? get remote => remoteOf(part);
+
+  Uint8List? _bytes;
+  Uint8List? get bytes => _bytes ??= _read();
+
+  /// How large it is, or null when it can't be read.
+  int? get size => remote?.size ?? bytes?.length;
 
   Uint8List? _read() {
     try {
@@ -132,13 +140,43 @@ String _size(int bytes) => bytes < 1024
     : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 
 /// The files of an email, each opened with a tap or kept in a space.
-class MailAttachments extends StatelessWidget {
-  const MailAttachments({super.key, required this.files, required this.subject});
+class MailAttachments extends StatefulWidget {
+  const MailAttachments({super.key, required this.files, required this.subject, required this.fetch});
   final List<MailAttachment> files;
   final String subject;
 
+  /// Gets a file that is still on the server.
+  final Future<void> Function(MimePart part) fetch;
+
+  @override
+  State<MailAttachments> createState() => _MailAttachmentsState();
+}
+
+class _MailAttachmentsState extends State<MailAttachments> {
+  final _coming = <MailAttachment>{};
+
+  /// Whether [a] is here to be used, after a download when it needs one.
+  Future<bool> _here(BuildContext context, MailAttachment a) async {
+    if (a.remote == null) return true;
+    if (!_coming.add(a)) return false;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {});
+    try {
+      await widget.fetch(a.part);
+      // Closed in the meantime: nothing opens by itself on another page.
+      return mounted;
+    } catch (e) {
+      messenger.showOnly(SnackBar(persist: false, content: Text('Not downloaded: $e')));
+      return false;
+    } finally {
+      _coming.remove(a);
+      if (mounted) setState(() {});
+    }
+  }
+
   Future<void> _open(BuildContext context, MailAttachment a) async {
     final messenger = ScaffoldMessenger.of(context);
+    if (!await _here(context, a)) return;
     var opened = false;
     try {
       opened = await KeptFiles.open(await attachmentToFile(a));
@@ -152,6 +190,7 @@ class MailAttachments extends StatelessWidget {
     final db = context.db;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    if (!await _here(context, a)) return;
     final spaces = await db.allSpaces().get();
     if (!context.mounted) return;
     if (spaces.isEmpty) {
@@ -163,7 +202,7 @@ class MailAttachments extends StatelessWidget {
     final int id;
     try {
       final path = await attachmentToFile(a);
-      id = await saveSharedInSpace(db, SharedText('From the email "$subject"', files: [path]), space.id);
+      id = await saveSharedInSpace(db, SharedText('From the email "${widget.subject}"', files: [path]), space.id);
     } catch (e) {
       debugPrint('Attachment: $e');
       messenger.showOnly(const SnackBar(persist: false, content: Text('Could not save that file')));
@@ -188,6 +227,7 @@ class MailAttachments extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final files = widget.files;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -210,14 +250,21 @@ class MailAttachments extends StatelessWidget {
                 subtitle: Text(
                   isProgram(a.name)
                       ? 'This file can run a program, so it stays closed'
-                      : a.bytes == null
+                      : a.size == null
                       ? 'This file could not be read'
-                      : _size(a.bytes!.length),
+                      : _coming.contains(a)
+                      ? 'Downloading ${_size(a.size!)}…'
+                      : _size(a.size!),
                   style: TextStyle(color: p.muted, fontSize: 13),
                 ),
-                onTap: isProgram(a.name) || a.bytes == null ? null : () => _open(context, a),
-                trailing: isProgram(a.name) || a.bytes == null
+                onTap: isProgram(a.name) || a.size == null ? null : () => _open(context, a),
+                trailing: isProgram(a.name) || a.size == null
                     ? null
+                    : _coming.contains(a)
+                    ? const Padding(
+                        padding: EdgeInsets.all(14),
+                        child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
                     : IconButton(
                         tooltip: 'Save to a space',
                         icon: const Icon(Icons.create_new_folder_outlined),
