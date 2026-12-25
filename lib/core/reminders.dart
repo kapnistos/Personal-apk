@@ -472,7 +472,8 @@ class Reminders {
         // Everything that waits goes, not only what the plan replaces: the first run after an update also clears ids
         // an older version used (alarms moved out of the automation range in December 2026). What is on screen
         // stays, and an alarm that rings keeps ringing.
-        if (_gentle) {
+        final gentle = _gentle, before = DateTime.now();
+        if (gentle) {
           final keep = {for (final r in plan) r.id};
           for (final p in await _plugin.pendingNotificationRequests()) {
             if (!keep.contains(p.id)) await _plugin.cancel(id: p.id);
@@ -485,7 +486,9 @@ class Reminders {
         var all = true;
         // Alarms first, so nothing that goes wrong later can cost one.
         for (final r in [...plan.where((r) => r.alarm), ...plan.where((r) => !r.alarm)]) {
-          if (!r.at.isAfter(cleared)) continue; // It showed just before everything was cleared.
+          // It showed just before everything was cleared. One that came due during that was taken off in time not to
+          // ring, so it shows now; shown twice, it only takes its own place.
+          if (!r.at.isAfter(gentle ? cleared : before)) continue;
           try {
             await _schedule(r);
           } catch (e) {

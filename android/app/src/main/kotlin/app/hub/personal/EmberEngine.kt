@@ -29,7 +29,14 @@ object EmberEngine {
     private var hideInRecents = false
 
     private val main = Handler(Looper.getMainLooper())
-    private val stop = Runnable { if (activity == null && mains == 0) destroy() }
+    private val stop: Runnable = Runnable {
+        when {
+            activity != null || mains > 0 -> {}
+            // An app asked for in the talk panel takes longer to build than the moment Ember stays ready.
+            MadeBuildService.building -> stopSoon()
+            else -> destroy()
+        }
+    }
 
     /// Ember's own bridges to Android. They live as long as Ember runs, whichever window it is in.
     class Plugins(context: Context, engine: FlutterEngine) {

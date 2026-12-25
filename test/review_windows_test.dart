@@ -29,4 +29,22 @@ void main() {
     );
     expect(kotlin('MainActivity'), contains('setOf("SELECT_NOTIFICATION", "SELECT_FOREGROUND_NOTIFICATION")'));
   });
+
+  test('a question for the microphone that went away with its window does not keep the microphone shut', () {
+    final ask = RegExp(r'fun runWithPermission\(.*?\n    }\n', dotAll: true).firstMatch(kotlin('VoicePlugin'))![0]!;
+    // "Busy" only while the question is on the window that is there now; else the old one is answered and forgotten.
+    expect(ask, contains('if (pendingResult != null && activity != null && asking?.get() === activity) {'));
+    expect(ask, matches(RegExp(r'pendingResult\?\.error\(.*pendingResult = result', dotAll: true)));
+    expect(ask, contains('asking = WeakReference(activity)'));
+  });
+
+  test('Ember stays while it builds an app that was asked for in the talk panel', () {
+    final stop = RegExp(r'val stop: Runnable = .*?\n    }\n', dotAll: true).firstMatch(kotlin('EmberEngine'))![0]!;
+    expect(stop, matches(RegExp(r'MadeBuildService\.building -> stopSoon\(\).*else -> destroy\(\)', dotAll: true)));
+  });
+
+  test('a snoozed reminder whose time passed while the phone restarted still rings', () {
+    final settle = RegExp(r'fun settle\(.*?\n    }\n', dotAll: true).firstMatch(kotlin('ReminderActions'))![0]!;
+    expect(settle, contains('if (s.optLong("until") > now && s.optLong("tapped") !in unknown) drop('));
+  });
 }
