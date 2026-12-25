@@ -705,7 +705,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
               SliverToBoxAdapter(
                 child: ContentWidth(maxWidth: maxWidth, child: _monthRow(p, isCurrent)),
               ),
-              const SliverToBoxAdapter(child: ConnectionBanner()),
+              if (hasBankLinks) const SliverToBoxAdapter(child: ConnectionBanner()),
               if (wide) ...[
                 block(
                   isCurrent

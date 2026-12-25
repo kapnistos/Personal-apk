@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart' hide Table;
 import 'package:flutter_test/flutter_test.dart';
@@ -155,6 +156,12 @@ void main() {
 
     testWidgets('the wallet offers a file from the bank, not a link to it', (t) async {
       await show(t, (_) => const WalletPage());
+      // The link of the demo bank ends in 9 days; this Ember can not renew it, so it does not ask for that.
+      await t.runAsync(
+        () => db.update(db.finConnections).write(const FinConnectionsCompanion(status: Value('expired'))),
+      );
+      await settle(t);
+      expect(find.textContaining('Reconnect'), findsNothing);
       await t.tap(find.byIcon(Icons.more_horiz_rounded).first);
       await settle(t);
       expect(find.text('Import bank export'), findsOneWidget);
