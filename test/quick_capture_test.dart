@@ -148,7 +148,7 @@ void main() {
       expect(todo.due!.weekday, DateTime.friday);
       expect((todo.remindAt!.hour, todo.remindAt!.minute), (10, 0));
       expect(find.text('New task'), findsNothing);
-      expect(find.textContaining('Added "Dentist", ${friendlyDay(todo.due!).toLowerCase()}'), findsOneWidget);
+      expect(find.textContaining('Added "Dentist", ${dayInSentence(todo.due!)}'), findsOneWidget);
       await done(t, db);
     });
 
