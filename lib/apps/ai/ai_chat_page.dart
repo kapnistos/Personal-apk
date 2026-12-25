@@ -1001,7 +1001,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (!context.settingsOnce.aiEnabled) return _giveUpWaiting();
     final host = AiSetup(context.settings).endpointHost;
     final online = await AiClient.canReach(host);
-    if (!_stillWaiting) return _stopWaiting();
+    if (!mounted || !_stillWaiting) return _stopWaiting();
     if (!online || _busy) return _nextResendCheck();
     if (!context.settingsOnce.aiEnabled) return _giveUpWaiting();
     _stopWaiting();
@@ -2582,8 +2582,9 @@ class _ArrivingState extends State<_Arriving> {
     builder: (context, _) {
       final p = Palette.of(context);
       final words = wordsSoFar(widget.text.value);
-      if (words.isEmpty)
+      if (words.isEmpty) {
         return widget.quiet ? const SizedBox(height: 8) : _Thinking(label: widget.activity.value ?? 'Thinking…');
+      }
       return Padding(
         // As the finished answer has it, so nothing moves when that takes its place.
         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -3058,7 +3059,9 @@ class _MicHoldButtonState extends State<_MicHoldButton> {
     final holding = widget.voiceActive && !widget.voiceLocked;
     return Semantics(
       button: true,
-      label: 'Hold to record voice message',
+      label: 'Record voice message',
+      // Holding and sliding does not work with a screen reader: there a tap starts it, and Send ends it.
+      onTap: widget.voiceActive ? null : widget.onTapDesktop,
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _onDown,
@@ -3149,6 +3152,23 @@ class _Empty extends StatelessWidget {
   final void Function(String id) onOpen;
   final VoidCallback onAll;
 
+  /// What the agent can do here, by what the owner allows.
+  static String _sees(AiAccess access) {
+    final reads = [
+      for (final a in aiAreas)
+        if (access.reads(a.id)) a.title.toLowerCase(),
+    ];
+    final changes = aiAreas.any((a) => access.changes(a.id));
+    return [
+      if (reads.isEmpty)
+        'It reads nothing in Ember now, but you can ask it anything else.'
+      else
+        'It can look at what you allow: ${reads.take(4).join(', ')}${reads.length > 4 ? ' and more' : ''}. '
+            'Ask what is coming up.',
+      if (changes) 'Tell it what to add: you see each change first, and nothing is saved until you tap Add.',
+    ].join(' ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -3163,8 +3183,7 @@ class _Empty extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             agent
-                ? 'It can see your calendar, wallet, tasks, notes, habits and spaces. Ask what is coming up, '
-                      'or tell it what to add. You see each change first; nothing is saved until you tap Add.'
+                ? _sees(aiAccessOf(context.settings))
                 : usingDay
                 ? 'A general assistant that can also look at your data.'
                 : 'A general assistant. It knows nothing about you unless you let it see your data.',
@@ -3578,36 +3597,45 @@ class _ActionCard extends StatelessWidget {
             padding: EdgeInsets.all(11),
             child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)),
           )
+        // Wraps, for the largest text on a small phone.
         : state != null
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
+        ? Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (added && madeApp != null)
                 _MadeAppLink(uid: madeApp)
-              else ...[
-                if (added) Icon(Icons.check_rounded, size: 18, color: danger ? p.muted : p.positive),
-                if (added) const SizedBox(width: 4),
-                Text(
-                  added ? action.doneLabel : 'Skipped',
-                  style: TextStyle(color: added && !danger ? p.positive : p.muted, fontWeight: FontWeight.w600),
+              else
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (added) Icon(Icons.check_rounded, size: 18, color: danger ? p.muted : p.positive),
+                    if (added) const SizedBox(width: 4),
+                    Text(
+                      added ? action.doneLabel : 'Skipped',
+                      style: TextStyle(color: added && !danger ? p.positive : p.muted, fontWeight: FontWeight.w600),
+                    ),
+                  ],
                 ),
-              ],
-              if (canUndo) ...[
-                const SizedBox(width: 4),
-                TextButton(
-                  onPressed: onUndo,
-                  style: TextButton.styleFrom(minimumSize: const Size(56, 44)),
-                  child: const Text('Undo'),
-                ),
-              ] else
+              if (canUndo)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: TextButton(
+                    onPressed: onUndo,
+                    style: TextButton.styleFrom(minimumSize: const Size(56, 44)),
+                    child: const Text('Undo'),
+                  ),
+                )
+              else
                 const SizedBox(width: 8),
             ],
           )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
+        : Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               AiPill(label: 'Skip', onTap: onSkip),
-              const SizedBox(width: 6),
               AiPill(label: action.verb, filled: true, color: danger ? p.danger : null, onTap: onAdd),
             ],
           );
@@ -3631,7 +3659,9 @@ class _ActionCard extends StatelessWidget {
           // On a phone the buttons sit under the text, so the text keeps the width.
           // A short line, or a card already answered, keeps everything on one row.
           final short = detail == null && action.summaryIn(currency).length <= (box.maxWidth < 360 ? 12 : 20);
-          if (box.maxWidth < 440 && !short && state == null) {
+          // At a large text size nothing fits beside the text, also not "Added" and Undo.
+          final large = MediaQuery.textScalerOf(context).scale(10) > 13;
+          if (box.maxWidth < 440 && (large || (!short && state == null))) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

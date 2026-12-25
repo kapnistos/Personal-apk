@@ -62,7 +62,7 @@ class _TalkPanelState extends State<_TalkPanel> {
     final height = MediaQuery.sizeOf(context).height;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     // Room for the words at a larger text size, and for the answer with the phone on its side.
-    final least = 320 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.5);
+    final least = 360 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.5);
     final own = math.max(height * (_asked ? 0.68 : 0.38), least);
     return AnimatedSize(
       duration: Motion.reduced(context) ? Duration.zero : Motion.sheetOut,

@@ -64,7 +64,7 @@ class _ReportSheet extends StatefulWidget {
 }
 
 class _ReportSheetState extends State<_ReportSheet> {
-  static const _reasons = ['Offensive or harmful', 'Not true', 'Something else'];
+  static const _reasons = ['Offensive', 'Not true', 'Something else'];
   final _said = TextEditingController();
   String _reason = _reasons.first;
   bool _withChat = false;
@@ -145,7 +145,7 @@ class _ReportSheetState extends State<_ReportSheet> {
                     ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const AiLabel('What is wrong with it?'),
               TextField(
                 key: const ValueKey('report-said'),
                 controller: _said,
@@ -153,7 +153,7 @@ class _ReportSheetState extends State<_ReportSheet> {
                 maxLines: 6,
                 maxLength: 1000,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(labelText: 'What is wrong with it?'),
+                decoration: const InputDecoration(hintText: 'In your own words', hintMaxLines: 2),
                 onChanged: (_) => setState(() {}),
               ),
               SwitchListTile(

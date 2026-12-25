@@ -190,4 +190,17 @@ void main() {
       expect(ChatMemory(s).open(kept.id)!.turns.map((x) => x.text), ['what is on', 'Exam week starts', 'Stopped.']);
     });
   });
+
+  testWidgets('an empty chat says what it may look at, and the mic starts with a screen reader tap', (t) async {
+    final handle = t.ensureSemantics();
+    await chat(t, (db, s) async {
+      expect(find.textContaining('It can look at what you allow: wallet'), findsOneWidget);
+      final mic = t.getSemantics(find.byKey(const ValueKey('voice-mic-hold')).last);
+      expect(mic, isSemantics(label: 'Record voice message', isButton: true, hasTapAction: true));
+      await t.runAsync(() => setAiAccess(s, AiAccess.none));
+      await settle(t, 10);
+      expect(find.textContaining('It reads nothing in Ember now'), findsOneWidget);
+    });
+    handle.dispose();
+  });
 }

@@ -33,17 +33,19 @@ void main() {
   late List<MethodCall> voice;
   late List<String> asked;
   Completer<void>? hold;
+  var actions = <Object>[];
 
   setUp(() {
     old = MastraAgent.newClient;
     voice = [];
     asked = [];
     hold = null;
+    actions = [];
     VoiceService.debugOverrideAndroid = true;
     MastraAgent.newClient = () => MockClient((r) async {
       asked.add((((jsonDecode(r.body) as Map)['messages'] as List).last as Map)['content'] as String);
       await hold?.future;
-      return json({'text': 'Okay.', 'actions': <Object>[]});
+      return json({'text': 'Okay.', 'actions': actions});
     });
   });
   tearDown(() {
@@ -193,6 +195,25 @@ void main() {
       await settle(t, 20);
       expect(within(find.text('buy oat milk')), findsWidgets);
       expect(within(find.text('Okay.')), findsOneWidget);
+    });
+  });
+
+  testWidgets('a card that was added stays readable at the largest text', (t) async {
+    t.view.physicalSize = const Size(360, 720);
+    t.view.devicePixelRatio = 1;
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    actions = [
+      {'type': 'task', 'title': 'Call the dentist'},
+    ];
+    await run(t, (s) async {
+      await talk(t);
+      await native(t, 'onDictationFinal', 'call the dentist');
+      await settle(t, 40);
+      expect(within(find.text('Undo')), findsOneWidget);
+      final card = find.byKey(const ValueKey('ai-card-0'));
+      expect(t.getSize(find.descendant(of: card, matching: find.text('Call the dentist'))).width, greaterThan(150));
     });
   });
 

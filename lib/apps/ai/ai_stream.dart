@@ -105,11 +105,11 @@ class _AnthropicAssembler implements AnswerAssembler {
     final i = (e['index'] as num?)?.toInt() ?? 0;
     void usage(Object? u) {
       // Later counts are totals, not additions.
-      if (u is Map)
-        _usage.addAll({
-          for (final x in u.entries)
-            if (x.value != null) '${x.key}': x.value,
-        });
+      if (u is! Map) return;
+      _usage.addAll({
+        for (final x in u.entries)
+          if (x.value != null) '${x.key}': x.value,
+      });
     }
 
     switch (e['type']) {
