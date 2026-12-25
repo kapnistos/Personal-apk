@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' show Variable;
 
 import '../apps/weather/weather_service.dart' show Place;
+import 'ai_access.dart' show aiNewInstallKey;
 import 'db/database.dart';
 import 'settings.dart';
 
@@ -36,8 +37,9 @@ Future<bool> needsFirstStart(AppDatabase db, AppSettings s) async {
   try {
     final state = s.raw(firstStartKey);
     if (state == _done || s.syncMode != 'off') return false;
-    // Every install that was opened once before has settings: the first launch always wrote some.
-    if (state == null && (await db.readSettings()).isNotEmpty) return false;
+    // Every install that was opened once before has settings: the first launch always wrote some. The mark of a new
+    // database is there from its first moment, and only there.
+    if (state == null && (await db.readSettings()).keys.any((k) => k != aiNewInstallKey)) return false;
     if (!await isUntouched(db)) {
       if (state == _open) await s.setRaw(firstStartKey, _done, quiet: true);
       return false;
