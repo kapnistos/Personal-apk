@@ -26,6 +26,7 @@ class _SyncSectionState extends State<SyncSection> {
   bool _filled = false;
   String? _error;
   bool _busy = false;
+  bool _finding = false;
   bool _pendingClient = false;
   List<String> _ips = [];
 
@@ -71,6 +72,31 @@ class _SyncSectionState extends State<SyncSection> {
       // Show the form; the current mode stays until Connect succeeds.
       setState(() => _pendingClient = true);
     }
+  }
+
+  /// Tries every address and looks around once. Before sync is set up only the key is known; the address it finds is
+  /// filled in, and Connect stays a tap of its own.
+  Future<void> _find() async {
+    final sync = SyncService.instance;
+    final settingUp = _pendingClient || context.settings.syncMode != 'client';
+    if (settingUp && _token.text.trim().isEmpty) {
+      setState(() => _error = 'Fill in the sync key first. It is on the computer, under Settings → Sync.');
+      return;
+    }
+    setState(() {
+      _finding = true;
+      _error = null;
+    });
+    if (settingUp) {
+      final found = await sync.findWith(_token.text);
+      if (found != null && mounted) {
+        _url.text = found.host;
+        if (!found.sure) sync.olderFound.value = found.host;
+      }
+    } else {
+      await sync.findComputer();
+    }
+    if (mounted) setState(() => _finding = false);
   }
 
   Future<void> _connect() async {
@@ -166,6 +192,20 @@ class _SyncSectionState extends State<SyncSection> {
                     OutlinedButton(onPressed: SyncService.instance.syncNow, child: const Text('Sync now')),
                 ],
               ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _finding || _busy ? null : _find,
+                  icon: const Icon(Icons.wifi_find_rounded, size: 18),
+                  label: Text(_finding ? 'Looking…' : 'Find my computer'),
+                ),
+              ),
+              SyncWhere(
+                onUse: (host) {
+                  _url.text = host;
+                  _connect();
+                },
+              ),
             ],
             if (_error != null)
               Padding(
@@ -228,6 +268,46 @@ class _SyncSectionState extends State<SyncSection> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Which computer this device syncs with and where, or what looking for it came to. [onUse] takes the address of a
+/// computer that only the person can recognise.
+class SyncWhere extends StatelessWidget {
+  const SyncWhere({super.key, this.onUse});
+  final ValueChanged<String>? onUse;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context), sync = SyncService.instance;
+    final style = TextStyle(color: p.muted, height: 1.45);
+    return ListenableBuilder(
+      listenable: Listenable.merge([sync.place, sync.search, sync.olderFound]),
+      builder: (context, _) {
+        final older = sync.olderFound.value;
+        final text = sync.search.value ?? (older == null ? sync.place.value?.text : null);
+        if (older != null) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'A computer at $older answers like yours, but its Ember is too old to be sure. Only use it when your '
+                'computer shows the same address under Settings → Sync. Updating Ember there makes this automatic.',
+                style: style,
+              ),
+              if (onUse != null)
+                TextButton(onPressed: () => onUse!(older), child: const Text('It is the same, use it')),
+            ],
+          );
+        }
+        return text == null
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(text, style: style),
+              );
+      },
     );
   }
 }

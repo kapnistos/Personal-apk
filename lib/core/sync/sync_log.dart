@@ -124,7 +124,7 @@ class SyncLog {
 String syncFailureReason(Object error) => switch (error) {
   SocketException() => 'Laptop not reachable',
   TimeoutException() => 'Timed out',
-  'The server refused the sync key.' => 'Wrong key',
+  'The server refused the sync key.' || 'The computer at that address has another sync key.' => 'Wrong key',
   String s when s.startsWith('Server answered') => 'The laptop answered with an error',
   FormatException() || TypeError() => 'The laptop sent something unexpected',
   _ => 'Something went wrong',

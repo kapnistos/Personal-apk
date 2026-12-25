@@ -63,14 +63,14 @@ void main() {
       expect(candidateUrls('http://pc.local:9000', []), ['http://pc.local:9000']);
     });
 
-    test('the saved address wins whenever it answers, even when another is faster', () async {
-      final got = await firstReachable(['a', 'b'], (u, {required saved}) async {
+    test('the first one in the list wins, even when another is faster', () async {
+      final got = await firstReachable(['a', 'b'], (u) async {
         if (u == 'a') await Future<void>.delayed(const Duration(milliseconds: 50));
         return true;
       });
       expect(got, 'a');
-      expect(await firstReachable(['a', 'b'], (u, {required saved}) async => u == 'b'), 'b');
-      expect(await firstReachable(['a', 'b'], (u, {required saved}) async => throw 'down'), isNull);
+      expect(await firstReachable(['a', 'b'], (u) async => u == 'b'), 'b');
+      expect(await firstReachable(['a', 'b'], (u) async => throw 'down'), isNull);
     });
 
     test('a proof depends on the key and the challenge', () {
@@ -94,7 +94,6 @@ void main() {
     tearDown(() async {
       await SyncService.instance.stop();
       SyncService.advertisedHosts = restoreHosts;
-      SyncService.instance.check = null;
       await phone.close();
     });
 
@@ -150,7 +149,8 @@ void main() {
 
       expect(await get('/hello'), HttpStatus.badRequest);
       expect(await get('/ping'), HttpStatus.unauthorized);
-      expect(await get('/hello?n=abc'), HttpStatus.ok);
+      expect(await get('/hello?n=abc'), HttpStatus.badRequest, reason: 'only what a phone sends is answered');
+      expect(await get('/hello?n=${newNonce()}'), HttpStatus.ok);
     });
   });
 }

@@ -66,6 +66,13 @@ Sync works without any cloud service:
    server, and a client on the others. A shared sync key authorises requests. The intended network is
    Tailscale, so nothing is exposed to the internet.
 
+A phone finds the computer by itself (`sync_addresses.dart`): the address that worked last, then the others the computer
+told about, then, on Wi-Fi, one look at the 253 neighbours on the same network. It looks by itself at most once in six
+hours per network and only while Ember is in front; "Find my computer" looks when asked. Every address first proves that
+it knows the sync key, and one that nobody chose also that it is the computer itself; the top of that file says why this
+is safe. Android 17 needs `ACCESS_LOCAL_NETWORK` for this only from target API 37 on. Ember targets 36, so it must not ask
+for it yet; raising the target means declaring it and asking before the first look.
+
 Rows that every install creates (the starter calendars, spaces and bank cards) get fixed gids so two
 devices merge them instead of duplicating.
 

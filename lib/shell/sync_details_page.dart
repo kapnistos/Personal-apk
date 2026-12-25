@@ -247,6 +247,17 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
                           builder: (context, v, _) => Text(v, style: TextStyle(color: p.muted)),
                         ),
                       ),
+                    if (mode == 'client')
+                      ValueListenableBuilder(
+                        valueListenable: SyncService.instance.place,
+                        builder: (context, place, _) => place == null
+                            ? const SizedBox.shrink()
+                            : ListTile(
+                                leading: const RowIcon(Icons.computer_rounded),
+                                title: const Text('Your computer'),
+                                subtitle: Text(place.text, style: TextStyle(color: p.muted)),
+                              ),
+                      ),
                     if (mode == 'client' && clockOff != null)
                       ListTile(
                         leading: const RowIcon(Icons.schedule_rounded),
