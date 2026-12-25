@@ -9,6 +9,7 @@ import 'package:http/io_client.dart';
 import '../../core/settings.dart';
 import '../../core/sync/sync_service.dart' show SyncService;
 import 'ai_service.dart';
+import 'ai_stream.dart';
 import 'mastra_agent.dart' show MastraAgent;
 
 // Your own Claude plan through Claude Code's headless mode (`claude -p`).
@@ -25,6 +26,17 @@ typedef ProcessRun = Future<ProcessResult> Function(
   required String workingDirectory,
   required Map<String, String> environment,
   required Duration timeout,
+});
+
+/// The same, telling [onLine] each line of output as it comes.
+typedef ProcessLines = Future<ProcessResult> Function(
+  String executable,
+  List<String> args, {
+  required String stdin,
+  required String workingDirectory,
+  required Map<String, String> environment,
+  required Duration timeout,
+  required void Function(String line) onLine,
 });
 
 /// Why Claude Code could not answer.
@@ -47,11 +59,19 @@ class ClaudePlanUnavailable extends AiException {
 
 /// Runs `claude -p` on this computer.
 class ClaudeCodeRunner {
-  ClaudeCodeRunner({ProcessRun? run, Future<String?> Function()? locate, this.timeout = const Duration(seconds: 90)})
-    : run = run ?? runProcess,
-      locate = locate ?? findClaude;
+  ClaudeCodeRunner({
+    ProcessRun? run,
+    ProcessLines? lines,
+    Future<String?> Function()? locate,
+    this.timeout = const Duration(seconds: 90),
+  }) : run = run ?? runProcess,
+       lines = lines ?? (run == null ? runProcess : null),
+       locate = locate ?? findClaude;
 
   final ProcessRun run;
+
+  /// Runs it with the answer coming in as it is written. Null when only [run] was given.
+  final ProcessLines? lines;
   final Future<String?> Function() locate;
   final Duration timeout;
 
@@ -82,10 +102,11 @@ class ClaudeCodeRunner {
   /// The one place the command line is built. Text only: every tool is off and
   /// one turn is allowed. The question goes on stdin and the system prompt in a
   /// file, so nothing the user typed is ever on the command line.
-  static List<String> buildArgs({required String model, required String systemFile}) => [
+  /// With [stream] each word is printed as it is written, and the result still comes last.
+  static List<String> buildArgs({required String model, required String systemFile, bool stream = false}) => [
     '-p',
     '--output-format',
-    'json',
+    if (stream) ...['stream-json', '--verbose', '--include-partial-messages'] else 'json',
     '--model',
     cleanAlias(model),
     '--max-turns',
@@ -137,6 +158,7 @@ class ClaudeCodeRunner {
     String model = 'haiku',
     Duration? timeout,
     Future<void>? stopped,
+    AiTextSoFar? onText,
   }) async {
     final limit = timeout ?? this.timeout;
     final sys = (system == null || system.trim().isEmpty) ? defaultSystem : system;
@@ -152,20 +174,41 @@ class ClaudeCodeRunner {
       final sysFile = File('${dir.path}${Platform.pathSeparator}system.txt');
       await sysFile.writeAsString(sys);
       final ProcessResult r;
-      try {
-        final answer = run(
+      final live = lines;
+      var over = false;
+      Future<ProcessResult> whole() => run(
+        exe,
+        buildArgs(model: model, systemFile: sysFile.path),
+        stdin: prompt,
+        workingDirectory: dir.path,
+        environment: environment(Platform.environment),
+        timeout: limit,
+      );
+      Future<ProcessResult> streamed() async {
+        final words = PlanWords();
+        final r = await live!(
           exe,
-          buildArgs(model: model, systemFile: sysFile.path),
+          buildArgs(model: model, systemFile: sysFile.path, stream: true),
           stdin: prompt,
           workingDirectory: dir.path,
           environment: environment(Platform.environment),
           timeout: limit,
+          onLine: (line) {
+            if (words.add(line) && !over) onText!(words.text);
+          },
         );
+        // A Claude Code from before it could stream says so and stops before asking anything.
+        return r.exitCode != 0 && !over && '${r.stderr}'.contains('unknown option') ? whole() : r;
+      }
+
+      try {
+        final answer = onText != null && live != null ? streamed() : whole();
         r = stopped == null
             ? await answer
             : await Future.any([
                 answer,
                 stopped.then((_) async {
+                  over = true;
                   await _end(dir.path);
                   throw const ClaudeCodeException('Stopped.', ClaudeCodeFailure.stopped);
                 }),
@@ -208,7 +251,9 @@ class ClaudeCodeRunner {
       }
       throw classify(detail, status: status);
     }
-    throw classify('$stderr $stdout'.trim(), exitCode: exitCode);
+    // Without a result, streamed lines are only Claude Code's own bookkeeping, not a reason.
+    final said = const LineSplitter().convert(stdout).where((l) => !l.startsWith('{"type":')).join('\n');
+    throw classify('$stderr $said'.trim(), exitCode: exitCode);
   }
 
   static Map<String, dynamic>? _resultJson(String stdout) {
@@ -319,6 +364,7 @@ class ClaudeCodeRunner {
     required String workingDirectory,
     required Map<String, String> environment,
     required Duration timeout,
+    void Function(String line)? onLine,
   }) async {
     final p = await Process.start(
       executable,
@@ -331,7 +377,16 @@ class ClaudeCodeRunner {
     );
     _running[workingDirectory] = p;
     const decoder = Utf8Decoder(allowMalformed: true);
-    final out = p.stdout.transform(decoder).join();
+    final out = onLine == null
+        ? p.stdout.transform(decoder).join()
+        : p.stdout
+              .transform(decoder)
+              .transform(const LineSplitter())
+              .map((line) {
+                onLine(line);
+                return line;
+              })
+              .join('\n');
     final err = p.stderr.transform(decoder).join();
     try {
       p.stdin.add(utf8.encode(stdin));
@@ -348,6 +403,32 @@ class ClaudeCodeRunner {
       rethrow;
     } finally {
       _running.remove(workingDirectory);
+    }
+  }
+}
+
+/// The words so far from Claude Code's `stream-json` lines.
+class PlanWords {
+  final _text = StringBuffer();
+  String get text => '$_text';
+
+  /// Reads one line; true when it brought words.
+  bool add(String line) {
+    // Every line is JSON, and most are not about words.
+    if (!line.contains('"stream_event"')) return false;
+    try {
+      final j = jsonDecode(line);
+      if (j is! Map || j['type'] != 'stream_event' || j['parent_tool_use_id'] != null) return false;
+      final e = j['event'] as Map;
+      // It starts over after an error on the way.
+      if (e['type'] == 'message_start') _text.clear();
+      if (e['type'] != 'content_block_delta') return false;
+      final d = e['delta'] as Map;
+      if (d['type'] != 'text_delta') return false;
+      _text.write(d['text']);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 }
@@ -375,11 +456,19 @@ class ClaudePlan {
     http.Client? client,
     Duration? timeout,
     Future<void>? stopped,
+    AiTextSoFar? onText,
   }) async {
     final remote = settings.syncMode == 'client' && settings.syncUrl.isNotEmpty && settings.syncToken.isNotEmpty;
     if (ClaudeCodeRunner.supported && await local.locate() != null) {
       try {
-        return await local.ask(messages, system: system, model: model, timeout: timeout, stopped: stopped);
+        return await local.ask(
+          messages,
+          system: system,
+          model: model,
+          timeout: timeout,
+          stopped: stopped,
+          onText: onText,
+        );
       } on ClaudeCodeException catch (e) {
         if (!e.notReady) rethrow;
         if (!remote) {
@@ -400,6 +489,7 @@ class ClaudePlan {
           wait: timeout,
           timeout: timeout == null ? const Duration(seconds: 100) : timeout + const Duration(seconds: 10),
           stopped: stopped,
+          onText: onText,
         );
       } finally {
         if (client == null) c.close();
@@ -419,6 +509,7 @@ class ClaudePlan {
     Duration timeout = const Duration(seconds: 100),
     Duration? wait,
     Future<void>? stopped,
+    AiTextSoFar? onText,
   }) async {
     const unreachable = ClaudePlanUnavailable(
       'Could not reach the laptop. Is it on, with Ember in Server mode and Tailscale connected?',
@@ -436,21 +527,23 @@ class ClaudePlan {
     const given = ClaudeCodeException('Stopped.', ClaudeCodeFailure.stopped);
     http.Response res;
     try {
+      final request = http.Request('POST', SyncService.endpoint(url, '/ai'))
+        ..headers.addAll({'authorization': 'Bearer $token', 'content-type': 'application/json'})
+        ..body = jsonEncode({
+          'system': ?system,
+          'model': ClaudeCodeRunner.cleanAlias(model),
+          // How long Claude Code may take there; building an app needs longer than a question.
+          if (wait != null) 'wait': wait.inSeconds,
+          // An Ember there from before streaming ignores this and sends the whole answer at once.
+          if (onText != null) 'stream': true,
+          'ask': id,
+          'messages': [
+            for (final m in messages) {'role': m.role, 'content': m.content},
+          ],
+        });
       final answer = client
-          .post(
-            SyncService.endpoint(url, '/ai'),
-            headers: {'authorization': 'Bearer $token', 'content-type': 'application/json'},
-            body: jsonEncode({
-              'system': ?system,
-              'model': ClaudeCodeRunner.cleanAlias(model),
-              // How long Claude Code may take there; building an app needs longer than a question.
-              if (wait != null) 'wait': wait.inSeconds,
-              'ask': id,
-              'messages': [
-                for (final m in messages) {'role': m.role, 'content': m.content},
-              ],
-            }),
-          )
+          .send(request)
+          .then((r) => _received(r, (text) => over ? null : onText?.call(text)))
           .timeout(timeout);
       res = stopped == null
           ? await answer
@@ -463,6 +556,9 @@ class ClaudePlan {
             ]);
       over = true;
     } on ClaudeCodeException {
+      rethrow;
+    } on AiInterrupted {
+      over = true;
       rethrow;
     } on TimeoutException {
       giveUp();
@@ -511,6 +607,61 @@ class ClaudePlan {
     );
   }
 
+  /// The laptop's answer, whole or line by line: {"more": "words"} as they are written, then the usual body.
+  static Future<http.Response> _received(http.StreamedResponse r, AiTextSoFar onText) async {
+    if (!(r.headers['content-type'] ?? '').contains('ndjson')) return http.Response.fromStream(r);
+    final text = StringBuffer();
+    var last = '';
+    try {
+      await for (final line in r.stream.transform(utf8.decoder).transform(const LineSplitter())) {
+        if (line.trim().isEmpty) continue;
+        final j = jsonDecode(line);
+        if (j is Map && j['more'] is String) {
+          if (j['new'] == true) text.clear();
+          text.write(j['more']);
+          onText('$text');
+        } else {
+          last = line;
+        }
+      }
+    } catch (_) {
+      if (text.isEmpty) rethrow;
+    }
+    if (last.isEmpty) {
+      if (text.isEmpty) throw http.ClientException('The laptop hung up');
+      throw AiInterrupted(AiInterrupted.dropped, AiReply('$text'));
+    }
+    return http.Response.bytes(utf8.encode(last), r.statusCode, headers: r.headers);
+  }
+
+  /// Whether a question for [serve] wants its answer as it is written.
+  static bool wantsLive(Object? body) => body is Map && body['stream'] == true && body['stop'] == null;
+
+  /// [serve] for a device that shows the answer as it is written; see [_received] for the lines.
+  static Future<void> serveLive(Object? body, HttpResponse res) async {
+    res
+      ..headers.contentType = ContentType('application', 'x-ndjson', charset: 'utf-8')
+      ..bufferOutput = false
+      // Sent at once, so the device knows the laptop is there.
+      ..write('\n');
+    var sent = '';
+    Map<String, Object?> answer;
+    try {
+      (_, answer) = await serve(
+        body,
+        onText: (text) {
+          final on = text.startsWith(sent);
+          res.write('${jsonEncode({'more': on ? text.substring(sent.length) : text, if (!on) 'new': true})}\n');
+          sent = text;
+        },
+      );
+    } catch (e) {
+      // Too late for an error status: the answer has begun.
+      answer = {'error': 'Claude Code could not run on the laptop.', 'kind': ClaudeCodeFailure.other.name};
+    }
+    res.write('${jsonEncode(answer)}\n');
+  }
+
   /// What is being answered for other devices. A question and an app being built each have their own place, so a build of
   /// some minutes does not turn every question away.
   static final _serving = <bool, _Serving>{};
@@ -520,7 +671,7 @@ class ClaudePlan {
 
   /// The server side of POST /ai: answers with Claude Code on this computer.
   /// One question at a time; returns the HTTP status and JSON body.
-  static Future<(int, Map<String, Object?>)> serve(Object? body) async {
+  static Future<(int, Map<String, Object?>)> serve(Object? body, {AiTextSoFar? onText}) async {
     if (body is! Map) return (HttpStatus.badRequest, <String, Object?>{'error': 'Send a JSON object.'});
     if (body['stop'] case final String id) {
       for (final s in _serving.values) {
@@ -570,6 +721,7 @@ class ClaudePlan {
         model: ClaudeCodeRunner.cleanAlias(body['model'] as String?),
         timeout: wait is int ? Duration(seconds: wait.clamp(30, 600)) : null,
         stopped: mine.stop.future,
+        onText: onText,
       );
       return (
         HttpStatus.ok,

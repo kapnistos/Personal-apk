@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../claude/claude_bridge.dart';
 import 'agent_activity.dart';
+import 'ai_provider_note.dart';
 import 'ai_service.dart';
 import 'ai_widgets.dart';
 
@@ -269,7 +270,7 @@ Future<void> offerAiAccess(BuildContext context) async {
             Text('What may AI read?', style: Theme.of(sheet).textTheme.titleLarge),
             const SizedBox(height: 6),
             Text(
-              '${aiAccessGoesTo(settings)} Nothing is read until you choose.',
+              '${AiCompany.of(settings).sentence} Nothing else in Ember is read until you choose.',
               style: TextStyle(color: Palette.of(sheet).muted, height: 1.4),
             ),
             const SizedBox(height: 8),
