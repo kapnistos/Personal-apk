@@ -157,3 +157,43 @@ Future<void> seedRules(AppDatabase db, {int count = 60, int seed = 11, DateTime?
     );
   }
 }
+
+/// [count] habits ticked off on most days of the last [years] years.
+Future<void> seedHabits(AppDatabase db, {int count = 12, int years = 4, int seed = 5, DateTime? now}) async {
+  final r = Random(seed);
+  now ??= DateTime.now();
+  for (var h = 0; h < count; h++) {
+    await db.customStatement('INSERT INTO habits (name, color, days) VALUES (?, ?, ?)', [
+      'Habit $h',
+      0xFF3A78C9,
+      h % 3 == 0 ? '1111100' : '1111111',
+    ]);
+    final id = (await db.customSelect('SELECT max(id) AS id FROM habits').getSingle()).read<int>('id');
+    for (var d = 0; d < years * 365; d++) {
+      if (h > 3 && r.nextInt(12) == 0) continue;
+      final day = AppDatabase.dayKey(DateTime(now.year, now.month, now.day - d));
+      await db.customStatement('INSERT INTO habit_checks (habit_id, day) VALUES (?, ?)', [id, day]);
+    }
+  }
+}
+
+/// [count] spaces with links and notes, and a part of the to-dos.
+Future<void> seedSpaces(AppDatabase db, {int count = 12, int items = 1200, int seed = 9}) async {
+  final r = Random(seed);
+  String words(int n) => [for (var i = 0; i < n; i++) _words[r.nextInt(_words.length)]].join(' ');
+  for (var s = 0; s < count; s++) {
+    await db.customStatement('INSERT INTO spaces (name, color) VALUES (?, ?)', ['Space $s', 0xFF3A78C9]);
+  }
+  for (var i = 0; i < items; i++) {
+    final link = i.isEven;
+    // Half of them in the first space.
+    await db.customStatement('INSERT INTO space_items (space_id, kind, title, body, url) VALUES (?, ?, ?, ?, ?)', [
+      i % 4 < 2 ? 1 : 1 + r.nextInt(count),
+      link ? 'link' : 'note',
+      words(3),
+      link ? '' : words(20),
+      link ? 'https://example.com/$i' : '',
+    ]);
+  }
+  await db.customStatement('UPDATE todos SET space_id = 1 + id % ? WHERE id % 3 = 0', [count]);
+}

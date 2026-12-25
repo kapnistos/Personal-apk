@@ -62,8 +62,8 @@ bool habitDueOn(Habit h, DateTime d) => h.days.length != 7 || h.days[d.weekday -
 /// Days in a row the habit was done (counting back from today, or yesterday if
 /// today isn't done yet). Days it doesn't apply to don't break the streak.
 int habitStreak(Habit h, Set<String> done, {DateTime? now}) {
-  var d = dateOnly(now ?? DateTime.now());
-  if (!done.contains(AppDatabase.dayKey(d))) d = addDays(d, -1);
+  var d = dayInUtc(now ?? DateTime.now());
+  if (!done.contains(AppDatabase.dayKey(d))) d = DateTime.utc(d.year, d.month, d.day - 1);
   if (done.isEmpty) return 0;
   // Back to the first tick, however long ago: a streak has no longest length.
   final first = done.reduce((a, b) => a.compareTo(b) < 0 ? a : b);
@@ -73,7 +73,7 @@ int habitStreak(Habit h, Set<String> done, {DateTime? now}) {
       if (!done.contains(AppDatabase.dayKey(d))) break;
       n++;
     }
-    d = addDays(d, -1);
+    d = DateTime.utc(d.year, d.month, d.day - 1);
   }
   return n;
 }
@@ -81,10 +81,11 @@ int habitStreak(Habit h, Set<String> done, {DateTime? now}) {
 /// The longest run of done days the habit ever had, skipping days it doesn't apply to.
 int habitBestStreak(Habit h, Set<String> done, {DateTime? now}) {
   if (done.isEmpty) return 0;
-  final first = DateTime.parse(done.reduce((a, b) => a.compareTo(b) < 0 ? a : b));
-  final today = dateOnly(now ?? DateTime.now());
+  final first = dayOfKey(done.reduce((a, b) => a.compareTo(b) < 0 ? a : b));
+  if (first == null) return 0;
+  final today = dayInUtc(now ?? DateTime.now());
   var best = 0, run = 0;
-  for (var d = first; !d.isAfter(today); d = addDays(d, 1)) {
+  for (var d = first; !d.isAfter(today); d = DateTime.utc(d.year, d.month, d.day + 1)) {
     if (!habitDueOn(h, d)) continue;
     if (done.contains(AppDatabase.dayKey(d))) {
       run++;
