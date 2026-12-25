@@ -360,12 +360,24 @@ void main() {
     late SealedServer seals;
     var now = Duration.zero;
     var pinned = false;
+    var next = <Completer<void>>[];
 
     Future<void> answer(HttpRequest r) async {
       if (r.method == 'PUT') {
         final got = await r.fold<int>(0, (n, c) => n + c.length);
         r.response.statusCode = 201;
         r.response.write('${r.uri.queryParameters['path']} $got ${r.contentLength}');
+      } else if (r.uri.path == '/live') {
+        // As ClaudePlan.serveLive does.
+        r.response
+          ..headers.contentType = ContentType('application', 'x-ndjson', charset: 'utf-8')
+          ..bufferOutput = false
+          ..write('\n');
+        for (var i = 0; i < 3; i++) {
+          await next[i].future;
+          r.response.write('piece $i\n');
+        }
+        r.response.write('${'x' * 200000}\n');
       } else if (r.uri.path == '/breaks') {
         try {
           await r.response.addStream(() async* {
@@ -420,6 +432,31 @@ void main() {
       expect((res.statusCode, utf8.decode(res.bodyBytes)), (201, 'a b/ü.csv 300000 300000'));
       expect((await c.get(at('/none'), headers: auth)).statusCode, 404);
       expect(pinned, isTrue);
+    });
+
+    test('an answer that is written bit by bit is read bit by bit, in order and whole', () async {
+      next = [for (var i = 0; i < 3; i++) Completer()];
+      final res = await client().send(http.Request('POST', at('/live'))..headers.addAll(auth));
+      expect(res.headers['content-type'], contains('x-ndjson'));
+      final got = StringBuffer();
+      final whole = res.stream.transform(utf8.decoder).forEach(got.write);
+      Future<void> until(String text) async {
+        for (var i = 0; i < 100 && !got.toString().endsWith(text); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(got.toString(), endsWith(text));
+      }
+
+      await until('\n');
+      for (var i = 0; i < 3; i++) {
+        // The computer waits for this, so what is read here was sent before the answer was done.
+        next[i].complete();
+        await until('piece $i\n');
+        if (i == 1) break;
+      }
+      next[2].complete();
+      await whole;
+      expect(got.toString(), '\npiece 0\npiece 1\npiece 2\n${'x' * 200000}\n');
     });
 
     test('an answer that breaks off on the computer is an error here', () async {

@@ -146,6 +146,9 @@ class Sealer {
     }
   }
 
+  /// A frame for what [add] kept back, for an answer that is read while it is written. Null when nothing waits.
+  Future<Uint8List?> flush() async => _waiting.isEmpty ? null : await _seal(_waiting.takeBytes(), last: false);
+
   /// The last frame, without which a message does not count.
   Future<Uint8List> close() => _seal(_waiting.takeBytes(), last: true);
 }
@@ -375,9 +378,37 @@ class _SealedResponse implements HttpResponse {
   final HttpHeaders headers = _InnerHeaders();
 
   @override
-  void write(Object? object) => _text.add(utf8.encode('$object'));
+  void write(Object? object) => add(utf8.encode('$object'));
   @override
-  void add(List<int> data) => _text.add(data);
+  void add(List<int> data) {
+    _text.add(data);
+    if (!_live) return;
+    // One after the other: the place of a frame is part of what seals it.
+    _sending = _sending.then((_) async {
+      if (_cut || _text.isEmpty) return;
+      try {
+        await for (final f in _frames(null, end: false)) {
+          _outer.add(f);
+        }
+        if (await _sealer.flush() case final f?) _outer.add(f);
+        await _outer.flush();
+      } catch (_) {
+        _cut = true;
+      }
+    });
+  }
+
+  /// Off for an answer that is read while it is written (your Claude plan): each piece then goes out at once.
+  @override
+  bool get bufferOutput => !_live;
+  @override
+  set bufferOutput(bool on) {
+    _live = !on;
+    _outer.bufferOutput = on;
+  }
+
+  bool _live = false;
+  Future<void> _sending = Future.value();
 
   Stream<Uint8List> _frames(Stream<List<int>>? body, {required bool end}) async* {
     if (!_started) {
@@ -410,6 +441,7 @@ class _SealedResponse implements HttpResponse {
   @override
   Future<void> close() async {
     await _unread?.call();
+    await _sending;
     if (!_cut) await _outer.addStream(_frames(null, end: true));
     await _outer.close();
   }
