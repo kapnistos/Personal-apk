@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../brand.dart';
+import '../launch_actions.dart' show talkOver;
 import '../theme.dart';
+import '../window_moves.dart';
 import 'app_lock.dart';
 
 /// Back while Ember is locked leaves Ember, instead of closing the page hidden under the lock. Added to the binding
@@ -49,13 +51,22 @@ class _LockGateState extends State<LockGate> {
       onStateChange: _stateChanged,
     );
     _lock.addListener(_lockChanged);
+    windowMoves.addListener(_moved);
   }
+
+  /// Ember goes to another window, which knows nothing yet about who takes Back.
+  void _moved() => _tellBack = true;
+  bool _tellBack = false;
 
   /// iPhone takes its picture for the list of recent apps as Ember leaves the front, so a plain page covers it by
   /// then. Android leaves the picture out itself (see hide_in_recents.dart).
   bool _covered = false;
 
   void _stateChanged(AppLifecycleState state) {
+    if (_tellBack && state == AppLifecycleState.resumed) {
+      _tellBack = false;
+      _sayBack();
+    }
     final cover = defaultTargetPlatform == TargetPlatform.iOS && _lock.enabled && state != AppLifecycleState.resumed;
     if (cover != _covered) setState(() => _covered = cover);
   }
@@ -69,8 +80,11 @@ class _LockGateState extends State<LockGate> {
   void _lockChanged() {
     if (_lock.locked == _wasLocked) return;
     _wasLocked = _lock.locked;
-    SystemNavigator.setFrameworkHandlesBack(!_wasLocked && _appTakesBack);
+    _sayBack();
   }
+
+  /// Over another app it is the talk panel that takes Back, whatever page is open in Ember.
+  void _sayBack() => SystemNavigator.setFrameworkHandlesBack(!_lock.locked && (_appTakesBack || talkOver.value));
 
   bool _onNavigation(NavigationNotification n) {
     _appTakesBack = n.canHandlePop;
@@ -80,6 +94,7 @@ class _LockGateState extends State<LockGate> {
   @override
   void dispose() {
     _lock.removeListener(_lockChanged);
+    windowMoves.removeListener(_moved);
     _life.dispose();
     super.dispose();
   }
@@ -127,9 +142,29 @@ class LockScreen extends StatefulWidget {
 }
 
 class _LockScreenState extends State<LockScreen> {
+  late final AppLifecycleListener _life;
+  bool _movedWindow = false;
+  void _moved() => _movedWindow = true;
+
+  /// Ember came to another window, still locked: a prompt in the old one is gone, so it is offered here again.
+  void _resumed() {
+    if (!_movedWindow) return;
+    _movedWindow = false;
+    unawaited(widget.lock.tryBiometrics());
+  }
+
+  @override
+  void dispose() {
+    windowMoves.removeListener(_moved);
+    _life.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _life = AppLifecycleListener(onResume: _resumed);
+    windowMoves.addListener(_moved);
     // Offer the fingerprint straight away, the way banking apps do.
     WidgetsBinding.instance.addPostFrameCallback((_) => widget.lock.tryBiometrics());
   }

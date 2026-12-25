@@ -73,7 +73,7 @@
                 <data android:scheme="ember" android:host="connected"/>
             </intent-filter>
         </activity>
-        <!-- A task ticked off on the widget. Only Ember's own widget can reach it. -->
+        <!-- Something ticked off on a widget. Only Ember's own widgets can reach it. -->
         <receiver android:name=".WidgetTickReceiver" android:exported="false"/>
         <!-- Done and Snooze on a reminder. EmberComponentFactory puts ReminderActionReceiver in its place, so no second
              Flutter starts. -->
@@ -116,6 +116,40 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/today_widget_info"/>
+        </receiver>
+        <!-- More home screen widgets: two lists to tick off, and a bar with buttons. -->
+        <receiver
+            android:name=".ShoppingWidgetProvider"
+            android:exported="false"
+            android:label="Ember · Shopping">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/shopping_widget_info"/>
+        </receiver>
+        <receiver
+            android:name=".HabitsWidgetProvider"
+            android:exported="false"
+            android:label="Ember · Habits">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/habits_widget_info"/>
+        </receiver>
+        <receiver
+            android:name=".TalkWidgetProvider"
+            android:exported="false"
+            android:label="Ember · Talk and add">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/talk_widget_info"/>
         </receiver>
         <!-- Hands one file Ember keeps to the app that opens it. Not exported; each file needs its own permission. -->
         <provider
@@ -201,6 +235,17 @@
             android:exported="true"
             android:label="Add task"
             android:icon="@drawable/ic_tile_task"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+        <!-- The "Talk to Ember" tile in Quick Settings: the talk panel, as with the volume buttons. -->
+        <service
+            android:name=".TalkTileService"
+            android:exported="true"
+            android:label="@string/talk_tile_label"
+            android:icon="@drawable/ic_tile_talk"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE"/>

@@ -9,9 +9,11 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/db/database.dart';
 import '../../core/diagnostics.dart';
+import '../../core/launch_actions.dart' show talkOver;
 import '../../core/motion.dart';
 import '../../core/settings.dart';
 import '../../core/theme.dart';
+import '../../core/window_moves.dart';
 import 'made_background.dart';
 import 'made_bridge.dart';
 import 'made_follow.dart';
@@ -428,9 +430,24 @@ class _MadeWebViewState extends State<_MadeWebView> {
   bool _drawn = false;
   Animation<double>? _opening;
 
+  /// A page keeps to the Android window it was made in: moved to another one, the lists it opens and the files it asks
+  /// for no longer work. So once Ember is back in its own window the page opens again, with what the app had saved.
+  bool _oldWindow = false;
+  void _moved() => _oldWindow = true;
+  late final AppLifecycleListener _life = AppLifecycleListener(
+    onResume: () {
+      if (!_oldWindow || talkOver.value) return;
+      _oldWindow = false;
+      // One that was stopped waits for its own button.
+      if (!_froze && _failed == null) _again();
+    },
+  );
+
   @override
   void initState() {
     super.initState();
+    _life;
+    windowMoves.addListener(_moved);
     _warm = _Warm.take(widget.bridge);
     _landed = _warm != null;
     _start();
@@ -558,6 +575,8 @@ class _MadeWebViewState extends State<_MadeWebView> {
 
   @override
   void dispose() {
+    windowMoves.removeListener(_moved);
+    _life.dispose();
     _opening?.removeStatusListener(_onOpening);
     _follow?.stop();
     if (WebMadeRunner._live[widget.app.uid] == _update) WebMadeRunner._live.remove(widget.app.uid);

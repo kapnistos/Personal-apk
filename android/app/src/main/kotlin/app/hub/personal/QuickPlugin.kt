@@ -12,7 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 
 /// Quick capture: the shortcuts on a long press of the Ember icon (QuickActivity) and the "Add task" tile in Quick
 /// Settings (QuickTileService) open MainActivity with one of [TASK], [NOTE] or [EXPENSE]; the volume buttons
-/// (TalkActivity) with [TALK]. This passes it to
+/// and the "Talk to Ember" tile (TalkActivity) with [TALK]. This passes it to
 /// lib/core/launch_actions.dart; one that comes before the app is ready waits here until Dart asks with "initial".
 class QuickPlugin(engine: FlutterEngine) : MethodChannel.MethodCallHandler {
     companion object {
@@ -98,6 +98,9 @@ class QuickPlugin(engine: FlutterEngine) : MethodChannel.MethodCallHandler {
 
     /// Tells Ember whether only its talk panel shows, over another app.
     fun over(on: Boolean) = channel.invokeMethod("over", on)
+
+    /// Tells Ember that it left its window, and what belonged to that window is gone: a fingerprint prompt, a web page.
+    fun left() = channel.invokeMethod("left", null)
 
     fun dispose() {
         channel.setMethodCallHandler(null)
