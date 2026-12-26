@@ -21,6 +21,8 @@ import '../ai/ai_access_page.dart';
 
 import 'package:hub/core/snack.dart';
 
+import '../todo/task_note.dart';
+import 'note_find.dart';
 import 'note_stats.dart';
 
 /// Soft card colours for notes, light and dark. Index 0 is the normal card.
@@ -743,6 +745,13 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
               ),
               Press(
                 child: ListTile(
+                  leading: Icon(Icons.check_circle_outline_rounded, color: p.muted),
+                  title: const Text('Make it a task'),
+                  onTap: () => Navigator.pop(context, 'task'),
+                ),
+              ),
+              Press(
+                child: ListTile(
                   leading: Icon(note.archived ? Icons.unarchive_outlined : Icons.archive_outlined, color: p.muted),
                   title: Text(note.archived ? 'Unarchive' : 'Archive'),
                   onTap: () => Navigator.pop(context, 'archive'),
@@ -770,6 +779,8 @@ Future<void> showNoteActions(BuildContext context, Note note) async {
     final text = [note.title.trim(), note.body.trim()].where((s) => s.isNotEmpty).join('\n\n');
     await Clipboard.setData(ClipboardData(text: text));
     messenger?.showOnly(const SnackBar(persist: false, content: Text('Copied')));
+  } else if (action == 'task') {
+    await noteToTask(db, messenger, note.id);
   } else if (action == 'archive') {
     await db.setNoteArchived(note.id, !note.archived);
     showArchivedSnack(messenger, db, note.id, archived: !note.archived);
@@ -819,7 +830,7 @@ class NoteEditor extends StatefulWidget {
 
 class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   late final _title = TextEditingController(text: widget.note?.title ?? '');
-  late final _body = TextEditingController(text: widget.note?.body ?? widget.startWith);
+  late final _body = NoteText(text: widget.note?.body ?? widget.startWith);
   late int? _id = widget.note?.id;
   late bool _pinned = widget.note?.pinned ?? false;
   late int _color = widget.note?.color ?? 0;
@@ -1306,6 +1317,40 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _changed();
   }
 
+  /// Whether something is being looked for in this note. Offered from the length on where scrolling for it is work.
+  bool _finding = false;
+  static const _findFrom = 600;
+  final _bodyField = GlobalKey();
+
+  void _startFinding() => setState(() {
+    // The places are marked in the text, which the checklist view does not show.
+    _addItem();
+    _checklistView = false;
+    _finding = true;
+  });
+
+  void _stopFinding() {
+    final found = _body.matches;
+    // The cursor waits where the search ended.
+    if (found.isNotEmpty) _body.selection = TextSelection.collapsed(offset: found[_body.current].start);
+    _body.find('');
+    setState(() => _finding = false);
+  }
+
+  void _showFound() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || _body.matches.isEmpty) return;
+    final field = _bodyField.currentState;
+    if (field is! TextSelectionGestureDetectorBuilderDelegate) return;
+    final text = (field as TextSelectionGestureDetectorBuilderDelegate).editableTextKey.currentState?.renderEditable;
+    if (text == null) return;
+    final at = text.getLocalRectForCaret(TextPosition(offset: _body.matches[_body.current].start));
+    text.showOnScreen(
+      rect: at.inflate(60),
+      duration: Motion.reduced(context) ? Duration.zero : Motion.swap,
+      curve: Motion.out,
+    );
+  });
+
   Future<void> _copyNote() async {
     final text = [_title.text.trim(), _body.text.trim()].where((s) => s.isNotEmpty).join('\n\n');
     await Clipboard.setData(ClipboardData(text: text));
@@ -1559,6 +1604,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 FocusScope.of(context).unfocus();
                 _addItem();
                 _count();
+                if (_finding) _stopFinding();
                 setState(() => _checklistView = !checklist);
               },
             ),
@@ -1579,6 +1625,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
           PopupMenuButton<String>(
             onSelected: (v) async {
+              if (v == 'find') _startFinding();
               if (v == 'delete') _delete();
               if (v == 'archive') _toggleArchived();
               if (v == 'copy') {
@@ -1591,6 +1638,8 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               if (v == 'ticked') _bulk(moveTickedToBottom(_body.text), 'Ticked items moved to the bottom');
             },
             itemBuilder: (_) => [
+              if (_body.text.length >= _findFrom && !_finding)
+                const PopupMenuItem(value: 'find', child: Text('Find in this note')),
               const PopupMenuItem(value: 'copy', child: Text('Copy text')),
               if (done > 0) const PopupMenuItem(value: 'ticked', child: Text('Move ticked items to the bottom')),
               if (total > 0) const PopupMenuItem(value: 'untick', child: Text('Untick all items')),
@@ -1622,6 +1671,13 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       body: Column(
         children: [
           if (_replaced != null) _replacedNotice(p),
+          if (_finding)
+            CallbackShortcuts(
+              bindings: {const SingleActivator(LogicalKeyboardKey.escape): _stopFinding},
+              child: ContentWidth(
+                child: NoteFindBar(text: _body, onShow: _showFound, onClose: _stopFinding),
+              ),
+            ),
           Expanded(
             child: ContentWidth(
               child: checklist
@@ -1636,6 +1692,7 @@ class _NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       children: [
                         ...head,
                         TextField(
+                          key: _bodyField,
                           controller: _body,
                           autofocus: widget.startWith.isNotEmpty,
                           maxLines: null,
