@@ -80,8 +80,10 @@ class TalkOver extends StatefulWidget {
 }
 
 class _TalkOverState extends State<TalkOver> {
-  static final _navigator = GlobalKey<NavigatorState>();
-  static final _routes = _Top();
+  /// New for every opening. Without a window Ember draws nothing, so when the panel is opened again it may never have
+  /// seen the last one go, and would keep that closed one: a window with nothing in it that takes every tap.
+  static var _navigator = GlobalKey<NavigatorState>();
+  static var _routes = _Top();
 
   /// Whether Ember's own pages were made. Started for the panel over another app, Ember needs only the chat: the pages
   /// under it would load their lists for nobody, and hold up the panel. From then on they stay.
@@ -111,6 +113,10 @@ class _TalkOverState extends State<TalkOver> {
   }
 
   void _changed() {
+    if (talkOver.value) {
+      _navigator = GlobalKey<NavigatorState>();
+      _routes = _Top();
+    }
     SystemNavigator.setFrameworkHandlesBack(talkOver.value || _pagesTakeBack);
     setState(() {
       if (!talkOver.value) _pages = true;

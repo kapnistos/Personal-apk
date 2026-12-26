@@ -72,6 +72,26 @@ void main() {
     });
   });
 
+  testWidgets('closed and opened again with no frame in between: the panel is there each time, and Back closes it', (
+    t,
+  ) async {
+    await over(t, (quick) async {
+      for (var i = 1; i <= 3; i++) {
+        expect(inPanel, findsOneWidget, reason: 'opening $i');
+        await t.binding.handlePopRoute();
+        await t.idle();
+        expect(quick.where((m) => m == 'leave'), hasLength(i));
+        // Without a window Ember draws nothing, so it does not see the panel go before the next one is asked for.
+        talkOver.value = false;
+        talkOver.value = true;
+        await settle(t, 40);
+        expect(t.takeException(), isNull);
+      }
+      expect(inPanel, findsOneWidget);
+      expect(find.text('A page', skipOffstage: false), findsOneWidget);
+    });
+  });
+
   testWidgets('the phone on its side, with the keyboard open: the panel fits and stays', (t) async {
     await over(t, (_) async {
       t.view.physicalSize = Size(t.view.physicalSize.height, 412 * t.view.devicePixelRatio);
