@@ -762,7 +762,10 @@ class SyncService {
       final url = await _address(c);
       if (url == null) return false;
       final state = await engine.state();
-      final pushStart = SyncEngine.now();
+      // Written down before anything is read: what changes here while this sync runs gets a later time, also when the
+      // clock is set back meanwhile. It would otherwise count as sent, and nobody would ever hear of it.
+      final pushStart = await engine.serve();
+      final sent = SyncEngine.now();
       final changes = await engine.collect(state['lastPush']!);
       final res = await _exchange(
         endpoint(url, '/sync'),
@@ -775,7 +778,7 @@ class SyncService {
       if (res.statusCode == 401) throw 'The server refused the sync key.';
       if (res.statusCode != 200) throw 'Server answered ${res.statusCode}.';
       final body = jsonDecode(res.body) as Map<String, dynamic>;
-      clockOff.value = clockDifference(res.headers['date'], pushStart, SyncEngine.now());
+      clockOff.value = clockDifference(res.headers['date'], sent, SyncEngine.now());
       final id = body['id'];
       if (await engine.meet(id: id is String ? id : null, mark: helloProof(token, 'server'))) {
         status.value = 'Another computer. Comparing everything once';
