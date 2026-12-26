@@ -82,6 +82,7 @@ class SyncEngine {
 
   /// The time to give a device with an answer: it asks for what changed after it the next time. Never earlier than the
   /// one before, and what is written here from now on comes after it (see [syncSrvNow]), whatever the clock does.
+  /// A client uses it the same way for up to where it sends its own changes.
   Future<int> serve() => db.transaction(() async {
     final now = (await db.customSelect('SELECT $syncSrvNow AS n').getSingle()).read<int>('n');
     await db.customStatement('INSERT OR REPLACE INTO settings ("key", value) VALUES (?, ?)', [syncServedKey, '$now']);

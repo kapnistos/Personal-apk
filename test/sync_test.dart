@@ -10,15 +10,7 @@ import 'package:hub/core/sync/sync_schema.dart';
 /// Simulates the HTTP round trip between a client and the server.
 Future<void> roundTrip(SyncEngine client, SyncEngine server) async {
   final state = await client.state();
-  // Of the device itself: in some tests their clocks differ.
-  final pushStart =
-      (await client.db
-              .customSelect("SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) AS n")
-              .getSingle())
-          .read<int>('n');
-  // In memory all of a sync fits in one millisecond, and what it changes would count as sent before. A real one takes
-  // longer than that to reach the other device.
-  await Future<void>.delayed(const Duration(milliseconds: 2));
+  final pushStart = await client.serve();
   final changes = await client.collect(state['lastPush']!);
   await server.apply(changes);
   final now = await server.serve();
