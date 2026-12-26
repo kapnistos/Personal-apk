@@ -482,6 +482,11 @@ automations can no longer replace each other.
 - **Backup reminder**: after two weeks without a backup (or two weeks of use with none at all), a quiet card at the
   top of Settings offers "Back up now". "Not now" hides it for a week.
 
+## The tour
+
+The first time, Ember shows in a few short pages what it can do: your day, holding both volume buttons to talk to it
+(Android), the chat, money, and the rest. Skip it at any page. Settings > Help > **Take the tour** shows it again.
+
 ## Start-up
 Home appears first. Housekeeping nobody waits for (the daily backup, news refresh, phone calendars, made apps) starts
 about two seconds later. Settings > About > Usage and errors shows how long recent starts took.

@@ -4,6 +4,9 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### A short tour of Ember (1.2.2)
+- **The tour**: a few short pages say what Ember can do, with how to hold both volume buttons for a quick note or a question from any app, and a button to the setting that turns it on. It opens once on every device and can be skipped. See it again under Settings, Help.
+
 ### Widgets for shopping and habits, and a faster To-do (1.2.1)
 - **Talk panel**: Back closes it every time, and swiping back moves the panel and not a page hidden in Ember. It no longer opens over a question that is still waiting, such as choosing a file, so nothing chosen gets lost. The fingerprint keeps working after leaving a locked panel.
 - **Android widgets**: Shopping and Habits to tick things off on the home screen, and a small bar to talk, add a task or a note. With the app lock on they show nothing. There is a **Talk to Ember** tile for Quick Settings too.

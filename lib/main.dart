@@ -54,6 +54,7 @@ import 'shell/quick_capture.dart';
 import 'shell/share_in.dart';
 import 'shell/shell.dart';
 import 'shell/today_widget.dart';
+import 'shell/tour_page.dart';
 
 import 'package:hub/core/snack.dart';
 
@@ -112,7 +113,7 @@ Future<void> main([List<String> args = const []]) async {
   // Money moved between own accounts is found by looking through every transaction. That starts with the first total
   // that is shown, or else with the housekeeping.
   settings.watchOwnTransfersWhenAsked();
-  runApp(HubApp(db: db, settings: settings, firstStart: firstStart));
+  runApp(HubApp(db: db, settings: settings, firstStart: firstStart, tour: needsTour(settings)));
   // How long until something is on screen, for Settings → About → Usage and errors.
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   unawaited(firstFrame.then((_) => diag.startedIn(launch.elapsed)));
@@ -379,13 +380,16 @@ Future<void> askWhenReminded(AppDatabase db, AppSettings settings, {Reminders? r
 final navigatorKey = GlobalKey<NavigatorState>();
 
 class HubApp extends StatefulWidget {
-  const HubApp({super.key, required this.db, required this.settings, this.firstStart = false});
+  const HubApp({super.key, required this.db, required this.settings, this.firstStart = false, this.tour = false});
 
   final AppDatabase db;
   final AppSettings settings;
 
   /// Opens on the first start instead of Home (see [needsFirstStart]).
   final bool firstStart;
+
+  /// Shows once what Ember can do before Home (see [needsTour]).
+  final bool tour;
 
   @override
   State<HubApp> createState() => _HubAppState();
@@ -419,6 +423,7 @@ class _HubAppState extends State<HubApp> {
     super.dispose();
   }
 
+  late final Widget _home = widget.tour ? const TourFirst(then: Shell()) : const Shell();
   final _doneTyping = DoneTyping();
   final _lockBack = LockBack();
   final _talkBack = TalkOverBack();
@@ -481,7 +486,7 @@ class _HubAppState extends State<HubApp> {
             child: gated,
           );
         },
-        home: widget.firstStart ? const FirstStart(then: Shell()) : const Shell(),
+        home: widget.firstStart ? FirstStart(then: _home) : _home,
       ),
     );
   }
