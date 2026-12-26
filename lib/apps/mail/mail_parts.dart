@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:enough_mail/enough_mail.dart';
 
 /// Where a file of a large email is, for when someone asks for it.
@@ -60,4 +63,29 @@ MimeMessage assemble(MimeMessage got, BodyPart shape) {
 
   got.parts = [for (final x in shape.parts!) build(x)];
   return got;
+}
+
+/// [m], or a mended copy when the library choked on it: a header that ends in a single quotation mark, as some spam
+/// has, stops it from reading the rest.
+MimeMessage sound(MimeMessage m) {
+  try {
+    if (!m.mediaType.isMultipart || (m.parts?.isNotEmpty ?? false)) return m;
+  } catch (_) {
+    // Mended below.
+  }
+  final data = switch (m.mimeData) {
+    BinaryMimeData(:final data) => latin1.decode(data),
+    TextMimeData(:final text) => text,
+    _ => null,
+  };
+  if (data == null) return m;
+  final mended = data.replaceAll(RegExp(r'="(?=[ \t]*(?:;|\r?\n))'), '=');
+  if (mended == data) return m;
+  try {
+    return MimeMessage.parseFromData(Uint8List.fromList(latin1.encode(mended)))
+      ..uid = m.uid
+      ..flags = m.flags;
+  } catch (_) {
+    return m;
+  }
 }

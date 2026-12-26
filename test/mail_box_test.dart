@@ -325,7 +325,7 @@ void main() {
       expect((await box.search([server.account()], 'Αθήνα')).items, hasLength(1));
       expect((await box.search([server.account()], 'nothing" LOGOUT "\r\na9 DELETE INBOX')).items, isEmpty);
       expect(server.said.where((s) => s.startsWith('DELETE') || s.startsWith('LOGOUT')), isEmpty);
-      expect(server.said.last, contains('SEARCH'));
+      expect(server.said.where((s) => s.contains('SEARCH')).last, contains('LOGOUT'));
       expect(searchFor(r'a "b c" d\e'), r'UNDELETED TEXT "a" TEXT "b c" TEXT "d\\e"');
     });
 
@@ -509,7 +509,7 @@ void main() {
     });
 
     test('an alphabet nobody knows still shows something', () {
-      for (final how in ['x-made-up', 'utf-7', '"']) {
+      for (final how in ['x-made-up', 'utf-7']) {
         final m = MimeMessage.parseFromText(
           'Subject: x\r\nContent-Type: text/plain; charset=$how\r\n\r\nplain letters',
         );
@@ -519,6 +519,28 @@ void main() {
         'Subject: x\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n%%%not base64%%%',
       );
       expect(() => messageText(bad), returnsNormally);
+    });
+
+    test('a header made to trip the reader does not hide the email', () async {
+      String part(String type, String body) => '--b\r\nContent-Type: $type\r\n\r\n$body\r\n';
+      await serve(
+        plain(
+          inbox: [
+            Letter(letter('q', 'One', more: 'Content-Type: text/plain; charset="\r\n', body: 'still here')),
+            Letter(
+              letter(
+                'r',
+                'Two',
+                more: 'Content-Type: multipart/mixed; boundary=b\r\n',
+                body: '${part('text/plain; charset="', 'also here')}--b--',
+              ),
+            ),
+          ],
+        ),
+      );
+      final items = await inbox();
+      expect(messageText(await mail.open(named(items, 'One'))), 'still here');
+      expect(messageText(await mail.open(named(items, 'Two'))), 'also here');
     });
 
     test('an email dated in the future is listed by when it came', () async {

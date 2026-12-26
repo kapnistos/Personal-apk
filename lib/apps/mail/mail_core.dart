@@ -679,11 +679,16 @@ class MailService {
           '(UID FLAGS BODY.PEEK[HEADER]${words.map((w) => ' BODY.PEEK[${w.fetchId}]').join()})',
           const Duration(seconds: 90),
         );
-        if (got != null && got.headers != null) return assemble(got, shape);
+        try {
+          if (got != null && got.headers != null) return assemble(got, shape);
+        } catch (e) {
+          // A shape nobody expects: then the whole of it after all.
+          debugPrint('Parts: $e');
+        }
       }
     }
     final whole = await get('(UID FLAGS RFC822.SIZE BODY.PEEK[])', const Duration(seconds: 170));
-    if (whole != null) return whole;
+    if (whole != null) return sound(whole);
     throw const MailProblem(
       MailProblemKind.unknown,
       'This email isn\'t there any more',
