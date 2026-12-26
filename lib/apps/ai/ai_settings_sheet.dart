@@ -14,6 +14,7 @@ import 'ai_usage_sheet.dart';
 import 'ai_widgets.dart';
 import 'claude_plan_box.dart';
 import 'mastra_agent_box.dart';
+import 'talk_language.dart';
 import 'voice_service.dart';
 
 /// Opens AI settings: the Ember agent or your own API key (and its model), usage and cost, and
@@ -119,6 +120,12 @@ class AiSettingsSheet extends StatelessWidget {
                   ],
                   const AiLabel('Voice messages'),
                   _VoiceSettingsBox(settings: settings),
+                  const AiLabel('Language in the talk panel'),
+                  Text(
+                    'What you speak after holding both volume buttons. The microphone in the chat follows your phone.',
+                    style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.35),
+                  ),
+                  TalkLanguageRows(settings: settings),
                   const SizedBox(height: 20),
                   Text(
                     'Coming soon: your own agents, such as Instinct, working on your data.',

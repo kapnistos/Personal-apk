@@ -1,5 +1,7 @@
 import 'db/database.dart';
 
+export 'build_switches.dart';
+
 /// The public build: Lab and Internships stay hidden unless imported data has them.
 // Not const so the screenshots can show the public build.
 var personalEdition = false;

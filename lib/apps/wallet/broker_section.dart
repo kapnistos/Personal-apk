@@ -1,8 +1,10 @@
 import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter/material.dart';
 
+import '../../core/build_switches.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/fx.dart' show dayKey;
+import '../../core/finance/wallet_currency.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/theme.dart';
@@ -18,11 +20,24 @@ const brokerColor = Color(0xFF5B6B7A);
 /// figures derived from it are worked out on first use and kept, so widgets never redo them while
 /// building.
 class BrokerData {
-  BrokerData({required this.positions, this.snapshot, this.snapshots = const [], required this.activity});
+  BrokerData({
+    required this.positions,
+    this.snapshot,
+    this.snapshots = const [],
+    required this.activity,
+    this.accounts = const [],
+  });
   final List<BrokerPosition> positions;
   final PortfolioSnapshot? snapshot;
   final List<PortfolioSnapshot> snapshots;
   final List<InvestActivityData> activity;
+  final List<Account> accounts;
+
+  /// [cents] of the broker's own currency in [wallet], the wallet's, or null while that can't be told.
+  int? inWallet(int cents, String wallet) {
+    final factor = brokerFactor(accounts, snapshot, wallet);
+    return factor == null ? null : (cents * factor).round();
+  }
 
   bool get isEmpty => positions.isEmpty && snapshot == null;
   int get valueCents => snapshot?.investedValueCents ?? positions.fold(0, (a, p) => a + p.valueCents);
@@ -64,7 +79,8 @@ class BrokerData {
     return positions.asyncMap((ps) async {
       final snaps = await (db.select(db.portfolioSnapshots)..orderBy([(s) => OrderingTerm.asc(s.day)])).get();
       final act = await db.select(db.investActivity).get();
-      return BrokerData(positions: ps, snapshot: snaps.lastOrNull, snapshots: snaps, activity: act);
+      final accounts = await (db.select(db.accounts)..where((a) => a.kind.equals('broker'))).get();
+      return BrokerData(positions: ps, snapshot: snaps.lastOrNull, snapshots: snaps, activity: act, accounts: accounts);
     });
   }
 }
@@ -97,11 +113,13 @@ class BrokerSection extends StatelessWidget {
     final unreal = data.unrealisedCents;
     return GroupSection(
       title: 'Trading 212',
-      trailing: IconButton(
-        tooltip: 'Connections',
-        icon: const Icon(Icons.tune_rounded, size: 20),
-        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConnectionsPage())),
-      ),
+      trailing: hasBankLinks
+          ? IconButton(
+              tooltip: 'Connections',
+              icon: const Icon(Icons.tune_rounded, size: 20),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConnectionsPage())),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

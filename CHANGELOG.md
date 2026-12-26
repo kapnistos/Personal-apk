@@ -4,6 +4,20 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Your phone finds your computer, and sync is encrypted (1.2.0)
+**Update your computer and your phone.** Until both are updated sync works as before, and says that it is not encrypted.
+
+- **Find my computer**: the phone finds your computer by itself on any Wi-Fi, so its address no longer has to be typed again on every network. It only trusts a computer that proves it has your sync key. The sync page says which computer it found and where.
+- **Encrypted sync**: everything between your phone and your computer is encrypted with the key both already have. Once it was, Ember never goes back to unencrypted with that key.
+- Fixed: something deleted on two devices could stay behind on a third.
+- **Live answers**: the chat shows an answer while it is written, and keeps it when the connection drops.
+- **Talk panel**: tap the mic to talk again, choose English, Greek, Dutch or your phone's language, and find your words back when the panel closed by accident. It opens faster.
+- **Faster**: Calendar opens and swipes several times faster with many events, Habits opens much faster, and To-do reacts faster.
+- **Alarms and lock**: the app lock also closes after using the talk panel, and Snooze always works when an alarm rings just after it.
+- **Money outside the euro**: amounts from a bank, a file or the broker are converted to the currency you chose. Nothing changes for a wallet in euro.
+- New installs open on the welcome pages, and hear which AI company gets their question.
+- A separate build for Google Play, without bank links and AirPods controls.
+
 ### Ready for new people, and what AI may see is your choice (1.1.0)
 **Update every device.** Nothing you had set changes by itself.
 

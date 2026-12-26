@@ -269,10 +269,10 @@ class Entries extends Table {
   IntColumn get subscriptionId => integer().nullable()();
   TextColumn get importKey => text().nullable().unique()();
 
-  /// Currency the bank booked it in; [amountCents] is always EUR (converted with ECB rates).
+  /// Currency the bank booked it in; [amountCents] is in the wallet's (converted with ECB rates, wallet_currency.dart).
   TextColumn get currency => text().withDefault(const Constant('EUR'))();
 
-  /// The amount in [currency] when that is not EUR.
+  /// The amount in [currency] when that is not the wallet's.
   IntColumn get originalCents => integer().nullable()();
 
   /// Who paid or was paid, as the bank reports it.

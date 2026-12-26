@@ -443,6 +443,7 @@ Future<List<MoneyAlert>> checkMoneyAlerts(AppDatabase db, {DateTime? now, bool n
   final budgets = mergeCategoryBudgets(parseCategoryBudgets(raw[categoryBudgetsKey]), budgetRows);
   final trials = parseTrials(raw[trialsKey]);
   final gids = trials.isEmpty ? const <int, String>{} : await subscriptionGids(db);
+  await ownTransfersReady();
   final candidates = evaluateMoneyAlerts(
     settings: settings,
     accounts: accounts,

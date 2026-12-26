@@ -60,6 +60,30 @@ class _TodoPageState extends State<TodoPage> {
   static const _donePage = 60;
   int _doneShown = _donePage;
 
+  /// The rows as they were last drawn. One that says the same is handed over as it was and not built again, so ticking
+  /// off a task redraws that task and not the two hundred others.
+  var _rows = <int, TodoTile>{};
+  String _rowsFor = '';
+
+  /// The rows of [groups], by task.
+  Map<int, TodoTile> _rowsOf(List<(String, List<Todo>)> groups, Map<int, Space> spaces) {
+    final now = DateTime.now();
+    // What a row says depends on the day ("Tomorrow") and on the clock its reminder is read from.
+    final on = '${now.year}-${now.month}-${now.day} ${now.timeZoneOffset} ${now.timeZoneName}';
+    final before = on == _rowsFor ? _rows : const <int, TodoTile>{};
+    _rowsFor = on;
+    // Only what is listed now is kept: a task that left and comes back (Undo) starts afresh.
+    return _rows = {
+      for (final (label, items) in groups)
+        for (final t in items) t.id: _row(before[t.id], t, spaces[t.spaceId], label == 'Today' || label == 'Tomorrow'),
+    };
+  }
+
+  static TodoTile _row(TodoTile? was, Todo t, Space? space, bool dayInHeader) =>
+      was != null && was.todo == t && was.space == space && was.dayInHeader == dayInHeader
+      ? was
+      : TodoTile(key: ValueKey(t.id), todo: t, space: space, dayInHeader: dayInHeader);
+
   TodoSort get sort => _sort ?? TodoSort.values.asNameMap()[context.settings.raw('todo.sort')] ?? TodoSort.smart;
 
   void _setSort(TodoSort s) {
@@ -150,6 +174,7 @@ class _TodoPageState extends State<TodoPage> {
                     byDate: _filter != TodoFilter.done,
                     sort: sort,
                   );
+                  final rows = _rowsOf(groups, spaces);
                   return Column(
                     children: [
                       PillTabs<TodoFilter>(
@@ -233,15 +258,7 @@ class _TodoPageState extends State<TodoPage> {
                                                     GroupCard(
                                                       indent: 56,
                                                       live: true,
-                                                      children: [
-                                                        for (final t in items)
-                                                          TodoTile(
-                                                            key: ValueKey(t.id),
-                                                            todo: t,
-                                                            space: spaces[t.spaceId],
-                                                            dayInHeader: label == 'Today' || label == 'Tomorrow',
-                                                          ),
-                                                      ],
+                                                      children: [for (final t in items) rows[t.id]!],
                                                     ),
                                                   ],
                                                 ),

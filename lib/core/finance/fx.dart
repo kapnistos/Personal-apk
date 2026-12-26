@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
 import '../db/database.dart';
+import 'wallet_currency.dart' show wholeCoins;
 
 /// Euro foreign exchange reference rates from the European Central Bank: free, no key,
 /// published on working days around 16:00 CET. 1 EUR = rate units of the currency.
@@ -135,6 +136,21 @@ class EcbRates {
     final rate = await rateOn(currency, day);
     if (rate == null) return null;
     return convertToEur(cents, rate);
+  }
+
+  /// How many units of [to] one unit of [from] was on [day]. Null when either is unknown.
+  Future<double?> rateBetween(String from, String to, DateTime day) async {
+    if (from == to) return 1;
+    final a = await rateOn(from, day), b = await rateOn(to, day);
+    return a == null || b == null ? null : b / a;
+  }
+
+  /// [cents] in [from] as cents in [to] on [day], in whole coins of it. Null when the rate is unknown.
+  Future<int?> convert(int cents, String from, String to, DateTime day) async {
+    if (from == to) return cents;
+    if (to == 'EUR') return toEur(cents, from, day);
+    final rate = await rateBetween(from, to, day);
+    return rate == null ? null : wholeCoins((cents * rate).round(), to);
   }
 }
 

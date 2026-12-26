@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/build_switches.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/balances.dart';
+import '../../core/finance/wallet_currency.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
@@ -52,6 +54,7 @@ class NetWorthView {
     required List<SavingsGoal> goals,
     required List<Holding> holdings,
     required DateTime now,
+    required String currency,
   }) {
     final bought = {
       for (final g in goals)
@@ -75,6 +78,7 @@ class NetWorthView {
       holdings: holdings,
       from: from,
       now: now,
+      currency: currency,
     );
     final (assets, owed) = partsOf(
       accounts: accounts,
@@ -84,6 +88,7 @@ class NetWorthView {
       bought: bought,
       holdings: holdings,
       now: now,
+      currency: currency,
     );
     return NetWorthView(series: series, assets: assets, owed: owed, now: now);
   }
@@ -97,6 +102,7 @@ class NetWorthView {
     required Set<int> bought,
     required List<Holding> holdings,
     required DateTime now,
+    required String currency,
   }) {
     final byAccount = <String, List<Entry>>{};
     for (final e in entries) {
@@ -106,7 +112,7 @@ class NetWorthView {
     final owed = <WorthPart>[];
     for (final a in accounts) {
       final mine = byAccount[a.name.trim().toLowerCase()] ?? const <Entry>[];
-      final snaps = snapshotsInEur(a, snapshots);
+      final snaps = snapshotsInWallet(a, snapshots, currency);
       if (a.balanceAt == null && snaps.isEmpty) continue;
       final b = currentBalance(a, [for (final e in mine) (date: e.date, delta: entryDelta(e))], now);
       final part = WorthPart(
@@ -139,6 +145,7 @@ class NetWorthView {
     goals: await db.select(db.savingsGoals).get(),
     holdings: await db.select(db.holdings).get(),
     now: at ?? DateTime.now(),
+    currency: await walletCurrency(db),
   );
 
   static Stream<NetWorthView> watch(AppDatabase db) => db
@@ -207,7 +214,9 @@ class _NetWorthPageState extends State<NetWorthPage> {
                 EmptyState(
                   icon: Icons.account_balance_outlined,
                   title: 'Nothing counted yet',
-                  message: 'Set the balance of an account, link a bank or add a savings goal to see your net worth.',
+                  message: hasBankLinks
+                      ? 'Set the balance of an account, link a bank or add a savings goal to see your net worth.'
+                      : 'Set the balance of an account or add a savings goal to see your net worth.',
                   action: OutlinedButton(onPressed: () => editAccount(context), child: const Text('Add an account')),
                 ),
               ],
@@ -558,6 +567,7 @@ class _NetWorthRowState extends State<NetWorthRow> {
             },
             holdings: await db.select(db.holdings).get(),
             now: DateTime.now(),
+            currency: await walletCurrency(db),
           );
           return [...assets, ...owed].fold<int>(0, (t, x) => t + x.cents);
         });

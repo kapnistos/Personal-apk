@@ -18,12 +18,35 @@ class Occurrence {
   bool get allDay => event.allDay;
 
   /// True if this occurrence covers any part of [day].
-  bool touches(DateTime day) {
-    final d0 = dateOnly(day);
-    final d1 = addDays(d0, 1);
+  bool touches(DateTime day) => _in(_bounds(day));
+
+  bool _in((DateTime, DateTime) day) {
+    final (d0, d1) = day;
     if (end == start) return !start.isBefore(d0) && start.isBefore(d1);
     return start.isBefore(d1) && end.isAfter(d0);
   }
+
+  /// When [day] begins and ends. Finding that out is slow (summer time), so for many occurrences it is done once: see
+  /// [onDay] and [placesIn].
+  static (DateTime, DateTime) _bounds(DateTime day) {
+    final d0 = dateOnly(day);
+    return (d0, addDays(d0, 1));
+  }
+}
+
+/// Those of [occ] that cover any part of [day], as [Occurrence.touches] says, in the same order.
+List<Occurrence> onDay(Iterable<Occurrence> occ, DateTime day) {
+  final bounds = Occurrence._bounds(day);
+  return [
+    for (final o in occ)
+      if (o._in(bounds)) o,
+  ];
+}
+
+/// For each of [occ] the first and last of [days] it is on, or (-1, -1) for none.
+List<(int, int)> placesIn(List<DateTime> days, List<Occurrence> occ) {
+  final bounds = [for (final d in days) Occurrence._bounds(d)];
+  return [for (final o in occ) (bounds.indexWhere(o._in), bounds.lastIndexWhere(o._in))];
 }
 
 List<Occurrence> expand(List<Event> events, Map<int, Calendar> calendars, DateTime from, DateTime to) {
@@ -31,8 +54,8 @@ List<Occurrence> expand(List<Event> events, Map<int, Calendar> calendars, DateTi
   for (final e in events) {
     final cal = calendars[e.calendarId];
     if (cal == null || !cal.visible) continue;
-    for (final s in occurrences(e, from, to)) {
-      out.add(Occurrence(e, s, occurrenceEnd(e, s), Color(e.color ?? cal.color)));
+    for (final (start, end) in occurrenceTimes(e, from, to)) {
+      out.add(Occurrence(e, start, end, Color(e.color ?? cal.color)));
     }
   }
   out.sort((a, b) {

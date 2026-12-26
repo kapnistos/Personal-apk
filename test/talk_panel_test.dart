@@ -129,6 +129,7 @@ void main() {
       final undo = find.descendant(of: inPanel, matching: find.text('Undo'));
       expect(undo, findsNWidgets(2));
       await t.ensureVisible(undo.first);
+      await t.pump();
       await t.tap(undo.first);
       await settle(t);
       final after = (await t.runAsync(() => db.select(db.todos).get()))!;

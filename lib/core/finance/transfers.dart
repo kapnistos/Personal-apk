@@ -124,7 +124,7 @@ class TransferMatchResult {
 /// ('not' in [Entry.transferMark]) never pair.
 ///
 /// [fxToEur] optionally maps non-EUR currency codes to EUR multipliers (`1 unit = rate EUR`)
-/// when [Entry.originalCents] is set; otherwise [Entry.amountCents] (already in EUR) is used.
+/// when [Entry.originalCents] is set; otherwise [Entry.amountCents] (all in one currency already) is used.
 TransferMatchResult detectTransfers(List<Entry> entries, {Map<String, double>? fxToEur}) {
   int eurCents(Entry e) {
     if (fxToEur != null && e.currency != 'EUR' && e.originalCents != null) {

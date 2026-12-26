@@ -247,6 +247,33 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
                           builder: (context, v, _) => Text(v, style: TextStyle(color: p.muted)),
                         ),
                       ),
+                    if (mode == 'client')
+                      ValueListenableBuilder(
+                        valueListenable: SyncService.instance.place,
+                        builder: (context, place, _) => place == null
+                            ? const SizedBox.shrink()
+                            : ListTile(
+                                leading: const RowIcon(Icons.computer_rounded),
+                                title: const Text('Your computer'),
+                                subtitle: Text(place.text, style: TextStyle(color: p.muted)),
+                              ),
+                      ),
+                    if (mode == 'client')
+                      ValueListenableBuilder(
+                        valueListenable: SyncService.instance.encrypted,
+                        builder: (context, safe, _) => safe == null
+                            ? const SizedBox.shrink()
+                            : ListTile(
+                                leading: RowIcon(safe ? Icons.lock_outline_rounded : Icons.lock_open_rounded),
+                                title: Text(safe ? 'Encrypted' : 'Not encrypted'),
+                                subtitle: Text(
+                                  safe
+                                      ? 'Others on the same network can\'t read what is sent.'
+                                      : 'Ember on your computer is too old for that. Update it there.',
+                                  style: TextStyle(color: p.muted),
+                                ),
+                              ),
+                      ),
                     if (mode == 'client' && clockOff != null)
                       ListTile(
                         leading: const RowIcon(Icons.schedule_rounded),

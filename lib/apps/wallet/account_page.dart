@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../shell/shell.dart' show aboveBar;
 import '../../core/db/database.dart';
 import '../../core/finance/balances.dart';
+import '../../core/build_switches.dart';
 import '../../core/finance/bank_consent.dart';
 import '../../core/finance/secrets.dart';
 import '../../core/format.dart';
@@ -14,6 +15,7 @@ import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
 import 'accounts_page.dart';
 import 'balance_chart.dart';
+import '../../core/finance/wallet_currency.dart';
 import 'connections_page.dart';
 import 'wallet_logic.dart' show EntrySearch;
 import 'wallet_model.dart';
@@ -62,15 +64,19 @@ class AccountView {
     )..where((s) => s.account.lower().equals(a.name.toLowerCase()))).get();
     final cap = DateTime(now.year - maxYears, now.month, now.day);
     final from = historyStart(accounts: [a], entries: entries, snapshots: snaps, now: now, cap: cap);
-    final history = AccountHistory.of(a, entries: entries, snapshots: snaps, from: from, now: now);
+    final wallet = await walletCurrency(db);
+    final history = AccountHistory.of(a, entries: entries, snapshots: snaps, from: from, now: now, currency: wallet);
     List<int?>? portfolio;
     if (isInvestmentAccount(a) && a.provider.isNotEmpty) {
       final ps = await (db.select(db.portfolioSnapshots)..where((s) => s.provider.equals(a.provider))).get();
-      if (ps.isNotEmpty) {
+      final latest = ps.isEmpty ? null : ps.reduce((x, y) => x.day.compareTo(y.day) > 0 ? x : y);
+      // The broker's figures are in its own currency, this page is in the wallet's.
+      final factor = brokerFactor([a], latest, wallet);
+      if (ps.isNotEmpty && factor != null) {
         final first = ps.map((s) => s.day).reduce((x, y) => x.compareTo(y) <= 0 ? x : y);
         final start = DateTime.tryParse(first) ?? now;
         portfolio = carryForward(start.isBefore(cap) ? cap : start, now, {
-          for (final s in ps) s.day: s.cashCents + s.investedValueCents,
+          for (final s in ps) s.day: ((s.cashCents + s.investedValueCents) * factor).round(),
         });
       }
     }
@@ -143,6 +149,7 @@ class _AccountPageState extends State<AccountPage> {
   @override
   void initState() {
     super.initState();
+    if (!hasBankLinks) return;
     (widget.secrets ?? FinanceSecrets()).enableBanking().then((k) {
       if (mounted && k != null) setState(() => _bankKeyHere = true);
     }, onError: (_) {});
@@ -346,7 +353,9 @@ class _Header extends StatelessWidget {
             ),
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConnectionsPage())),
+              onTap: hasBankLinks
+                  ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConnectionsPage()))
+                  : null,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
                 child: Row(
@@ -360,7 +369,7 @@ class _Header extends StatelessWidget {
                     Expanded(
                       child: Text(consent, style: TextStyle(fontSize: 14, color: warn ? p.ink : p.muted)),
                     ),
-                    Icon(Icons.chevron_right_rounded, color: p.muted),
+                    if (hasBankLinks) Icon(Icons.chevron_right_rounded, color: p.muted),
                   ],
                 ),
               ),

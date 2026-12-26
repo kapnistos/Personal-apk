@@ -10,11 +10,13 @@ import '../../shell/shell.dart' show Shell, aboveBar;
 
 import 'package:intl/intl.dart';
 
+import '../../core/build_switches.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/forecast.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/finance/splits_store.dart';
 import '../../core/finance/your_share.dart';
+import '../../core/finance/currency_change.dart';
 import '../../core/format.dart';
 import '../../core/motion.dart';
 import '../../core/settings.dart';
@@ -74,11 +76,48 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
     animationDuration: Motion.reduced(context) ? Duration.zero : Motion.move,
   )..addListener(() => setState(() {}));
 
+  /// Whether amounts from outside are still in another currency than the one they are shown in (wallet_currency.dart).
+  bool _behind = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _settle();
+  }
+
+  Future<void> _settle() async {
+    var done = false;
+    try {
+      done = await WalletCurrency(context.db).settle();
+    } catch (_) {
+      // Told on the page.
+    }
+    if (mounted && _behind == done) setState(() => _behind = !done);
+  }
+
   @override
   void dispose() {
     _tabs.dispose();
     super.dispose();
   }
+
+  Widget _notConverted(BuildContext context) => ContentWidth(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'What came from your bank is not in ${context.settings.currency} yet, so totals are wrong. Ember needs '
+              'the internet once for the exchange rates.',
+              style: TextStyle(color: Palette.of(context).danger, fontSize: 13.5, height: 1.4),
+            ),
+          ),
+          TextButton(onPressed: _settle, child: const Text('Try again')),
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -182,8 +221,10 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               }
               if (v == 'import') importBankFile(context);
               if (v == 'banks') showBankHelp(context);
-              if (v == 'connections') {
-                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConnectionsPage()));
+              if (hasBankLinks) {
+                if (v == 'connections') {
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConnectionsPage()));
+                }
               }
               if (v == 'year') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YearPage()));
               if (v == 'duplicates') {
@@ -196,7 +237,7 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               if (v == 'own') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OwnTransfersPage()));
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
+              if (hasBankLinks) const PopupMenuItem(value: 'connections', child: Text('Connections and sync')),
               const PopupMenuItem(value: 'insights', child: Text('Insights')),
               const PopupMenuItem(value: 'report', child: Text('Monthly report')),
               const PopupMenuItem(value: 'planner', child: Text('Plan ahead')),
@@ -210,7 +251,10 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
               const PopupMenuItem(value: 'import', child: Text('Import bank export')),
               const PopupMenuItem(value: 'duplicates', child: Text('Possible duplicates')),
               const PopupMenuItem(value: 'export', child: Text('Export to CSV')),
-              const PopupMenuItem(value: 'banks', child: Text('Linking your banks')),
+              const PopupMenuItem(
+                value: 'banks',
+                child: Text(hasBankLinks ? 'Linking your banks' : 'Files from your bank'),
+              ),
             ],
           ),
           const SizedBox(width: 12),
@@ -221,14 +265,24 @@ class _WalletPageState extends State<WalletPage> with SingleTickerProviderStateM
         ),
       ),
       floatingActionButton: aboveBar(fab),
-      body: TabBarView(
-        controller: _tabs,
-        // Sideways swipes inside Spending change the month, so tabs change by tapping.
-        physics: const NeverScrollableScrollPhysics(),
+      body: Column(
         children: [
-          for (final (i, tab) in const [_SpendingTab(), SavingsTab(), InvestingTab(), GoalsTab()].indexed)
-            // Spending is kept while another tab is open: it rests then.
-            TickerMode(enabled: i == _tabs.index || (_tabs.indexIsChanging && i == _tabs.previousIndex), child: tab),
+          if (_behind) _notConverted(context),
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              // Sideways swipes inside Spending change the month, so tabs change by tapping.
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (final (i, tab) in const [_SpendingTab(), SavingsTab(), InvestingTab(), GoalsTab()].indexed)
+                  // Spending is kept while another tab is open: it rests then.
+                  TickerMode(
+                    enabled: i == _tabs.index || (_tabs.indexIsChanging && i == _tabs.previousIndex),
+                    child: tab,
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -651,7 +705,7 @@ class _SpendingTabState extends State<_SpendingTab> with AutomaticKeepAliveClien
               SliverToBoxAdapter(
                 child: ContentWidth(maxWidth: maxWidth, child: _monthRow(p, isCurrent)),
               ),
-              const SliverToBoxAdapter(child: ConnectionBanner()),
+              if (hasBankLinks) const SliverToBoxAdapter(child: ConnectionBanner()),
               if (wide) ...[
                 block(
                   isCurrent
@@ -2188,7 +2242,10 @@ void showBankHelp(BuildContext context) {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Linking your banks', style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              hasBankLinks ? 'Linking your banks' : 'Files from your bank',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: 12),
             bank(
               'Revolut',
@@ -2200,11 +2257,13 @@ void showBankHelp(BuildContext context) {
               'In e-Banking: open the account, Transactions → Export (Excel/CSV). Save as CSV and import it here.',
             ),
             bank('Another bank', 'Download your transactions as a CSV file with a header row, and import it here.'),
-            const SizedBox(height: 4),
-            Text(
-              'Or let your bank send them by itself: More, Connections and sync links your accounts read-only.',
-              style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.45),
-            ),
+            if (hasBankLinks) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Or let your bank send them by itself: More, Connections and sync links your accounts read-only.',
+                style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.45),
+              ),
+            ],
           ],
         ),
       ),

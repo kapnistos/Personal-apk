@@ -82,6 +82,7 @@ class SyncEngine {
 
   /// The time to give a device with an answer: it asks for what changed after it the next time. Never earlier than the
   /// one before, and what is written here from now on comes after it (see [syncSrvNow]), whatever the clock does.
+  /// A client uses it the same way for up to where it sends its own changes.
   Future<int> serve() => db.transaction(() async {
     final now = (await db.customSelect('SELECT $syncSrvNow AS n').getSingle()).read<int>('n');
     await db.customStatement('INSERT OR REPLACE INTO settings ("key", value) VALUES (?, ?)', [syncServedKey, '$now']);
@@ -384,9 +385,13 @@ class SyncEngine {
             if ((raw as Map).cast<String, Object?>() case final m when syncedTables.contains(m['tbl'] as String))
               (gid: m['gid'] as String, t: m['tbl'] as String, at: (m['at'] as num).toInt()),
         ];
+        // Several devices can delete the same thing at different times. The latest stays: an older one in its place would
+        // no longer cover an edit made between the two, and a device that has that edit would keep the row for ever.
         const bury =
-            'INSERT OR REPLACE INTO sync_tombstones (gid, tbl, at, srv) VALUES (?, ?, ?, '
-            "CASE WHEN (SELECT role FROM sync_state WHERE id = 1) = 'client' THEN 0 ELSE $syncSrvNow END)";
+            'INSERT INTO sync_tombstones (gid, tbl, at, srv) VALUES (?, ?, ?, '
+            "CASE WHEN (SELECT role FROM sync_state WHERE id = 1) = 'client' THEN 0 ELSE $syncSrvNow END) "
+            'ON CONFLICT (gid) DO UPDATE SET tbl = excluded.tbl, at = excluded.at, srv = excluded.srv '
+            'WHERE excluded.at > sync_tombstones.at';
         // From here on rows only go, so what is not here now stays that way.
         final here = await _present(tombs);
         final waiting = <List<Object?>>[];
@@ -408,7 +413,10 @@ class SyncEngine {
           }
           await write();
           final local = (await _here(t, gid)).modified;
-          if (local != null && local > at) continue;
+          if (local != null && local > at) {
+            if (client) await _sendAgain(t, gid);
+            continue;
+          }
           if (local != null) {
             touched.addAll(await _leaveNothingBehind(t, gid));
             await db.customUpdate('DELETE FROM $t WHERE gid = ?', variables: [Variable.withString(gid)]);
@@ -429,6 +437,17 @@ class SyncEngine {
       db.notifyUpdates({for (final t in touched) TableUpdate(t)});
     }
     return changed;
+  }
+
+  /// The computer says [t]'s row [gid] was deleted before the version here was made, so it does not have that version
+  /// although it was sent it: a computer up to 1.1.0 can forget its own later deletion. Sent once more, unchanged, both
+  /// have it again; otherwise it would stay on this device only.
+  Future<void> _sendAgain(String t, String gid) async {
+    // The trigger gives the row a new `srv` only when this is not a client, and leaves `modified` as it is while
+    // changes are applied. All inside one transaction.
+    await db.customStatement("UPDATE sync_state SET role = 'none' WHERE id = 1");
+    await db.customUpdate('UPDATE $t SET gid = gid WHERE gid = ?', variables: [Variable.withString(gid)]);
+    await db.customStatement("UPDATE sync_state SET role = 'client' WHERE id = 1");
   }
 
   /// Before [t]'s row [gid] goes because another device deleted it: what was added to it here meanwhile would stay

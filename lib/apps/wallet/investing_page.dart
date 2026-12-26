@@ -124,14 +124,17 @@ class _InvestingTabState extends State<InvestingTab> {
       watch: () => context.db.watchHoldings(),
       builder: (context, snap) {
         final holdings = snap.data ?? const <Holding>[];
-        final value = holdings.fold<int>(0, (a, h) => a + holdingValueCents(h)) + (hasBroker ? broker.valueCents : 0);
-        final invested = holdings.fold<int>(0, (a, h) => a + h.investedCents) + (hasBroker ? broker.costCents : 0);
+        // Its own section below is in the broker's currency; the total here is in the wallet's.
+        final brokerValue = hasBroker ? broker.inWallet(broker.valueCents, currency) : null;
+        final brokerCost = hasBroker ? broker.inWallet(broker.costCents, currency) : null;
+        final value = holdings.fold<int>(0, (a, h) => a + holdingValueCents(h)) + (brokerValue ?? 0);
+        final invested = holdings.fold<int>(0, (a, h) => a + h.investedCents) + (brokerCost ?? 0);
         final gain = value - invested;
         final byKind = <String, int>{};
         for (final h in holdings) {
           byKind[h.kind] = (byKind[h.kind] ?? 0) + holdingValueCents(h);
         }
-        if (hasBroker) byKind[brokerKind] = broker.valueCents;
+        if (brokerValue != null) byKind[brokerKind] = brokerValue;
         final updated = holdings
             .map((h) => h.priceAt)
             .whereType<DateTime>()
@@ -173,6 +176,14 @@ class _InvestingTabState extends State<InvestingTab> {
                                 fontWeight: invested == 0 ? FontWeight.w400 : FontWeight.w500,
                               ),
                             ),
+                            if (hasBroker && brokerValue == null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  'Without Trading 212, which is in ${broker.snapshot?.currency}: no exchange rate yet',
+                                  style: TextStyle(color: p.danger, fontSize: 13),
+                                ),
+                              ),
                             if (updated != null)
                               Padding(
                                 padding: const EdgeInsets.only(top: 2),

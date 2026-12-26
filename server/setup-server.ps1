@@ -82,6 +82,12 @@ if (Ask 'Let your phone sync with Ember on this laptop (port 8787, Tailscale onl
   Get-NetFirewallRule -DisplayName 'Hub - Sync', 'Ember - Sync' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   New-NetFirewallRule -DisplayName 'Ember - Sync' -Direction Inbound -Protocol TCP -LocalPort 8787 `
     -RemoteAddress 100.64.0.0/10 -Action Allow | Out-Null
+  # Without this the phone reaches Ember over Tailscale only, and "Find my computer" finds nothing.
+  Get-NetFirewallRule -DisplayName 'Ember - Sync on this network' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  if (Ask 'Also let devices on the same Wi-Fi reach it, so the phone finds it without Tailscale? The sync key stays needed.') {
+    New-NetFirewallRule -DisplayName 'Ember - Sync on this network' -Direction Inbound -Protocol TCP -LocalPort 8787 `
+      -RemoteAddress LocalSubnet -Action Allow | Out-Null
+  }
   $hubExe = Read-Host '  Full path to Ember.exe (from the unzipped Ember-windows.zip), or leave empty to skip autostart'
   if ($hubExe -and (Test-Path $hubExe)) {
     $startup = [Environment]::GetFolderPath('Startup')

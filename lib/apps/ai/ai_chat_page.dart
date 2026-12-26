@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/ai_access.dart';
+import '../../core/brand.dart';
 import '../../core/ember_mascot.dart';
 import '../../core/format.dart';
 import '../../core/glass.dart';
@@ -38,7 +40,9 @@ import 'ai_blocks.dart';
 import 'agent_activity.dart';
 import 'agent_cards.dart';
 import 'ai_service.dart';
+import 'ai_provider_note.dart';
 import 'ai_settings_sheet.dart';
+import 'ai_stream.dart';
 import 'ai_usage.dart';
 import 'ai_widgets.dart';
 import 'chat_history_page.dart';
@@ -48,6 +52,8 @@ import 'hub_agent.dart';
 import 'mastra_agent.dart';
 import 'hub_tools.dart';
 import 'mail_for_ai.dart';
+import 'report_answer.dart';
+import 'talk_language.dart';
 import 'voice_service.dart';
 
 import 'package:hub/core/drafts.dart';
@@ -180,8 +186,12 @@ class AiChatPage extends StatefulWidget {
     this.onOpenTab,
     this.talk = false,
     this.onAsked,
+    this.contact = supportEmail,
   });
   final bool agent;
+
+  /// Where "Report this answer" writes to. While it is empty nobody would get it, so the button is not there.
+  final String contact;
 
   /// Sent as the first message once the chat opens, e.g. from the quick-ask bar on Home.
   final String? initialText;
@@ -237,9 +247,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// The open conversation; null until the first message of a new chat.
   Conversation? _conv;
 
-  /// What the model is looking at right now, for the line under the conversation.
-  /// Its own listener, so each tool the model calls redraws that line and not every message.
+  /// What the model is looking at right now, for the line under the conversation. Like [_live], it redraws that line
+  /// alone and not the chat.
   final _activity = ValueNotifier<String?>(null);
+
+  /// The answer being written, as it comes from the model. Empty while there are no words yet.
+  final _live = ValueNotifier<String>('');
 
   /// Bumped by Stop, New chat and mode switches, so a late answer is dropped.
   int _gen = 0;
@@ -296,6 +309,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    _live.addListener(_followLive);
     // Coming back to Ember is a good moment to see whether a waiting message can go now.
     _resumeCheck = AppLifecycleListener(
       onResume: () {
@@ -353,7 +367,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       // A real problem (no permission, no network and no offline pack): stop, keep what was heard.
       _endVoiceUi();
       if (heard.isNotEmpty) _putInInput(heard);
-      _snack(msg);
+      _snack((widget.talk ? TalkLanguage.of(context.settingsOnce).problem(code) : null) ?? msg);
     };
   }
 
@@ -378,9 +392,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     }
   }
 
-  /// The talk panel always types what it hears on the phone itself, in English.
+  /// The talk panel always types what it hears on the phone itself, in the language picked for it.
   String get _voiceKind => widget.talk ? 'device' : voiceMode(context.settingsOnce);
-  String? get _voiceLanguage => widget.talk ? 'en-US' : null;
+  String? get _voiceLanguage => widget.talk ? TalkLanguage.of(context.settingsOnce).code : null;
 
   /// Starts the next listening round while the user is still holding or has locked the mic.
   Future<void> _nextRound({int? code}) async {
@@ -609,12 +623,16 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     // The list is updated in memory at once; the database catches up in the background.
     _memory.migrate();
     // A quick ask from Home starts its own conversation.
+    if (widget.talk) {
+      final last = _memory.current(_agent);
+      if (last != null && last.turns.isNotEmpty && DateTime.now().difference(last.updated) < _goOnFor) _goOn = last.id;
+    }
     if (first.isNotEmpty || widget.talk) _memory.clear(_agent);
     _openConv(_memory.current(_agent));
     _toBottom(jump: true);
-    if (widget.inTab) {
-      final settings = _draftSettings = context.settings;
-      final kept = _draft.read(settings)?['text'];
+    final settings = _settings = context.settingsOnce;
+    if (_draft case final draft?) {
+      final kept = draft.read(settings)?['text'];
       if (first.isEmpty && _input.text.isEmpty && kept is String && kept.trim().isNotEmpty) {
         _input.text = kept;
         _input.selection = TextSelection.collapsed(offset: kept.length);
@@ -624,23 +642,34 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (first.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _send(first) : null);
   }
 
+  /// The chat from just before the talk panel opened, to go on with after closing it by accident.
+  String? _goOn;
+  static const _goOnFor = Duration(minutes: 10);
+
   ChatMemory get _memory => ChatMemory(context.settings);
 
-  /// What was typed in the tab's chat box but not sent, kept like a WhatsApp draft when the phone closes the app.
-  /// Only the tab's chat keeps one: chats opened on top of it come and go with their own question.
-  static const _draft = Draft('draft.chat');
-  AppSettings? _draftSettings;
+  /// What was typed in the tab's chat box but not sent, kept like a WhatsApp draft when the phone closes the app. The
+  /// talk panel has its own, with what was said and not sent yet: it closes with one tap beside it.
+  /// Other chats opened on top come and go with their own question.
+  Draft? get _draft => widget.inTab
+      ? const Draft('draft.chat')
+      : widget.talk
+      ? const Draft('draft.talk')
+      : null;
+
+  /// For when there is no context to ask, as the page closes.
+  AppSettings? _settings;
   AppLifecycleListener? _lifecycle;
 
   void _keepDraft() {
-    final s = _draftSettings;
-    if (s == null) return;
-    final text = _input.text.trim();
-    final saved = _draft.read(s)?['text'];
+    final s = _settings, draft = _draft;
+    if (s == null || draft == null) return;
+    final text = widget.talk ? _joinWords(_input.text, _voiceText) : _input.text.trim();
+    final saved = draft.read(s)?['text'];
     if (text.isEmpty) {
-      if (saved != null) _draft.clear(s);
+      if (saved != null) draft.clear(s);
     } else if (text != saved) {
-      _draft.write(s, {'text': _input.text});
+      draft.write(s, {'text': text});
     }
   }
 
@@ -763,15 +792,52 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   static const _nothing = 'The answer came back empty. Try again, or ask it another way.';
   static const _unanswered = 'No answer came for this one.';
 
-  /// Drops the answer still on its way. With [note], the chat says so.
+  /// What came of an answer that stopped half way: its words and finished drawings. Null when there is nothing to keep.
+  _Turn? _partial({AiReply? cost, List<AgentAction> actions = const [], Iterable<String> tools = const []}) {
+    final raw = _live.value, settings = _settings;
+    final words = wordsSoFar(raw), blocks = splitAnswer(raw, partial: true).blocks;
+    if (words.isEmpty && blocks.isEmpty) return null;
+    return _Turn(
+      'assistant',
+      words,
+      raw: [words, if (blocks.isNotEmpty) drawnNote(blocks)].join('\n').trim(),
+      inputTokens: cost?.inputTokens ?? 0,
+      outputTokens: cost?.outputTokens ?? 0,
+      cost: cost?.cost,
+      model: cost?.model,
+      tools: [...tools],
+      actions: actions,
+      blocks: blocks,
+      off: settings == null ? const {} : takeSwitchMarks(raw, aiAccessOf(settings)).$2,
+    );
+  }
+
+  /// Closed while the answer was being written, perhaps by accident: what is here stays with its question.
+  void _keepAnswer() {
+    final s = _settings, c = _conv;
+    final kept = _busy && s != null && c != null ? _partial() : null;
+    if (kept == null) return;
+    final memory = ChatMemory(s!);
+    if (_convSaved && !memory.has(c!.id)) return;
+    c!
+      ..turns = [for (final t in _turns) t.saved, kept.saved, _Turn('note', _stopped).saved]
+      ..updated = DateTime.now();
+    // Not in the middle of taking the page down: others listen for a changed chat.
+    scheduleMicrotask(() => memory.save(c));
+  }
+
+  /// Ends the answer still on its way, keeping the words that are here. With [note], the chat says so.
   void _stop({bool note = true}) {
     if (!_busy) return;
     _gen++;
     _running?.close();
     _running = null;
+    final kept = note ? _partial() : null;
     setState(() {
       _busy = false;
       _activity.value = null;
+      _live.value = '';
+      if (kept != null) _turns.add(kept);
       if (note) _turns.add(_Turn('note', _stopped));
     });
     if (note) _save();
@@ -870,6 +936,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
 
   @override
   void dispose() {
+    _keepAnswer();
     if (HomeChat.newChat == _newChat) HomeChat.newChat = null;
     if (HomeChat.history == _openHistory) HomeChat.history = null;
     if (HomeChat.open == _openById) HomeChat.open = null;
@@ -886,6 +953,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     _scroll.dispose();
     _awayFromEnd.dispose();
     _voiceLine.dispose();
+    _live.dispose();
     _activity.dispose();
     super.dispose();
   }
@@ -929,10 +997,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   Future<void> _checkConnection() async {
     if (!_stillWaiting) return _stopWaiting();
     if (_busy) return _nextResendCheck();
+    // Switched off while it waited: it does not go by itself anymore.
+    if (!context.settingsOnce.aiEnabled) return _giveUpWaiting();
     final host = AiSetup(context.settings).endpointHost;
     final online = await AiClient.canReach(host);
-    if (!_stillWaiting) return _stopWaiting();
+    if (!mounted || !_stillWaiting) return _stopWaiting();
     if (!online || _busy) return _nextResendCheck();
+    if (!context.settingsOnce.aiEnabled) return _giveUpWaiting();
     _stopWaiting();
     await _retry(_turns.length - 1, auto: true);
   }
@@ -962,6 +1033,16 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final pos = _scroll.position;
     final away = pos.maxScrollExtent - pos.pixels > _readingUp;
     if (away != _awayFromEnd.value) _awayFromEnd.value = away;
+  }
+
+  bool get _atEnd => _scroll.hasClients && _scroll.position.maxScrollExtent - _scroll.position.pixels < 48;
+
+  /// Keeps the end of a growing answer in view, but only for someone who is reading there.
+  void _followLive() {
+    if (_live.value.isEmpty || !_atEnd) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients && _busy) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   /// Scrolls to the newest message. With [follow], only when already near the end, so an answer that arrives
@@ -1085,8 +1166,9 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   String? _answerTo(int i) {
     for (var j = i + 1; j < _turns.length; j++) {
       if (_turns[j].role != 'user') continue;
-      final next = j + 1 < _turns.length ? _turns[j + 1] : null;
-      if (next == null || !(next.error || (next.role == 'note' && next.text == _stopped))) return _turns[j].text;
+      // The words that came before it broke off stand in between.
+      final after = _turns.skip(j + 1).takeWhile((t) => t.role != 'user');
+      if (!after.any((t) => t.error || (t.role == 'note' && t.text == _stopped))) return _turns[j].text;
     }
     return null;
   }
@@ -1104,6 +1186,23 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// The choice of what the AI may read is on screen, with the question waiting behind it.
   bool _offering = false;
 
+  static const _aiOff = 'AI is off. You can turn it on in Settings, Privacy.';
+
+  /// What a new install hears before its first question goes. False when it should not go.
+  Future<bool> _askFirst() async {
+    final settings = context.settingsOnce;
+    if (aiAccessToAsk(settings)) {
+      // Says who gets the question as well, so there is no second one after it.
+      await offerAiAccess(context);
+      await aiCompanyTold(settings);
+      return true;
+    }
+    final ai = AiSetup(settings);
+    // Without a key nothing goes anywhere yet.
+    if (ai.useApi && !await ai.apiReady()) return true;
+    return mounted && await tellAiCompany(context);
+  }
+
   Future<void> _send([String? preset]) async {
     // Set only when this is an automatic resend, so its checks carry on instead of starting over.
     final carry = _carryTry;
@@ -1112,27 +1211,33 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (text.isEmpty || _busy || _offering) return;
     // With AI off nothing goes to one, also not to the Claude app. What was typed stays in the field.
     if (!context.settingsOnce.aiEnabled) {
-      _snack('AI is off. You can turn it on in Settings, Privacy.');
+      _snack(_aiOff);
+      if (preset != null) _putInInput(text);
       return;
     }
-    // A new install: nothing is read until the owner chose, and the first question is the moment to ask.
-    if (aiAccessToAsk(context.settingsOnce)) {
+    // A new install: nothing is read until the owner chose, and the first question is the moment to ask. It is also told
+    // who gets the question, once for each company.
+    if (aiAccessToAsk(context.settingsOnce) || aiCompanyToTell(context.settingsOnce)) {
       _offering = true;
+      var go = true;
       try {
-        await offerAiAccess(context);
+        go = await _askFirst();
       } finally {
         _offering = false;
       }
       if (!mounted || _busy) return;
+      if (!go) {
+        // Not sent: a tapped or spoken question waits in the field.
+        if (preset != null) _putInInput(text);
+        return;
+      }
     }
     final ai = AiSetup(context.settings);
     final agent = _agent;
     final gen = ++_gen;
     // A tapped answer leaves what was being typed alone.
-    if (preset == null) {
-      _input.clear();
-      _keepDraft();
-    }
+    if (preset == null) _input.clear();
+    if (preset == null || widget.talk) _keepDraft();
     _ensureConv();
     widget.onAsked?.call();
     // Busy from here on: a second tap while the key is being read would ask twice.
@@ -1140,6 +1245,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       _turns.add(_Turn('user', text));
       _busy = true;
       _activity.value = null;
+      _live.value = '';
     });
     _running = ai;
     _toBottom();
@@ -1162,6 +1268,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       return;
     }
     if (!mounted || gen != _gen) return;
+    void onText(String text) {
+      if (mounted && gen == _gen) _live.value = text;
+    }
+
+    // What was made ready before an answer broke off, and what it looked at for it.
+    var cards = const <AgentAction>[];
+    final looked = <String>{};
     // Only the latest turns are sent: every call is billed for all of them, and older ones rarely matter.
     // Nor what was said before a part of Ember was switched off: it may hold what was read there.
     final since = aiAccessSince(context.settingsOnce);
@@ -1193,6 +1306,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     final access = aiAccessOf(settings);
     final mail = access.reads('mail') ? MailForAi(db) : null;
     var refused = const <String>{};
+    var streamed = false, follow = true;
     try {
       AiReply? reply;
       var proposed = const <AgentAction>[];
@@ -1218,15 +1332,19 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
             history,
             system: system,
             systemTail: systemTail,
+            onText: onText,
             tools: tools.tools,
             runTool: (name, args) {
               final label = tools.doing(name, args);
               // Stopped: nothing more is looked up, least of all in another app.
-              if (!mounted || gen != _gen) throw const AiException(_stopped);
+              if (!mounted || gen != _gen) throw const AiHalted(_stopped);
               if (aiAccessOf(settings) != access) {
-                throw const AiException('You changed what AI may use while it was answering. Ask again.');
+                throw const AiHalted('You changed what AI may use while it was answering. Ask again.');
               }
+              if (!settings.aiEnabled) throw const AiHalted('AI was switched off while it was answering.');
               if (label.isNotEmpty) _activity.value = 'Looking at $label…';
+              cards = tools.proposals;
+              if (!name.startsWith('propose_')) looked.add(name);
               return tools.run(name, args);
             },
           );
@@ -1242,11 +1360,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           proposed = tools.proposals;
         } on AiToolsUnsupported {
           await ai.markNoTools();
+          cards = const [];
         } on AiException catch (e) {
           // A request the provider rejected mid-way through the tool rounds: answer from the snapshot this time
           // rather than showing an error, without giving up on tools for later questions.
           if (e is ClaudePlanUnavailable || e is AiTooLong || !(e.status == 400 || e.status == 422)) rethrow;
-          proposed = const [];
+          proposed = cards = const [];
         }
       }
       if (!mounted || gen != _gen) return;
@@ -1260,11 +1379,13 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           ai.usePlan ? ClaudeCodeRunner.fitting(history, words) : history,
           system: words,
           maxTokens: agent ? 4096 : 2048,
+          onText: onText,
         );
       }
       if (!mounted || gen != _gen) return;
       await usage.record(reply.model ?? ai.modelId, reply.inputTokens, reply.outputTokens, reply.cost);
       if (!mounted || gen != _gen) return;
+      final wasAtEnd = _atEnd;
       final turn = await _assistant(
         reply,
         agent: agent,
@@ -1278,23 +1399,37 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         // An answer came through, so earlier "could not reach the agent" errors are out of date: drop them.
         if (!turn.error) _turns.removeWhere((t) => t.error);
         _turns.add(turn);
+        streamed = _live.value.isNotEmpty;
+        // It stands in the chat now: Stop while its cards are added must not keep the words a second time.
+        _live.value = '';
       });
+      // Read along up to here: stay where the owner is, unless that is the end.
+      if (streamed) follow = wasAtEnd;
       if (widget.talk) await _addSpoken(turn);
     } on ClaudePlanUnavailable catch (e) {
       // Claude Code could not be reached: ask in the Claude app instead.
       if (mounted && gen == _gen) await _handOff(text, agent, why: e.note);
     } on AiException catch (e) {
       if (mounted && gen == _gen) {
-        final offline = e.message == AiClient.noConnection;
+        final soFar = e is AiInterrupted ? e.soFar : null;
+        // The cards made before it broke off are whole, and still wait for a tap.
+        final kept = _partial(cost: soFar, actions: [...cards], tools: looked);
+        final offline = e.message == AiClient.noConnection && kept == null;
         final turn = _Turn('assistant', offline ? _waitingText : e.message, error: true);
-        setState(() => _turns.add(turn));
+        setState(() => _turns.addAll([?kept, turn]));
+        if (soFar != null) {
+          unawaited(usage.record(soFar.model ?? ai.modelId, soFar.inputTokens, soFar.outputTokens, soFar.cost));
+        }
         if (offline) _waitForConnection(turn, startAt: carry ?? 0);
       }
     } catch (_) {
       // Anything unexpected (a reply in a shape nobody planned for, a storage hiccup) still gets an answer on
       // screen, instead of a question left hanging with no reply.
       if (mounted && gen == _gen) {
-        setState(() => _turns.add(_Turn('assistant', 'Something went wrong there. Try again.', error: true)));
+        final kept = _partial(actions: [...cards], tools: looked);
+        setState(
+          () => _turns.addAll([?kept, _Turn('assistant', 'Something went wrong there. Try again.', error: true)]),
+        );
       }
     } finally {
       ai.close();
@@ -1304,9 +1439,10 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         setState(() {
           _busy = false;
           _activity.value = null;
+          _live.value = '';
         });
         await _save(agent);
-        _toBottom(follow: true);
+        if (follow) _toBottom(follow: true);
       }
     }
   }
@@ -1314,6 +1450,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   /// Sends the question behind a failed answer again, like resending a WhatsApp message that did not go.
   Future<void> _retry(int errorIndex, {bool auto = false}) async {
     if (_busy) return;
+    if (!context.settingsOnce.aiEnabled) return _snack(_aiOff);
     _stopWaiting();
     _carryTry = auto ? _resendTry : null;
     var u = errorIndex - 1;
@@ -1323,7 +1460,14 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     if (u < 0) return;
     final question = _turns[u].text;
     HapticFeedback.selectionClick();
-    setState(() => _turns.removeRange(u, _turns.length));
+    setState(() {
+      // Cards of the broken answer that were added stay, with their Undo, and the model hears it has done them.
+      if (_turns.skip(u).any((t) => t.done.containsValue('added'))) {
+        _turns.removeRange(errorIndex, _turns.length);
+      } else {
+        _turns.removeRange(u, _turns.length);
+      }
+    });
     await _send(question);
   }
 
@@ -1536,6 +1680,17 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
         ..showOnly(SnackBar(persist: false, content: Text(ok ? 'Undone' : 'Could not undo all of it')));
     }
     await _saveCard(memory, conv, t);
+  }
+
+  Future<void> _report(_Turn t) {
+    final at = _turns.indexOf(t);
+    return reportAnswer(
+      context,
+      contact: widget.contact,
+      question: _turns.take(at < 0 ? 0 : at).where((x) => x.role == 'user').lastOrNull?.text ?? '',
+      answer: [t.text, for (final b in t.blocks) shownText(b.asText())].where((s) => s.isNotEmpty).join('\n\n'),
+      model: t.model,
+    );
   }
 
   Future<void> _copy(String text) async {
@@ -1816,6 +1971,90 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
     );
   }
 
+  /// Keeps the message field (and its keyboard) as it is while the talk panel puts it elsewhere.
+  final _composerKey = GlobalKey();
+
+  /// The talk panel's microphone with what is going on.
+  Widget _talkState({required bool big}) => ListenableBuilder(
+    listenable: Listenable.merge([_voiceLine, _activity, _live]),
+    builder: (context, _) {
+      final last = _turns.lastOrNull;
+      final heard = _voiceText;
+      final (title, line) = _voiceActive
+          ? ('Listening', heard.isEmpty ? 'Pause to send.' : heard)
+          : _busy
+          ? (_live.value.isEmpty ? 'Thinking…' : 'Answering…', _live.value.isEmpty ? _activity.value ?? '' : '')
+          : last == null
+          ? ('Tap to talk', 'Or type below.')
+          : last.error
+          ? ('That did not work', 'Tap the mic to ask something else.')
+          : last.role == 'note'
+          ? (last.text, 'Tap the mic to talk again.')
+          : last.pending.isNotEmpty
+          ? ('Done', 'Check the card above, or tap the mic to talk again.')
+          : ('Done', 'Tap the mic to talk again.');
+      return _TalkState(
+        big: big,
+        title: title,
+        line: line,
+        listening: _voiceActive,
+        level: _voice.level,
+        announce: !_voiceActive && last != null,
+        onTalk: _voiceActive ? _finishVoice : (_busy ? null : () => _startVoice(locked: true, handsFree: true)),
+        onCancel: _cancelVoice,
+        below: [
+          if (!_voiceActive) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AiPill(
+                  label: TalkLanguage.of(context.settings).label,
+                  icon: Icons.translate_rounded,
+                  onTap: () => pickTalkLanguage(context),
+                ),
+                if (_goOn case final id?)
+                  AiPill(
+                    label: 'Go on with the last chat',
+                    icon: Icons.history_rounded,
+                    onTap: () {
+                      widget.onAsked?.call();
+                      _openById(id);
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ],
+      );
+    },
+  );
+
+  /// The lower part of the talk panel: the microphone and the message field, or only the one in use.
+  Widget _talkFoot(Widget field) {
+    final composer = KeyedSubtree(key: _composerKey, child: field);
+    final size = MediaQuery.sizeOf(context);
+    if (_voiceActive) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: 10 + MediaQuery.paddingOf(context).bottom),
+        child: _turns.isEmpty ? null : _talkState(big: false),
+      );
+    }
+    if (_turns.isEmpty || MediaQuery.viewInsetsOf(context).bottom > 0) return composer;
+    // A phone on its side has the room beside, not above.
+    if (size.height < 500 && size.width >= 560) {
+      return Row(
+        children: [
+          Expanded(child: _talkState(big: false)),
+          Expanded(child: composer),
+        ],
+      );
+    }
+    return Column(mainAxisSize: MainAxisSize.min, children: [_talkState(big: false), composer]);
+  }
+
   @override
   Widget build(BuildContext context) {
     // The open chat was deleted from the side menu: show a fresh chat instead of bringing it back on the next save.
@@ -1826,6 +2065,12 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
       });
     }
     final settings = context.settings;
+    // AI switched off while it was answering: it ends here.
+    if (_busy && !settings.aiEnabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _busy && !context.settingsOnce.aiEnabled) _stop();
+      });
+    }
     final ai = AiSetup(settings);
     final canPop = !widget.inTab && Navigator.of(context).canPop();
     final bottom = MediaQuery.paddingOf(context).bottom;
@@ -1858,7 +2103,8 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           voiceLive: _voiceText,
           voiceLevel: _voice.level,
           voiceDrag: _voiceDrag,
-          onVoiceHoldStart: () => _startVoice(),
+          // The talk panel has its own, larger one that is tapped.
+          onVoiceHoldStart: widget.talk ? null : () => _startVoice(),
           onVoiceTapDesktop: () => _startVoice(locked: true),
           onVoiceLock: _lockVoice,
           onVoiceRelease: _releaseVoice,
@@ -1938,10 +2184,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
           ],
           Expanded(
             child: widget.talk && _turns.isEmpty
-                ? _TalkHint(
-                    listening: _voiceActive,
-                    onTalk: () => _voiceActive ? _finishVoice() : _startVoice(locked: true, handsFree: true),
-                  )
+                ? _talkState(big: true)
                 : !widget.museHome && _turns.isEmpty
                 ? _Empty(
                     agent: _agent,
@@ -1978,10 +2221,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                             final i = widget.museHome ? idx - 1 : idx;
                             if (i == _turns.length) {
                               return RepaintBoundary(
-                                child: ValueListenableBuilder<String?>(
-                                  valueListenable: _activity,
-                                  builder: (context, doing, _) => _Thinking(label: doing ?? 'Thinking…'),
-                                ),
+                                child: _Arriving(text: _live, activity: _activity, quiet: widget.talk),
                               );
                             }
                             final t = _turns[i];
@@ -2014,6 +2254,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                                         ? () => _retry(i)
                                         : null,
                                     onKeep: () => _keepAsNote(t),
+                                    onReport: widget.contact.isEmpty ? null : () => _report(t),
                                   ),
                                 ],
                               ),
@@ -2035,7 +2276,7 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
                     ],
                   ),
           ),
-          if (!widget.museHome) composer,
+          if (widget.talk) _talkFoot(composer) else if (!widget.museHome) composer,
         ],
       ),
     );
@@ -2132,36 +2373,135 @@ class _AiChatPageState extends State<AiChatPage> with WidgetsBindingObserver, Cl
   }
 }
 
-/// What the talk panel shows until something is asked. The microphone stays off until its button is tapped.
-class _TalkHint extends StatelessWidget {
-  const _TalkHint({required this.listening, required this.onTalk});
+/// What the talk panel is doing, in words, beside or under its microphone. The microphone stays off until its button is
+/// tapped.
+class _TalkState extends StatelessWidget {
+  const _TalkState({
+    required this.big,
+    required this.title,
+    required this.line,
+    required this.listening,
+    required this.level,
+    required this.onTalk,
+    required this.onCancel,
+    this.announce = false,
+    this.below = const [],
+  });
+
+  /// In the middle of the panel, before anything was asked.
+  final bool big;
+  final String title;
+  final String line;
   final bool listening;
-  final VoidCallback onTalk;
+  final ValueListenable<double> level;
+
+  /// Null while it can't listen, as during an answer.
+  final VoidCallback? onTalk;
+  final VoidCallback onCancel;
+
+  /// Read out by a screen reader when it changes. Not while listening: the microphone would hear it.
+  final bool announce;
+  final List<Widget> below;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AiRoundButton(
-              size: 64,
-              filled: true,
-              icon: listening ? Icons.stop_rounded : Icons.mic_rounded,
-              tooltip: listening ? 'Stop and send' : 'Talk',
-              onTap: onTalk,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              listening ? 'Listening. Pause to send.' : 'Tap to talk, or type below',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: p.muted, height: 1.4),
-            ),
-          ],
+    final align = big ? TextAlign.center : TextAlign.start;
+    final mic = AiRoundButton(
+      size: big ? 64 : 56,
+      filled: true,
+      icon: listening ? Icons.arrow_upward_rounded : Icons.mic_rounded,
+      tooltip: listening ? 'Stop and send' : 'Talk',
+      onTap: onTalk,
+    );
+    final cancel = AiRoundButton(icon: Icons.close_rounded, tooltip: 'Stop without sending', onTap: onCancel);
+    final said = Text(
+      line,
+      textAlign: align,
+      style: TextStyle(fontSize: 14.5, height: 1.4, color: p.muted),
+    );
+    final words = Semantics(
+      container: true,
+      liveRegion: announce,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: big ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (listening) ...[
+                SizedBox.square(
+                  dimension: 14,
+                  child: Center(
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: level,
+                      builder: (context, level, _) => _RecDot(level: level, color: p.danger),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  title,
+                  textAlign: align,
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.3, color: p.ink),
+                ),
+              ),
+            ],
+          ),
+          if (listening)
+            // All of it can be read, at any text size: long speech scrolls, with the newest words in view.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: math.max(48, MediaQuery.sizeOf(context).height * 0.16)),
+              child: SingleChildScrollView(reverse: true, child: said),
+            )
+          else if (line.isNotEmpty)
+            said,
+        ],
+      ),
+    );
+    if (big) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  mic,
+                  if (listening) ...[const SizedBox(width: 16), cancel],
+                ],
+              ),
+              const SizedBox(height: 12),
+              words,
+              ...below,
+            ],
+          ),
         ),
+      );
+    }
+    final height = MediaQuery.sizeOf(context).height;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Row(
+        children: [
+          mic,
+          const SizedBox(width: 14),
+          Expanded(
+            // At the largest text on a small screen it scrolls rather than push the answer out of the panel.
+            child: listening
+                ? words
+                : ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: height * (height < 500 ? 0.35 : 0.22)),
+                    child: SingleChildScrollView(child: words),
+                  ),
+          ),
+          if (listening) ...[const SizedBox(width: 8), cancel],
+        ],
       ),
     );
   }
@@ -2199,6 +2539,66 @@ class _DayDivider extends StatelessWidget {
     child: Center(
       child: Text(friendlyDay(day), style: TextStyle(color: Palette.of(context).muted, fontSize: 12.5)),
     ),
+  );
+}
+
+/// The answer while it is written, or what the model is doing until its first words. Only this redraws as they come.
+class _Arriving extends StatefulWidget {
+  const _Arriving({required this.text, required this.activity, this.quiet = false});
+
+  /// Nothing until the first words: the talk panel says elsewhere that it is thinking.
+  final bool quiet;
+  final ValueListenable<String> text;
+  final ValueListenable<String?> activity;
+
+  @override
+  State<_Arriving> createState() => _ArrivingState();
+}
+
+class _ArrivingState extends State<_Arriving> {
+  /// The finished paragraphs, already styled: only the last one is read again as it grows.
+  String _done = '';
+  TextSpan? _doneSpan;
+  Object? _look;
+
+  TextSpan _styled(String words, TextStyle style, Color code) {
+    final look = (style.color, style.fontSize, code);
+    var cut = words.lastIndexOf('\n\n');
+    // A code block may hold empty lines: read it whole.
+    if (cut < 0 || words.contains('```')) cut = 0;
+    final done = words.substring(0, cut);
+    if (_look != look || done != _done) {
+      _doneSpan = done.isEmpty ? null : aiMarkdown(done, base: style, codeBackground: code);
+      _done = done;
+      _look = look;
+    }
+    final rest = aiMarkdown(words.substring(cut), base: style, codeBackground: code);
+    return _doneSpan == null ? rest : TextSpan(style: style, children: [_doneSpan!, rest]);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([widget.text, widget.activity]),
+    builder: (context, _) {
+      final p = Palette.of(context);
+      final words = wordsSoFar(widget.text.value);
+      if (words.isEmpty) {
+        return widget.quiet ? const SizedBox(height: 8) : _Thinking(label: widget.activity.value ?? 'Thinking…');
+      }
+      return Padding(
+        // As the finished answer has it, so nothing moves when that takes its place.
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 560),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(20)),
+            child: Text.rich(_styled(words, TextStyle(color: p.ink, fontSize: 16, height: 1.45), p.surface)),
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -2659,7 +3059,9 @@ class _MicHoldButtonState extends State<_MicHoldButton> {
     final holding = widget.voiceActive && !widget.voiceLocked;
     return Semantics(
       button: true,
-      label: 'Hold to record voice message',
+      label: 'Record voice message',
+      // Holding and sliding does not work with a screen reader: there a tap starts it, and Send ends it.
+      onTap: widget.voiceActive ? null : widget.onTapDesktop,
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _onDown,
@@ -2750,6 +3152,23 @@ class _Empty extends StatelessWidget {
   final void Function(String id) onOpen;
   final VoidCallback onAll;
 
+  /// What the agent can do here, by what the owner allows.
+  static String _sees(AiAccess access) {
+    final reads = [
+      for (final a in aiAreas)
+        if (access.reads(a.id)) a.title.toLowerCase(),
+    ];
+    final changes = aiAreas.any((a) => access.changes(a.id));
+    return [
+      if (reads.isEmpty)
+        'It reads nothing in Ember now, but you can ask it anything else.'
+      else
+        'It can look at what you allow: ${reads.take(4).join(', ')}${reads.length > 4 ? ' and more' : ''}. '
+            'Ask what is coming up.',
+      if (changes) 'Tell it what to add: you see each change first, and nothing is saved until you tap Add.',
+    ].join(' ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -2764,8 +3183,7 @@ class _Empty extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             agent
-                ? 'It can see your calendar, wallet, tasks, notes, habits and spaces. Ask what is coming up, '
-                      'or tell it what to add. You see each change first; nothing is saved until you tap Add.'
+                ? _sees(aiAccessOf(context.settings))
                 : usingDay
                 ? 'A general assistant that can also look at your data.'
                 : 'A general assistant. It knows nothing about you unless you let it see your data.',
@@ -2815,6 +3233,7 @@ class _Bubble extends StatelessWidget {
     required this.onUndo,
     required this.onCopy,
     required this.onKeep,
+    this.onReport,
     this.answer,
     this.onAnswer,
     this.onRetry,
@@ -2840,6 +3259,9 @@ class _Bubble extends StatelessWidget {
 
   /// Saves the answer as a note.
   final VoidCallback onKeep;
+
+  /// Tells the makers what is wrong with the answer. Null while there is nobody to tell.
+  final VoidCallback? onReport;
 
   @override
   Widget build(BuildContext context) {
@@ -2967,6 +3389,7 @@ class _Bubble extends StatelessWidget {
                 children: [
                   _tool(p, 'Copy', Icons.copy_rounded, onCopy),
                   _tool(p, 'Save as note', Icons.note_add_outlined, onKeep),
+                  if (onReport != null) _tool(p, 'Report this answer', Icons.flag_outlined, onReport!),
                 ],
               ),
             ),
@@ -3174,36 +3597,45 @@ class _ActionCard extends StatelessWidget {
             padding: EdgeInsets.all(11),
             child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)),
           )
+        // Wraps, for the largest text on a small phone.
         : state != null
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
+        ? Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (added && madeApp != null)
                 _MadeAppLink(uid: madeApp)
-              else ...[
-                if (added) Icon(Icons.check_rounded, size: 18, color: danger ? p.muted : p.positive),
-                if (added) const SizedBox(width: 4),
-                Text(
-                  added ? action.doneLabel : 'Skipped',
-                  style: TextStyle(color: added && !danger ? p.positive : p.muted, fontWeight: FontWeight.w600),
+              else
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (added) Icon(Icons.check_rounded, size: 18, color: danger ? p.muted : p.positive),
+                    if (added) const SizedBox(width: 4),
+                    Text(
+                      added ? action.doneLabel : 'Skipped',
+                      style: TextStyle(color: added && !danger ? p.positive : p.muted, fontWeight: FontWeight.w600),
+                    ),
+                  ],
                 ),
-              ],
-              if (canUndo) ...[
-                const SizedBox(width: 4),
-                TextButton(
-                  onPressed: onUndo,
-                  style: TextButton.styleFrom(minimumSize: const Size(56, 44)),
-                  child: const Text('Undo'),
-                ),
-              ] else
+              if (canUndo)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: TextButton(
+                    onPressed: onUndo,
+                    style: TextButton.styleFrom(minimumSize: const Size(56, 44)),
+                    child: const Text('Undo'),
+                  ),
+                )
+              else
                 const SizedBox(width: 8),
             ],
           )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
+        : Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               AiPill(label: 'Skip', onTap: onSkip),
-              const SizedBox(width: 6),
               AiPill(label: action.verb, filled: true, color: danger ? p.danger : null, onTap: onAdd),
             ],
           );
@@ -3227,7 +3659,9 @@ class _ActionCard extends StatelessWidget {
           // On a phone the buttons sit under the text, so the text keeps the width.
           // A short line, or a card already answered, keeps everything on one row.
           final short = detail == null && action.summaryIn(currency).length <= (box.maxWidth < 360 ? 12 : 20);
-          if (box.maxWidth < 440 && !short && state == null) {
+          // At a large text size nothing fits beside the text, also not "Added" and Undo.
+          final large = MediaQuery.textScalerOf(context).scale(10) > 13;
+          if (box.maxWidth < 440 && (large || (!short && state == null))) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

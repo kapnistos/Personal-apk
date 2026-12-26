@@ -6,7 +6,13 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/calendar/calendar_page.dart';
+import 'package:hub/apps/habits/habits_page.dart';
 import 'package:hub/apps/notes/notes_page.dart';
+import 'package:hub/apps/spaces/my_spaces.dart';
+import 'package:hub/apps/spaces/space_page.dart';
+import 'package:hub/apps/todo/todo_page.dart';
+import 'package:hub/apps/weather/weather_page.dart';
+import 'package:hub/apps/weather/weather_service.dart';
 import 'package:hub/apps/wallet/insights.dart' show spendTargetKey;
 import 'package:hub/apps/wallet/transactions_page.dart';
 import 'package:hub/apps/wallet/wallet_page.dart';
@@ -18,6 +24,7 @@ import 'package:hub/shell/home_page.dart';
 import 'package:hub/shell/today_view.dart';
 
 import '../perf_data.dart';
+import '../weather_page_test.dart' show forecast;
 
 void main() {
   Widget today(BuildContext _) => Scaffold(
@@ -37,6 +44,11 @@ void main() {
     ('Calendar', (_) => const CalendarPage(), null),
     ('Search', (_) => const SearchPage(initialQuery: 'mar'), 'mark'),
     ('Notes', (_) => const NotesPage(), 'mark'),
+    ('To-do', (_) => const TodoPage(), null),
+    ('Habits', (_) => const HabitsPage(), null),
+    ('Spaces', (_) => const SpacesPage(), null),
+    ('Weather', (_) => const WeatherPage(), null),
+    ('One space', (_) => const SpacePage(spaceId: 1), null),
   ];
 
   for (final (name, page, typed) in screens) {
@@ -49,6 +61,9 @@ void main() {
       await tester.runAsync(() async {
         await settings.load();
         await seedLots(db);
+        await seedHabits(db);
+        await seedSpaces(db);
+        await _seedWeather(db);
       });
       await tester.runAsync(() => settings.setRaw(spendTargetKey, '150000'));
 
@@ -148,5 +163,20 @@ void main() {
       await tester.runAsync(db.close);
       await tester.pump(const Duration(seconds: 1));
     }, timeout: const Timeout(Duration(minutes: 8)));
+  }
+}
+
+/// Forty places with a forecast each.
+Future<void> _seedWeather(AppDatabase db) async {
+  for (var i = 0; i < 40; i++) {
+    await db.addCity('Town $i', '', 40.0 + i / 10, 20);
+  }
+  for (final c in await db.select(db.cities).get()) {
+    WeatherService.instance.seed(
+      c.latitude,
+      c.longitude,
+      forecast(Duration.zero),
+      Nowcast(points: const [], source: ''),
+    );
   }
 }

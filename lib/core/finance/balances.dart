@@ -1,6 +1,7 @@
 import '../db/database.dart';
 import '../format.dart';
 import 'fx.dart' show dayKey;
+import 'wallet_currency.dart' show wholeCoins;
 
 /// Balance history per account and net worth over time, worked out from what the database holds:
 /// synced end-of-day balances where there are some, otherwise the current balance walked back
@@ -96,18 +97,29 @@ List<int?> carryForward(DateTime from, DateTime to, Map<String, int> values) {
   return out;
 }
 
-/// Synced balances of [account] as euro cents by day. Snapshots are stored in the account's own
-/// currency while the account balance is in euros; foreign ones are scaled by today's ratio.
-Map<String, int> snapshotsInEur(Account account, Iterable<BalanceSnapshot> all) {
+/// Synced balances of [account] by day, in [wallet], the wallet's currency (see wallet_currency.dart). Snapshots are
+/// stored in the account's own currency while its balance is in the wallet's; foreign ones are scaled by today's ratio,
+/// and left out while there is no balance to tell it by.
+Map<String, int> snapshotsInWallet(Account account, Iterable<BalanceSnapshot> all, String wallet) {
   final mine = [
     for (final s in all)
       if (s.account.trim().toLowerCase() == account.name.trim().toLowerCase()) s,
   ]..sort((a, b) => a.day.compareTo(b.day));
   if (mine.isEmpty) return const {};
-  final foreign = mine.any((s) => s.currency != 'EUR');
+  final foreign = mine.any((s) => s.currency != wallet);
   final latest = mine.last;
-  final ratio = foreign && latest.cents != 0 && account.balanceAt != null ? account.balanceCents / latest.cents : 1.0;
-  return {for (final s in mine) s.day: s.currency == 'EUR' ? s.cents : (s.cents * ratio).round()};
+  final ratio = foreign && latest.cents != 0 && account.balanceAt != null && latest.currency != wallet
+      ? account.balanceCents / latest.cents
+      : null;
+  return {
+    for (final s in mine)
+      if (s.currency == wallet)
+        s.day: s.cents
+      else if (ratio != null)
+        s.day: wholeCoins((s.cents * ratio).round(), wallet)
+      else if (wallet == 'EUR')
+        s.day: s.cents,
+  };
 }
 
 /// The earliest day anything is known about an account.
@@ -148,12 +160,13 @@ class AccountHistory {
     Iterable<BalanceSnapshot> snapshots = const [],
     required DateTime from,
     required DateTime now,
+    required String currency,
   }) {
     final moves = [
       for (final e in entries)
         if (_sameAccount(e.account, account)) (date: e.date, delta: entryDelta(e)),
     ];
-    final snaps = snapshotsInEur(account, snapshots);
+    final snaps = snapshotsInWallet(account, snapshots, currency);
     final balance = currentBalance(account, moves, now);
     final known = firstKnownDay(account, moves, snaps);
     final values = dailyBalances(
@@ -228,6 +241,7 @@ NetWorthSeries netWorthSeries({
   List<Holding> holdings = const [],
   required DateTime from,
   required DateTime now,
+  required String currency,
 }) {
   final days = daysBetween(from, now) + 1;
   if (days <= 0) return NetWorthSeries(from: dateOnly(from), cash: const [], investments: const []);
@@ -244,6 +258,7 @@ NetWorthSeries netWorthSeries({
       snapshots: snapshots,
       from: from,
       now: now,
+      currency: currency,
     );
     if (!h.hasBalance) continue;
     final target = isInvestmentAccount(a) ? inv : cash;

@@ -28,6 +28,9 @@ class MadeBuildService : Service() {
         private var text: String? = null
         private var started = false
 
+        /** Whether an app is being built now. */
+        val building get() = text != null
+
         /** The bridge from lib/apps/made/made_background.dart: the title and text to show, on two lines, or
          * null when nothing is building. */
         fun connect(context: Context, engine: FlutterEngine) {

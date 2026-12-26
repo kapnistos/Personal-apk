@@ -40,7 +40,14 @@ class _LockGateState extends State<LockGate> {
   @override
   void initState() {
     super.initState();
-    _life = AppLifecycleListener(onHide: _lock.paused, onShow: _lock.resumed, onStateChange: _stateChanged);
+    _life = AppLifecycleListener(
+      onHide: _lock.paused,
+      onShow: _lock.resumed,
+      // On Android Ember can leave its window and come back in another (the talk panel, or one Android made anew). It
+      // then goes straight from "detached" to "resumed", and "shown" is never said.
+      onResume: _lock.resumed,
+      onStateChange: _stateChanged,
+    );
     _lock.addListener(_lockChanged);
   }
 

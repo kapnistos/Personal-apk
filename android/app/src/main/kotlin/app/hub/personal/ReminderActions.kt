@@ -125,11 +125,15 @@ object ReminderSnoozes {
     }
 
     /// Ember's own schedule is up to date: drops what it knows about, which is all that no longer waits in the queue.
+    /// One whose time has passed is not in that schedule: it rings from here (a restart held it up, say).
     fun settle(context: Context) {
         val waiting = WidgetTicks.waiting(context)
         val unknown = (0 until waiting.length()).map { waiting.getJSONObject(it) }
             .filter { it.has("snooze") }.map { it.optLong("at") }.toSet()
-        for (s in all(context)) if (s.optLong("tapped") !in unknown) drop(context, s.optInt("id"))
+        val now = System.currentTimeMillis()
+        for (s in all(context)) {
+            if (s.optLong("until") > now && s.optLong("tapped") !in unknown) drop(context, s.optInt("id"))
+        }
     }
 
     /// After a restart or an update the phone has forgotten its alarms. One whose time has passed rings at once.

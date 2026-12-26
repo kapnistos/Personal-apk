@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' hide Table;
 import 'package:intl/intl.dart';
 
 import '../../core/ai_access.dart';
+import '../../core/build_switches.dart';
 import '../../core/db/database.dart';
 import '../../core/finance/own_transfers.dart';
 import '../../core/finance/your_share.dart';
@@ -100,7 +101,7 @@ class HubTools {
     'get_accounts': ['money'],
     'get_savings': ['money'],
     'get_investments': ['money'],
-    'get_airpods': ['airpods'],
+    if (hasAirPods) 'get_airpods': ['airpods'],
     'search_notes': ['notes'],
     'get_habits': ['tasks'],
     'get_shopping_list': ['shopping'],
@@ -213,11 +214,12 @@ class HubTools {
           'plus recent moves.',
     ),
     const AiTool('get_investments', 'Investments: each holding with units, value, invested and gain.'),
-    const AiTool(
-      'get_airpods',
-      'The AirPods connected to this phone: battery of each bud and the case, listening mode, whether each bud '
-          'is in an ear, and the settings they report.',
-    ),
+    if (hasAirPods)
+      const AiTool(
+        'get_airpods',
+        'The AirPods connected to this phone: battery of each bud and the case, listening mode, whether each bud '
+            'is in an ear, and the settings they report.',
+      ),
     AiTool(
       'search_notes',
       'Notes, newest first, with their text. Without a query, the most recent ones. A long note comes with only its '
@@ -689,19 +691,20 @@ class HubTools {
         'label': {'type': 'string', 'description': 'Shown when it rings, such as "Pasta".'},
       }, []),
     ),
-    AiTool(
-      'propose_airpods_mode',
-      'Proposes switching the AirPods listening mode, for example to noise cancellation on a train. $_saved',
-      _obj(
-        {
-          'mode': {
-            'type': 'string',
-            'enum': ['off', 'noise_cancellation', 'transparency', 'adaptive'],
+    if (hasAirPods)
+      AiTool(
+        'propose_airpods_mode',
+        'Proposes switching the AirPods listening mode, for example to noise cancellation on a train. $_saved',
+        _obj(
+          {
+            'mode': {
+              'type': 'string',
+              'enum': ['off', 'noise_cancellation', 'transparency', 'adaptive'],
+            },
           },
-        },
-        ['mode'],
+          ['mode'],
+        ),
       ),
-    ),
     AiTool(
       'propose_app',
       'Proposes making a new app for the user: a tracker, tool, planner, quiz or game that lives in Ember. A builder '
@@ -841,7 +844,7 @@ class HubTools {
     'get_work_log' => 'work log',
     'get_applications' => 'applications',
     'get_weather' => 'weather',
-    'get_airpods' => 'AirPods',
+    'get_airpods' => hasAirPods ? 'AirPods' : tool,
     'list_mail' || 'search_mail' || 'open_mail' => 'mail',
     'get_apps' || 'get_app_data' => 'your apps',
     'search_hub' => 'search',
@@ -849,10 +852,11 @@ class HubTools {
   };
 
   /// AirPods state; swapped in tests.
-  AirPodsController Function() airPodsSource = () => AirPodsController.instance;
+  AirPodsController Function()? airPodsSource = hasAirPods ? () => AirPodsController.instance : null;
 
   Map<String, Object?> airPods() {
-    final c = airPodsSource();
+    if (!hasAirPods) return const {'available': false};
+    final c = airPodsSource!();
     if (!c.supported) return {'available': false, 'why': 'AirPods controls only work in Ember on Android.'};
     if (!c.connected) return {'connected': false, 'name': c.name};
     String? b(BudPart p) {

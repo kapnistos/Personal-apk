@@ -25,6 +25,7 @@ import 'core/diagnostics.dart';
 import 'core/finance/bank_link.dart';
 import 'core/lock/app_lock.dart';
 import 'core/lock/lock_screen.dart';
+import 'core/finance/currency_change.dart';
 import 'core/finance/finance_sync.dart';
 import 'core/kept_files.dart';
 import 'core/recently_deleted.dart';
@@ -106,6 +107,11 @@ Future<void> main([List<String> args = const []]) async {
     );
   };
   hideInRecents(AppLock.instance);
+  // Listens from now on, so opening Ember itself is heard at once when only the talk panel was started.
+  final quick = platformLaunchActionSource();
+  // Money moved between own accounts is found by looking through every transaction. That starts with the first total
+  // that is shown, or else with the housekeeping.
+  settings.watchOwnTransfersWhenAsked();
   runApp(HubApp(db: db, settings: settings, firstStart: firstStart));
   // How long until something is on screen, for Settings → About → Usage and errors.
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
@@ -114,7 +120,9 @@ Future<void> main([List<String> args = const []]) async {
   // after a few seconds so reminders and sync still run.
   unawaited(
     Future.any([firstFrame, Future<void>.delayed(const Duration(seconds: 3))])
-        .then((_) => _startBackground(db, settings)),
+        // Over another app the chat goes first: the rest waits a little, or until Ember itself is opened.
+        .then((_) => talkOver.value ? untilOpened(talkOver) : null)
+        .then((_) => _startBackground(db, settings, quick)),
   );
 }
 
@@ -142,6 +150,8 @@ Future<void> _daily(AppDatabase db, AppSettings settings) async {
 
 /// Housekeeping that nobody is waiting for: the daily backup, feeds, phone calendars and made apps.
 Future<void> _startHeavy(AppDatabase db, AppSettings settings, Daily daily) async {
+  // Unless a total was shown before this, which starts it too.
+  settings.watchOwnTransfers();
   unawaited(daily.start());
   unawaited(KeptFiles.rescue(db).then((_) {}, onError: (_) {}));
   unawaited(FeedSync.instance.syncStale(db));
@@ -156,13 +166,29 @@ Future<void> _startHeavy(AppDatabase db, AppSettings settings, Daily daily) asyn
   unawaited(MadeBuilds.instance.resume(db, settings));
 }
 
+/// Banks and the broker, on the device that holds their keys.
+void _startBanks(AppDatabase db) {
+  FinanceSync.start(db);
+  // A bank consent coming back from the browser (ember://eb-callback?code=...).
+  try {
+    AppLinks().uriLinkStream.listen((uri) => finishBankLink(db, uri));
+    BankLinker.lastResult.addListener(() {
+      final msg = BankLinker.lastResult.value;
+      final ctx = navigatorKey.currentContext;
+      if (msg != null && ctx != null) {
+        ScaffoldMessenger.maybeOf(ctx)?.showOnly(SnackBar(persist: false, content: Text(msg)));
+      }
+    });
+  } catch (_) {}
+}
+
 /// Work that should not delay the first frame: it starts once the first frame is drawn.
-Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
+Future<void> _startBackground(AppDatabase db, AppSettings settings, LaunchActionSource quick) async {
   // One step that fails (a database another program holds for a moment) must not take the later ones with it.
   Future<void> step(FutureOr<void> Function() run) =>
       attempt(run, onError: (e, s) => Diagnostics.instance.record(e, s, where: 'startup'));
-  // Transfers between the person's own accounts, across every transaction, kept fresh for the totals.
-  settings.watchOwnTransfers();
+  // Amounts that came in while the wallet was in another currency. Nothing for a wallet in euro.
+  unawaited(step(() => WalletCurrency(db).settle()));
   // Reading the time zone table takes tens of milliseconds; only reminders and calendar feeds need it.
   tzdata.initializeTimeZones();
   await step(settings.startSync);
@@ -187,7 +213,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       // Not before the housekeeping of the start itself, which waits for Home.
       if (housekeeping) unawaited(daily.check());
       unawaited(booking.check().catchError((_) {}));
-      unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
+      if (hasBankLinks) unawaited(FinanceSync(db).runIfDue(FinanceSync.onOpenAfter));
       Reminders.instance.resync(db);
       unawaited(PhoneCalendars.instance?.sync());
     },
@@ -203,21 +229,10 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // A device that follows the computer waits for its first sync, so nothing else waits with it.
   final booked = step(booking.start);
   settings.syncMode == 'client' ? unawaited(booked) : await booked;
-  // Banks and the broker, on the device that holds their keys.
-  await step(() => FinanceSync.start(db));
-  // A bank consent coming back from the browser (ember://eb-callback?code=...).
-  try {
-    AppLinks().uriLinkStream.listen((uri) => finishBankLink(db, uri));
-    BankLinker.lastResult.addListener(() {
-      final msg = BankLinker.lastResult.value;
-      final ctx = navigatorKey.currentContext;
-      if (msg != null && ctx != null) {
-        ScaffoldMessenger.maybeOf(ctx)?.showOnly(SnackBar(persist: false, content: Text(msg)));
-      }
-    });
-  } catch (_) {}
+  if (hasBankLinks) await step(() => _startBanks(db));
   // Text or a link shared from another app ("Share" → Ember): offer to keep it as a note or task.
-  ShareIn.start((shared) {
+  ShareIn.start((shared) async {
+    await pagesReady();
     final ctx = navigatorKey.currentState?.overlay?.context;
     if (ctx != null && ctx.mounted) unawaited(showSharedSheet(ctx, shared));
   });
@@ -225,10 +240,11 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
   // after the app lock.
   unawaited(
     LaunchActions(
-      source: platformLaunchActionSource(),
+      source: quick,
       open: (action) async {
+        await pagesReady();
         final ctx = navigatorKey.currentContext;
-        if (ctx != null) await openLaunchAction(ctx, action);
+        if (ctx != null && ctx.mounted) await openLaunchAction(ctx, action);
       },
     ).start().catchError((Object e, StackTrace s) => Diagnostics.instance.record(e, s, where: 'quick')),
   );
@@ -239,14 +255,15 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings) async {
       return _startHeavy(db, settings, daily);
     }, onError: (e, s) => Diagnostics.instance.record(e, s, where: 'startup')),
   );
-  Reminders.instance.onOpen = (payload) {
+  Reminders.instance.onOpen = (payload) async {
     unawaited(DeskWindow.instance.show());
+    await pagesReady();
     final nav = navigatorKey.currentState;
     if (nav == null) return;
     // "Later" on a task's notification.
     if (payload.startsWith('snooze:')) {
       final ctx = nav.overlay?.context, id = int.tryParse(payload.substring(7));
-      if (ctx != null && id != null) unawaited(showSnoozeSheet(ctx, db, id));
+      if (ctx != null && ctx.mounted && id != null) unawaited(showSnoozeSheet(ctx, db, id));
       return;
     }
     unawaited(openPayload(nav, db, payload));

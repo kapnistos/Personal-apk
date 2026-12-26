@@ -62,6 +62,17 @@ void main() {
       expect(await needsFirstStart(db, await again(db)), isFalse);
     });
 
+    test('a new install as it really is, with the mark that keeps the AI out until the owner chose', () async {
+      AppDatabase.marksNewInstall = true;
+      addTearDown(() => AppDatabase.marksNewInstall = false);
+      final (db, s) = await make();
+      expect(await db.readSettings(), hasLength(1));
+      expect(await needsFirstStart(db, s), isTrue);
+      expect(await needsFirstStart(db, await again(db)), isTrue);
+      await finishFirstStart(db, s, StartChoices(), const Region());
+      expect(await needsFirstStart(db, await again(db)), isFalse);
+    });
+
     test('not after everything was deleted again', () async {
       final (db, s) = await make();
       await needsFirstStart(db, s);

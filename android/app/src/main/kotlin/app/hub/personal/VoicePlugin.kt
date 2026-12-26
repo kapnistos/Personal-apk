@@ -1,6 +1,7 @@
 package app.hub.personal
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,6 +19,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.lang.ref.WeakReference
 
 /// Handles free on-device speech dictation and AAC audio recording for Gemini Voice.
 class VoicePlugin(private val context: Context, engine: FlutterEngine) : MethodChannel.MethodCallHandler {
@@ -34,6 +36,9 @@ class VoicePlugin(private val context: Context, engine: FlutterEngine) : MethodC
     private var speech: SpeechRecognizer? = null
     private var pendingResult: MethodChannel.Result? = null
     private var pendingMethod: String? = null
+
+    /// The window the question for the microphone is on. When that window goes, its answer never comes.
+    private var asking: WeakReference<Activity>? = null
 
     init {
         channel.setMethodCallHandler(this)
@@ -82,17 +87,21 @@ class VoicePlugin(private val context: Context, engine: FlutterEngine) : MethodC
             action()
             return
         }
-        if (pendingResult != null) {
+        val activity = EmberEngine.activity
+        if (pendingResult != null && activity != null && asking?.get() === activity) {
             result.error("busy", "Waiting for microphone permission", null)
             return
         }
-        val activity = EmberEngine.activity
+        pendingResult?.error("permission_denied", "Microphone permission was not answered", null)
+        pendingResult = null
+        pendingMethod = null
         if (activity == null) {
             result.error("permission_denied", "Open Ember to allow the microphone", null)
             return
         }
         pendingResult = result
         pendingMethod = method
+        asking = WeakReference(activity)
         ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO)
     }
 

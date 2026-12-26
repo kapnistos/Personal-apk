@@ -16,6 +16,7 @@ import 'automations_page.dart';
 import 'backup_reminder.dart';
 import 'recently_deleted_page.dart';
 import 'connectors_page.dart';
+import 'currency_choice.dart';
 import 'customize.dart';
 import 'dashboard.dart' show homeGreetingKey;
 import 'help_page.dart';
@@ -554,7 +555,7 @@ class UnitsPage extends StatelessWidget {
                   // A currency set elsewhere (sync, a restore) is kept in the list so the menu can show it.
                   for (final c in {...startCurrencies, s.currency}) DropdownMenuItem(value: c, child: Text(c)),
                 ],
-                onChanged: (v) => s.setCurrency(v ?? 'EUR'),
+                onChanged: (v) => chooseCurrency(context, v ?? 'EUR'),
               ),
             ),
             ListTile(

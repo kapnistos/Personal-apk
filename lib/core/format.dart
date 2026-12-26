@@ -32,7 +32,7 @@ DateTime addMonths(DateTime d, int months) {
   final total = d.year * 12 + (d.month - 1) + months;
   final year = total ~/ 12;
   final month = total % 12 + 1;
-  final lastDay = DateTime(year, month + 1, 0).day;
+  final lastDay = DateTime.utc(year, month + 1, 0).day;
   return DateTime(year, month, d.day > lastDay ? lastDay : d.day, d.hour, d.minute);
 }
 
@@ -93,6 +93,9 @@ String money(int cents, String currency, {bool signed = false, bool forceShow = 
   if (!signed || cents == 0) return cents < 0 ? '-$text' : text;
   return cents > 0 ? '+$text' : '-$text';
 }
+
+/// The smallest amount in cents that [currency] has a coin for: 100 for yen, which has no cents.
+int coinStep(String currency) => _moneyFormat(currency).maximumFractionDigits == 0 ? 100 : 1;
 
 String currencySymbol(String currency) => _moneyFormat(currency).currencySymbol;
 

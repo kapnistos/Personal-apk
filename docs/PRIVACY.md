@@ -63,6 +63,16 @@ after a question of its own.
   part of the chat, and stay in the chat history and its backups until you delete them.
 - The switches belong to one device. They are not synced, not in backups, and a backup never changes them.
 
+## Sync
+
+- Devices sync with your own computer only, encrypted with the sync key. With a device that still runs 1.1.0 or older it is
+  not encrypted, and the sync page says so.
+- "Find my computer" asks the machines on your Wi-Fi whether they are your computer. They get a random number, not the key
+  or anything about you, but can tell that Ember is asking.
+- After a sync the phone knows the name of the computer and shows it on the sync page.
+- Up to 1.1.0 the key itself went over the network. If that was ever a network shared with strangers, make a new key:
+  switch sync off and to Server again on the computer, and fill in the new key on the phone.
+
 ## On the device
 
 - The database is in the app's private storage.

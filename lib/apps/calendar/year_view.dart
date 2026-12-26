@@ -7,6 +7,25 @@ import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'calendar_model.dart';
 
+/// The days of [year] something of [occ] is on.
+Set<DateTime> busyDays(List<Occurrence> occ, int year) {
+  // Each day of the year once: working out when a day starts is slow, and a daily event has all of them.
+  final days = [for (var i = 0; i < daysBetween(DateTime(year), DateTime(year + 1)); i++) DateTime(year, 1, 1 + i)];
+  final busy = List.filled(days.length, false);
+  for (final o in occ) {
+    if (o.start.year > year) continue;
+    final last = o.end.isAfter(o.start) ? o.end.subtract(const Duration(seconds: 1)) : o.start;
+    final first = o.start.year < year ? 0 : daysBetween(days.first, o.start);
+    for (var i = first; i < days.length && !days[i].isAfter(last); i++) {
+      busy[i] = true;
+    }
+  }
+  return {
+    for (final (i, d) in days.indexed)
+      if (busy[i]) d,
+  };
+}
+
 /// Twelve small months. A day with something planned stands out; a month opens with a tap.
 class YearView extends StatelessWidget {
   const YearView({super.key, required this.year, required this.occ, required this.firstDay, required this.onMonth});
@@ -20,16 +39,7 @@ class YearView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClockBuilder(
     builder: (context, now) {
-      final busy = <DateTime>{};
-      for (final o in occ) {
-        final last = o.end.isAfter(o.start) ? o.end.subtract(const Duration(seconds: 1)) : o.start;
-        var d = dateOnly(o.start);
-        // A very long event does not need every one of its days looked at outside this year.
-        if (d.year < year) d = DateTime(year);
-        for (; !d.isAfter(last) && d.year == year; d = addDays(d, 1)) {
-          busy.add(d);
-        }
-      }
+      final busy = busyDays(occ, year);
       return LayoutBuilder(
         builder: (context, box) {
           final columns = box.maxWidth >= 900 ? 4 : 3;
