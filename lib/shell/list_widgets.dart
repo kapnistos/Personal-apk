@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../apps/shopping/shopping_model.dart' show shoppingLines;
 import '../core/db/database.dart';
 
 /// What the "Shopping" and "Habits" home screen widgets show. It travels with the lines of the Today widget
@@ -12,7 +13,11 @@ Future<Map<String, Object?>> buildListWidgets(AppDatabase db, DateTime now) asyn
       r.read<int>('id'): r.read<String>('gid'),
   };
 
-  final open = (await db.watchShopping().first).where((i) => !i.done).toList();
+  // The same thing from two devices is one line, as on the Shopping page. It goes by the first of its rows.
+  final open = [
+    for (final l in shoppingLines(await db.watchShopping().first))
+      if (!l.item.done) l.item,
+  ];
   final habits = await db.watchHabits().first;
   final shoppingIds = open.isEmpty ? const <int, String>{} : await gids('shopping_items');
   final habitIds = habits.isEmpty ? const <int, String>{} : await gids('habits');

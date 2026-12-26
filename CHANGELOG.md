@@ -4,6 +4,14 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Widgets for shopping and habits, and a faster To-do (1.2.1)
+- **Talk panel**: Back closes it every time, and swiping back moves the panel and not a page hidden in Ember. It no longer opens over a question that is still waiting, such as choosing a file, so nothing chosen gets lost. The fingerprint keeps working after leaving a locked panel.
+- **Android widgets**: Shopping and Habits to tick things off on the home screen, and a small bar to talk, add a task or a note. With the app lock on they show nothing. There is a **Talk to Ember** tile for Quick Settings too.
+- **To-do** opens about five times faster with many tasks. Hold a task and choose Select several to move, finish or delete them together, with one Undo. The Done list says when things were finished and can be searched.
+- **Notes**: a note can become a task and the other way round, and a long note can be searched.
+- **Shopping**: the same thing added on two devices is one line, also on the widget.
+- Sync: a change made while a sync runs is always sent, also when the clock is set back.
+
 ### Your phone finds your computer, and sync is encrypted (1.2.0)
 **Update your computer and your phone.** Until both are updated sync works as before, and says that it is not encrypted.
 

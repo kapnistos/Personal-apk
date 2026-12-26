@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/ai/ai_chat_page.dart';
 import 'package:hub/apps/ai/ai_service.dart';
 import 'package:hub/core/launch_actions.dart';
-import 'package:hub/core/settings.dart';
 import 'package:hub/main.dart';
 
 import 'ai_tools_test.dart' show pumpSeeded, settle;

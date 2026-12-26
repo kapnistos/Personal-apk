@@ -5,7 +5,6 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
@@ -108,6 +107,31 @@ void main() {
     expect(await checks(), ['1 2026-12-17'], reason: 'the day it was ticked for, not the day Ember opened');
     expect(calls.map((c) => c.$1).take(3), ['ticks', 'update', 'ticksDone']);
     expect(calls[2].$2, 103);
+  });
+
+  test('the same thing from two devices is one line, ticked as one; taking it back leaves last week alone', () async {
+    await db.addShoppingItem('bread ', quantity: '2');
+    final last = await db.addShoppingItem('Bread');
+    await db.updateShoppingItem(last, done: true);
+    final j = await lines();
+    expect(j['shoppingCount'], 2);
+    final bread = (j['shopping']! as List).cast<Map<String, Object?>>().singleWhere((l) => l['t'] == 'Bread');
+    Future<List<bool>> done() async => [
+      for (final i in await (db.select(db.shoppingItems)..orderBy([(i) => OrderingTerm.asc(i.id)])).get())
+        if (i.name.trim().toLowerCase() == 'bread') i.done,
+    ];
+    expect(await done(), [false, false, true]);
+    waiting = jsonEncode([
+      {'gid': bread['id'], 'of': 'shopping', 'done': true, 'at': 100},
+    ]);
+    await TodayWidget.takeTicks(db, settings);
+    expect(await done(), [true, true, true]);
+    expect((await lines())['shoppingCount'], 1);
+    waiting = jsonEncode([
+      {'gid': bread['id'], 'of': 'shopping', 'done': false, 'at': 200},
+    ]);
+    await TodayWidget.takeTicks(db, settings);
+    expect(await done(), [false, true, true]);
   });
 
   test('taken back on the widget', () async {

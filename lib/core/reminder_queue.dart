@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../apps/shopping/shopping_model.dart' show shoppingKey;
 import 'db/database.dart';
 import 'notification_ids.dart';
 import 'snoozes.dart';
@@ -71,8 +72,17 @@ Future<void> doTick(AppDatabase db, Map<String, Object?> t, {DateTime? now}) asy
             ?.read<int>('id');
     switch (t['of']) {
       case 'shopping':
-        final id = await find('shopping_items');
-        if (id != null) await db.updateShoppingItem(id, done: t['done'] == true);
+        final id = await find('shopping_items'), done = t['done'] == true;
+        if (id == null) return;
+        final all = await db.select(db.shoppingItems).get();
+        final key = shoppingKey(all.firstWhere((i) => i.id == id).name);
+        // Ticked is the whole line, which can be the same thing from two devices. Taken back is only this one: what else
+        // is in the basket under that name may be from last week.
+        for (final i in all) {
+          if (i.id == id || done && !i.done && shoppingKey(i.name) == key) {
+            await db.updateShoppingItem(i.id, done: done);
+          }
+        }
       case 'habit':
         final id = await find('habits'), day = DateTime.tryParse('${t['day']}');
         if (id != null && day != null) await db.setHabitDone(id, day, t['done'] == true);

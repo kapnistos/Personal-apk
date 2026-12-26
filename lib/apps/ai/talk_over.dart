@@ -22,17 +22,17 @@ class TalkOverBack with WidgetsBindingObserver {
   static double _open(PredictiveBackEvent e) => 1 - 0.4 * Curves.easeOut.transform(e.progress.clamp(0.0, 1.0));
 
   @override
-  bool handleStartBackGesture(PredictiveBackEvent e) {
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
     final top = _TalkOverState._routes.top;
-    if (!talkOver.value || AppLock.instance.locked || e.isButtonEvent) return false;
+    if (!talkOver.value || AppLock.instance.locked || backEvent.isButtonEvent) return false;
     if (top is! PopupRoute<Object?> || !top.isCurrent || !top.popGestureEnabled) return false;
-    (_held = top).handleStartBackGesture(progress: _open(e));
+    (_held = top).handleStartBackGesture(progress: _open(backEvent));
     return true;
   }
 
   @override
-  void handleUpdateBackGestureProgress(PredictiveBackEvent e) =>
-      _held?.handleUpdateBackGestureProgress(progress: _open(e));
+  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) =>
+      _held?.handleUpdateBackGestureProgress(progress: _open(backEvent));
 
   @override
   void handleCancelBackGesture() => _letGo((r) => r.handleCancelBackGesture());
