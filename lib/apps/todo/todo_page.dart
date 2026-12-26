@@ -9,8 +9,8 @@ import 'package:intl/intl.dart';
 
 import '../../core/recently_deleted.dart';
 import '../../core/db/database.dart';
+import '../../core/fold.dart';
 import '../../core/format.dart';
-import '../../core/live_column.dart';
 import '../../core/motion.dart';
 import '../../core/press.dart';
 import '../../core/reminders.dart';
@@ -22,7 +22,9 @@ import '../../core/widgets.dart';
 import '../research/research_steps.dart';
 import '../research/research_store.dart';
 import '../spaces/space_model.dart';
+import 'live_list.dart';
 import 'plan_task.dart';
+import 'task_note.dart';
 import 'todo_steps.dart';
 
 import 'package:hub/core/snack.dart';
@@ -56,9 +58,33 @@ class _TodoPageState extends State<TodoPage> {
   TodoFilter _filter = TodoFilter.open;
   TodoSort? _sort;
 
-  /// Finished tasks pile up for years and every row on this page is built, so the Done list starts with the newest.
-  static const _donePage = 60;
-  int _doneShown = _donePage;
+  /// Looks through the finished tasks. Only there, and only when there are more of them than fit on a page or two.
+  final _find = TextEditingController();
+  static const _manyDone = 20;
+
+  /// The tasks picked while several are being selected; null the rest of the time.
+  Set<int>? _picked;
+
+  void _pick(int id) => setState(() {
+    final picked = {...?_picked};
+    if (!picked.remove(id)) picked.add(id);
+    _picked = picked;
+  });
+
+  void _stopPicking() => setState(() => _picked = null);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Another tab or page took its place: what was being selected is let go, or going back would close that first.
+    if (!TickerMode.valuesOf(context).enabled) _picked = null;
+  }
+
+  @override
+  void dispose() {
+    _find.dispose();
+    super.dispose();
+  }
 
   /// The rows as they were last drawn. One that says the same is handed over as it was and not built again, so ticking
   /// off a task redraws that task and not the two hundred others.
@@ -75,14 +101,39 @@ class _TodoPageState extends State<TodoPage> {
     // Only what is listed now is kept: a task that left and comes back (Undo) starts afresh.
     return _rows = {
       for (final (label, items) in groups)
-        for (final t in items) t.id: _row(before[t.id], t, spaces[t.spaceId], label == 'Today' || label == 'Tomorrow'),
+        for (final t in items)
+          t.id: _row(before[t.id], t, spaces[t.spaceId], const {'Today', 'Tomorrow', 'Yesterday'}.contains(label)),
     };
   }
 
-  static TodoTile _row(TodoTile? was, Todo t, Space? space, bool dayInHeader) =>
-      was != null && was.todo == t && was.space == space && was.dayInHeader == dayInHeader
-      ? was
-      : TodoTile(key: ValueKey(t.id), todo: t, space: space, dayInHeader: dayInHeader);
+  TodoTile _row(TodoTile? was, Todo t, Space? space, bool dayInHeader) {
+    final picked = _picked?.contains(t.id);
+    return was != null && was.todo == t && was.space == space && was.dayInHeader == dayInHeader && was.picked == picked
+        ? was
+        : TodoTile(key: ValueKey(t.id), todo: t, space: space, dayInHeader: dayInHeader, picked: picked, onPick: _pick);
+  }
+
+  Widget _findBox() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+    child: ContentWidth(
+      child: TextField(
+        controller: _find,
+        textInputAction: TextInputAction.search,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: 'Search finished tasks',
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: _find.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => setState(_find.clear),
+                ),
+        ),
+      ),
+    ),
+  );
 
   TodoSort get sort => _sort ?? TodoSort.values.asNameMap()[context.settings.raw('todo.sort')] ?? TodoSort.smart;
 
@@ -94,6 +145,16 @@ class _TodoPageState extends State<TodoPage> {
   @override
   Widget build(BuildContext context) {
     final db = context.db;
+    return PopScope(
+      canPop: _picked == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _picked != null) _stopPicking();
+      },
+      child: _page(context, db),
+    );
+  }
+
+  Widget _page(BuildContext context, AppDatabase db) {
     return Scaffold(
       appBar: HubBar(
         title: widget.title ?? const Text('To-do'),
@@ -160,20 +221,26 @@ class _TodoPageState extends State<TodoPage> {
                 builder: (context, researchSnap) {
                   if (!snap.hasData) return const SizedBox.shrink();
                   final all = snap.data!;
-                  final research = researchStepsFor(researchSnap.data ?? const [], _filter);
                   // Done shows no number, so it is not counted (that would sort every finished task on each redraw).
                   final counts = {
                     for (final f in TodoFilter.values)
                       if (f != TodoFilter.done)
                         f: applyTodoFilter(all, f).length + researchStepsFor(researchSnap.data ?? const [], f).length,
                   };
+                  final onDone = _filter == TodoFilter.done;
                   final matching = applyTodoFilter(all, _filter);
-                  final older = _filter == TodoFilter.done ? math.max(0, matching.length - _doneShown) : 0;
-                  final groups = groupTodos(
-                    older > 0 ? matching.sublist(0, _doneShown) : matching,
-                    byDate: _filter != TodoFilter.done,
-                    sort: sort,
-                  );
+                  final canFind = onDone && matching.length > _manyDone;
+                  final q = canFind ? _find.text.trim() : '';
+                  final shown = q.isEmpty ? matching : findTodos(matching, q);
+                  final research = [
+                    for (final r in researchStepsFor(researchSnap.data ?? const [], _filter))
+                      if (q.isEmpty || foldWords(q).every(foldText(r.title).contains)) r,
+                  ];
+                  final groups = onDone ? groupFinished(shown) : groupTodos(shown, sort: sort);
+                  final picked = [
+                    for (final t in shown)
+                      if (_picked?.contains(t.id) ?? false) t.id,
+                  ];
                   final rows = _rowsOf(groups, spaces);
                   return Column(
                     children: [
@@ -194,9 +261,11 @@ class _TodoPageState extends State<TodoPage> {
                         value: _filter,
                         onChanged: (f) => setState(() {
                           _filter = f;
-                          _doneShown = _donePage;
+                          _picked = null;
+                          _find.clear();
                         }),
                       ),
+                      if (canFind) _findBox(),
                       Expanded(
                         // Isolate the task list layer so typing/cursor blinks in _QuickAdd never repaint it.
                         child: RepaintBoundary(
@@ -206,103 +275,78 @@ class _TodoPageState extends State<TodoPage> {
                             child: KeyedSubtree(
                               key: ValueKey((_filter, groups.isEmpty && research.isEmpty)),
                               child: groups.isEmpty && research.isEmpty
-                                  ? EmptyState(
-                                      icon: switch (_filter) {
-                                        TodoFilter.done => Icons.history_rounded,
-                                        TodoFilter.important => Icons.star_outline_rounded,
-                                        TodoFilter.today => Icons.wb_sunny_outlined,
-                                        TodoFilter.open => Icons.check_circle_outline_rounded,
-                                      },
-                                      title: switch (_filter) {
-                                        TodoFilter.done => 'Nothing completed yet',
-                                        TodoFilter.important => 'Nothing starred',
-                                        TodoFilter.today => 'Nothing left for today',
-                                        TodoFilter.open => 'All clear',
-                                      },
-                                      message: switch (_filter) {
-                                        TodoFilter.done => 'Finished tasks show up here',
-                                        TodoFilter.important =>
-                                          'Tap the star on a task, or end it with "!" when you add it.',
-                                        TodoFilter.today => 'Enjoy the rest of the day',
-                                        TodoFilter.open => 'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
-                                      },
-                                    )
+                                  ? q.isNotEmpty
+                                        ? const EmptyState(
+                                            icon: Icons.search_off_rounded,
+                                            title: 'Nothing found',
+                                            message: 'No finished task matches that search',
+                                          )
+                                        : EmptyState(
+                                            icon: switch (_filter) {
+                                              TodoFilter.done => Icons.history_rounded,
+                                              TodoFilter.important => Icons.star_outline_rounded,
+                                              TodoFilter.today => Icons.wb_sunny_outlined,
+                                              TodoFilter.open => Icons.check_circle_outline_rounded,
+                                            },
+                                            title: switch (_filter) {
+                                              TodoFilter.done => 'Nothing completed yet',
+                                              TodoFilter.important => 'Nothing starred',
+                                              TodoFilter.today => 'Nothing left for today',
+                                              TodoFilter.open => 'All clear',
+                                            },
+                                            message: switch (_filter) {
+                                              TodoFilter.done => 'Finished tasks show up here',
+                                              TodoFilter.important =>
+                                                'Tap the star on a task, or end it with "!" when you add it.',
+                                              TodoFilter.today => 'Enjoy the rest of the day',
+                                              TodoFilter.open => 'Add a task below. Try "Call the bank tomorrow 10:00" or "Gym every monday 18:00".',
+                                            },
+                                          )
                                   : ContentWidth(
-                                      child: ListView(
+                                      child: CustomScrollView(
                                         primary: true,
-                                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                                        children: [
-                                          LiveColumn(
-                                            children: [
-                                              for (final (label, items) in groups)
-                                                Column(
-                                                  key: ValueKey(label),
-                                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                                  children: [
-                                                    Padding(
-                                                      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                                      child: Row(
-                                                        children: [
-                                                          SectionLabel(label),
-                                                          const SizedBox(width: 6),
-                                                          Text(
-                                                            '${items.length + older}',
-                                                            style: TextStyle(
-                                                              fontSize: 13,
-                                                              color: Palette.of(context).muted,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
+                                        slivers: [
+                                          SliverPadding(
+                                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                                            sliver: LiveList(
+                                              indent: 56,
+                                              rows: [
+                                                for (final (label, items) in groups) ...[
+                                                  LiveRow(
+                                                    id: 'heading $label',
+                                                    child: _Heading(
+                                                      label,
+                                                      items.length,
+                                                      onAll: _picked == null
+                                                          ? null
+                                                          : () => setState(() {
+                                                              final ids = {for (final t in items) t.id};
+                                                              _picked = _picked!.containsAll(ids)
+                                                                  ? _picked!.difference(ids)
+                                                                  : _picked!.union(ids);
+                                                            }),
                                                     ),
-                                                    GroupCard(
-                                                      indent: 56,
-                                                      live: true,
-                                                      children: [for (final t in items) rows[t.id]!],
+                                                  ),
+                                                  for (final t in items)
+                                                    LiveRow(id: t.id, card: label, child: rows[t.id]!),
+                                                ],
+                                                if (research.isNotEmpty)
+                                                  LiveRow(
+                                                    id: 'heading Research',
+                                                    child: _Heading('Research', research.length),
+                                                  ),
+                                                for (final r in research)
+                                                  LiveRow(
+                                                    id: 'research ${r.id}',
+                                                    card: 'Research',
+                                                    child: Material(
+                                                      type: MaterialType.transparency,
+                                                      child: ResearchStepTile(row: r),
                                                     ),
-                                                  ],
-                                                ),
-                                              if (research.isNotEmpty)
-                                                Column(
-                                                  key: const ValueKey('research'),
-                                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                                  children: [
-                                                    Padding(
-                                                      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                                                      child: Row(
-                                                        children: [
-                                                          const SectionLabel('Research'),
-                                                          const SizedBox(width: 6),
-                                                          Text(
-                                                            '${research.length}',
-                                                            style: TextStyle(
-                                                              fontSize: 13,
-                                                              color: Palette.of(context).muted,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                    GroupCard(
-                                                      indent: 56,
-                                                      live: true,
-                                                      children: [
-                                                        for (final r in research)
-                                                          ResearchStepTile(key: ValueKey(r.id), row: r),
-                                                      ],
-                                                    ),
-                                                  ],
-                                                ),
-                                            ],
-                                          ),
-                                          if (older > 0)
-                                            Padding(
-                                              padding: const EdgeInsets.only(top: 8),
-                                              child: TextButton(
-                                                onPressed: () => setState(() => _doneShown += _donePage),
-                                                child: Text('Show older ($older)'),
-                                              ),
+                                                  ),
+                                              ],
                                             ),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -310,7 +354,12 @@ class _TodoPageState extends State<TodoPage> {
                           ),
                         ),
                       ),
-                      _QuickAdd(spaceId: widget.spaceId, filter: _filter),
+                      // Out of sight but still there while selecting, so half a typed task is not lost.
+                      Offstage(
+                        offstage: _picked != null,
+                        child: _QuickAdd(spaceId: widget.spaceId, filter: _filter),
+                      ),
+                      if (_picked != null) _PickBar(picked: picked, finished: onDone, onClose: _stopPicking),
                     ],
                   );
                 },
@@ -321,6 +370,122 @@ class _TodoPageState extends State<TodoPage> {
       ),
     );
   }
+}
+
+/// What a page shows under the tasks while several are being selected: where to move them, and done or delete.
+class _PickBar extends StatelessWidget {
+  const _PickBar({required this.picked, required this.finished, required this.onClose});
+  final List<int> picked;
+
+  /// On the Done list: these can be put back or deleted, but not moved.
+  final bool finished;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final today = dateOnly(DateTime.now());
+    VoidCallback? then(Future<void> Function() act) => picked.isEmpty
+        ? null
+        : () {
+            onClose();
+            act();
+          };
+    return Container(
+      color: p.background,
+      padding: EdgeInsets.fromLTRB(12, 4, 12, 12 + MediaQuery.paddingOf(context).bottom),
+      child: ContentWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                IconButton(tooltip: 'Stop selecting', icon: const Icon(Icons.close_rounded), onPressed: onClose),
+                Expanded(
+                  child: Text('${picked.length} selected', style: const TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                IconButton(
+                  tooltip: finished ? 'Mark not done' : 'Done',
+                  icon: Icon(finished ? Icons.undo_rounded : Icons.check_rounded),
+                  onPressed: then(() => finishTasks(context, picked, !finished)),
+                ),
+                IconButton(
+                  tooltip: 'Delete',
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  onPressed: then(() => deleteTasks(context, picked)),
+                ),
+              ],
+            ),
+            if (!finished)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final (label, day) in [
+                      ('Today', today),
+                      ('Tomorrow', addDays(today, 1)),
+                      ('Next week', addDays(today, 8 - today.weekday)),
+                    ])
+                      ActionChip(label: Text(label), onPressed: then(() => moveTasks(context, picked, day))),
+                    ActionChip(
+                      label: const Text('Pick a day'),
+                      onPressed: picked.isEmpty
+                          ? null
+                          : () async {
+                              final day = await showDatePicker(
+                                context: context,
+                                initialDate: today,
+                                firstDate: today,
+                                lastDate: DateTime(today.year + 5),
+                              );
+                              if (day == null || !context.mounted) return;
+                              onClose();
+                              await moveTasks(context, picked, day);
+                            },
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.label, this.count, {this.onAll});
+  final String label;
+  final int count;
+
+  /// Picks everything under this heading, or nothing when all of it is. Set while several tasks are being selected.
+  final VoidCallback? onAll;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: onAll == null ? const EdgeInsets.fromLTRB(4, 16, 4, 8) : const EdgeInsets.fromLTRB(4, 0, 0, 0),
+    child: Row(
+      children: [
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(child: SectionLabel(label)),
+              const SizedBox(width: 6),
+              Text('$count', style: TextStyle(fontSize: 13, color: Palette.of(context).muted)),
+            ],
+          ),
+        ),
+        if (onAll != null)
+          TextButton(
+            onPressed: onAll,
+            child: Text('All', semanticsLabel: 'Select all under $label'),
+          ),
+      ],
+    ),
+  );
 }
 
 /// True when the task is due, or has a reminder, before the end of today.
@@ -339,15 +504,37 @@ List<Todo> applyTodoFilter(List<Todo> all, TodoFilter f) => switch (f) {
       ..sort((a, b) => (b.completedAt ?? b.createdAt).compareTo(a.completedAt ?? a.createdAt)),
 };
 
+/// The tasks of [all] that have every word of [query] in their title, details or steps, in any order.
+List<Todo> findTodos(List<Todo> all, String query) {
+  final split = foldWords(query);
+  final words = split.isEmpty ? [foldText(query.trim())] : split;
+  return [
+    for (final t in all)
+      if (foldText('${t.title}\n${t.details}') case final text when words.every(text.contains)) t,
+  ];
+}
+
+/// Finished tasks, newest first, by when they were finished: today, yesterday, the last seven days, then by month.
+List<(String, List<Todo>)> groupFinished(List<Todo> done, {DateTime? now}) {
+  final today = dateOnly(now ?? DateTime.now());
+  final out = <String, List<Todo>>{};
+  for (final t in done) {
+    final at = t.completedAt ?? t.createdAt;
+    final ago = daysBetween(at, today);
+    final label = switch (ago) {
+      <= 0 => 'Today',
+      1 => 'Yesterday',
+      < 7 => 'Last 7 days',
+      _ => DateFormat(at.year == today.year ? 'MMMM' : 'MMMM y').format(at),
+    };
+    (out[label] ??= []).add(t);
+  }
+  return [for (final MapEntry(:key, :value) in out.entries) (key, value)];
+}
+
 /// Splits tasks into Overdue, Today, Tomorrow, This week, Later and No date.
-List<(String, List<Todo>)> groupTodos(
-  List<Todo> todos, {
-  bool byDate = true,
-  DateTime? now,
-  TodoSort sort = TodoSort.smart,
-}) {
+List<(String, List<Todo>)> groupTodos(List<Todo> todos, {DateTime? now, TodoSort sort = TodoSort.smart}) {
   if (todos.isEmpty) return const [];
-  if (!byDate) return [('Completed', todos)];
   final today = dateOnly(now ?? DateTime.now());
   final buckets = <String, List<Todo>>{};
   for (final t in todos) {
@@ -410,6 +597,92 @@ Todo moveTodoTo(Todo t, DateTime? day) {
   );
 }
 
+String _tasks(int n) => '$n ${n == 1 ? 'task' : 'tasks'}';
+
+/// Moves tasks to [day], or takes their date away, with one Undo for all of them. Only the date and the reminder are
+/// written, so a title changed on another device meanwhile stays.
+Future<void> moveTasks(BuildContext context, List<int> ids, DateTime? day) async {
+  final db = context.db;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  Future<void> put(Todo t) => (db.update(
+    db.todos,
+  )..where((x) => x.id.equals(t.id))).write(TodosCompanion(due: Value(t.due), remindAt: Value(t.remindAt)));
+  final before = <Todo>[];
+  await db.transaction(() async {
+    for (final id in ids) {
+      final t = await db.todoById(id);
+      if (t == null) continue;
+      before.add(t);
+      await put(moveTodoTo(t, day));
+    }
+  });
+  if (before.isEmpty) return;
+  final many = before.length > 1;
+  messenger?.showOnly(
+    SnackBar(
+      persist: false,
+      content: Text(switch (day) {
+        null => many ? 'Date removed from ${_tasks(before.length)}' : 'Date removed',
+        final d => '${many ? '${_tasks(before.length)} moved' : 'Moved'} to ${dayInSentence(d)}',
+      }),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => db.transaction(() async {
+          for (final t in before) {
+            await put(t);
+          }
+        }),
+      ),
+    ),
+  );
+}
+
+/// Ticks several tasks off, or back on, with one Undo.
+Future<void> finishTasks(BuildContext context, List<int> ids, bool done) async {
+  final db = context.db;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final changed = <int>[];
+  HapticFeedback.lightImpact();
+  await db.transaction(() async {
+    for (final id in ids) {
+      final t = await db.todoById(id);
+      if (t == null || t.done == done) continue;
+      await db.setTodoDone(id, done);
+      changed.add(id);
+    }
+  });
+  if (changed.isEmpty) return;
+  messenger?.showOnly(
+    SnackBar(
+      persist: false,
+      content: Text('${_tasks(changed.length)} ${done ? 'done' : 'open again'}'),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => db.transaction(() async {
+          for (final id in changed.reversed) {
+            await db.setTodoDone(id, !done);
+          }
+        }),
+      ),
+    ),
+  );
+}
+
+/// Deletes several tasks, with one Undo.
+Future<void> deleteTasks(BuildContext context, List<int> ids) async {
+  final db = context.db;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final gone = await db.deletedBy(() => (db.delete(db.todos)..where((t) => t.id.isIn(ids))).go());
+  if (gone.isEmpty) return;
+  messenger?.showOnly(
+    SnackBar(
+      persist: false,
+      content: Text('${_tasks(gone.length)} deleted'),
+      action: SnackBarAction(label: 'Undo', onPressed: () => db.bringBackAll(gone)),
+    ),
+  );
+}
+
 /// Ticks a task off (or back on) and offers to undo it.
 Future<void> toggleTodoDone(BuildContext context, Todo todo) async {
   final db = context.db;
@@ -434,8 +707,9 @@ Future<void> toggleTodoDone(BuildContext context, Todo todo) async {
     );
 }
 
-/// Long-press actions: move the date, star, duplicate or delete.
-Future<void> showTodoActions(BuildContext context, Todo todo) async {
+/// Long-press actions: move the date, star, duplicate or delete. [onSelect] starts selecting several, on a page that
+/// can do that.
+Future<void> showTodoActions(BuildContext context, Todo todo, {VoidCallback? onSelect}) async {
   final db = context.db;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final today = dateOnly(DateTime.now());
@@ -493,6 +767,8 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
               if (!todo.done) item('time', Icons.schedule_rounded, 'Set a time…'),
               if (!todo.done && timeOfTask(todo) != null) item('notime', Icons.timer_off_outlined, 'Take the time off'),
               item('copy', Icons.copy_rounded, 'Duplicate'),
+              item('note', Icons.sticky_note_2_outlined, 'Make it a note'),
+              if (onSelect != null) item('select', Icons.checklist_rounded, 'Select several'),
               item('delete', Icons.delete_outline_rounded, 'Delete', color: p.danger),
             ],
           ),
@@ -509,16 +785,7 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
         'monday' => nextMonday,
         _ => null,
       };
-      await db.updateTodo(moveTodoTo(todo, day));
-      messenger
-        ?..removeCurrentSnackBar()
-        ..showOnly(
-          SnackBar(
-            persist: false,
-            content: Text(day == null ? 'Date removed' : 'Moved to ${dayInSentence(day)}'),
-            action: SnackBarAction(label: 'Undo', onPressed: () => db.updateTodo(todo)),
-          ),
-        );
+      await moveTasks(context, [todo.id], day);
     case 'done':
       await toggleTodoDone(context, todo);
     case 'star':
@@ -537,6 +804,10 @@ Future<void> showTodoActions(BuildContext context, Todo todo) async {
         spaceId: todo.spaceId,
         details: todo.details,
       );
+    case 'note':
+      await taskToNote(db, messenger, todo.id);
+    case 'select':
+      onSelect!();
     case 'delete':
       await db.deleteTodo(todo.id);
       messenger
@@ -559,6 +830,8 @@ class TodoTile extends StatelessWidget {
     this.space,
     this.dayInHeader = false,
     this.onOpen,
+    this.picked,
+    this.onPick,
   });
   final Todo todo;
   final bool dense;
@@ -566,6 +839,12 @@ class TodoTile extends StatelessWidget {
 
   /// What a tap does instead of opening the task's editor, as Search does to jump to a space's tasks first.
   final VoidCallback? onOpen;
+
+  /// Whether the task is among those selected; null when nothing is being selected.
+  final bool? picked;
+
+  /// Selects the task or lets it go, on a page where several can be selected.
+  final ValueChanged<int>? onPick;
 
   /// True under a "Today" or "Tomorrow" heading, which already says the day: the line then shows only the time.
   final bool dayInHeader;
@@ -590,7 +869,10 @@ class TodoTile extends StatelessWidget {
           ),
           TextSpan(text: space!.name),
         ],
-      if (todo.due != null && !dayInHeader)
+      if (todo.done)
+        // When it was finished says more by now than when it was due.
+        [if (!dayInHeader) TextSpan(text: 'Done ${dayInSentence(todo.completedAt ?? todo.createdAt)}')]
+      else if (todo.due != null && !dayInHeader)
         [
           TextSpan(
             text: friendlyDay(todo.due!),
@@ -635,28 +917,39 @@ class TodoTile extends StatelessWidget {
         ],
       if (text.isNotEmpty) [TextSpan(text: text.split('\n').first)],
     ];
+    parts.removeWhere((x) => x.isEmpty);
     final spans = <InlineSpan>[
       for (var i = 0; i < parts.length; i++) ...[if (i > 0) const TextSpan(text: '  ·  '), ...parts[i]],
     ];
+    final pick = onPick == null ? null : () => onPick!(todo.id);
     Widget tile(bool done, VoidCallback ask) => Material(
       color: Colors.transparent,
       child: Press(
         child: InkWell(
-          onTap: onOpen ?? () => editTodo(context, todo),
-          onLongPress: () => showTodoActions(context, todo),
+          onTap: picked != null ? pick : onOpen ?? () => editTodo(context, todo),
+          onLongPress: picked != null ? pick : () => showTodoActions(context, todo, onSelect: pick),
           child: Padding(
             padding: EdgeInsets.fromLTRB(dense ? 0 : 4, dense ? 2 : 5, dense ? 0 : 2, dense ? 2 : 5),
             child: Row(
               children: [
-                Checkbox(
-                  value: done,
-                  shape: const CircleBorder(),
-                  activeColor: TileColors.todo,
-                  onChanged: (_) {
-                    ask();
-                    toggleTodoDone(context, todo);
-                  },
-                ),
+                if (picked case final on?)
+                  // Square: this one selects, the round one finishes the task.
+                  Checkbox(
+                    value: on,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+                    semanticLabel: 'Select',
+                    onChanged: (_) => pick?.call(),
+                  )
+                else
+                  Checkbox(
+                    value: done,
+                    shape: const CircleBorder(),
+                    activeColor: TileColors.todo,
+                    onChanged: (_) {
+                      ask();
+                      toggleTodoDone(context, todo);
+                    },
+                  ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -684,15 +977,16 @@ class TodoTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: todo.important ? 'Unmark important' : 'Mark important',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    todo.important ? Icons.star_rounded : Icons.star_outline_rounded,
-                    color: todo.important ? const Color(0xFFE0A526) : p.muted,
+                if (picked == null)
+                  IconButton(
+                    tooltip: todo.important ? 'Unmark important' : 'Mark important',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      todo.important ? Icons.star_rounded : Icons.star_outline_rounded,
+                      color: todo.important ? const Color(0xFFE0A526) : p.muted,
+                    ),
+                    onPressed: () => db.updateTodo(todo.copyWith(important: !todo.important)),
                   ),
-                  onPressed: () => db.updateTodo(todo.copyWith(important: !todo.important)),
-                ),
               ],
             ),
           ),
@@ -701,7 +995,8 @@ class TodoTile extends StatelessWidget {
     );
     return Ticked(
       value: todo.done,
-      builder: (context, done, ask) => dense ? tile(done, ask) : _swipes(context, p, db, ask, tile(done, ask)),
+      builder: (context, done, ask) =>
+          dense || picked != null ? tile(done, ask) : _swipes(context, p, db, ask, tile(done, ask)),
     );
   }
 

@@ -8,9 +8,15 @@ import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 
-/// Tasks ticked off on the home screen. The widget never touches Ember's database: a tick is kept here until Ember
-/// takes it, at once when it runs and otherwise the next time it opens. The widget leaves ticked tasks out meanwhile.
+/// What was ticked off on the home screen: tasks, shopping and habits. A widget never touches Ember's database: a tick is
+/// kept here until Ember takes it, at once when it runs and otherwise the next time it opens. Meanwhile the widget leaves
+/// ticked tasks and shopping out, and shows the habit as done.
 object WidgetTicks {
+    /// What a tick is about ("of"). One without it is a task.
+    const val TODO = "todo"
+    const val SHOPPING = "shopping"
+    const val HABIT = "habit"
+
     private const val KEY_TICKS = "ticks"
     private const val KEY_LAST = "last_tick"
 
@@ -20,8 +26,20 @@ object WidgetTicks {
     private fun prefs(context: Context) =
         context.getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE)
 
-    /// What Ember still has to do, oldest first: [{"gid", "done", "at"}] from the widget, and from a reminder "todo" or
-    /// "habit" and "day" in place of the gid, with "done" or "snooze" (the time it rings again).
+    /// Up to when Ember was given the ticks, in this run. It may be doing them right now.
+    private var taken = 0L
+
+    /// Gives Ember what is waiting. It says "ticksDone" once it did them ([clear]).
+    @Synchronized
+    fun take(context: Context): String {
+        val all = waiting(context)
+        for (i in 0 until all.length()) taken = maxOf(taken, all.getJSONObject(i).optLong("at"))
+        return all.toString()
+    }
+
+    /// What Ember still has to do, oldest first: [{"gid", "done", "at"}] from a widget, with "of" for shopping and habits
+    /// and "day" for habits, and from a reminder "todo" or "habit" and "day" in place of the gid, with "done" or "snooze"
+    /// (the time it rings again).
     @Synchronized
     fun waiting(context: Context): JSONArray = try {
         JSONArray(prefs(context).getString(KEY_TICKS, "[]"))
@@ -29,14 +47,30 @@ object WidgetTicks {
         JSONArray()
     }
 
-    /// The tasks that are ticked here but not yet in Ember.
+    /// The tasks and shopping that are ticked here but not yet in Ember.
     fun ticked(context: Context): Set<String> {
         val out = mutableSetOf<String>()
         val all = waiting(context)
         for (i in 0 until all.length()) {
             val t = all.getJSONObject(i)
-            if (!t.has("gid")) continue
+            if (!t.has("gid") || t.optString("of") == HABIT) continue
             if (t.optBoolean("done")) out.add(t.optString("gid")) else out.remove(t.optString("gid"))
+        }
+        return out
+    }
+
+    /// The habits ticked (true) or taken back (false) for [day] but not yet in Ember: by gid from the widget, and by
+    /// "#" and the number Ember knows it by from a reminder.
+    fun habits(context: Context, day: String): Map<String, Boolean> {
+        val out = mutableMapOf<String, Boolean>()
+        val all = waiting(context)
+        for (i in 0 until all.length()) {
+            val t = all.getJSONObject(i)
+            if (t.optString("day") != day || !t.has("done")) continue
+            val key = if (t.has("gid")) t.optString("gid") else "#${t.optInt("habit")}"
+            // In order, so that the last one counts, whichever way it came.
+            out.remove(key)
+            out[key] = t.optBoolean("done")
         }
         return out
     }
@@ -67,22 +101,41 @@ object WidgetTicks {
         return gid in ticked(context)
     }
 
-    /// Adds a tick (or with [done] false takes one back) and remembers it for Undo.
+    /// Adds a tick (or with [done] false takes one back) and remembers it for Undo. [day] is the day a habit is for.
     @Synchronized
-    fun add(context: Context, gid: String, title: String, done: Boolean) {
-        val at = System.currentTimeMillis()
+    fun add(context: Context, gid: String, title: String, done: Boolean, of: String = TODO, day: String = "") {
+        val now = System.currentTimeMillis()
         val all = waiting(context)
         val next = JSONArray()
-        var taken = false
+        var unseen = false
+        // Always later than what is there, also when the clock was set back: Ember forgets ticks by their time.
+        var at = maxOf(now, taken + 1)
         for (i in 0 until all.length()) {
             val t = all.getJSONObject(i)
-            // Ticked and unticked before Ember saw either: nothing to do.
-            if (t.optString("gid") == gid) taken = true else next.put(t)
+            at = maxOf(at, t.optLong("at") + 1)
+            if (t.optString("gid") != gid || t.optString("day") != day) {
+                next.put(t)
+            } else if (t.optLong("at") > taken) {
+                unseen = true
+            }
         }
-        if (done || !taken) next.put(JSONObject().put("gid", gid).put("done", done).put("at", at))
-        val last = if (done) JSONObject().put("gid", gid).put("title", title).put("at", at).toString() else null
-        prefs(context).edit().putString(KEY_TICKS, next.toString()).putString(KEY_LAST, last).apply()
+        // Ticked and unticked before Ember saw either: nothing to do. A habit has more than one way to be ticked, so its
+        // last word is always passed on.
+        if (done || !unseen || of == HABIT) {
+            val tick = JSONObject().put("gid", gid).put("done", done).put("at", at)
+            if (of != TODO) tick.put("of", of)
+            if (day.isNotEmpty()) tick.put("day", day)
+            next.put(tick)
+        }
+        val edit = prefs(context).edit().putString(KEY_TICKS, next.toString())
+        if (of != HABIT) {
+            val last = if (done) JSONObject().put("gid", gid).put("title", title).put("at", now).toString() else null
+            edit.putString(lastKey(of), last)
+        }
+        edit.apply()
     }
+
+    private fun lastKey(of: String) = if (of == TODO) KEY_LAST else "${KEY_LAST}_$of"
 
     /// Ember did everything up to [at].
     @Synchronized
@@ -96,9 +149,9 @@ object WidgetTicks {
         prefs(context).edit().putString(KEY_TICKS, next.toString()).apply()
     }
 
-    /// The task that was ticked just now, to offer Undo: its gid and title.
-    fun undoable(context: Context): Pair<String, String>? = try {
-        val j = JSONObject(prefs(context).getString(KEY_LAST, null) ?: "{}")
+    /// The task (or shopping) that was ticked just now, to offer Undo: its gid and title.
+    fun undoable(context: Context, of: String = TODO): Pair<String, String>? = try {
+        val j = JSONObject(prefs(context).getString(lastKey(of), null) ?: "{}")
         if (System.currentTimeMillis() - j.optLong("at") > UNDO_MS) null
         else Pair(j.getString("gid"), j.optString("title"))
     } catch (_: Throwable) {
@@ -106,32 +159,48 @@ object WidgetTicks {
     }
 
     /// When that offer ends, or null when nothing was ticked.
-    fun undoUntil(context: Context): Long? = try {
-        prefs(context).getString(KEY_LAST, null)?.let { JSONObject(it).getLong("at") + UNDO_MS }
+    fun undoUntil(context: Context, of: String = TODO): Long? = try {
+        prefs(context).getString(lastKey(of), null)?.let { JSONObject(it).getLong("at") + UNDO_MS }
     } catch (_: Throwable) {
         null
     }
 
-    fun intent(context: Context, gid: String, title: String, done: Boolean): PendingIntent =
+    fun intent(
+        context: Context,
+        gid: String,
+        title: String,
+        done: Boolean,
+        of: String = TODO,
+        day: String = "",
+    ): PendingIntent =
         PendingIntent.getBroadcast(
             context,
             0,
             Intent(context, WidgetTickReceiver::class.java)
                 // Makes every task's intent its own: Android tells them apart by this, not by their extras.
-                .setData(Uri.fromParts("ember-widget", "$gid/$done", null))
+                .setData(Uri.fromParts("ember-widget", "$of/$gid/$day/$done", null))
                 .putExtra("gid", gid)
                 .putExtra("title", title)
-                .putExtra("done", done),
+                .putExtra("done", done)
+                .putExtra("of", of)
+                .putExtra("day", day),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 }
 
-/// A tapped circle (or Undo) on the widget. Not exported: only Ember's own widget reaches it.
+/// A tapped circle (or Undo) on a widget. Not exported: only Ember's own widgets reach it.
 class WidgetTickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val gid = intent.getStringExtra("gid") ?: return
-        WidgetTicks.add(context, gid, intent.getStringExtra("title") ?: "", intent.getBooleanExtra("done", true))
-        TodayWidgetProvider.updateAll(context)
+        WidgetTicks.add(
+            context,
+            gid,
+            intent.getStringExtra("title") ?: "",
+            intent.getBooleanExtra("done", true),
+            intent.getStringExtra("of") ?: WidgetTicks.TODO,
+            intent.getStringExtra("day") ?: "",
+        )
+        EmberWidgets.updateAll(context)
         WidgetPlugin.live?.onTick()
     }
 }

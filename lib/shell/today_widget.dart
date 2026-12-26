@@ -14,6 +14,7 @@ import '../core/db/database.dart';
 import '../core/format.dart';
 import '../core/reminder_queue.dart';
 import '../core/settings.dart';
+import 'list_widgets.dart';
 
 /// One line on the widget: a bold title and a quieter line under it.
 typedef WidgetLine = ({String title, String sub});
@@ -27,6 +28,7 @@ class TodayWidgetData {
     required this.money,
     required this.tasks,
     this.due = const [],
+    this.lists = const {},
     required this.builtAt,
   });
 
@@ -43,6 +45,9 @@ class TodayWidgetData {
   final List<({String gid, int id, String title})> due;
   final DateTime builtAt;
 
+  /// What the Shopping and Habits widgets show (see [buildListWidgets]).
+  final Map<String, Object?> lists;
+
   Map<String, Object?> toJson() => {
     'locked': locked,
     'built': builtAt.millisecondsSinceEpoch,
@@ -58,6 +63,7 @@ class TodayWidgetData {
       'todo': [
         for (final t in due) {'id': t.gid, 'n': t.id, 't': t.title},
       ],
+    if (!locked) ...lists,
   };
 }
 
@@ -151,11 +157,12 @@ Future<TodayWidgetData> buildTodayWidget(
       for (final t in due.take(30))
         if (gids[t.id] case final gid?) (gid: gid, id: t.id, title: t.title),
     ],
+    lists: await buildListWidgets(db, n),
     builtAt: n,
   );
 }
 
-/// Keeps the Android "Today" widget up to date. It only sends something when what it shows has changed.
+/// Keeps the Android widgets up to date: "Today", and with it "Shopping" and "Habits". It only sends something when what it shows has changed.
 class TodayWidget {
   TodayWidget._();
 
