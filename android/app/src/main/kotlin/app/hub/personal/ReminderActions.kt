@@ -71,7 +71,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
             else -> return
         }
         ReminderActions.manager(context).cancel(id)
-        TodayWidgetProvider.updateAll(context)
+        EmberWidgets.updateAll(context)
         WidgetPlugin.live?.onTick()
     }
 }

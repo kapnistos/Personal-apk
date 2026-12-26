@@ -57,6 +57,7 @@ Future<void> openPayload(NavigatorState nav, AppDatabase db, String payload) asy
   }
   final Widget? page = switch (parts.first) {
     'todo' => const ListsPage(initial: ListsView.todo),
+    'shopping' => const ListsPage(initial: ListsView.shopping),
     'event' => CalendarPage(initialDay: occurrence?.start),
     'application' => const InternshipsPage(),
     'wallet' => const WalletPage(),

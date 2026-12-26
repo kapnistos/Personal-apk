@@ -4,9 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'lock/app_lock.dart';
+import 'window_moves.dart';
 
 /// What a quick-capture launch asks for: a long-press shortcut on the Ember icon, the "Add task" tile in
-/// Android's Quick Settings, or both volume buttons held to talk.
+/// Android's Quick Settings, or both volume buttons held (or the "Talk to Ember" tile) to talk.
 enum LaunchAction {
   newTask('task'),
   newNote('note'),
@@ -46,6 +47,7 @@ class AndroidLaunchActionSource implements LaunchActionSource {
       final a = LaunchAction.fromId(call.arguments);
       if (call.method == 'open' && a != null) _incoming.add(a);
       if (call.method == 'over') talkOver.value = call.arguments == true;
+      if (call.method == 'left') windowMoves.value++;
     });
   }
 

@@ -9,6 +9,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../window_moves.dart';
+
 /// Where the lock keeps its few values. The PIN is stored salted and hashed, never as typed, and only on this
 /// device: lock settings are not part of backups or sync, so each phone or PC has its own PIN.
 abstract class LockStore {
@@ -91,7 +93,8 @@ abstract class DeviceAuth {
 }
 
 class LocalDeviceAuth implements DeviceAuth {
-  final _auth = LocalAuthentication();
+  LocalDeviceAuth({LocalAuthentication? auth}) : _auth = auth ?? LocalAuthentication();
+  final LocalAuthentication _auth;
 
   @override
   Future<bool> available() async {
@@ -105,14 +108,26 @@ class LocalDeviceAuth implements DeviceAuth {
 
   @override
   Future<bool> confirm(String reason, {bool biometricOnly = true}) async {
+    // The prompt goes with the window it was opened in, and then never answers.
+    final left = Completer<bool>();
+    void moved() {
+      if (!left.isCompleted) left.complete(false);
+    }
+
+    windowMoves.addListener(moved);
     try {
-      return await _auth.authenticate(
-        localizedReason: reason,
-        biometricOnly: biometricOnly && defaultTargetPlatform != TargetPlatform.windows,
-        persistAcrossBackgrounding: true,
-      );
+      return await Future.any([
+        _auth.authenticate(
+          localizedReason: reason,
+          biometricOnly: biometricOnly && defaultTargetPlatform != TargetPlatform.windows,
+          persistAcrossBackgrounding: true,
+        ),
+        left.future,
+      ]);
     } catch (_) {
       return false;
+    } finally {
+      windowMoves.removeListener(moved);
     }
   }
 }

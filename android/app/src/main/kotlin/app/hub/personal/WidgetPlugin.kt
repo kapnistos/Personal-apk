@@ -5,7 +5,7 @@ import android.content.Intent
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/// Receives the widget's lines from Ember ("update", a JSON string), keeps them and redraws the widget. Hands Ember the
+/// Receives the widgets' lines from Ember ("update", a JSON string), keeps them and redraws the widgets. Hands Ember the
 /// tasks that were ticked there or answered on a reminder ("ticks"), and forgets them once Ember did them ("ticksDone").
 /// [background]: this is the short run of BackgroundSync.kt, not the app.
 class WidgetPlugin(context: Context, engine: FlutterEngine, private val background: Boolean = false) {
@@ -50,7 +50,7 @@ class WidgetPlugin(context: Context, engine: FlutterEngine, private val backgrou
                     } else {
                         app.getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE)
                             .edit().putString(TodayWidgetProvider.KEY_TODAY, json).apply()
-                        TodayWidgetProvider.updateAll(app)
+                        EmberWidgets.updateAll(app)
                         result.success(null)
                     }
                 }
@@ -58,10 +58,10 @@ class WidgetPlugin(context: Context, engine: FlutterEngine, private val backgrou
                     result.success(pendingPage)
                     pendingPage = null
                 }
-                "ticks" -> result.success(WidgetTicks.waiting(app).toString())
+                "ticks" -> result.success(WidgetTicks.take(app))
                 "ticksDone" -> {
                     WidgetTicks.clear(app, (call.arguments as? Number)?.toLong() ?: 0L)
-                    TodayWidgetProvider.updateAll(app)
+                    EmberWidgets.updateAll(app)
                     result.success(null)
                 }
                 // Whether the lock hid the lines last time; unknown counts as locked.

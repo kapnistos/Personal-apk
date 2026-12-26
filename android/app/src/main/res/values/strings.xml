@@ -3,4 +3,11 @@
     <string name="talk_shortcut_label">Talk to Ember</string>
     <string name="talk_shortcut_summary">Say what Ember should do</string>
     <string name="talk_shortcut_description">Opens a small Ember panel over the app you are in, to type or say what you want, for example to add a note, a task or an event. Ember gets no access to what is on your screen.</string>
+    <string name="talk_tile_label">Talk to Ember</string>
+    <string name="talk_busy_title">Ember is waiting for you</string>
+    <string name="talk_busy_text">A file choice or a question is still open in Ember. Answer or close it, then open this again. That way nothing is lost.</string>
+    <string name="talk_busy_close">Close</string>
+    <string name="shopping_widget_description">What is still to buy, to tick off</string>
+    <string name="habits_widget_description">Today\'s habits, to tick off</string>
+    <string name="talk_widget_description">Talk to Ember, add a task or a note</string>
 </resources>
