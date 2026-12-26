@@ -89,7 +89,7 @@ void main() {
     });
   });
 
-  testWidgets('Done shows the newest sixty first', (tester) async {
+  testWidgets('Done holds every finished task, newest first, and builds what is on screen', (tester) async {
     await pumpWithDb(tester, page, (db) async {
       await tester.runAsync(
         () => db.batch(
@@ -106,14 +106,14 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('Done'));
       await settle(tester);
-      expect(find.byType(TodoTile, skipOffstage: false), findsNWidgets(60));
-      expect(find.text('Old 99', skipOffstage: false), findsOneWidget);
+      expect(find.byType(TodoTile, skipOffstage: false).evaluate().length, lessThan(40));
+      expect(find.text('Old 99'), findsOneWidget);
       expect(find.text('100', skipOffstage: false), findsOneWidget);
-      await tester.drag(find.byType(ListView), const Offset(0, -9000));
-      await settle(tester);
-      await tester.tap(find.text('Show older (40)'));
-      await settle(tester);
-      expect(find.byType(TodoTile, skipOffstage: false), findsNWidgets(100));
+      for (var i = 0; i < 20; i++) {
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -1000));
+        await settle(tester);
+      }
+      expect(find.text('Old 0'), findsOneWidget);
     });
   });
 

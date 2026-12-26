@@ -503,6 +503,46 @@ Future<void> countUsualItems(AppSettings s, Iterable<String> names, {DateTime? n
   );
 }
 
+/// What makes two items the same thing to buy: the name, without capitals, accents and spare spaces.
+String shoppingKey(String name) => foldText(name.trim()).replaceAll(RegExp(r'\s+'), ' ');
+
+/// One line of the list. "Milk" put on it on the phone and on the laptop comes back from sync as two rows. They stay
+/// two (each device taking one away could take both), but are shown, ticked and removed as one.
+class ShoppingLine {
+  ShoppingLine(this.rows);
+
+  /// The oldest first; it decides the name and the shop.
+  final List<ShoppingItem> rows;
+
+  List<int> get ids => [for (final r in rows) r.id];
+
+  /// The first row, with every amount that was asked for.
+  late final ShoppingItem item = rows.length == 1 ? rows.first : rows.first.copyWith(quantity: _amounts());
+
+  String _amounts() => [
+    for (final r in rows)
+      if (r.quantity.trim().isNotEmpty) r.quantity.trim(),
+  ].join(' + ');
+}
+
+/// [items] with the same thing taken together, in the order they are in. Not in the basket: milk bought last week that
+/// is still there is not part of today's, and must not come back with it.
+List<ShoppingLine> shoppingLines(List<ShoppingItem> items) {
+  final same = <(String, int?), List<ShoppingItem>>{};
+  for (final i in items) {
+    (same[(shoppingKey(i.name), i.done ? i.id : null)] ??= []).add(i);
+  }
+  return [
+    for (final rows in same.values)
+      ShoppingLine(
+        rows..sort((a, b) {
+          final by = a.createdAt.compareTo(b.createdAt);
+          return by != 0 ? by : a.id.compareTo(b.id);
+        }),
+      ),
+  ];
+}
+
 /// What to offer while [typed] is in the box: things that start with its last part, or with nothing typed the ones
 /// bought at least twice. Most often bought first, without what is on the list already.
 List<String> suggestItems(Map<String, (String, int, DateTime)> usual, String typed, Iterable<String> open) {

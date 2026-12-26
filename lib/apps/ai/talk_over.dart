@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/launch_actions.dart';
+import '../../core/lock/app_lock.dart';
 import 'talk_panel.dart';
 
 /// Back closes the talk panel over another app, not a page of Ember that is out of sight. Registered before the app's
@@ -13,6 +14,53 @@ class TalkOverBack with WidgetsBindingObserver {
     await _TalkOverState._navigator.currentState?.maybePop();
     return true;
   }
+
+  /// The panel (or a menu or question over it) that a swipe back holds.
+  PopupRoute<Object?>? _held;
+
+  /// It gives way a little under the finger, as pages do, and is closed or comes back when the finger lets go.
+  static double _open(PredictiveBackEvent e) => 1 - 0.4 * Curves.easeOut.transform(e.progress.clamp(0.0, 1.0));
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
+    final top = _TalkOverState._routes.top;
+    if (!talkOver.value || AppLock.instance.locked || backEvent.isButtonEvent) return false;
+    if (top is! PopupRoute<Object?> || !top.isCurrent || !top.popGestureEnabled) return false;
+    (_held = top).handleStartBackGesture(progress: _open(backEvent));
+    return true;
+  }
+
+  @override
+  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) =>
+      _held?.handleUpdateBackGestureProgress(progress: _open(backEvent));
+
+  @override
+  void handleCancelBackGesture() => _letGo((r) => r.handleCancelBackGesture());
+
+  @override
+  void handleCommitBackGesture() => _letGo((r) {
+    // Closes from where the finger left it; the route's own way first jumps back to fully open.
+    final nav = r.navigator;
+    if (r.isCurrent) nav?.pop();
+    nav?.didStopUserGesture();
+  });
+
+  void _letGo(void Function(PopupRoute<Object?> route) how) {
+    final r = _held;
+    _held = null;
+    // Ember may have been opened meanwhile, and the panel is gone.
+    if (r != null && r.isActive) how(r);
+  }
+}
+
+/// Keeps what lies on top in the panel's window.
+class _Top extends NavigatorObserver {
+  Route<Object?>? top;
+
+  @override
+  void didPush(Route<Object?> route, Route<Object?>? previousRoute) => top = route;
+  @override
+  void didPop(Route<Object?> route, Route<Object?>? previousRoute) => top = previousRoute;
 }
 
 /// Done when Ember's own pages are there to open something on. Started for the panel alone they are not made until Ember
@@ -32,7 +80,10 @@ class TalkOver extends StatefulWidget {
 }
 
 class _TalkOverState extends State<TalkOver> {
-  static final _navigator = GlobalKey<NavigatorState>();
+  /// New for every opening. Without a window Ember draws nothing, so when the panel is opened again it may never have
+  /// seen the last one go, and would keep that closed one: a window with nothing in it that takes every tap.
+  static var _navigator = GlobalKey<NavigatorState>();
+  static var _routes = _Top();
 
   /// Whether Ember's own pages were made. Started for the panel over another app, Ember needs only the chat: the pages
   /// under it would load their lists for nobody, and hold up the panel. From then on they stay.
@@ -62,6 +113,10 @@ class _TalkOverState extends State<TalkOver> {
   }
 
   void _changed() {
+    if (talkOver.value) {
+      _navigator = GlobalKey<NavigatorState>();
+      _routes = _Top();
+    }
     SystemNavigator.setFrameworkHandlesBack(talkOver.value || _pagesTakeBack);
     setState(() {
       if (!talkOver.value) _pages = true;
@@ -99,6 +154,7 @@ class _TalkOverState extends State<TalkOver> {
               child: HeroControllerScope.none(
                 child: Navigator(
                   key: _navigator,
+                  observers: [_routes],
                   onGenerateRoute: (_) =>
                       PageRouteBuilder<void>(opaque: false, pageBuilder: (_, _, _) => const _OverPage()),
                 ),

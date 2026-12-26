@@ -669,6 +669,8 @@ class _BackSwipeState extends State<_BackSwipe> with WidgetsBindingObserver, Sin
   @override
   bool handleStartBackGesture(PredictiveBackEvent e) {
     if (e.isButtonEvent || !widget.route.isCurrent || !widget.route.popGestureEnabled) return false;
+    // Out of sight, under the talk panel over another app: that swipe is for the panel.
+    if (!TickerMode.getValuesNotifier(context).value.enabled) return false;
     _on = true;
     _undo.stop();
     _base = _held.value.progress;

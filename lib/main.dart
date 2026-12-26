@@ -308,7 +308,7 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings, LaunchAction
 
   unawaited(askWhenReminded(db, settings).catchError((_) {}));
 
-  // The "Today" widget on the Android home screen follows the same changes, and the lock and hidden amounts.
+  // The widgets on the Android home screen follow the same changes, and the lock and hidden amounts.
   void widgetLater() => TodayWidget.refreshSoon(db, settings, locked: locked);
   unawaited(TodayWidget.refresh(db, settings, locked: locked));
   Timer.periodic(const Duration(minutes: 30), (_) => TodayWidget.refresh(db, settings, locked: locked));
@@ -352,6 +352,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings, LaunchAction
         later();
         widgetLater();
       });
+  // Only a widget shows it: no reminder depends on shopping.
+  db.tableUpdates(TableUpdateQuery.onTable(db.shoppingItems)).listen((_) => widgetLater());
   var autoKeys = automationSignature(settings);
   settings.addListener(() {
     final next = automationSignature(settings);

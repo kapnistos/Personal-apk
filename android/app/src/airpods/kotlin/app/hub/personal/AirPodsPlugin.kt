@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import androidx.core.app.ActivityCompat
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -117,7 +118,11 @@ class AirPodsPlugin(context: Context, engine: FlutterEngine) :
                 // Out of sight there is nobody to ask.
                 val activity = EmberEngine.activity ?: return result.success(false)
                 pendingPermission = result
-                activity.requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), PERMISSION_CODE)
+                ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+                    PERMISSION_CODE,
+                )
             }
             "connect" -> {
                 val mac = call.argument<String>("address") ?: return result.error("args", "address", null)

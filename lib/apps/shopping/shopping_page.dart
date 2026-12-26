@@ -46,6 +46,9 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
   bool _checking = false;
   List<ShoppingItem> _items = const [];
 
+  /// The rows behind each line, by the id of the first: more than one when the same thing came from two devices.
+  Map<int, List<ShoppingItem>> _rows = const {};
+
   /// Why the last price check reached neither price source; shown as a banner until a check works.
   Object? _priceError;
 
@@ -85,9 +88,19 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
     final settings = context.settings;
     final cheapest = cheapestMap(settings);
     final remembered = rememberedStores(settings);
+    final there = <String>[];
     // All of them or none, and one redraw of the list.
     await db.transaction(() async {
+      final open = {
+        for (final i in await db.select(db.shoppingItems).get())
+          if (!i.done) shoppingKey(i.name),
+      };
       for (final (name, qty) in items) {
+        // Once is enough; with an amount it is more of the same.
+        if (!open.add(shoppingKey(name)) && qty.isEmpty) {
+          there.add(name);
+          continue;
+        }
         await db.addShoppingItem(
           name,
           quantity: qty,
@@ -96,7 +109,19 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
         );
       }
     });
-    await countUsualItems(settings, [for (final (name, _) in items) name]);
+    await countUsualItems(settings, [
+      for (final (name, _) in items)
+        if (!there.contains(name)) name,
+    ]);
+    if (there.isEmpty || !mounted) return;
+    ScaffoldMessenger.of(context).showOnly(
+      SnackBar(
+        persist: false,
+        content: Text(
+          there.length == 1 ? '${there.first} is already on the list' : '${there.length} are already on the list',
+        ),
+      ),
+    );
   }
 
   /// A tap on something bought before: it goes on the list and takes the place of the letters typed for it.
@@ -310,6 +335,8 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
   Future<void> _edit(ShoppingItem item) async {
     final db = context.db;
     final settings = context.settings;
+    // Changing a line that stands for two rows makes it one: this one, with what the line says.
+    final rows = _rows[item.id] ?? [item];
     final name = TextEditingController(text: item.name);
     final qty = TextEditingController(text: item.quantity);
     var store = item.store;
@@ -381,19 +408,25 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
       ),
     );
     if (result == 'delete') {
-      await db.deleteShoppingItem(item.id);
-      if (mounted) showUndo(context, '${item.name} removed', () => db.restoreShoppingItem(item));
+      if (mounted) await _removeLine(context, rows);
     }
     // Swiping the sheet away keeps the changes too, the same as Save.
     final changed = name.text.trim() != item.name || qty.text.trim() != item.quantity || store != item.store;
     if ((result == 'save' || (result == null && changed)) && name.text.trim().isNotEmpty) {
-      await db.updateShoppingItem(
-        item.id,
-        name: name.text.trim(),
-        quantity: qty.text.trim(),
-        store: store,
-        category: categorize(name.text),
-      );
+      await db.transaction(() async {
+        if (changed) {
+          for (final r in rows.skip(1)) {
+            await db.deleteShoppingItem(r.id);
+          }
+        }
+        await db.updateShoppingItem(
+          item.id,
+          name: name.text.trim(),
+          quantity: changed ? qty.text.trim() : null,
+          store: store,
+          category: categorize(name.text),
+        );
+      });
       if (store.isNotEmpty && store != item.store) await rememberStore(settings, name.text, store);
     }
   }
@@ -419,8 +452,16 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
       builder: (context, snap) {
         final items = snap.data ?? const <ShoppingItem>[];
         _items = items;
-        final open = items.where((i) => !i.done).toList();
-        final bought = items.where((i) => i.done).toList();
+        final lines = shoppingLines(items);
+        _rows = {for (final l in lines) l.item.id: l.rows};
+        final open = [
+          for (final l in lines)
+            if (!l.item.done) l.item,
+        ];
+        final bought = [
+          for (final l in lines)
+            if (l.item.done) l.item,
+        ];
         final groups = <String, List<ShoppingItem>>{};
         for (final i in open) {
           final key = _byShop
@@ -642,7 +683,13 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                                 live: true,
                                 children: [
                                   for (final i in groups[k]!)
-                                    _ItemTile(key: ValueKey(i.id), item: i, byShop: _byShop, onEdit: () => _edit(i)),
+                                    _ItemTile(
+                                      key: ValueKey(i.id),
+                                      item: i,
+                                      rows: _rows[i.id]!,
+                                      byShop: _byShop,
+                                      onEdit: () => _edit(i),
+                                    ),
                                 ],
                               ),
                             ],
@@ -686,7 +733,13 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
                             live: true,
                             children: [
                               for (final i in bought)
-                                _ItemTile(key: ValueKey(i.id), item: i, byShop: _byShop, onEdit: () => _edit(i)),
+                                _ItemTile(
+                                  key: ValueKey(i.id),
+                                  item: i,
+                                  rows: _rows[i.id]!,
+                                  byShop: _byShop,
+                                  onEdit: () => _edit(i),
+                                ),
                             ],
                           ),
                         ),
@@ -704,9 +757,35 @@ class _ShoppingPageState extends State<ShoppingPage> with WidgetsBindingObserver
 
 bool _ended(Offer o) => o.until != null && dateOnly(o.until!).isBefore(dateOnly(DateTime.now()));
 
+Future<void> _tickLine(AppDatabase db, List<ShoppingItem> rows, bool done) => db.transaction(() async {
+  for (final r in rows) {
+    await db.updateShoppingItem(r.id, done: done);
+  }
+});
+
+Future<void> _removeLine(BuildContext context, List<ShoppingItem> rows) async {
+  final db = context.db;
+  final messenger = ScaffoldMessenger.of(context);
+  final gone = await db.deletedBy(() async {
+    for (final r in rows) {
+      await db.deleteShoppingItem(r.id);
+    }
+  });
+  messenger.showOnly(
+    SnackBar(
+      persist: false,
+      content: Text('${rows.first.name} removed'),
+      action: SnackBarAction(label: 'Undo', onPressed: () => db.bringBackAll(gone)),
+    ),
+  );
+}
+
 class _ItemTile extends StatelessWidget {
-  const _ItemTile({super.key, required this.item, required this.byShop, required this.onEdit});
+  const _ItemTile({super.key, required this.item, required this.rows, required this.byShop, required this.onEdit});
   final ShoppingItem item;
+
+  /// What it stands for, as in [ShoppingLine].
+  final List<ShoppingItem> rows;
   final bool byShop;
   final VoidCallback onEdit;
 
@@ -726,10 +805,7 @@ class _ItemTile extends StatelessWidget {
         color: p.danger,
         child: Icon(Icons.delete_outline_rounded, color: textOn(p.danger)),
       ),
-      onDismissed: (_) async {
-        await db.deleteShoppingItem(item.id);
-        if (context.mounted) showUndo(context, '${item.name} removed', () => db.restoreShoppingItem(item));
-      },
+      onDismissed: (_) => _removeLine(context, rows),
       child: Ticked(
         value: item.done,
         builder: (context, done, ask) => Press(
@@ -741,7 +817,7 @@ class _ItemTile extends StatelessWidget {
               onChanged: (v) {
                 HapticFeedback.selectionClick();
                 ask();
-                db.updateShoppingItem(item.id, done: v ?? false);
+                _tickLine(db, rows, v ?? false);
               },
             ),
             title: Text(
@@ -770,7 +846,7 @@ class _ItemTile extends StatelessWidget {
             ),
             onTap: () {
               ask();
-              db.updateShoppingItem(item.id, done: !item.done);
+              _tickLine(db, rows, !item.done);
             },
             onLongPress: onEdit,
           ),

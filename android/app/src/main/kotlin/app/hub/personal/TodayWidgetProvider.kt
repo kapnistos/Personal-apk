@@ -28,8 +28,9 @@ class TodayWidgetProvider : AppWidgetProvider() {
         const val EXTRA_PAGE = "app.hub.personal.page"
         private const val ACTION_REDRAW = "app.hub.personal.REDRAW_WIDGET"
 
-        /// Opens Ember on [page] ("event", "wallet" or "todo", as a notification would), or on Home when null.
-        private fun openIntent(context: Context, page: String?, code: Int): PendingIntent {
+        /// Opens Ember on [page] ("event", "wallet", "todo", "shopping" or "habit", as a notification would), or on Home when
+        /// null. Each page has a [code] of its own: Android does not tell them apart by the page.
+        fun openIntent(context: Context, page: String?, code: Int): PendingIntent {
             val open = Intent(context, MainActivity::class.java).apply {
                 if (page != null) {
                     action = ACTION_OPEN

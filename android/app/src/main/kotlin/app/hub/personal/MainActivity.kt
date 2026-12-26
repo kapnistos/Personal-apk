@@ -4,11 +4,10 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 
-// A FragmentActivity so the app lock can show the system fingerprint and face prompt (local_auth).
-class MainActivity : FlutterFragmentActivity() {
+/// Ember's own window.
+class MainActivity : EmberWindow() {
     companion object {
         /// Whether Ember is on screen, so TalkActivity knows if it was used from another app.
         var visible = false
@@ -37,11 +36,8 @@ class MainActivity : FlutterFragmentActivity() {
             setIntent(Intent(intent).setAction(Intent.ACTION_MAIN).setDataAndType(null, null))
         }
         EmberEngine.mains++
-        EmberEngine.prepare(this)
         super.onCreate(savedInstanceState)
     }
-
-    override fun getCachedEngineId(): String = EmberEngine.ID
 
     override fun onStart() {
         super.onStart()
@@ -99,7 +95,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         evicted = true
-        EmberEngine.detach(this)
+        EmberEngine.detach(this, flutterEngine)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -120,11 +116,5 @@ class MainActivity : FlutterFragmentActivity() {
         EmberEngine.mains--
         // Closed for good, and Ember is not in another window: it ends too.
         if (isFinishing && EmberEngine.activity == null && EmberEngine.mains == 0) EmberEngine.destroy()
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        if (EmberEngine.onPermissionResult(requestCode, grantResults)) return
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 }

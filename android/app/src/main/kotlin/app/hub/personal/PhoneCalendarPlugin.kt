@@ -14,6 +14,7 @@ import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import android.provider.CalendarContract.Reminders
+import androidx.core.app.ActivityCompat
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -71,7 +72,7 @@ class PhoneCalendarPlugin(context: Context, engine: FlutterEngine) : MethodChann
                 // Out of sight there is nobody to ask.
                 val activity = EmberEngine.activity ?: return result.success(false)
                 pending = result
-                return activity.requestPermissions(PERMISSIONS, PERMISSION_CODE)
+                return ActivityCompat.requestPermissions(activity, PERMISSIONS, PERMISSION_CODE)
             }
         }
         if (!allowed()) return result.error("permission", "Ember may not use this phone's calendars", null)

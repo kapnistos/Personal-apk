@@ -26,7 +26,14 @@ void main() {
         if (part[0]!.contains('android:exported="true"')) RegExp(r'android:name="([^"]+)"').firstMatch(part[0]!)![1],
     ];
     // A new one needs a look at what a stranger's app could do with it, then a line here.
-    const looked = {'.MainActivity', '.ShareReceiverActivity', '.QuickActivity', '.QuickTileService', '.TalkActivity'};
+    const looked = {
+      '.MainActivity',
+      '.ShareReceiverActivity',
+      '.QuickActivity',
+      '.QuickTileService',
+      '.TalkActivity',
+      '.TalkTileService',
+    };
     expect(open.toSet().difference(looked), isEmpty);
     expect(open, contains('.MainActivity'));
   });

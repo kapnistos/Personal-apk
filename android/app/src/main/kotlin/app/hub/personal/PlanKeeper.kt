@@ -215,6 +215,8 @@ object PlanKeeper {
 /// Android sends these.
 class PlanReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // It may be another day now, for the widgets too.
+        EmberWidgets.updateAll(context)
         when (intent.action) {
             Intent.ACTION_TIMEZONE_CHANGED -> {
                 val zone = intent.getStringExtra("time-zone") ?: ZoneId.systemDefault().id

@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../apps/shopping/shopping_model.dart' show shoppingKey;
 import 'db/database.dart';
 import 'notification_ids.dart';
 import 'snoozes.dart';
@@ -56,7 +57,7 @@ Future<void> planStarts() => _tell('planStarts');
 Future<void> planMade() => _tell('planMade');
 
 /// Does one thing from the queue: a task ("gid" or "todo") or habit ("habit" and "day") that is "done" or not, or to
-/// ring again at "snooze" (ms). What is gone since, or a snooze that already rang, is left alone.
+/// ring again at "snooze" (ms). From the Shopping and Habits widgets, "of" says what the "gid" is. What is gone since, or a snooze that already rang, is left alone.
 Future<void> doTick(AppDatabase db, Map<String, Object?> t, {DateTime? now}) async {
   final n = now ?? DateTime.now();
   final until = switch (t['snooze']) {
@@ -64,6 +65,30 @@ Future<void> doTick(AppDatabase db, Map<String, Object?> t, {DateTime? now}) asy
     _ => null,
   };
   if (until != null && !until.isAfter(n)) return;
+
+  if (t['gid'] case final String gid when t['of'] != null) {
+    Future<int?> find(String table) async =>
+        (await db.customSelect('SELECT id FROM $table WHERE gid = ?', variables: [Variable(gid)]).getSingleOrNull())
+            ?.read<int>('id');
+    switch (t['of']) {
+      case 'shopping':
+        final id = await find('shopping_items'), done = t['done'] == true;
+        if (id == null) return;
+        final all = await db.select(db.shoppingItems).get();
+        final key = shoppingKey(all.firstWhere((i) => i.id == id).name);
+        // Ticked is the whole line, which can be the same thing from two devices. Taken back is only this one: what else
+        // is in the basket under that name may be from last week.
+        for (final i in all) {
+          if (i.id == id || done && !i.done && shoppingKey(i.name) == key) {
+            await db.updateShoppingItem(i.id, done: done);
+          }
+        }
+      case 'habit':
+        final id = await find('habits'), day = DateTime.tryParse('${t['day']}');
+        if (id != null && day != null) await db.setHabitDone(id, day, t['done'] == true);
+    }
+    return;
+  }
 
   if (t['habit'] case final num habit) {
     final day = DateTime.tryParse('${t['day']}');
