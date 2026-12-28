@@ -4,6 +4,9 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
+### Five more home screen widgets
+- **Android widgets**: Left to spend (this month, per day and whether you are on track), Upcoming payments (the next 30 days), Pinned note, Agenda (the next 7 days) and Quick add (task, note, expense or event). A tap opens the page it is about. They follow hidden amounts, and with the app lock on they show nothing.
+
 ### Widgets for shopping and habits, and a faster To-do (1.2.1)
 - **Talk panel**: Back closes it every time, and swiping back moves the panel and not a page hidden in Ember. It no longer opens over a question that is still waiting, such as choosing a file, so nothing chosen gets lost. The fingerprint keeps working after leaving a locked panel.
 - **Android widgets**: Shopping and Habits to tick things off on the home screen, and a small bar to talk, add a task or a note. With the app lock on they show nothing. There is a **Talk to Ember** tile for Quick Settings too.
