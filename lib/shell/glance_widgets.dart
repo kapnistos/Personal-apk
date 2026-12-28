@@ -173,7 +173,8 @@ Future<List<Map<String, Object?>>> _agenda(AppDatabase db, DateTime now) async {
     final next = addDays(day, 1);
     for (final o in onDay(occ, day)) {
       if (out.length >= maxGlance) break;
-      final title = o.event.title.trim();
+      // Only its first line: a timetable may put a whole address under the name.
+      final title = o.event.title.trim().split('\n').first.trim();
       final whole = o.allDay || (!o.start.isAfter(day) && !o.end.isBefore(next));
       out.add({
         't': title.isEmpty ? 'Event' : title,

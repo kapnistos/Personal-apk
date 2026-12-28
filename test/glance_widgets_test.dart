@@ -206,6 +206,15 @@ void main() {
       ]);
     });
 
+    test('a title of more lines shows its first one, without dots for the rest', () async {
+      await event(
+        'Winter break\r\nView this schedule: https://example.com',
+        DateTime(2026, 12, 18, 13),
+        DateTime(2026, 12, 18, 14),
+      );
+      expect((await agenda()).single['t'], 'Winter break');
+    });
+
     test('an event over three days is on each of them', () async {
       await event('Trip', DateTime(2026, 12, 18, 14), DateTime(2026, 12, 20, 11));
       expect(

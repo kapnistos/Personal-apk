@@ -55,8 +55,13 @@ class SpendWidgetProvider : LiveWidgetProvider() {
         )
 
         // What else fits, the most useful first. As in res/layout/spend_widget.xml: the edges, the title, the amount.
-        var room = height - 20 - maxOf(32f, textDp(context, 13f) * 1.4f) - textDp(context, 26f) * 1.2f - textDp(context, 12.5f) * 1.4f
         val small = textDp(context, 12.5f) * 1.4f
+        val head = maxOf(32f, textDp(context, 13f) * 1.4f)
+        var room = height - 20 - head - textDp(context, 26f) * 1.2f - small
+        // One row high: the line under the amount says what it is, so the title makes room for it.
+        val short = room < 0
+        if (short) room += head
+        views.setViewVisibility(R.id.spend_title, if (short) View.GONE else View.VISIBLE)
         val hint = when {
             !shown -> ""
             // Spent since then, maybe, on another phone or not yet typed in.
