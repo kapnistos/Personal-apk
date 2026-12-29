@@ -22,11 +22,15 @@ import java.util.Locale
 
 /// All of Ember's widgets on the home screen.
 object EmberWidgets {
-    /// Draws again those that show what is in Ember. The bar with buttons never changes.
+    /// Draws again those that show what is in Ember. The ones with only buttons never change.
     fun updateAll(context: Context) {
         TodayWidgetProvider.updateAll(context)
         ShoppingWidgetProvider().updateAll(context)
         HabitsWidgetProvider().updateAll(context)
+        SpendWidgetProvider().updateAll(context)
+        BillsWidgetProvider().updateAll(context)
+        NoteWidgetProvider().updateAll(context)
+        AgendaWidgetProvider().updateAll(context)
     }
 }
 
@@ -74,34 +78,39 @@ abstract class SizedWidgetProvider : AppWidgetProvider() {
     ) = render(context, appWidgetManager, intArrayOf(appWidgetId))
 }
 
-/// A list to tick off on the home screen: a title, how much there is to do, and as many rows as fit. Ember works the lines
-/// out and saves them with those of the Today widget (see [WidgetPlugin]); this only draws them, and a tapped circle goes
-/// through [WidgetTicks]. With the app lock on Ember sends no lines, and there is nothing to show or tick.
-abstract class ListWidgetProvider : SizedWidgetProvider() {
+/// A widget that shows what is in Ember. Ember works the lines out and saves them with those of the Today widget (see
+/// [WidgetPlugin]); this only draws them. With the app lock on Ember sends no lines, and there is nothing to show.
+abstract class LiveWidgetProvider : SizedWidgetProvider() {
     companion object {
         private const val ACTION_REDRAW = "app.hub.personal.REDRAW_WIDGET"
+
+        /// The next midnight after [now].
+        fun tomorrow(now: Long): Long = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_MONTH, 1)
+        }.timeInMillis
     }
 
-    protected class Row(val gid: String, val title: String, val sub: String, val done: Boolean)
-
-    /// What the widget says: the [rows], the line at the top right, and the one in place of rows when there are none.
-    protected class Shown(
-        val rows: List<Row>,
-        val status: String,
-        val note: String,
-        val undo: PendingIntent? = null,
-    )
-
-    /// What a tick here is about, see [WidgetTicks].
-    protected abstract val of: String
-    protected abstract val title: String
-
-    /// The page a tap opens, and the code of that intent.
-    protected abstract val page: String
-    protected abstract val code: Int
-
-    /// Reads Ember's [lines], which are not locked and were sent at least once.
-    protected abstract fun read(context: Context, lines: JSONObject): Shown
+    /// Ember's lines when [key] is in them; otherwise null, and the words to show instead.
+    protected fun lines(context: Context, key: String): Pair<JSONObject?, String> {
+        val lines = try {
+            context.getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE)
+                .getString(TodayWidgetProvider.KEY_TODAY, null)?.let { JSONObject(it) }
+        } catch (_: Throwable) {
+            null
+        }
+        return when {
+            lines == null -> Pair(null, "Open Ember to load this")
+            lines.optBoolean("locked", true) -> Pair(null, "Open Ember to see")
+            // Sent by an Ember from before this widget.
+            !lines.has(key) -> Pair(null, "Open Ember to load this")
+            else -> Pair(lines, "")
+        }
+    }
 
     /// When it has to be drawn again although nothing changed, or null.
     protected abstract fun nextChange(context: Context, now: Long): Long?
@@ -134,18 +143,46 @@ abstract class ListWidgetProvider : SizedWidgetProvider() {
         if (intent.action == ACTION_REDRAW) updateAll(context) else super.onReceive(context, intent)
     }
 
+    /// The last widget of this kind was taken off the home screen.
+    override fun onDisabled(context: Context) {
+        val redraw = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, javaClass).setAction(ACTION_REDRAW),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        context.getSystemService(AlarmManager::class.java)?.cancel(redraw)
+    }
+}
+
+/// A list to tick off on the home screen: a title, how much there is to do, and as many rows as fit. A tapped circle goes
+/// through [WidgetTicks].
+abstract class ListWidgetProvider : LiveWidgetProvider() {
+    protected class Row(val gid: String, val title: String, val sub: String, val done: Boolean)
+
+    /// What the widget says: the [rows], the line at the top right, and the one in place of rows when there are none.
+    protected class Shown(
+        val rows: List<Row>,
+        val status: String,
+        val note: String,
+        val undo: PendingIntent? = null,
+    )
+
+    /// What a tick here is about, see [WidgetTicks].
+    protected abstract val of: String
+    protected abstract val title: String
+
+    /// The page a tap opens, and the code of that intent.
+    protected abstract val page: String
+    protected abstract val code: Int
+
+    /// Reads Ember's [lines], which are not locked and were sent at least once.
+    protected abstract fun read(context: Context, lines: JSONObject): Shown
+
     override fun build(context: Context, width: Float, height: Float): RemoteViews {
+        val (lines, missing) = lines(context, of)
         val shown = try {
-            val raw = context.getSharedPreferences(TodayWidgetProvider.PREFS, Context.MODE_PRIVATE)
-                .getString(TodayWidgetProvider.KEY_TODAY, null)
-            val lines = raw?.let { JSONObject(it) }
-            when {
-                lines == null -> Shown(emptyList(), "", "Open Ember to load this")
-                lines.optBoolean("locked", true) -> Shown(emptyList(), "", "Open Ember to see")
-                // Sent by an Ember from before this widget.
-                !lines.has(of) -> Shown(emptyList(), "", "Open Ember to load this")
-                else -> read(context, lines)
-            }
+            if (lines == null) Shown(emptyList(), "", missing) else read(context, lines)
         } catch (_: Throwable) {
             Shown(emptyList(), "", "Open Ember to load this")
         }
@@ -183,17 +220,6 @@ abstract class ListWidgetProvider : SizedWidgetProvider() {
 
     protected open fun tick(context: Context, row: Row): PendingIntent =
         WidgetTicks.intent(context, row.gid, row.title, !row.done, of)
-
-    /// The last widget of this kind was taken off the home screen.
-    override fun onDisabled(context: Context) {
-        val redraw = PendingIntent.getBroadcast(
-            context,
-            0,
-            Intent(context, javaClass).setAction(ACTION_REDRAW),
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-        ) ?: return
-        context.getSystemService(AlarmManager::class.java)?.cancel(redraw)
-    }
 }
 
 /// "Shopping": what is still to buy. A ticked thing leaves the list; the line at the top takes it back for half an hour.
@@ -261,14 +287,7 @@ class HabitsWidgetProvider : ListWidgetProvider() {
         WidgetTicks.intent(context, row.gid, row.title, !row.done, of, day(System.currentTimeMillis()))
 
     /// Tomorrow has habits of its own.
-    override fun nextChange(context: Context, now: Long): Long = Calendar.getInstance().apply {
-        timeInMillis = now
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-        add(Calendar.DAY_OF_MONTH, 1)
-    }.timeInMillis
+    override fun nextChange(context: Context, now: Long): Long = tomorrow(now)
 }
 
 /// A small bar: talk to Ember, a new task, a new note. It shows nothing of what is in Ember.

@@ -352,8 +352,8 @@ Future<void> _startBackground(AppDatabase db, AppSettings settings, LaunchAction
         later();
         widgetLater();
       });
-  // Only a widget shows it: no reminder depends on shopping.
-  db.tableUpdates(TableUpdateQuery.onTable(db.shoppingItems)).listen((_) => widgetLater());
+  // Only a widget shows them: no reminder depends on shopping or notes.
+  db.tableUpdates(TableUpdateQuery.onAllTables([db.shoppingItems, db.notes])).listen((_) => widgetLater());
   var autoKeys = automationSignature(settings);
   settings.addListener(() {
     final next = automationSignature(settings);

@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/calendar/calendar_page.dart';
 import 'package:hub/apps/lists/lists_page.dart';
+import 'package:hub/apps/notes/notes_page.dart';
+import 'package:hub/apps/wallet/planner_page.dart';
 import 'package:hub/core/desk_window.dart';
 import 'package:hub/core/format.dart';
 import 'package:hub/core/hide_in_recents.dart';
@@ -128,11 +130,12 @@ void main() {
     size(tester, const Size(412, 915));
     await pumpWithDb(tester, (db, s) => HubApp(db: db, settings: s), (db) async {
       await settle(tester);
-      late int todo, event;
+      late int todo, event, note;
       // Written past the streams: a write that redraws the pages can hold up the next one here.
       final start = addDays(DateTime.now(), 40);
       await tester.runAsync(() async {
         todo = await db.customInsert("INSERT INTO todos (title) VALUES ('Water the plants')");
+        note = await db.customInsert("INSERT INTO notes (title, body) VALUES ('Packing list', 'Socks')");
         final cal = (await db.customSelect('SELECT id FROM calendars LIMIT 1').getSingle()).read<int>('id');
         event = await db.customInsert(
           "INSERT INTO events (calendar_id, title, start, end) VALUES (?, 'Dentist', ?, ?)",
@@ -160,6 +163,16 @@ void main() {
       expect(find.byType(ListsPage), findsNothing);
       expect(find.byType(CalendarPage), findsOneWidget);
       expect(find.descendant(of: sheet, matching: find.text('Dentist')), findsWidgets);
+
+      // From the widgets: a day of the agenda, the upcoming payments and the pinned note.
+      await open('day:2026-12-30');
+      expect(tester.widget<CalendarPage>(find.byType(CalendarPage)).initialDay, DateTime(2026, 12, 30));
+      expect(sheet, findsNothing);
+      await open('bills');
+      expect(find.byType(PlannerPage), findsOneWidget);
+      await open('note:$note');
+      expect(find.byType(NoteEditor), findsOneWidget);
+      expect(find.text('Packing list'), findsWidgets);
 
       // Deleted since: only the page.
       await open('todo:99999');

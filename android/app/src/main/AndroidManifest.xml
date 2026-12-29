@@ -151,6 +151,62 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/talk_widget_info"/>
         </receiver>
+        <!-- To look at: money, payments, a note and the week (GlanceWidgets.kt), and four buttons to add something. -->
+        <receiver
+            android:name=".SpendWidgetProvider"
+            android:exported="false"
+            android:label="Ember · Left to spend">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/spend_widget_info"/>
+        </receiver>
+        <receiver
+            android:name=".BillsWidgetProvider"
+            android:exported="false"
+            android:label="Ember · Upcoming payments">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bills_widget_info"/>
+        </receiver>
+        <receiver
+            android:name=".NoteWidgetProvider"
+            android:exported="false"
+            android:label="Ember · Pinned note">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/note_widget_info"/>
+        </receiver>
+        <receiver
+            android:name=".AgendaWidgetProvider"
+            android:exported="false"
+            android:label="Ember · Agenda">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/agenda_widget_info"/>
+        </receiver>
+        <receiver
+            android:name=".QuickAddWidgetProvider"
+            android:exported="false"
+            android:label="Ember · Quick add">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_widget_info"/>
+        </receiver>
         <!-- Hands one file Ember keeps to the app that opens it. Not exported; each file needs its own permission. -->
         <provider
             android:name=".EmberFileProvider"

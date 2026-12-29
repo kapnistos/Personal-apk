@@ -10,4 +10,9 @@
     <string name="shopping_widget_description">What is still to buy, to tick off</string>
     <string name="habits_widget_description">Today\'s habits, to tick off</string>
     <string name="talk_widget_description">Talk to Ember, add a task or a note</string>
+    <string name="spend_widget_description">What is left of your monthly target, and per day</string>
+    <string name="bills_widget_description">Bills and subscriptions of the next 30 days</string>
+    <string name="note_widget_description">The note you pinned in Ember</string>
+    <string name="agenda_widget_description">Your events of the next 7 days</string>
+    <string name="quick_widget_description">Add a task, note, expense or event</string>
 </resources>
