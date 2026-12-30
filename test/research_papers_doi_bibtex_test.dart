@@ -611,6 +611,21 @@ void main() {
       expect(authorsToBibtex('Example, Inc.'), '{Example, Inc.}');
     });
 
+    test('a key given while the form is open is not lost when the form is saved', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final id = await db.saveResearch('papers', {'title': 'Creep', 'authors': 'J. Smith', 'year': 2024});
+      final before = await db.watchResearch('papers').first;
+      final form = researchFields(before.single);
+      // An edit that comes in after the list was read is kept as well.
+      await db.saveResearch('papers', {...form, 'notes': 'typed meanwhile'}, id: id);
+      final key = (await ensureCiteKeys(db, papers: before))[id];
+      expect(key, 'smith2024creep');
+      expect(researchFields((await db.watchResearch('papers').first).single)['notes'], 'typed meanwhile');
+      await db.saveResearch('papers', {...form, 'title': 'Fatigue'}, id: id);
+      expect((await ensureCiteKeys(db))[id], key);
+      await db.close();
+    });
+
     testWidgets('persists citeKey without changing updatedAt, resolves two-device conflicts, survives edits and Undo', (
       t,
     ) async {

@@ -230,10 +230,10 @@ Future<Map<int, String>> ensureCiteKeys(AppDatabase db, {List<ResearchItem>? pap
   final resolvedGids = gids ?? await loadPaperGidsForBibtex(db);
   final (keys, changed) = resolveBibtexKeys(allPapers, gids: resolvedGids);
   if (changed.isNotEmpty) {
-    final byId = {for (final p in allPapers) p.id: p};
     await db.transaction(() async {
       for (final id in changed) {
-        final row = byId[id];
+        // As it is now: it may have been edited since the list was read.
+        final row = await (db.select(db.researchItems)..where((r) => r.id.equals(id))).getSingleOrNull();
         if (row == null) continue;
         Map<String, dynamic> data;
         try {
