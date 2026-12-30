@@ -422,7 +422,10 @@ class MailService {
     }
     // When a server hangs up, the library reconnects for as long as Ember runs. The next question makes a new one.
     client.eventStream.listen((e) {
-      if (e is MailConnectionLostEvent || e is MailConnectionReEstablishedEvent) _drop(a.id, client);
+      if (e is! MailConnectionLostEvent && e is! MailConnectionReEstablishedEvent) return;
+      _drop(a.id, client);
+      // It may be halfway through its first try, which closing now does not reach.
+      Timer(const Duration(seconds: 30), () => _close(client));
     });
     return client;
   }
@@ -446,6 +449,7 @@ class MailService {
 
   Future<T> _using<T>(MailClient client, Future<T> Function() work) async {
     _busy.update(client, (n) => n + 1, ifAbsent: () => 1);
+    _imap(client).isSocketClosingExpected = false;
     try {
       return await work();
     } finally {
@@ -454,6 +458,8 @@ class MailService {
         _busy[client] = left;
       } else {
         _busy.remove(client);
+        // Servers hang up on who is quiet. Expected, so the library lets it be instead of signing in again.
+        _imap(client).isSocketClosingExpected = true;
         if (_unwanted.remove(client)) _close(client);
         if (_pages == 0) _rest();
       }
