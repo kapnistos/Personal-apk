@@ -9,6 +9,11 @@ import 'theme.dart';
 
 import 'package:hub/core/snack.dart';
 
+/// Whether words are so large and the screen so narrow that a value or a button beside a title breaks both apart. It
+/// then goes below the title.
+bool crampedText(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < 340 * MediaQuery.textScalerOf(context).scale(1);
+
 /// Caps content width so pages read well on a wide Windows window.
 class ContentWidth extends StatelessWidget {
   const ContentWidth({super.key, required this.child, this.maxWidth = 720});
@@ -160,7 +165,8 @@ class AppGlyph extends StatelessWidget {
   }
 }
 
-/// A large money figure with the cents set smaller, the way bank apps show a balance.
+/// A large money figure with the cents set smaller, the way bank apps show a balance. Too long for its place it gets
+/// smaller: a figure cut short would read as another amount.
 class BigAmount extends StatelessWidget {
   const BigAmount(this.text, {super.key, this.size = 40, this.color});
   final String text;
@@ -180,19 +186,24 @@ class BigAmount extends StatelessWidget {
       height: 1.1,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    if (m == null) return Text(text, style: style, maxLines: 1);
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(text: m[1]),
-          TextSpan(
-            text: '${m[2]}${m[3]}',
-            style: style.copyWith(fontSize: size * 0.6, letterSpacing: 0),
-          ),
-        ],
-      ),
-      style: style,
-      maxLines: 1,
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: m == null
+          ? Text(text, style: style, maxLines: 1)
+          : Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: m[1]),
+                  TextSpan(
+                    text: '${m[2]}${m[3]}',
+                    style: style.copyWith(fontSize: size * 0.6, letterSpacing: 0),
+                  ),
+                ],
+              ),
+              style: style,
+              maxLines: 1,
+            ),
     );
   }
 }
@@ -278,9 +289,10 @@ class ColorDots extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    // Each takes taps on 48 by 48, the gaps included.
     return Wrap(
-      spacing: 10,
-      runSpacing: 10,
+      spacing: 2,
+      runSpacing: 2,
       children: [
         for (final (i, c) in colors.indexed)
           Tooltip(
@@ -290,12 +302,14 @@ class ColorDots extends StatelessWidget {
               selected: i == selected,
               label: labels?[i],
               child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () => onSelected(i),
                 child: AnimatedContainer(
                   duration: Motion.press,
                   curve: Motion.out,
                   width: 40,
                   height: 40,
+                  margin: const EdgeInsets.all(4),
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
@@ -439,8 +453,7 @@ class PillToggle<T> extends StatelessWidget {
     final index = options.indexWhere((o) => o.$1 == value);
     final way = Directionality.of(context) == TextDirection.rtl ? -1 : 1;
     return IntrinsicWidth(
-      child: Container(
-        padding: const EdgeInsets.all(3),
+      child: DecoratedBox(
         decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(999)),
         child: Stack(
           children: [
@@ -453,11 +466,14 @@ class PillToggle<T> extends StatelessWidget {
                   child: Glide(
                     to: index.toDouble(),
                     builder: (_, at, mark) => FractionalTranslation(translation: Offset(at * way, 0), child: mark),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).brightness == Brightness.dark ? p.fill : p.surface,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: p.line),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).brightness == Brightness.dark ? p.fill : p.surface,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: p.line),
+                        ),
                       ),
                     ),
                   ),
@@ -478,10 +494,12 @@ class PillToggle<T> extends StatelessWidget {
                           onChanged(v);
                         },
                         child: ConstrainedBox(
-                          constraints: BoxConstraints(minHeight: dense ? 38 : 40, minWidth: dense ? 52 : 64),
+                          constraints: BoxConstraints(minHeight: dense ? 44 : 48, minWidth: dense ? 54 : 66),
                           child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            child: Center(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                            // A word that does not fit gets smaller: cut short, "Larger" and "Largest" are the same.
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
                               child: AnimatedDefaultTextStyle(
                                 duration: Motion.swap,
                                 curve: Motion.out,
@@ -491,7 +509,7 @@ class PillToggle<T> extends StatelessWidget {
                                   fontWeight: i == index ? FontWeight.w600 : FontWeight.w500,
                                   color: i == index ? p.ink : p.muted,
                                 ),
-                                child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                child: Text(label, maxLines: 1),
                               ),
                             ),
                           ),
@@ -605,6 +623,8 @@ class AppCircle extends StatelessWidget {
                             ),
                             child: Text(
                               badge > 99 ? '99+' : '$badge',
+                              // The dot does not grow with the text, so neither does the number in it.
+                              textScaler: TextScaler.noScaling,
                               style: TextStyle(
                                 color: Theme.of(context).brightness == Brightness.dark
                                     ? p.background

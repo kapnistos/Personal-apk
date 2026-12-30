@@ -244,6 +244,8 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
     final wide = _wide(context);
     final view = _effectiveView(context);
     final p = Palette.of(context);
+    // At large text the five views do not fit beside the rest; they then come from a menu, as on a phone.
+    final roomy = MediaQuery.sizeOf(context).width >= MediaQuery.textScalerOf(context).scale(620);
 
     return WatchBuilder<List<Calendar>>(
       watch: () => db.watchCalendars(),
@@ -303,7 +305,7 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
                 ),
                 IconButton(tooltip: 'Next', onPressed: () => _step(1), icon: const Icon(Icons.chevron_right_rounded)),
               ],
-              if (wide)
+              if (wide && roomy)
                 Padding(
                   padding: const EdgeInsets.only(left: 8, right: 16),
                   child: PillToggle<CalView>(
@@ -317,11 +319,12 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
                   ),
                 )
               else ...[
-                IconButton(
-                  tooltip: 'Calendars',
-                  icon: const Icon(Icons.layers_outlined),
-                  onPressed: () => showCalendarsSheet(context),
-                ),
+                if (!wide)
+                  IconButton(
+                    tooltip: 'Calendars',
+                    icon: const Icon(Icons.layers_outlined),
+                    onPressed: () => showCalendarsSheet(context),
+                  ),
                 PopupMenuButton<CalView>(
                   tooltip: 'View',
                   icon: const Icon(Icons.view_agenda_outlined),
@@ -682,7 +685,9 @@ class _MiniMonthState extends State<MiniMonth> {
 
   // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+  Widget build(BuildContext context) => ClockBuilder(
+    builder: (context, _) => GridText(child: Builder(builder: _buildNow)),
+  );
 
   Widget _buildNow(BuildContext context) {
     final p = Palette.of(context);
@@ -800,7 +805,9 @@ class _MonthView extends StatelessWidget {
 
   // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+  Widget build(BuildContext context) => ClockBuilder(
+    builder: (context, _) => GridText(child: Builder(builder: _buildNow)),
+  );
 
   Widget _buildNow(BuildContext context) {
     final p = Palette.of(context);

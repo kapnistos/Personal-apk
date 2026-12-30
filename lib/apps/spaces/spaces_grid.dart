@@ -683,8 +683,10 @@ Future<void> addToSpaces(BuildContext context) async {
   if (!context.settingsOnce.aiEnabled) return editSpace(context);
   final choice = await showSheet<String>(
     context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
     builder: (ctx) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,

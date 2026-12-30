@@ -169,11 +169,19 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
     return Scaffold(
       appBar: HubBar(title: const Text('Sync details')),
       body: ListenableBuilder(
-        listenable: Listenable.merge([_log.entries, SyncService.instance.clockOff, SyncService.instance.failures]),
+        listenable: Listenable.merge([
+          _log.entries,
+          SyncService.instance.clockOff,
+          SyncService.instance.failures,
+          SyncService.instance.place,
+          SyncService.instance.encrypted,
+        ]),
         builder: (context, _) {
           final attempts = _log.entries.value;
           final clockOff = SyncService.instance.clockOff.value;
           final failures = SyncService.instance.failures.value;
+          final place = mode == 'client' ? SyncService.instance.place.value : null;
+          final safe = mode == 'client' ? SyncService.instance.encrypted.value : null;
           final health = syncHealth(
             mode: mode,
             configured: configured,
@@ -186,38 +194,45 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
             children: [
               ContentWidth(
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _SyncStatusPill(health: health),
-                    Tooltip(
-                      message: 'Copy sync report',
-                      child: OutlinedButton.icon(
-                        onPressed: () => _copyReport(
-                          buildSyncReport(
-                            mode: mode,
-                            configured: configured,
-                            clockOff: clockOff,
-                            failures: failures,
-                            attempts: attempts,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _SyncStatusPill(health: health),
+                      Tooltip(
+                        message: 'Copy sync report',
+                        child: OutlinedButton.icon(
+                          onPressed: () => _copyReport(
+                            buildSyncReport(
+                              mode: mode,
+                              configured: configured,
+                              clockOff: clockOff,
+                              failures: failures,
+                              attempts: attempts,
+                            ),
+                          ),
+                          icon: const Icon(Icons.copy_rounded, size: 17),
+                          label: const Text('Copy sync report'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            backgroundColor: p.surface,
+                            foregroundColor: p.ink,
+                            side: BorderSide(color: p.line),
+                            textStyle: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        icon: const Icon(Icons.copy_rounded, size: 17),
-                        label: const Text('Copy sync report'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 38),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          backgroundColor: p.surface,
-                          foregroundColor: p.ink,
-                          side: BorderSide(color: p.line),
-                          textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 13.5, fontWeight: FontWeight.w600),
-                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -247,32 +262,22 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
                           builder: (context, v, _) => Text(v, style: TextStyle(color: p.muted)),
                         ),
                       ),
-                    if (mode == 'client')
-                      ValueListenableBuilder(
-                        valueListenable: SyncService.instance.place,
-                        builder: (context, place, _) => place == null
-                            ? const SizedBox.shrink()
-                            : ListTile(
-                                leading: const RowIcon(Icons.computer_rounded),
-                                title: const Text('Your computer'),
-                                subtitle: Text(place.text, style: TextStyle(color: p.muted)),
-                              ),
+                    if (place != null)
+                      ListTile(
+                        leading: const RowIcon(Icons.computer_rounded),
+                        title: const Text('Your computer'),
+                        subtitle: Text(place.text, style: TextStyle(color: p.muted)),
                       ),
-                    if (mode == 'client')
-                      ValueListenableBuilder(
-                        valueListenable: SyncService.instance.encrypted,
-                        builder: (context, safe, _) => safe == null
-                            ? const SizedBox.shrink()
-                            : ListTile(
-                                leading: RowIcon(safe ? Icons.lock_outline_rounded : Icons.lock_open_rounded),
-                                title: Text(safe ? 'Encrypted' : 'Not encrypted'),
-                                subtitle: Text(
-                                  safe
-                                      ? 'Others on the same network can\'t read what is sent.'
-                                      : 'Ember on your computer is too old for that. Update it there.',
-                                  style: TextStyle(color: p.muted),
-                                ),
-                              ),
+                    if (safe != null)
+                      ListTile(
+                        leading: RowIcon(safe ? Icons.lock_outline_rounded : Icons.lock_open_rounded),
+                        title: Text(safe ? 'Encrypted' : 'Not encrypted'),
+                        subtitle: Text(
+                          safe
+                              ? 'Others on the same network can\'t read what is sent.'
+                              : 'Ember on your computer is too old for that. Update it there.',
+                          style: TextStyle(color: p.muted),
+                        ),
                       ),
                     if (mode == 'client' && clockOff != null)
                       ListTile(
@@ -319,9 +324,11 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
               ),
               if (mode == 'client') ...[
                 const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton(onPressed: SyncService.instance.syncNow, child: const Text('Sync now')),
+                ContentWidth(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(onPressed: SyncService.instance.syncNow, child: const Text('Sync now')),
+                  ),
                 ),
               ],
               const SizedBox(height: 22),

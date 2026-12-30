@@ -272,7 +272,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('counted in totals.'), findsOneWidget);
-    await tester.tap(find.text('Own transfers on'));
+    await tester.tap(find.text('Own transfers counted'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     await tester.pump(const Duration(milliseconds: 200));
     expect(settings.leaveOutOwnTransfers, isTrue);

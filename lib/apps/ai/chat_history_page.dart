@@ -123,7 +123,13 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
                       onTap: () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(width: 10),
-                    Expanded(child: Text('History', style: Theme.of(context).textTheme.headlineMedium)),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text('History', style: Theme.of(context).textTheme.headlineMedium),
+                      ),
+                    ),
                     AiPill(
                       label: 'New chat',
                       icon: Icons.edit_square,

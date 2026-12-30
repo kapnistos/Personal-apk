@@ -497,12 +497,18 @@ const navBarTab = 82.0;
 /// How far up a page's own floating button lifts, so it clears the bar the page runs under.
 const navBarLift = navBarHeight + navBarMargin + 6;
 
-/// Lifts a page's floating button clear of the floating bar. Null stays null.
+/// Lifts a page's floating button clear of the floating bar. A page of its own has no bar under it, and neither has a
+/// wide window: there the button stays in the corner. Null stays null.
 Widget? aboveBar(Widget? button) => button == null
     ? null
-    : Padding(
-        padding: const EdgeInsets.only(bottom: navBarLift),
-        child: button,
+    : Builder(
+        builder: (context) {
+          final bar = MediaQuery.sizeOf(context).width < 720 && ModalRoute.of(context)?.canPop != true;
+          return Padding(
+            padding: EdgeInsets.only(bottom: bar ? navBarLift : 0),
+            child: button,
+          );
+        },
       );
 
 /// The see-through glass the bottom bar is made of, and Home's ask bar with it.
