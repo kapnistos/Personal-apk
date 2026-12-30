@@ -401,27 +401,54 @@ class ResearchSectionPage extends StatefulWidget {
   State<ResearchSectionPage> createState() => _ResearchSectionPageState();
 }
 
+enum _PaperMenu { importBibtex, exportBibtex }
+
 class _ResearchSectionPageState extends State<ResearchSectionPage> {
   bool _showPdfLibrary = false;
 
   Future<void> _importBibtex() async {
     final db = context.db;
-    final inserted = await Navigator.of(context)
-        .push<List<int>>(MaterialPageRoute(builder: (_) => const BibtexImportPage()));
-    if (inserted == null || inserted.isEmpty || !mounted) return;
-    final count = inserted.length;
+    final messenger = ScaffoldMessenger.of(context);
+    final snapshots = await Navigator.of(context)
+        .push<List<ResearchItem>>(MaterialPageRoute(builder: (_) => const BibtexImportPage()));
+    if (snapshots == null || snapshots.isEmpty || !mounted) return;
+    final count = snapshots.length;
     showUndo(context, 'Imported $count ${count == 1 ? 'paper' : 'papers'}', () async {
-      for (final id in inserted) {
-        await db.deleteResearch(id);
+      var kept = 0;
+      var removed = 0;
+      await db.transaction(() async {
+        for (final snap in snapshots) {
+          final current = await (db.select(db.researchItems)..where((r) => r.id.equals(snap.id))).getSingleOrNull();
+          if (current == null) continue;
+          if (current.title == snap.title && current.data == snap.data && current.updatedAt == snap.updatedAt) {
+            await db.deleteResearch(snap.id);
+            removed++;
+          } else {
+            kept++;
+          }
+        }
+      });
+      if (kept > 0) {
+        messenger.showOnly(
+          SnackBar(
+            persist: false,
+            content: Text(
+              'Removed $removed ${removed == 1 ? 'paper' : 'papers'}; '
+              'kept $kept edited since import',
+            ),
+          ),
+        );
       }
     });
   }
 
   Future<void> _exportBibtex() async {
-    final rows = await context.db.watchResearch('papers').first;
+    final db = context.db;
+    final rows = await db.watchResearch('papers').first;
+    final gids = await loadPaperGidsForBibtex(db);
     if (!mounted) return;
     final sorted = [...rows]..sort((a, b) => widget.section.sort(researchFields(a), researchFields(b)));
-    await showExportBibtexSheet(context, sorted);
+    await showExportBibtexSheet(context, sorted, allPapers: rows, gids: gids);
   }
 
   @override
@@ -435,19 +462,24 @@ class _ResearchSectionPageState extends State<ResearchSectionPage> {
       appBar: HubBar(
         title: Text(section.title),
         actions: [
-          if (isPapers && !_showPdfLibrary) ...[
-            IconButton(
-              tooltip: 'Import BibTeX',
-              icon: const Icon(Icons.file_download_outlined),
-              onPressed: _importBibtex,
-            ),
-            IconButton(
-              tooltip: 'Export BibTeX',
-              icon: const Icon(Icons.file_upload_outlined),
-              onPressed: _exportBibtex,
-            ),
-          ],
           if (isPapers) const AskAiPapersButton(),
+          if (isPapers && !_showPdfLibrary)
+            PopupMenuButton<_PaperMenu>(
+              tooltip: 'More',
+              icon: const Icon(Icons.more_vert_rounded),
+              onSelected: (v) {
+                switch (v) {
+                  case _PaperMenu.importBibtex:
+                    _importBibtex();
+                  case _PaperMenu.exportBibtex:
+                    _exportBibtex();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: _PaperMenu.importBibtex, child: Text('Import BibTeX')),
+                PopupMenuItem(value: _PaperMenu.exportBibtex, child: Text('Export BibTeX')),
+              ],
+            ),
         ],
       ),
       floatingActionButton: isPapers && _showPdfLibrary
@@ -769,11 +801,11 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
         appBar: HubBar(
           title: Text(widget.row == null ? 'New ${s.one}' : s.title),
           actions: [
-            if (s.id == 'papers' && widget.row != null)
+            if (s.id == 'papers')
               IconButton(
                 tooltip: 'Copy BibTeX',
                 icon: const Icon(Icons.copy_outlined),
-                onPressed: () => copyPaperBibtex(context, widget.row!),
+                onPressed: () => copyPaperBibtex(context, fields: _collect(), paperId: _keeper.id ?? widget.row?.id),
               ),
             TextButton(onPressed: _save, child: const Text('Save')),
           ],
@@ -787,10 +819,12 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
                   padding: const EdgeInsets.only(bottom: 14),
                   child: PaperDoiLookupCard(
                     excludePaperId: widget.row?.id,
+                    excludePaperIdGetter: () => _keeper.id ?? widget.row?.id,
                     initialDoi: normalizeDoi(_text['link']?.text ?? '') != null ? _text['link']!.text : '',
                     client: widget.crossrefClient,
                     onFill: _fillFromCrossref,
                     onOpenExisting: (existing) {
+                      _keep();
                       _saved = true;
                       Navigator.of(context).pushReplacement(
                         MaterialPageRoute(

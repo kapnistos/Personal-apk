@@ -1,8 +1,10 @@
 /// Pure-Dart BibTeX exporter and importer for Research Papers.
 ///
-/// Keeps Greek letters and accents as UTF-8, escapes BibTeX special characters,
-/// builds stable unique citation keys (e.g. `smith2024title`), and ignores
-/// `@string`, `@preamble` and `@comment` blocks on import.
+/// Keeps Greek letters and accents as UTF-8, escapes BibTeX special characters
+/// (preserving balanced `$...$` math and using `\textbraceleft{}` /
+/// `\textbraceright{}` for literal braces), builds stable unique citation keys
+/// independent of list sorting/status/importance, expands `@string` definitions,
+/// and ignores `@preamble` and `@comment` blocks on import.
 library;
 
 import '../../core/db/database.dart';
@@ -44,10 +46,27 @@ class BibtexImportPreview {
   int get totalRead => newEntries.length + duplicateCount;
 }
 
+// Pre-compiled patterns (never constructed inside loops or per character).
 final _conferencePattern = RegExp(
   r'\b(proceedings|proc\.?|conference|conf\.?|symposium|workshop|congress|colloquium|inproceedings|annual meeting)\b',
   caseSensitive: false,
 );
+final _asciiAlnum = RegExp(r'[a-z0-9]');
+final _yearDigits = RegExp(r'\d{4}');
+final _nonWordKey = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+final _multiSpace = RegExp(r'\s+');
+final _initialsPattern = RegExp(r'^[A-Z]\.?(\s+[A-Z]\.?)*$');
+final _andWord = RegExp(r'\band\b', caseSensitive: false);
+final _andSplit = RegExp(r'\s+and\s+', caseSensitive: false);
+final _commaSemiOrAnd = RegExp(r'\s+and\s+|,|;', caseSensitive: false);
+final _entryTypeChar = RegExp(r'[a-zA-Z0-9_:-]');
+final _latexAccentBraceOrBare = RegExp(
+  r"\\(['`"
+  r'"^~=])(?:\{([a-zA-Z])\}|([a-zA-Z])(?![a-zA-Z]))',
+);
+final _latexCVAccent = RegExp(r'\\([cv])(?:\{([a-zA-Z])\}|\s+([a-zA-Z])(?![a-zA-Z]))');
+final _latexCommandWord = RegExp(r'\\([a-zA-Z]+)(?![a-zA-Z])(?:\{\})?');
+final _nextLineAt = RegExp(r'\r?\n\s*@');
 
 /// Chooses `article`, `inproceedings` or `misc` from a paper's fields.
 String bibtexEntryType(Map<String, dynamic> fields) {
@@ -60,39 +79,75 @@ String bibtexEntryType(Map<String, dynamic> fields) {
   return 'article';
 }
 
-/// Escapes BibTeX special characters while preserving UTF-8 (accents, Greek, etc.).
+/// Escapes BibTeX special characters while preserving UTF-8 (accents, Greek, etc.)
+/// and leaving balanced `$...$` maths unescaped.
+/// Literal braces become `\textbraceleft{}` / `\textbraceright{}` because BibTeX
+/// still counts `{` and `}` after a backslash.
 String escapeBibtex(String input) {
   if (input.isEmpty) return '';
   final buf = StringBuffer();
-  for (var i = 0; i < input.length; i++) {
+  var i = 0;
+  final n = input.length;
+  while (i < n) {
     final ch = input[i];
-    switch (ch) {
-      case r'\':
-        buf.write(r'\textbackslash{}');
-      case '{':
-        buf.write(r'\{');
-      case '}':
-        buf.write(r'\}');
-      case '&':
-        buf.write(r'\&');
-      case '%':
-        buf.write(r'\%');
-      case r'$':
-        buf.write(r'\$');
-      case '#':
-        buf.write(r'\#');
-      case '_':
-        buf.write(r'\_');
-      case '~':
-        buf.write(r'\textasciitilde{}');
-      case '^':
-        buf.write(r'\textasciicircum{}');
-      default:
-        buf.write(ch);
+    if (ch == r'$') {
+      final close = _findClosingDollar(input, i + 1);
+      if (close >= 0) {
+        buf.write(input.substring(i, close + 1));
+        i = close + 1;
+        continue;
+      }
+      buf.write(r'\$');
+      i++;
+      continue;
     }
+    _writeEscapedChar(buf, ch);
+    i++;
   }
   return buf.toString();
 }
+
+int _findClosingDollar(String s, int start) {
+  for (var i = start; i < s.length; i++) {
+    if (s[i] == r'\' && i + 1 < s.length) {
+      i++;
+      continue;
+    }
+    if (s[i] == r'$') return i;
+  }
+  return -1;
+}
+
+void _writeEscapedChar(StringBuffer buf, String ch) {
+  switch (ch) {
+    case r'\':
+      buf.write(r'\textbackslash{}');
+    case '{':
+      buf.write(r'\textbraceleft{}');
+    case '}':
+      buf.write(r'\textbraceright{}');
+    case '&':
+      buf.write(r'\&');
+    case '%':
+      buf.write(r'\%');
+    case r'$':
+      buf.write(r'\$');
+    case '#':
+      buf.write(r'\#');
+    case '_':
+      buf.write(r'\_');
+    case '~':
+      buf.write(r'\textasciitilde{}');
+    case '^':
+      buf.write(r'\textasciicircum{}');
+    default:
+      buf.write(ch);
+  }
+}
+
+/// Percent-encodes `{` and `}` in `url` / `doi` values so BibTeX brace counting
+/// cannot break.
+String _escapeBibtexUrlOrDoi(String input) => input.replaceAll('{', '%7B').replaceAll('}', '%7D');
 
 const _accentsToAscii = <String, String>{
   'à': 'a',
@@ -174,36 +229,44 @@ String _asciiSlug(String raw) {
   for (var i = 0; i < lower.length; i++) {
     final ch = lower[i];
     final mapped = _accentsToAscii[ch] ?? ch;
-    if (RegExp(r'[a-z0-9]').hasMatch(mapped)) buf.write(mapped);
+    if (_asciiAlnum.hasMatch(mapped)) buf.write(mapped);
   }
   return buf.toString();
 }
 
 const _stopWords = {'a', 'an', 'the', 'of', 'in', 'on', 'for', 'and', 'to', 'with', 'by', 'from', 'at'};
 
-/// Builds a stable citation key such as `smith2024title`.
-/// Pass [usedKeys] to guarantee uniqueness across a batch.
-String makeBibtexKey(Map<String, dynamic> fields, {Set<String>? usedKeys}) {
+/// Deterministic 4-hex-digit FNV-1a hash of [s] for stable collision suffixes.
+String _shortStableHash(String s) {
+  var hash = 0x811c9dc5;
+  for (var i = 0; i < s.length; i++) {
+    hash ^= s.codeUnitAt(i);
+    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+  }
+  return (hash & 0xFFFF).toRadixString(16).padLeft(4, '0');
+}
+
+/// Builds the base citation key such as `smith2024title` for a paper's fields.
+String makeBibtexKey(Map<String, dynamic> fields) {
   final authors = '${fields['authors'] ?? ''}'.trim();
   String authorPart = 'anon';
   if (authors.isNotEmpty) {
-    final firstAuthor = authors.split(RegExp(r'\s+and\s+|,|;', caseSensitive: false)).first.trim();
-    final tokens = firstAuthor.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    final firstAuthor = authors.split(_commaSemiOrAnd).first.trim();
+    final tokens = firstAuthor.split(_multiSpace).where((t) => t.isNotEmpty).toList();
     if (tokens.isNotEmpty) {
-      // "Alice Smith" -> "smith"; "A. Smith" -> "smith".
       authorPart = _asciiSlug(tokens.last);
     }
     if (authorPart.isEmpty) authorPart = 'anon';
   }
 
   final yearRaw = '${fields['year'] ?? ''}'.trim();
-  final yearMatch = RegExp(r'\d{4}').firstMatch(yearRaw);
+  final yearMatch = _yearDigits.firstMatch(yearRaw);
   final yearPart = yearMatch?.group(0) ?? '';
 
   final title = '${fields['title'] ?? ''}'.trim();
   String titlePart = 'paper';
   if (title.isNotEmpty) {
-    final words = title.split(RegExp(r'[^a-zA-Z0-9\u00C0-\u024F\u0370-\u03FF]+')).where((w) => w.isNotEmpty);
+    final words = title.split(_nonWordKey).where((w) => w.isNotEmpty);
     for (final w in words) {
       final slug = _asciiSlug(w);
       if (slug.isEmpty) continue;
@@ -215,50 +278,120 @@ String makeBibtexKey(Map<String, dynamic> fields, {Set<String>? usedKeys}) {
     }
   }
 
-  final base = '$authorPart$yearPart$titlePart';
-  if (usedKeys == null) return base;
-  if (usedKeys.add(base)) return base;
-  var n = 2;
-  while (!usedKeys.add('$base$n')) {
-    n++;
-  }
-  return '$base$n';
+  return '$authorPart$yearPart$titlePart';
 }
 
-/// Converts Ember's author string (e.g. `"A. Smith, B. Jones"`) to BibTeX `" and "`.
-String _authorsToBibtex(String raw) {
+/// Computes stable, unique citation keys for every paper in [allPapers].
+///
+/// The oldest paper for a given base key (by `createdAt`, then `gid`) gets the
+/// plain base key; any other paper sharing that base gets a short suffix derived
+/// from a stable hash of its `gid`. Independent of list order, status, and importance.
+Map<int, String> stableBibtexKeys(Iterable<ResearchItem> allPapers, {Map<int, String>? gids}) {
+  final papers = [
+    for (final p in allPapers)
+      if (p.section == 'papers') p,
+  ];
+  final groups = <String, List<ResearchItem>>{};
+  for (final p in papers) {
+    final base = makeBibtexKey(researchFields(p));
+    (groups[base] ??= []).add(p);
+  }
+
+  final result = <int, String>{};
+  for (final MapEntry(key: base, value: group) in groups.entries) {
+    if (group.length == 1) {
+      result[group.first.id] = base;
+      continue;
+    }
+    group.sort((a, b) {
+      final cmpTime = a.createdAt.compareTo(b.createdAt);
+      if (cmpTime != 0) return cmpTime;
+      final gidA = gids?[a.id] ?? '';
+      final gidB = gids?[b.id] ?? '';
+      final cmpGid = gidA.compareTo(gidB);
+      if (cmpGid != 0) return cmpGid;
+      return a.id.compareTo(b.id);
+    });
+
+    final used = <String>{};
+    for (var i = 0; i < group.length; i++) {
+      final p = group[i];
+      if (i == 0) {
+        result[p.id] = base;
+        used.add(base);
+        continue;
+      }
+      final gid = gids?[p.id];
+      final seed = (gid != null && gid.isNotEmpty) ? gid : 'id:${p.id}';
+      var candidate = '${base}_${_shortStableHash(seed)}';
+      var bump = 2;
+      while (!used.add(candidate)) {
+        candidate = '${base}_${_shortStableHash('$seed:$bump')}';
+        bump++;
+      }
+      result[p.id] = candidate;
+    }
+  }
+  return result;
+}
+
+/// Converts Ember's `authors` string into BibTeX ` and `-separated names.
+///
+/// - When `;` is present, `;` separates people/organisations.
+/// - Otherwise `, ` separates people, except a hand-typed `"Smith, J."` stays one person.
+/// - Organisations containing `" and "` (or a comma when split by `;`) are wrapped in braces.
+String authorsToBibtex(String raw) {
   final text = raw.trim();
   if (text.isEmpty) return '';
-  if (RegExp(r'\s+and\s+', caseSensitive: false).hasMatch(text)) return text;
+
+  List<String> parts;
   if (text.contains(';')) {
-    return text.split(';').map((p) => p.trim()).where((p) => p.isNotEmpty).join(' and ');
+    parts = text.split(';').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+  } else {
+    final byComma = text.split(',').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+    if (byComma.length == 2 && !byComma[0].contains(' ') && _initialsPattern.hasMatch(byComma[1])) {
+      // Hand-typed "Smith, J." alone stays one person.
+      parts = [text];
+    } else if (byComma.length == 1) {
+      parts = byComma;
+    } else {
+      parts = byComma;
+    }
   }
-  // If every comma-separated part contains a space, treat them as separate "First Last" authors.
-  final parts = text.split(',').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
-  if (parts.length > 1 && parts.every((p) => p.contains(' '))) {
-    return parts.join(' and ');
-  }
-  return text;
+
+  return parts
+      .map((person) {
+        final escaped = escapeBibtex(person);
+        final isOrg = _andWord.hasMatch(person) || (text.contains(';') && person.contains(','));
+        return isOrg ? '{$escaped}' : escaped;
+      })
+      .join(' and ');
 }
 
 /// Formats a single paper's fields as a BibTeX entry string.
-String paperFieldsToBibtex(Map<String, dynamic> fields, {Set<String>? usedKeys}) {
+String paperFieldsToBibtex(Map<String, dynamic> fields, {String? citeKey}) {
   final type = bibtexEntryType(fields);
-  final key = makeBibtexKey(fields, usedKeys: usedKeys);
+  final key = (citeKey != null && citeKey.isNotEmpty) ? citeKey : makeBibtexKey(fields);
   final out = <String>[];
 
-  void add(String name, String value, {bool escape = true}) {
+  void addRaw(String name, String value) {
     final trimmed = value.trim();
     if (trimmed.isEmpty) return;
-    out.add('  $name = {${escape ? escapeBibtex(trimmed) : trimmed}}');
+    out.add('  $name = {$trimmed}');
+  }
+
+  void add(String name, String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return;
+    addRaw(name, escapeBibtex(trimmed));
   }
 
   add('title', '${fields['title'] ?? ''}');
-  add('author', _authorsToBibtex('${fields['authors'] ?? ''}'));
+  addRaw('author', authorsToBibtex('${fields['authors'] ?? ''}'));
   final year = '${fields['year'] ?? ''}'.trim();
-  final yearMatch = RegExp(r'\d{4}').firstMatch(year);
+  final yearMatch = _yearDigits.firstMatch(year);
   if (yearMatch != null) {
-    out.add('  year = {${yearMatch.group(0)}}');
+    addRaw('year', yearMatch.group(0)!);
   } else if (year.isNotEmpty) {
     add('year', year);
   }
@@ -276,9 +409,9 @@ String paperFieldsToBibtex(Map<String, dynamic> fields, {Set<String>? usedKeys})
   final link = '${fields['link'] ?? ''}'.trim();
   final doi = normalizeDoi(link);
   if (doi != null) {
-    add('doi', doi, escape: false);
+    addRaw('doi', _escapeBibtexUrlOrDoi(doi));
   } else if (link.isNotEmpty) {
-    add('url', link, escape: false);
+    addRaw('url', _escapeBibtexUrlOrDoi(link));
   }
 
   add('keywords', '${fields['tags'] ?? ''}');
@@ -288,61 +421,78 @@ String paperFieldsToBibtex(Map<String, dynamic> fields, {Set<String>? usedKeys})
   return '@$type{$key,\n${out.join(',\n')}\n}';
 }
 
-/// Formats one [ResearchItem] paper as BibTeX.
-String paperToBibtex(ResearchItem paper, {Set<String>? usedKeys}) =>
-    paperFieldsToBibtex(researchFields(paper), usedKeys: usedKeys);
+/// Formats one [ResearchItem] paper as BibTeX using the stable key from [allPapers].
+String paperToBibtex(ResearchItem paper, {Iterable<ResearchItem>? allPapers, Map<int, String>? gids, String? citeKey}) {
+  final key = citeKey ?? (allPapers != null ? stableBibtexKeys(allPapers, gids: gids)[paper.id] : null);
+  return paperFieldsToBibtex(researchFields(paper), citeKey: key);
+}
 
-/// Exports multiple papers into a single UTF-8 `.bib` string with unique stable keys.
-String exportPapersToBibtex(Iterable<ResearchItem> papers) {
-  final usedKeys = <String>{};
+/// Exports [papers] into a single UTF-8 `.bib` string with stable unique keys
+/// derived from [allPapers] (defaults to [papers]).
+String exportPapersToBibtex(
+  Iterable<ResearchItem> papers, {
+  Iterable<ResearchItem>? allPapers,
+  Map<int, String>? gids,
+}) {
+  final keys = stableBibtexKeys(allPapers ?? papers, gids: gids);
   final entries = [
     for (final p in papers)
-      if (p.section == 'papers') paperToBibtex(p, usedKeys: usedKeys),
+      if (p.section == 'papers') paperFieldsToBibtex(researchFields(p), citeKey: keys[p.id]),
   ];
   return entries.isEmpty ? '' : '${entries.join('\n\n')}\n';
 }
 
 /// Parses a `.bib` file or pasted BibTeX string without throwing on malformed input.
 BibtexParseResult parseBibtex(String input) {
+  // Strip UTF-8 BOM if present.
+  final text = input.startsWith('\uFEFF') ? input.substring(1) : input;
   final entries = <BibtexEntry>[];
+  final strings = <String, String>{};
   var skipped = 0;
   var i = 0;
-  final n = input.length;
+  final n = text.length;
 
   while (i < n) {
-    final at = input.indexOf('@', i);
+    final at = text.indexOf('@', i);
     if (at < 0) break;
     i = at + 1;
 
     final typeStart = i;
-    while (i < n && RegExp(r'[a-zA-Z0-9_:-]').hasMatch(input[i])) {
+    while (i < n && _entryTypeChar.hasMatch(text[i])) {
       i++;
     }
-    final rawType = input.substring(typeStart, i).trim().toLowerCase();
+    final rawType = text.substring(typeStart, i).trim().toLowerCase();
     if (rawType.isEmpty) continue;
 
-    while (i < n && _isSpace(input[i])) {
+    while (i < n && _isSpace(text[i])) {
       i++;
     }
-    if (i >= n || (input[i] != '{' && input[i] != '(')) {
+    if (i >= n || (text[i] != '{' && text[i] != '(')) {
       continue;
     }
-    final open = input[i];
+    final open = text[i];
     final close = open == '{' ? '}' : ')';
-    final bodyEnd = _findMatchingClose(input, i, open, close);
+    final bodyEnd = _findMatchingClose(text, i, open, close);
     if (bodyEnd < 0) {
+      // Unclosed entry: skip it and recover at the next line starting with '@'.
       skipped++;
-      break;
+      final nextAt = _nextLineAt.firstMatch(text.substring(i + 1));
+      if (nextAt == null) break;
+      i = i + 1 + nextAt.start;
+      continue;
     }
-    final body = input.substring(i + 1, bodyEnd);
+    final body = text.substring(i + 1, bodyEnd);
     i = bodyEnd + 1;
 
-    // Ignore @string, @preamble, @comment blocks.
-    if (rawType == 'string' || rawType == 'preamble' || rawType == 'comment') {
+    if (rawType == 'preamble' || rawType == 'comment') {
+      continue;
+    }
+    if (rawType == 'string') {
+      _parseStringDef(body, strings);
       continue;
     }
 
-    final entry = _parseEntryBody(rawType, body);
+    final entry = _parseEntryBody(rawType, body, strings);
     if (entry == null) {
       skipped++;
     } else {
@@ -351,6 +501,17 @@ BibtexParseResult parseBibtex(String input) {
   }
 
   return BibtexParseResult(entries: entries, skipped: skipped);
+}
+
+void _parseStringDef(String body, Map<String, String> strings) {
+  final eq = body.indexOf('=');
+  if (eq < 0) return;
+  final key = body.substring(0, eq).trim().toLowerCase();
+  if (key.isEmpty) return;
+  final (value, _) = _readFieldValue(body, eq + 1, strings);
+  if (value != null) {
+    strings[key] = value;
+  }
 }
 
 int _findMatchingClose(String s, int start, String open, String close) {
@@ -379,7 +540,7 @@ int _findMatchingClose(String s, int start, String open, String close) {
 
 bool _isSpace(String ch) => ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
 
-BibtexEntry? _parseEntryBody(String entryType, String body) {
+BibtexEntry? _parseEntryBody(String entryType, String body, Map<String, String> strings) {
   final comma = body.indexOf(',');
   if (comma < 0) return null;
   final citeKey = body.substring(0, comma).trim();
@@ -394,7 +555,7 @@ BibtexEntry? _parseEntryBody(String entryType, String body) {
     if (i >= n) break;
 
     final nameStart = i;
-    while (i < n && RegExp(r'[a-zA-Z0-9_:-]').hasMatch(body[i])) {
+    while (i < n && _entryTypeChar.hasMatch(body[i])) {
       i++;
     }
     final name = body.substring(nameStart, i).trim().toLowerCase();
@@ -402,14 +563,13 @@ BibtexEntry? _parseEntryBody(String entryType, String body) {
       i++;
     }
     if (name.isEmpty || i >= n || body[i] != '=') {
-      // Skip until next comma to recover cleanly.
       final next = body.indexOf(',', i);
       if (next < 0) break;
       i = next + 1;
       continue;
     }
     i++; // consume '='
-    final (value, nextPos) = _readFieldValue(body, i);
+    final (value, nextPos) = _readFieldValue(body, i, strings);
     i = nextPos;
     if (value != null) {
       rawFields[name] = value;
@@ -421,18 +581,12 @@ BibtexEntry? _parseEntryBody(String entryType, String body) {
   final urlRaw = _cleanBibtexValue(rawFields['url'] ?? '', unescapeLatex: false);
   final normalizedDoi = normalizeDoi(doiRaw) ?? normalizeDoi(urlRaw);
 
-  // Skip entries that have neither a title nor a DOI.
   if (title.isEmpty && normalizedDoi == null) return null;
 
-  final authorRaw = _cleanBibtexValue(rawFields['author'] ?? '');
-  final authors = authorRaw
-      .split(RegExp(r'\s+and\s+', caseSensitive: false))
-      .map((a) => a.trim())
-      .where((a) => a.isNotEmpty)
-      .join(', ');
+  final authors = _parseBibtexAuthors(rawFields['author'] ?? '');
 
   final yearRaw = _cleanBibtexValue(rawFields['year'] ?? rawFields['date'] ?? '');
-  final yearMatch = RegExp(r'\d{4}').firstMatch(yearRaw);
+  final yearMatch = _yearDigits.firstMatch(yearRaw);
   final yearStr = yearMatch?.group(0) ?? yearRaw;
   final Object yearValue = int.tryParse(yearStr) ?? yearStr;
 
@@ -466,7 +620,81 @@ BibtexEntry? _parseEntryBody(String entryType, String body) {
   return BibtexEntry(entryType: entryType, citeKey: citeKey, fields: fields);
 }
 
-(String?, int) _readFieldValue(String s, int start) {
+/// Splits a BibTeX `author` value on top-level ` and ` (outside braces),
+/// turns `Last, First` / `von Last, Jr, First` into `First Last` / `First von Last, Jr`,
+/// keeps wholly braced names as organisations, and joins with `, ` (or `; ` if any
+/// resulting name still contains a comma).
+String _parseBibtexAuthors(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+
+  final chunks = _splitTopLevelAnd(trimmed);
+  final names = <String>[];
+  for (final chunk in chunks) {
+    final c = chunk.trim();
+    if (c.isEmpty) continue;
+    if (_isWhollyBraced(c)) {
+      final org = _cleanBibtexValue(c.substring(1, c.length - 1));
+      if (org.isNotEmpty) names.add(org);
+      continue;
+    }
+    final cleaned = _cleanBibtexValue(c);
+    if (cleaned.isEmpty) continue;
+    names.add(_flipBibtexName(cleaned));
+  }
+
+  if (names.isEmpty) return '';
+  final hasComma = names.any((n) => n.contains(','));
+  return names.join(hasComma ? '; ' : ', ');
+}
+
+bool _isWhollyBraced(String s) {
+  if (s.length < 2 || !s.startsWith('{') || !s.endsWith('}')) return false;
+  return _findMatchingClose(s, 0, '{', '}') == s.length - 1;
+}
+
+List<String> _splitTopLevelAnd(String s) {
+  final out = <String>[];
+  var depth = 0;
+  var start = 0;
+  final n = s.length;
+  for (var i = 0; i < n; i++) {
+    final ch = s[i];
+    if (ch == r'\' && i + 1 < n) {
+      i++;
+      continue;
+    }
+    if (ch == '{') {
+      depth++;
+    } else if (ch == '}' && depth > 0) {
+      depth--;
+    } else if (depth == 0 && (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r')) {
+      final m = _andSplit.matchAsPrefix(s, i);
+      if (m != null) {
+        out.add(s.substring(start, i));
+        i = m.end - 1;
+        start = m.end;
+      }
+    }
+  }
+  out.add(s.substring(start));
+  return out;
+}
+
+String _flipBibtexName(String name) {
+  final parts = name.split(',').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+  if (parts.length == 2) {
+    // "Last, First" -> "First Last"
+    return '${parts[1]} ${parts[0]}'.trim();
+  }
+  if (parts.length == 3) {
+    // "von Last, Jr, First" -> "First von Last, Jr"
+    return '${parts[2]} ${parts[0]}, ${parts[1]}'.trim();
+  }
+  return name;
+}
+
+(String?, int) _readFieldValue(String s, int start, Map<String, String> strings) {
   final parts = <String>[];
   var i = start;
   final n = s.length;
@@ -511,7 +739,10 @@ BibtexEntry? _parseEntryBody(String entryType, String body) {
         i++;
       }
       final bare = s.substring(valStart, i).trim();
-      if (bare.isNotEmpty) parts.add(bare);
+      if (bare.isNotEmpty) {
+        final resolved = strings[bare.toLowerCase()];
+        parts.add(resolved ?? bare);
+      }
     }
 
     while (i < n && _isSpace(s[i])) {
@@ -565,8 +796,66 @@ const _umlautMap = {
 };
 const _circMap = {'a': 'â', 'e': 'ê', 'i': 'î', 'o': 'ô', 'u': 'û', 'A': 'Â', 'E': 'Ê', 'I': 'Î', 'O': 'Ô', 'U': 'Û'};
 const _tildeMap = {'a': 'ã', 'n': 'ñ', 'o': 'õ', 'A': 'Ã', 'N': 'Ñ', 'O': 'Õ'};
+const _macronMap = {'a': 'ā', 'e': 'ē', 'i': 'ī', 'o': 'ō', 'u': 'ū', 'A': 'Ā', 'E': 'Ē', 'I': 'Ī', 'O': 'Ō', 'U': 'Ū'};
 const _cedillaMap = {'c': 'ç', 'C': 'Ç', 's': 'ş', 'S': 'Ş'};
 const _caronMap = {'c': 'č', 's': 'š', 'z': 'ž', 'C': 'Č', 'S': 'Š', 'Z': 'Ž'};
+
+const _latexWordCommands = <String, String>{
+  'aa': 'å',
+  'AA': 'Å',
+  'ss': 'ß',
+  'o': 'ø',
+  'O': 'Ø',
+  'l': 'ł',
+  'L': 'Ł',
+  'cdot': '·',
+  'times': '×',
+  'pm': '±',
+  'deg': '°',
+  'alpha': 'α',
+  'beta': 'β',
+  'gamma': 'γ',
+  'delta': 'δ',
+  'epsilon': 'ε',
+  'varepsilon': 'ε',
+  'zeta': 'ζ',
+  'eta': 'η',
+  'theta': 'θ',
+  'vartheta': 'θ',
+  'iota': 'ι',
+  'kappa': 'κ',
+  'lambda': 'λ',
+  'mu': 'μ',
+  'nu': 'ν',
+  'xi': 'ξ',
+  'pi': 'π',
+  'rho': 'ρ',
+  'sigma': 'σ',
+  'varsigma': 'ς',
+  'tau': 'τ',
+  'upsilon': 'υ',
+  'phi': 'φ',
+  'varphi': 'φ',
+  'chi': 'χ',
+  'psi': 'ψ',
+  'omega': 'ω',
+  'Gamma': 'Γ',
+  'Delta': 'Δ',
+  'Theta': 'Θ',
+  'Lambda': 'Λ',
+  'Xi': 'Ξ',
+  'Pi': 'Π',
+  'Sigma': 'Σ',
+  'Upsilon': 'Υ',
+  'Phi': 'Φ',
+  'Psi': 'Ψ',
+  'Omega': 'Ω',
+  'textbackslash': r'\',
+  'textbraceleft': '{',
+  'textbraceright': '}',
+  'textasciitilde': '~',
+  'textasciicircum': '^',
+};
 
 String _applyAccent(String cmd, String ch) => switch (cmd) {
   "'" => _acuteMap[ch] ?? ch,
@@ -574,72 +863,79 @@ String _applyAccent(String cmd, String ch) => switch (cmd) {
   '"' => _umlautMap[ch] ?? ch,
   '^' => _circMap[ch] ?? ch,
   '~' => _tildeMap[ch] ?? ch,
+  '=' => _macronMap[ch] ?? ch,
   'c' => _cedillaMap[ch] ?? ch,
   'v' => _caronMap[ch] ?? ch,
   _ => ch,
 };
 
+const _bsMark = '\u0000BS\u0000';
+const _lbMark = '\u0000LB\u0000';
+const _rbMark = '\u0000RB\u0000';
+
 String _cleanBibtexValue(String raw, {bool unescapeLatex = true}) {
   if (raw.isEmpty) return '';
   var text = raw;
   if (unescapeLatex) {
-    text = text.replaceAll(r'\textbackslash{}', '\u0000BS\u0000');
-    text = text.replaceAll(r'\textasciitilde{}', '~');
-    text = text.replaceAll(r'\textasciicircum{}', '^');
-    // Accent commands like {\'e}, \'{e}, \'e.
-    text = text.replaceAllMapped(
-      RegExp(
-        r"\\(['`"
-        r'"^~cv])\{?([a-zA-Z])\}?',
-      ),
-      (m) {
-        return _applyAccent(m.group(1)!, m.group(2)!);
-      },
-    );
+    // 1. \c and \v only when written with {x} or a space before the letter
+    //    (so \cdot and \vec{x} are never damaged).
+    text = text.replaceAllMapped(_latexCVAccent, (m) {
+      final ch = m.group(2) ?? m.group(3)!;
+      return _applyAccent(m.group(1)!, ch);
+    });
+    // 2. Symbol accents like {\'e}, \'{e}, \'e.
+    text = text.replaceAllMapped(_latexAccentBraceOrBare, (m) {
+      final ch = m.group(2) ?? m.group(3)!;
+      return _applyAccent(m.group(1)!, ch);
+    });
+    // 3. Word commands only when NOT followed by another letter (protects \omega, \lambda, etc.).
+    text = text.replaceAllMapped(_latexCommandWord, (m) {
+      final cmd = m.group(1)!;
+      final mapped = _latexWordCommands[cmd];
+      if (mapped == null) return m.group(0)!;
+      if (mapped == r'\') return _bsMark;
+      if (mapped == '{') return _lbMark;
+      if (mapped == '}') return _rbMark;
+      return mapped;
+    });
+    // 4. Single-char escaped punctuation.
     text = text
-        .replaceAll(r'\aa', 'å')
-        .replaceAll(r'\AA', 'Å')
-        .replaceAll(r'\ss', 'ß')
-        .replaceAll(r'\o', 'ø')
-        .replaceAll(r'\O', 'Ø')
-        .replaceAll(r'\l', 'ł')
-        .replaceAll(r'\L', 'Ł')
         .replaceAll(r'\&', '&')
         .replaceAll(r'\%', '%')
         .replaceAll(r'\$', r'$')
         .replaceAll(r'\#', '#')
         .replaceAll(r'\_', '_')
-        .replaceAll(r'\{', '\u0000LB\u0000')
-        .replaceAll(r'\}', '\u0000RB\u0000');
-    // Remove protective BibTeX braces.
+        .replaceAll(r'\{', _lbMark)
+        .replaceAll(r'\}', _rbMark);
+    // 5. Remove protective BibTeX braces.
     text = text.replaceAll('{', '').replaceAll('}', '');
-    text = text.replaceAll('\u0000BS\u0000', r'\').replaceAll('\u0000LB\u0000', '{').replaceAll('\u0000RB\u0000', '}');
+    text = text.replaceAll(_bsMark, r'\').replaceAll(_lbMark, '{').replaceAll(_rbMark, '}');
   }
-  return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return text.replaceAll(_multiSpace, ' ').trim();
 }
 
 String _titleYearKey(Map<String, dynamic> fields) {
-  final title = '${fields['title'] ?? ''}'
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9\u00C0-\u024F\u0370-\u03FF]+'), ' ')
-      .trim();
+  final title = '${fields['title'] ?? ''}'.toLowerCase().replaceAll(_nonWordKey, ' ').trim();
   final year = '${fields['year'] ?? ''}'.trim();
   return '$title|$year';
 }
 
-/// Compares parsed BibTeX entries against [existingPapers] and returns what is
-/// new versus already present (by normalized DOI, or by normalized title + year).
-BibtexImportPreview previewBibtexImport(String input, Iterable<ResearchItem> existingPapers) {
+/// Compares parsed BibTeX entries against [existingPapers] (already decoded to maps)
+/// so this function is safe to run inside `Isolate.run` for large `.bib` files.
+BibtexImportPreview previewBibtexImportFromMaps(String input, List<Map<String, dynamic>> existingMaps) {
   final parsed = parseBibtex(input);
   final seenDois = <String>{};
   final seenTitleYears = <String>{};
+  final seenTitleYearsWithoutDoi = <String>{};
 
-  for (final p in existingPapers) {
-    if (p.section != 'papers') continue;
-    final f = researchFields(p);
+  for (final f in existingMaps) {
     final doi = doiKey('${f['link'] ?? ''}') ?? doiKey('${f['doi'] ?? ''}');
-    if (doi != null) seenDois.add(doi);
     final ty = _titleYearKey(f);
+    if (doi != null) {
+      seenDois.add(doi);
+    } else if (ty != '|') {
+      seenTitleYearsWithoutDoi.add(ty);
+    }
     if (ty != '|') seenTitleYears.add(ty);
   }
 
@@ -649,15 +945,32 @@ BibtexImportPreview previewBibtexImport(String input, Iterable<ResearchItem> exi
   for (final entry in parsed.entries) {
     final doi = entry.doi.isNotEmpty ? entry.doi : null;
     final ty = _titleYearKey(entry.fields);
-    final isDup = (doi != null && seenDois.contains(doi)) || (doi == null && ty != '|' && seenTitleYears.contains(ty));
+    final isDup = doi != null
+        ? (seenDois.contains(doi) || (ty != '|' && seenTitleYearsWithoutDoi.contains(ty)))
+        : (ty != '|' && seenTitleYears.contains(ty));
     if (isDup) {
       duplicates++;
       continue;
     }
-    if (doi != null) seenDois.add(doi);
+    if (doi != null) {
+      seenDois.add(doi);
+    } else if (ty != '|') {
+      seenTitleYearsWithoutDoi.add(ty);
+    }
     if (ty != '|') seenTitleYears.add(ty);
     newEntries.add(entry);
   }
 
   return BibtexImportPreview(newEntries: newEntries, duplicateCount: duplicates, skippedCount: parsed.skipped);
+}
+
+/// Compares parsed BibTeX entries against [existingPapers] and returns what is
+/// new versus already present (by normalized DOI, or by Unicode-aware title + year,
+/// including matching a paper with a DOI against the same title+year without one).
+BibtexImportPreview previewBibtexImport(String input, Iterable<ResearchItem> existingPapers) {
+  final maps = [
+    for (final p in existingPapers)
+      if (p.section == 'papers') researchFields(p),
+  ];
+  return previewBibtexImportFromMaps(input, maps);
 }

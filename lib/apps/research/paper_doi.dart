@@ -45,30 +45,49 @@ class PaperMetadata {
   String get link => doiUrl(doi);
 }
 
-final _doiPrefix = RegExp(r'^(?:doi:\s*|(?:https?://)?(?:www\.)?(?:dx\.)?doi\.org/)', caseSensitive: false);
+final _doiInText = RegExp(
+  r'(?:doi:\s*|(?:https?://)?(?:www\.)?(?:dx\.)?doi\.org/)?(10\.\d{4,9}(?:/|%2f)\S+)',
+  caseSensitive: false,
+);
 final _doiShape = RegExp(r'^10\.\d{4,9}/\S+$');
+final _htmlTag = RegExp(r'<[^>]*>');
+final _htmlEntity = RegExp(r'&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);');
+final _multiSpace = RegExp(r'\s+');
 
-/// Extracts a clean DOI from a bare DOI, `doi:...`, or `doi.org` link.
-/// Strips trailing sentence punctuation such as `.`, `,`, `;`, `)`, `]`.
-/// Returns `null` if [raw] does not look like a DOI.
+/// Extracts a clean DOI from a bare DOI, `doi:...`, a `doi.org` link, or text
+/// containing one (including `<https://doi.org/...>`, `?query`, `#fragment`,
+/// and older SICI DOIs containing balanced `<...>` or `(...)`).
+/// Returns `null` if [raw] does not contain a valid DOI.
 String? normalizeDoi(String raw) {
   var text = raw.trim();
   if (text.isEmpty) return null;
-  text = text.replaceFirst(_doiPrefix, '').trim();
-  // Strip wrapping angle brackets sometimes found in pasted citations.
-  if (text.startsWith('<') && text.endsWith('>') && text.length > 2) {
-    text = text.substring(1, text.length - 1).trim();
-  }
+
+  final match = _doiInText.firstMatch(text);
+  if (match == null) return null;
+  text = match.group(1)!.trim();
+
+  // Strip query string and fragment before decoding percent-escapes.
+  final qIdx = text.indexOf('?');
+  if (qIdx >= 0) text = text.substring(0, qIdx);
+  final hIdx = text.indexOf('#');
+  if (hIdx >= 0) text = text.substring(0, hIdx);
+
   // Decode percent-encoded slashes/chars if copied from a browser URL bar.
   if (text.contains('%')) {
     try {
       text = Uri.decodeComponent(text);
     } catch (_) {}
   }
-  // Trim trailing punctuation like a full stop at the end of a sentence.
+
+  // Trim trailing punctuation; only strip >, ), ] when unbalanced so old DOIs
+  // like 10.1002/(SICI)...<1661::AID-SIM968>3.0.CO;2-2 stay intact.
   while (text.isNotEmpty) {
     final last = text[text.length - 1];
-    if (last == '.' || last == ',' || last == ';' || last == ':' || last == '>' || last == '"' || last == "'") {
+    if (last == '.' || last == ',' || last == ';' || last == ':' || last == '"' || last == "'") {
+      text = text.substring(0, text.length - 1);
+      continue;
+    }
+    if (last == '>' && _count(text, '>') > _count(text, '<')) {
       text = text.substring(0, text.length - 1);
       continue;
     }
@@ -82,6 +101,7 @@ String? normalizeDoi(String raw) {
     }
     break;
   }
+
   text = text.trim();
   if (!_doiShape.hasMatch(text)) return null;
   return text;
@@ -156,10 +176,8 @@ const _namedEntities = <String, String>{
 /// Removes HTML / JATS tags, decodes common entities, and collapses whitespace.
 String cleanCrossrefText(String raw) {
   if (raw.isEmpty) return '';
-  // Remove tags like <i>, <sub>, <jats:italic>, </title>.
-  var text = raw.replaceAll(RegExp(r'<[^>]*>'), '');
-  // Decode numeric and named HTML entities.
-  text = text.replaceAllMapped(RegExp(r'&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);'), (m) {
+  var text = raw.replaceAll(_htmlTag, '');
+  text = text.replaceAllMapped(_htmlEntity, (m) {
     final entity = m.group(1)!;
     if (entity.startsWith('#x') || entity.startsWith('#X')) {
       final code = int.tryParse(entity.substring(2), radix: 16);
@@ -171,7 +189,7 @@ String cleanCrossrefText(String raw) {
     }
     return _namedEntities[entity] ?? m.group(0)!;
   });
-  return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return text.replaceAll(_multiSpace, ' ').trim();
 }
 
 String _firstString(Object? value) {
