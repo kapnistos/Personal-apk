@@ -98,21 +98,21 @@ class PrivacySection extends StatelessWidget {
           ],
           SwitchListTile(
             secondary: RowIcon(s.hideAmounts ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-            title: const Text('Hide financial amounts'),
+            title: const Text('Hide amounts'),
             subtitle: Text(
-              s.hideAmounts ? 'Balances and transactions are masked as ••••' : 'Mask balances and transactions as ••••',
+              s.hideAmounts ? 'Balances and payments show as ••••' : 'Show •••• in place of balances and payments',
               style: TextStyle(color: p.muted),
             ),
             value: s.hideAmounts,
             onChanged: s.setHideAmounts,
           ),
           SwitchListTile(
-            secondary: const RowIcon(Icons.auto_awesome_outlined),
-            title: const Text('AI help'),
+            secondary: const RowIcon(Icons.forum_outlined),
+            title: const Text('Use AI'),
             subtitle: Text(
               s.aiEnabled
-                  ? 'The AI tab, "Ask" buttons and the ask bar on Home'
-                  : 'Off: no AI tab or buttons. Home\'s bar adds tasks',
+                  ? 'Ask in the chat on Home, or tell it what to add'
+                  : 'Off: no chat and no AI anywhere. The bar on Home adds tasks',
               style: TextStyle(color: p.muted),
             ),
             value: s.aiEnabled,
@@ -143,16 +143,24 @@ String placeName(String id) {
 
 /// Settings pages Search can jump to, by usage key: (title, words people may type).
 const goToPages = <String, (String, String)>{
+  'settings': ('Settings', 'options name'),
   'appearance': ('Appearance', 'theme dark light mode colour color accent text size font'),
   'automations': (
     'Notifications',
     'notifications briefing morning evening bills low balance weekly review quiet hours',
   ),
-  'privacy': ('Privacy and app lock', 'pin lock fingerprint face windows hello security ai help'),
+  'privacy': ('Privacy and app lock', 'pin lock fingerprint face windows hello security hide amounts ai help off'),
   'tabs': ('Menu and bar', 'navigation bar tabs start tab'),
   'backup': ('Backup and export', 'backup restore export import data file move'),
   'deleted': ('Recently deleted', 'trash bin undo undelete restore recover lost gone bring back removed'),
-  'sync': ('Sync with your computer', 'sync server laptop phone pc devices'),
+  'sync': ('Sync', 'sync server laptop phone pc computer devices find connect second'),
+  'home': ('Home', 'greeting hello today'),
+  'ai': ('AI', 'chat model key claude openrouter gemini voice cost usage assistant agent'),
+  'aiAccess': ('What AI may use', 'read change allow permission private mail access'),
+  'connections': ('Connections', 'connect link apps bank broker mail account'),
+  'units': ('Units and weather', 'currency euro dollar temperature celsius fahrenheit google weather key'),
+  'help': ('Help', 'support contact question how guide start'),
+  'about': ('About Ember', 'version build licences privacy policy'),
   'usage': ('Usage and errors', 'diagnostics crash errors log stats analytics startup speed'),
 };
 
@@ -224,7 +232,7 @@ class DiagnosticsPage extends StatelessWidget {
                     if (d.countUsage)
                       for (final e in top)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                           child: Row(
                             children: [
                               SizedBox(width: 120, child: Text(placeName(e.key), overflow: TextOverflow.ellipsis)),
@@ -252,7 +260,6 @@ class DiagnosticsPage extends StatelessWidget {
                             ],
                           ),
                         ),
-                    const SizedBox(height: 6),
                   ],
                 ),
               ),

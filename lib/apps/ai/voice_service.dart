@@ -107,7 +107,7 @@ class VoiceService {
   /// Listens for [language], such as "en-US"; without one, for the phone's own language.
   Future<bool> startDictation({String? language}) async {
     if (!_isAndroid) {
-      throw const AiException('Free on-device dictation is available on Android. Use Gemini Voice on desktop.');
+      throw const AiException('Your phone listens only on Android. Choose Gemini listens on this device.');
     }
     _active = this;
     _channel.setMethodCallHandler(_handleNative);
@@ -211,8 +211,8 @@ class VoiceService {
     final orKey = await ai.keyFor(AiProvider.openrouter);
     if (geminiKey.isEmpty && orKey.isEmpty) {
       throw const AiException(
-        'Add an OpenRouter or Google Gemini API key in AI settings for Gemini Voice, '
-        'or switch to Free on-device dictation.',
+        'Add an OpenRouter or Google Gemini API key in AI settings to let Gemini listen, '
+        'or choose Your phone listens.',
       );
     }
 

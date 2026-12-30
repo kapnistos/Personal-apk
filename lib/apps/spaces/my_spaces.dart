@@ -103,7 +103,7 @@ Future<void> editSpace(BuildContext context, {Space? space}) async {
               controller: name,
               autofocus: space == null,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(hintText: 'Name, like Gym, Travel or Side project'),
+              decoration: const InputDecoration(hintText: 'Name, like Gym or Travel'),
             ),
             const SizedBox(height: 16),
             const SectionLabel('Icon'),
@@ -114,12 +114,7 @@ Future<void> editSpace(BuildContext context, {Space? space}) async {
               children: [
                 for (final e in mySpaceIcons.entries)
                   ChoiceChip(
-                    // A chosen chip is filled with the ink colour, so its icon flips to stay visible.
-                    label: Icon(
-                      e.value,
-                      size: 20,
-                      color: icon == e.key ? Palette.of(ctx).background : Palette.of(ctx).ink,
-                    ),
+                    label: Icon(e.value, size: 20, color: Palette.of(ctx).ink),
                     selected: icon == e.key,
                     onSelected: (_) => setSheet(() => icon = e.key),
                   ),
@@ -129,15 +124,15 @@ Future<void> editSpace(BuildContext context, {Space? space}) async {
             const SectionLabel('Colour'),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 10,
-              runSpacing: 10,
               children: [
                 for (final c in mySpaceColors)
                   GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: () => setSheet(() => color = c),
                     child: Container(
                       width: 34,
                       height: 34,
+                      margin: const EdgeInsets.fromLTRB(0, 7, 10, 7),
                       decoration: BoxDecoration(
                         color: Color(c),
                         shape: BoxShape.circle,

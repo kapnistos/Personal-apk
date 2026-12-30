@@ -267,13 +267,12 @@ class _UntilPayday extends StatelessWidget {
           Row(
             children: [
               Text('Today', style: muted),
-              const Spacer(),
-              Flexible(
+              const SizedBox(width: 12),
+              Expanded(
                 child: Text(
                   'About ${money(plan.projectedOnPaydayCents, currency)} on ${DateFormat('d MMM').format(plan.until)}',
                   style: muted,
                   textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -534,7 +533,7 @@ class _CalendarStrip extends StatelessWidget {
     }
     final payday = plan.payday?.next;
     return SizedBox(
-      height: 36 + MediaQuery.textScalerOf(context).scale(32),
+      height: 36 + MediaQuery.textScalerOf(context).scale(34),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),

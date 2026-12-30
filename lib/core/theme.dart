@@ -626,6 +626,8 @@ ThemeData _build(Brightness brightness, String accent, String light, String dark
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       titleTextStyle: TextStyle(fontFamily: display, fontSize: 20, fontWeight: FontWeight.w600, color: p.ink),
+      // On a wide window a question stays a small card instead of one long line across the screen.
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 560),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: hairline),
     ),
     popupMenuTheme: PopupMenuThemeData(

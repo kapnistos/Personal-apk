@@ -88,7 +88,7 @@ Future<bool> tellAiCompany(BuildContext context) async {
               TextButton(
                 style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(44, 48)),
                 onPressed: () => openAiAccess(d),
-                child: const Text('What AI may read and change'),
+                child: const Text('What AI may use'),
               ),
             ],
           ),

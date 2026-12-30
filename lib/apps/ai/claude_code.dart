@@ -446,7 +446,7 @@ class ClaudePlan {
 
   static const setupHelp =
       'To use your Claude plan, install Claude Code on this computer and run `claude` once to sign in. '
-      'On a phone, connect to the laptop in Settings → Sync and keep Ember running there in Server mode.';
+      'On a phone, connect to your computer in Settings → Sync and keep Ember running there in Server mode.';
 
   static Future<AiReply> ask(
     AppSettings settings,
@@ -512,8 +512,8 @@ class ClaudePlan {
     AiTextSoFar? onText,
   }) async {
     const unreachable = ClaudePlanUnavailable(
-      'Could not reach the laptop. Is it on, with Ember in Server mode and Tailscale connected?',
-      note: 'Laptop not reachable, opened the Claude app',
+      'Could not reach your computer. Is it on, with Ember in Server mode and Tailscale connected?',
+      note: 'Computer not reachable, opened the Claude app',
     );
     final id = MastraAgent.newAskId();
     var over = false;
@@ -562,7 +562,7 @@ class ClaudePlan {
       rethrow;
     } on TimeoutException {
       giveUp();
-      throw const ClaudeCodeException('The laptop took too long to answer. Try again.', ClaudeCodeFailure.timeout);
+      throw const ClaudeCodeException('Your computer took too long to answer. Try again.', ClaudeCodeFailure.timeout);
     } on FormatException {
       throw unreachable;
     } catch (_) {
@@ -572,21 +572,21 @@ class ClaudePlan {
     }
     if (res.statusCode == 401) {
       throw const ClaudePlanUnavailable(
-        'The laptop refused the sync key. Check it in Settings → Sync.',
-        note: 'The laptop refused the sync key, opened the Claude app',
+        'Your computer refused the sync key. Check it in Settings → Sync.',
+        note: 'Your computer refused the sync key, opened the Claude app',
       );
     }
     if (res.statusCode == 404) {
       throw const ClaudePlanUnavailable(
-        "The laptop's Ember does not offer your Claude plan yet. Update Ember there and keep it in Server mode.",
-        note: "The laptop's Ember cannot use your plan yet, opened the Claude app",
+        "Ember on your computer does not offer your Claude plan yet. Update Ember there and keep it in Server mode.",
+        note: "Ember on your computer cannot use your plan yet, opened the Claude app",
       );
     }
     Map<String, dynamic> j;
     try {
       j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     } catch (_) {
-      throw AiException('The laptop answered with error ${res.statusCode}.');
+      throw AiException('Your computer answered with error ${res.statusCode}.');
     }
     final error = j['error'] as String?;
     if (error != null) {
@@ -594,8 +594,8 @@ class ClaudePlan {
       final e = ClaudeCodeException(error, kind);
       if (e.notReady) {
         throw ClaudePlanUnavailable(
-          'On the laptop: $error',
-          note: 'Claude Code on the laptop is not ready, opened the Claude app',
+          'On your computer: $error',
+          note: 'Claude Code on your computer is not ready, opened the Claude app',
         );
       }
       throw e;
@@ -628,7 +628,7 @@ class ClaudePlan {
       if (text.isEmpty) rethrow;
     }
     if (last.isEmpty) {
-      if (text.isEmpty) throw http.ClientException('The laptop hung up');
+      if (text.isEmpty) throw http.ClientException('Your computer hung up');
       throw AiInterrupted(AiInterrupted.dropped, AiReply('$text'));
     }
     return http.Response.bytes(utf8.encode(last), r.statusCode, headers: r.headers);
@@ -657,7 +657,7 @@ class ClaudePlan {
       );
     } catch (e) {
       // Too late for an error status: the answer has begun.
-      answer = {'error': 'Claude Code could not run on the laptop.', 'kind': ClaudeCodeFailure.other.name};
+      answer = {'error': 'Claude Code could not run on your computer.', 'kind': ClaudeCodeFailure.other.name};
     }
     res.write('${jsonEncode(answer)}\n');
   }
@@ -708,7 +708,7 @@ class ClaudePlan {
       return (
         HttpStatus.tooManyRequests,
         <String, Object?>{
-          'error': 'The laptop is answering another question. Try again in a moment.',
+          'error': 'Your computer is answering another question. Try again in a moment.',
           'kind': ClaudeCodeFailure.busy.name,
         },
       );

@@ -324,14 +324,14 @@ void main() {
 
     test('checking a typed address says what is wrong, without giving the key away', () async {
       final other = await computer('127.0.0.9', key: 'something else');
-      expect(await SyncService.test('127.0.0.9:$port', _key), 'The server has another sync key.');
+      expect(await SyncService.test('127.0.0.9:$port', _key), contains('another sync key'));
       other.expectNoKey();
       await connect('127.0.0.9:$port');
       expect(s.status.value, contains('another sync key'));
       expect(s.log.entries.value.first.reason, 'Wrong key');
       other.expectNoKey();
       final site = await _Machine.start('127.0.0.8', port, (r) async => r.response.close());
-      expect(await SyncService.test('127.0.0.8:$port', _key), 'That address is not an Ember server.');
+      expect(await SyncService.test('127.0.0.8:$port', _key), contains('it is not Ember'));
       site.expectNoKey();
       expect(await SyncService.test('127.0.0.250:$port', _key), startsWith('Could not reach'));
     });
