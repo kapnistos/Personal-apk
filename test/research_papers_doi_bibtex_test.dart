@@ -169,7 +169,7 @@ void main() {
       expect(bib, contains('url = {https://example.org/item/%7Bid%7D}'));
 
       final parsed = parseBibtex(bib);
-      expect(parsed.entries.single.title, 'Sets {A} and maths \$σ_y = 20\$ plus \$50 lone');
+      expect(parsed.entries.single.title, title);
     });
 
     test('protects omega, lambda, cdot, vec, ce and sigma commands on import', () {
@@ -188,7 +188,8 @@ void main() {
       expect(e.title, isNot(contains('łambda')));
       expect(e.title, contains('vec'));
       expect(e.title, contains('TiO2'));
-      expect(e.title, contains('σ_y'));
+      // Maths stays as it was written, so it still works in the thesis.
+      expect(e.title, r'Tests of ω, λ, ·, \vec{x}, TiO2 and $\sigma_y$');
       expect(e.fields['authors'], 'Søren Ångström, J. Šimek, M. François');
     });
   });
@@ -229,6 +230,67 @@ void main() {
 ''';
       final parsed = parseBibtex(commaBib).entries.single.fields['authors'];
       expect(parsed, 'Alice Smith; John von Neumann, Jr; Example, Inc.');
+    });
+  });
+
+  group('names and titles as people type them', () {
+    String authors(String typed) =>
+        RegExp(r'author = \{(.*)\},')
+            .firstMatch(paperFieldsToBibtex({'title': 'T', 'authors': typed, 'year': 2024}))![1]!;
+
+    test('every usual way to write a list of authors gives the same people', () {
+      for (final (typed, bib) in const [
+        ('A. Smith, B. Jones and C. Lee', 'A. Smith and B. Jones and C. Lee'),
+        ('A. Smith, B. Jones, and C. Lee', 'A. Smith and B. Jones and C. Lee'),
+        ('A. Smith & B. Jones', 'A. Smith and B. Jones'),
+        ('Smith and Jones', 'Smith and Jones'),
+        ('Smith J, Jones B', 'Smith J and Jones B'),
+        ('Smith, J., Jones, B.', 'Smith, J. and Jones, B.'),
+        ('Smith, J.; Jones, Bob', 'Smith, J. and Jones, Bob'),
+        ('van der Berg, A.B.', 'van der Berg, A.B.'),
+        ('Plato, Aristotle', 'Plato and Aristotle'),
+        ('A. Smith et al.', 'A. Smith and others'),
+        ('Γ. Παπαδόπουλος, Å. Ångström', 'Γ. Παπαδόπουλος and Å. Ångström'),
+        ('A. Smith; Example, Inc.', 'A. Smith and {Example, Inc.}'),
+        ('{CERN and Partners}, A. Smith', '{CERN and Partners} and A. Smith'),
+      ]) {
+        expect(authors(typed), bib, reason: typed);
+      }
+    });
+
+    test('an organisation comes back as one, with others beside it', () {
+      const bib = '@misc{x, title={T}, author={{CERN and Partners} and Smith, Alice and others}}';
+      final read = parseBibtex(bib).entries.single.fields['authors'];
+      expect(read, '{CERN and Partners}, Alice Smith, et al.');
+      expect(authors('$read'), '{CERN and Partners} and Alice Smith and others');
+    });
+
+    test('the key takes the surname', () {
+      String key(String a) => makeBibtexKey({'title': 'Creep', 'authors': a, 'year': 2024});
+      for (final a in ['J. Smith', 'Smith J', 'Smith, J.', 'Smith, J., Jones, B.', 'Smith et al.']) {
+        expect(key(a), 'smith2024creep', reason: a);
+      }
+    });
+
+    test('money is not maths, and maths keeps its commands', () {
+      expect(escapeBibtex(r'from $5 and $10 per kg'), r'from \$5 and \$10 per kg');
+      expect(escapeBibtex(r'$5-$10'), r'\$5-\$10');
+      expect(escapeBibtex(r'$\frac{a}{b}$ & more'), r'$\frac{a}{b}$ \& more');
+      expect(escapeBibtex(r'$a}$'), r'\$a\textbraceright{}\$');
+    });
+
+    test('formatting goes, other commands stay readable', () {
+      const bib = r'@misc{x, title={{Effect of $\lambda$ and \ce{TiO2} on \emph{creep} and \foo{bar}}}}';
+      expect(parseBibtex(bib).entries.single.title, r'Effect of $\lambda$ and TiO2 on creep and \foo{bar}');
+    });
+
+    test('a link to a page or PDF of the publisher gives the DOI alone', () {
+      expect(
+        normalizeDoi('https://link.springer.com/content/pdf/10.1007/s11661-020-05700-1.pdf'),
+        '10.1007/s11661-020-05700-1',
+      );
+      expect(normalizeDoi('https://example.org/doi/10.1002/adma.2020/full'), '10.1002/adma.2020');
+      expect(normalizeDoi('https://doi.org/10.1000/full'), '10.1000/full');
     });
   });
 

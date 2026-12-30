@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../../core/db/database.dart';
+import 'paper_bibtex.dart' show paperAuthorName;
 import 'research_store.dart';
 
 /// User-Agent sent to Crossref: generic on purpose, no personal details.
@@ -49,6 +50,8 @@ final _doiInText = RegExp(
   r'(?:doi:\s*|(?:https?://)?(?:www\.)?(?:dx\.)?doi\.org/)?(10\.\d{4,9}(?:/|%2f)\S+)',
   caseSensitive: false,
 );
+final _publisherPage = RegExp(r'https?://(?!(?:www\.|dx\.)?doi\.org)\S*$', caseSensitive: false);
+final _afterDoi = RegExp(r'(?:\.pdf|/(?:full|fulltext|abstract|pdf|epdf|html))$', caseSensitive: false);
 final _doiShape = RegExp(r'^10\.\d{4,9}/\S+$');
 final _htmlTag = RegExp(r'<[^>]*>');
 final _htmlEntity = RegExp(r'&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);');
@@ -65,6 +68,8 @@ String? normalizeDoi(String raw) {
   final match = _doiInText.firstMatch(text);
   if (match == null) return null;
   text = match.group(1)!.trim();
+  // On a publisher's own page more can follow the DOI: .../10.1007/s11661-020-05700-1.pdf
+  final onPage = _publisherPage.hasMatch(raw.trim().substring(0, match.end - match.group(1)!.length));
 
   // Strip query string and fragment before decoding percent-escapes.
   final qIdx = text.indexOf('?');
@@ -103,6 +108,7 @@ String? normalizeDoi(String raw) {
   }
 
   text = text.trim();
+  if (onPage) text = text.replaceFirst(_afterDoi, '');
   if (!_doiShape.hasMatch(text)) return null;
   return text;
 }
@@ -213,10 +219,11 @@ String _extractAuthors(Object? raw) {
     if (given.isNotEmpty || family.isNotEmpty) {
       names.add(cleanCrossrefText([given, family].where((p) => p.isNotEmpty).join(' ')));
     } else if (org.isNotEmpty) {
-      names.add(cleanCrossrefText(org));
+      names.add(paperAuthorName(cleanCrossrefText(org)));
     }
   }
-  return names.where((n) => n.isNotEmpty).join(', ');
+  final all = names.where((n) => n.isNotEmpty).toList();
+  return all.join(all.any((n) => !n.startsWith('{') && n.contains(',')) ? '; ' : ', ');
 }
 
 String _extractYear(Map<String, dynamic> msg) {

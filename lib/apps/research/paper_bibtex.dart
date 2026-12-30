@@ -53,12 +53,47 @@ final _conferencePattern = RegExp(
 );
 final _asciiAlnum = RegExp(r'[a-z0-9]');
 final _yearDigits = RegExp(r'\d{4}');
+final _digit = RegExp(r'\d');
 final _nonWordKey = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 final _multiSpace = RegExp(r'\s+');
-final _initialsPattern = RegExp(r'^[A-Z]\.?(\s+[A-Z]\.?)*$');
-final _andWord = RegExp(r'\band\b', caseSensitive: false);
+final _initialsPattern = RegExp(r'^(\p{Lu}\.[\s-]?){1,4}$|^\p{Lu}{1,2}$|^\p{Lu}([\s-]\p{Lu}){1,3}$', unicode: true);
+final _andOrAmpersand = RegExp(r'\s+(?:and|&)\s+', caseSensitive: false);
+final _leadingAnd = RegExp(r'^(?:and|&)\s+', caseSensitive: false);
+final _etAl = RegExp(r'^(.*?)[\s,]*\bet\.?\s+al\.?$', caseSensitive: false);
+final _lowercaseWord = RegExp(r'^\p{Ll}', unicode: true);
+final _afterCompanyOrJunior = RegExp(
+  r'^(inc|ltd|llc|gmbh|corp|co|plc|ag|sa|s\.a|nv|n\.v|bv|b\.v|jr|sr|ii|iii|iv)\.?$',
+  caseSensitive: false,
+);
+final _formatCommand = RegExp(
+  r'\\(?:emph|text|textit|textbf|textrm|textsf|texttt|textsc|textsl|textsuperscript|textsubscript|mathrm|mathit|mathbf|'
+  r'mbox|ensuremath|ce)\s*(?=\{)',
+);
+final _unknownCommand = RegExp(r'\\[a-zA-Z]+(?=\{)');
+
+/// Small words that belong to a name.
+const _nameParticles = {
+  'van',
+  'der',
+  'den',
+  'de',
+  'von',
+  'la',
+  'le',
+  'da',
+  'di',
+  'du',
+  'del',
+  'della',
+  'dos',
+  'ter',
+  'ten',
+  'el',
+  'al',
+  'bin', //
+  'zu', 'zur', 'af', 'av', "'t",
+};
 final _andSplit = RegExp(r'\s+and\s+', caseSensitive: false);
-final _commaSemiOrAnd = RegExp(r'\s+and\s+|,|;', caseSensitive: false);
 final _entryTypeChar = RegExp(r'[a-zA-Z0-9_:-]');
 final _latexAccentBraceOrBare = RegExp(
   r"\\(['`"
@@ -107,13 +142,23 @@ String escapeBibtex(String input) {
   return buf.toString();
 }
 
+/// Where the maths that opens just before [start] ends, or -1 when that `$` is only a dollar. Maths starts and ends
+/// against its own text and no digit follows it, so "$5 and $10" is money.
 int _findClosingDollar(String s, int start) {
+  if (start >= s.length || _isSpace(s[start])) return -1;
+  var depth = 0;
   for (var i = start; i < s.length; i++) {
-    if (s[i] == r'\' && i + 1 < s.length) {
+    final ch = s[i];
+    if (ch == r'\' && i + 1 < s.length) {
       i++;
-      continue;
+    } else if (ch == '{') {
+      depth++;
+    } else if (ch == '}') {
+      // Braces that don't match would break the whole file.
+      if (--depth < 0) return -1;
+    } else if (ch == r'$' && depth == 0 && i > start && !_isSpace(s[i - 1])) {
+      return i + 1 < s.length && _digit.hasMatch(s[i + 1]) ? -1 : i;
     }
-    if (s[i] == r'$') return i;
   }
   return -1;
 }
@@ -251,11 +296,14 @@ String makeBibtexKey(Map<String, dynamic> fields) {
   final authors = '${fields['authors'] ?? ''}'.trim();
   String authorPart = 'anon';
   if (authors.isNotEmpty) {
-    final firstAuthor = authors.split(_commaSemiOrAnd).first.trim();
-    final tokens = firstAuthor.split(_multiSpace).where((t) => t.isNotEmpty).toList();
-    if (tokens.isNotEmpty) {
-      authorPart = _asciiSlug(tokens.last);
+    final first = splitPaperAuthors(authors).firstOrNull ?? '';
+    // "Smith, J." has the surname in front, "J. Smith" and "Smith J" have it where no initials are.
+    final name = first.startsWith('{') ? first : first.split(',').first;
+    final tokens = name.split(_multiSpace).where((t) => t.isNotEmpty).toList();
+    while (tokens.length > 1 && _initialsPattern.hasMatch(tokens.last)) {
+      tokens.removeLast();
     }
+    if (tokens.isNotEmpty) authorPart = _asciiSlug(tokens.last);
     if (authorPart.isEmpty) authorPart = 'anon';
   }
 
@@ -335,38 +383,75 @@ Map<int, String> stableBibtexKeys(Iterable<ResearchItem> allPapers, {Map<int, St
   return result;
 }
 
-/// Converts Ember's `authors` string into BibTeX ` and `-separated names.
-///
-/// - When `;` is present, `;` separates people/organisations.
-/// - Otherwise `, ` separates people, except a hand-typed `"Smith, J."` stays one person.
-/// - Organisations containing `" and "` (or a comma when split by `;`) are wrapped in braces.
-String authorsToBibtex(String raw) {
-  final text = raw.trim();
-  if (text.isEmpty) return '';
+/// The people in Ember's `authors` text, as people write them: "A. Smith, B. Jones and C. Lee", "Smith, J., Jones, B.",
+/// "Smith, Alice; Jones, Bob". An organisation with a comma or "and" in its name can stand in braces; "et al." comes
+/// back as "others", which BibTeX knows.
+List<String> splitPaperAuthors(String raw) {
+  final bySemicolon = _splitTopLevel(raw, ';');
+  final pieces = bySemicolon.length > 1 ? bySemicolon : _splitTopLevel(raw, ',');
+  final people = <String>[];
+  for (final piece in pieces) {
+    var text = piece.trim().replaceFirst(_leadingAnd, '');
+    if (text.isEmpty) continue;
+    if (_isWhollyBraced(text)) {
+      people.add(text);
+      continue;
+    }
+    final others = _etAl.firstMatch(text);
+    if (others != null) text = others[1]!.trim();
+    if (text.isNotEmpty)
+      people.addAll(_isOrganisation(text) ? [text] : text.split(_andOrAmpersand).map((p) => p.trim()));
+    if (others != null) people.add('others');
+  }
+  // Surname, initials, surname, initials.
+  if (bySemicolon.length == 1 && people.length.isEven) {
+    final pairs = [
+      for (var i = 0; i + 1 < people.length; i += 2)
+        if (!_initialsPattern.hasMatch(people[i]) && _initialsPattern.hasMatch(people[i + 1]))
+          '${people[i]}, ${people[i + 1]}',
+    ];
+    if (pairs.length * 2 == people.length) return pairs;
+  }
+  return people;
+}
 
-  List<String> parts;
-  if (text.contains(';')) {
-    parts = text.split(';').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
-  } else {
-    final byComma = text.split(',').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
-    if (byComma.length == 2 && !byComma[0].contains(' ') && _initialsPattern.hasMatch(byComma[1])) {
-      // Hand-typed "Smith, J." alone stays one person.
-      parts = [text];
-    } else if (byComma.length == 1) {
-      parts = byComma;
-    } else {
-      parts = byComma;
+/// Whether [name] holds a small word that no name of a person has: "Society for Materials and Testing".
+bool _isOrganisation(String name) => name
+    .split(_multiSpace)
+    .any((w) => _lowercaseWord.hasMatch(w) && w != 'and' && w != 'others' && !_nameParticles.contains(w));
+
+List<String> _splitTopLevel(String s, String mark) {
+  final out = <String>[];
+  var depth = 0, start = 0;
+  for (var i = 0; i < s.length; i++) {
+    final ch = s[i];
+    if (ch == '{') depth++;
+    if (ch == '}' && depth > 0) depth--;
+    if (ch == mark && depth == 0) {
+      out.add(s.substring(start, i));
+      start = i + 1;
     }
   }
-
-  return parts
-      .map((person) {
-        final escaped = escapeBibtex(person);
-        final isOrg = _andWord.hasMatch(person) || (text.contains(';') && person.contains(','));
-        return isOrg ? '{$escaped}' : escaped;
-      })
-      .join(' and ');
+  return out..add(s.substring(start));
 }
+
+/// [name] for a list of authors, in braces when it would otherwise be read as more than one.
+String paperAuthorName(String name) {
+  final alone = splitPaperAuthors(name);
+  return alone.length == 1 && alone.first == name ? name : '{$name}';
+}
+
+/// Converts Ember's `authors` text into BibTeX names with ` and ` between them. What is no person goes in braces, so
+/// BibTeX leaves it whole.
+String authorsToBibtex(String raw) => splitPaperAuthors(raw)
+    .map((person) {
+      if (_isWhollyBraced(person)) return '{${escapeBibtex(person.substring(1, person.length - 1).trim())}}';
+      final parts = person.split(',').map((p) => p.trim()).toList();
+      final whole =
+          _isOrganisation(person) || parts.length > 2 || parts.length == 2 && _afterCompanyOrJunior.hasMatch(parts[1]);
+      return whole ? '{${escapeBibtex(person)}}' : escapeBibtex(person);
+    })
+    .join(' and ');
 
 /// Formats a single paper's fields as a BibTeX entry string.
 String paperFieldsToBibtex(Map<String, dynamic> fields, {String? citeKey}) {
@@ -635,12 +720,12 @@ String _parseBibtexAuthors(String raw) {
     if (c.isEmpty) continue;
     if (_isWhollyBraced(c)) {
       final org = _cleanBibtexValue(c.substring(1, c.length - 1));
-      if (org.isNotEmpty) names.add(org);
+      if (org.isNotEmpty) names.add(org.contains(',') ? org : paperAuthorName(org));
       continue;
     }
     final cleaned = _cleanBibtexValue(c);
     if (cleaned.isEmpty) continue;
-    names.add(_flipBibtexName(cleaned));
+    names.add(cleaned == 'others' ? 'et al.' : _flipBibtexName(cleaned));
   }
 
   if (names.isEmpty) return '';
@@ -876,7 +961,26 @@ const _rbMark = '\u0000RB\u0000';
 String _cleanBibtexValue(String raw, {bool unescapeLatex = true}) {
   if (raw.isEmpty) return '';
   var text = raw;
+  final maths = <String>[];
   if (unescapeLatex) {
+    // 0. Maths stays exactly as it was written: the thesis needs it like that.
+    final kept = StringBuffer();
+    for (var i = 0; i < text.length; i++) {
+      if (text[i] == r'\' && i + 1 < text.length) {
+        kept.write(text.substring(i, i + 2));
+        i++;
+        continue;
+      }
+      final end = text[i] == r'$' ? _findClosingDollar(text, i + 1) : -1;
+      if (end < 0) {
+        kept.write(text[i]);
+        continue;
+      }
+      kept.write('\u0000M${maths.length}\u0000');
+      maths.add(text.substring(i, end + 1));
+      i = end;
+    }
+    text = kept.toString().replaceAll(_formatCommand, '');
     // 1. \c and \v only when written with {x} or a space before the letter
     //    (so \cdot and \vec{x} are never damaged).
     text = text.replaceAllMapped(_latexCVAccent, (m) {
@@ -907,9 +1011,20 @@ String _cleanBibtexValue(String raw, {bool unescapeLatex = true}) {
         .replaceAll(r'\_', '_')
         .replaceAll(r'\{', _lbMark)
         .replaceAll(r'\}', _rbMark);
-    // 5. Remove protective BibTeX braces.
+    // 5. A command nobody knows here keeps its braces, or its name and what is in it run together.
+    for (var m = _unknownCommand.firstMatch(text); m != null;) {
+      final close = _findMatchingClose(text, m.end, '{', '}');
+      if (close < 0) break;
+      text =
+          '${text.substring(0, m.end)}$_lbMark${text.substring(m.end + 1, close)}$_rbMark${text.substring(close + 1)}';
+      m = _unknownCommand.firstMatch(text);
+    }
+    // 6. Remove protective BibTeX braces.
     text = text.replaceAll('{', '').replaceAll('}', '');
     text = text.replaceAll(_bsMark, r'\').replaceAll(_lbMark, '{').replaceAll(_rbMark, '}');
+    for (final (i, m) in maths.indexed) {
+      text = text.replaceFirst('\u0000M$i\u0000', m);
+    }
   }
   return text.replaceAll(_multiSpace, ' ').trim();
 }
