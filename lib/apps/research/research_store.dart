@@ -87,6 +87,9 @@ extension ResearchStore on AppDatabase {
       );
     }
     final old = await (select(researchItems)..where((r) => r.id.equals(id))).getSingleOrNull();
+    // A paper's citation key can be given while its form is open, which doesn't know it. A thesis cites it: it stays.
+    final key = section == 'papers' && old != null ? researchFields(old)['citeKey'] : null;
+    if (key != null) rest.putIfAbsent('citeKey', () => key);
     await (update(researchItems)..where((r) => r.id.equals(id))).write(
       ResearchItemsCompanion(
         title: Value(title),
