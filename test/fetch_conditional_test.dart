@@ -11,6 +11,7 @@ import 'package:hub/apps/news/news_service.dart';
 import 'package:hub/core/backup.dart' show deviceMemoryPrefix, deviceSetting;
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/finance/fx.dart';
+import 'package:hub/core/load_banner.dart' show HttpStatusError;
 import 'package:hub/core/settings.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
@@ -167,6 +168,83 @@ void main() {
       expect(arrivedBeforeEnd, isNotEmpty);
       expect(news.items, hasLength(10));
     });
+
+    test('unexpected 304 without saved validator fails cleanly with HttpStatusError(304)', () async {
+      const src = NewsSource('Alpha', 'https://alpha.example/feed', 'General');
+      await news.saveSources(settings, [src, for (final d in defaultNewsSources) d.copyWith(on: false)]);
+
+      await http.runWithClient(() => news.refresh(settings), () => MockClient((_) async => http.Response('', 304)));
+      expect(news.failed, ['Alpha']);
+      expect(news.lastError, isA<HttpStatusError>().having((e) => e.status, 'status', 304));
+    });
+
+    test('source topic/name change or truncated cache disables conditional headers', () async {
+      const src = NewsSource('Alpha', 'https://alpha.example/feed', 'General');
+      final off = [for (final d in defaultNewsSources) d.copyWith(on: false)];
+      await news.saveSources(settings, [src, ...off]);
+
+      final sentHeaders = <Map<String, String>>[];
+      Future<void> run() => http.runWithClient(
+        () => news.refresh(settings),
+        () => MockClient((req) async {
+          sentHeaders.add(Map.of(req.headers));
+          return http.Response.bytes(
+            utf8.encode(
+              '<?xml version="1.0" encoding="utf-8"?><rss><channel>'
+              '<item><title>One</title><link>https://example.com/1</link><pubDate>Wed, 30 Dec 2026 10:00:00 GMT</pubDate></item>'
+              '<item><title>Two</title><link>https://example.com/2</link><pubDate>Wed, 30 Dec 2026 09:00:00 GMT</pubDate></item>'
+              '</channel></rss>',
+            ),
+            200,
+            headers: {'etag': '"v1"'},
+          );
+        }),
+      );
+
+      await run();
+      expect(sentHeaders.last.containsKey('If-None-Match'), isFalse);
+
+      // Topic changed for the same URL: must not send conditional headers.
+      await news.saveSources(settings, [const NewsSource('Alpha', 'https://alpha.example/feed', 'Tech'), ...off]);
+      await run();
+      expect(sentHeaders.last.containsKey('If-None-Match'), isFalse);
+
+      // Cache truncated (1 item left instead of 2): must not send conditional headers.
+      news.items = news.items.take(1).toList();
+      await run();
+      expect(sentHeaders.last.containsKey('If-None-Match'), isFalse);
+    });
+
+    test('caller joining an in-progress refresh also receives onUpdate callbacks', () async {
+      const s1 = NewsSource('S1', 'https://s1.example/feed', 'General');
+      const s2 = NewsSource('S2', 'https://s2.example/feed', 'General');
+      await news.saveSources(settings, [s1, s2, for (final d in defaultNewsSources) d.copyWith(on: false)]);
+
+      final gate = Completer<void>();
+      var caller1Updates = 0;
+      var caller2Updates = 0;
+
+      await http.runWithClient(
+        () async {
+          final first = news.refresh(
+            settings,
+            onUpdate: () {
+              caller1Updates++;
+              if (!gate.isCompleted) gate.complete();
+            },
+          );
+          final second = news.refresh(settings, onUpdate: () => caller2Updates++);
+          await Future.wait([first, second]);
+        },
+        () => MockClient((req) async {
+          if (req.url.host == 's2.example') await gate.future;
+          return http.Response.bytes(utf8.encode(_rss('Story ${req.url.host}')), 200);
+        }),
+      );
+
+      expect(caller1Updates, greaterThanOrEqualTo(1));
+      expect(caller2Updates, greaterThanOrEqualTo(1));
+    });
   });
 
   group('FeedSync conditional requests and shared refreshes', () {
@@ -257,6 +335,90 @@ void main() {
       gate.complete();
       await Future.wait([a, b]);
       expect(calls, 1);
+    });
+
+    test('unexpected 304 without saved validator throws FeedSyncError', () async {
+      final cal = await subscribe('https://cal.example/unsolicited.ics');
+      FeedSync.instance.client = MockClient((_) async => http.Response('', 304));
+      await expectLater(
+        FeedSync.instance.sync(db, cal),
+        throwsA(isA<FeedSyncError>().having((e) => e.message, 'message', contains('status 304'))),
+      );
+    });
+
+    test('malformed calendar URL throws FeedSyncError instead of FormatException', () async {
+      final cal = await subscribe('http://[::1');
+      FeedSync.instance.client = MockClient((_) async => http.Response('', 200));
+      await expectLater(FeedSync.instance.sync(db, cal), throwsA(isA<FeedSyncError>()));
+    });
+
+    test('fingerprint mismatches or age > 7 days skip conditional headers and 304 keeps parsedAt', () async {
+      final day = DateTime.now().add(const Duration(days: 2));
+      final url = 'https://cal.example/fp.ics';
+      final cal = await subscribe(url);
+      final sent = <Map<String, String>>[];
+      var mode = '200';
+      FeedSync.instance.client = MockClient((req) async {
+        sent.add(Map.of(req.headers));
+        if (mode == '304') return http.Response('', 304, headers: {'etag': '"c2"'});
+        return http.Response(_ics('ev1', day), 200, headers: {'etag': '"c1"'});
+      });
+
+      await FeedSync.instance.sync(db, cal);
+      Future<Map<String, dynamic>> readEntry() async {
+        final row = await (db.select(db.settings)..where((s) => s.key.equals(calendarValidatorsKey))).getSingle();
+        return (jsonDecode(row.value) as Map)[url] as Map<String, dynamic>;
+      }
+
+      final parsedAtBefore = (await readEntry())['parsedAt'] as int;
+      final loaded = (await db.feedCalendars()).single;
+      mode = '304';
+      await FeedSync.instance.sync(db, loaded);
+      expect(sent.last['If-None-Match'], '"c1"');
+      expect((await readEntry())['parsedAt'], parsedAtBefore, reason: '304 must not refresh parsedAt');
+
+      Future<void> rewriteEntry(Map<String, dynamic> patch) async {
+        final row = await (db.select(db.settings)..where((s) => s.key.equals(calendarValidatorsKey))).getSingle();
+        final all = (jsonDecode(row.value) as Map).cast<String, dynamic>();
+        all[url] = {...(all[url] as Map).cast<String, dynamic>(), ...patch};
+        await db.writeSetting(calendarValidatorsKey, jsonEncode(all));
+      }
+
+      // Too old (> 7 days).
+      mode = '200';
+      await rewriteEntry({'parsedAt': DateTime.now().subtract(const Duration(days: 8)).millisecondsSinceEpoch});
+      await FeedSync.instance.sync(db, loaded);
+      expect(sent.last.containsKey('If-None-Match'), isFalse);
+
+      // Different UTC offset.
+      await rewriteEntry({'utcOffsetSeconds': DateTime.now().timeZoneOffset.inSeconds + 3600});
+      await FeedSync.instance.sync(db, loaded);
+      expect(sent.last.containsKey('If-None-Match'), isFalse);
+
+      // Different parser version.
+      await rewriteEntry({'parserVersion': calendarIcsParserVersion + 99});
+      await FeedSync.instance.sync(db, loaded);
+      expect(sent.last.containsKey('If-None-Match'), isFalse);
+
+      // Different stored event count.
+      await rewriteEntry({'eventCount': 999});
+      await FeedSync.instance.sync(db, loaded);
+      expect(sent.last.containsKey('If-None-Match'), isFalse);
+    });
+
+    test('concurrent syncs of two different calendars keep both validators', () async {
+      final day = DateTime.now().add(const Duration(days: 2));
+      final a = await subscribe('https://cal.example/a.ics');
+      final b = await subscribe('https://cal.example/b.ics');
+      FeedSync.instance.client = MockClient((req) async {
+        final tag = req.url.path.contains('a.ics') ? '"ea"' : '"eb"';
+        return http.Response(_ics(req.url.path, day), 200, headers: {'etag': tag});
+      });
+
+      await Future.wait([FeedSync.instance.sync(db, a), FeedSync.instance.sync(db, b)]);
+      final row = await (db.select(db.settings)..where((s) => s.key.equals(calendarValidatorsKey))).getSingle();
+      final map = jsonDecode(row.value) as Map;
+      expect(map.keys, containsAll(['https://cal.example/a.ics', 'https://cal.example/b.ics']));
     });
   });
 

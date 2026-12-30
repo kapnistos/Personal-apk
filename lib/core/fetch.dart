@@ -94,9 +94,13 @@ Duration? parseRetryAfter(Map<String, String> headers, {DateTime? now}) {
 }
 
 /// Performs an HTTP GET with at most one retry after a short pause on a dropped connection,
-/// timeout, or 502/503/504, staying within [timeout] as the overall deadline.
+/// a client-thrown timeout before the deadline, or 502/503/504, staying within [timeout] as the
+/// overall deadline.
 ///
-/// Honours a short `Retry-After` header when present. Never retries 4xx or [PlainHttpRefused].
+/// A request that uses up its whole [timeout] is NOT retried, so slow connections keep the full
+/// time limit. Honours a short `Retry-After` header when present. Never retries 4xx or
+/// [PlainHttpRefused]. When [client] is omitted, creates an own [http.Client] and closes it in
+/// `finally` so an abandoned download stops.
 Future<http.Response> fetchGet(
   Uri uri, {
   http.Client? client,
@@ -110,11 +114,13 @@ Future<http.Response> fetchGet(
   final clock = now ?? DateTime.now;
   final pause = sleep ?? Future<void>.delayed;
   final deadline = clock().add(timeout);
+  final ownClient = client == null ? http.Client() : null;
+  final activeClient = client ?? ownClient!;
 
   var timedOutByUs = false;
 
   Future<http.Response> send(Duration remaining, {bool markTimeout = false}) {
-    final call = client != null ? client.get(uri, headers: headers) : http.get(uri, headers: headers);
+    final call = activeClient.get(uri, headers: headers);
     return call.timeout(
       remaining,
       onTimeout: () {
@@ -126,50 +132,54 @@ Future<http.Response> fetchGet(
 
   Duration timeLeft() => deadline.difference(clock());
 
-  final firstLeft = timeLeft();
-  if (firstLeft <= Duration.zero) {
-    throw TimeoutException('Request timed out', timeout);
-  }
-
-  http.Response? retryResponse;
-  Object? retryError;
-  StackTrace? retryStack;
-
   try {
-    final res = await send(firstLeft, markTimeout: true);
-    if (!isRetryableStatus(res.statusCode)) return res;
-    retryResponse = res;
-  } catch (e, st) {
-    if (timedOutByUs || !isRetryableError(e)) rethrow;
-    retryError = e;
-    retryStack = st;
-  }
+    final firstLeft = timeLeft();
+    if (firstLeft <= Duration.zero) {
+      throw TimeoutException('Request timed out', timeout);
+    }
 
-  final leftBeforeWait = timeLeft();
-  if (leftBeforeWait <= Duration.zero) {
-    if (retryResponse != null) return retryResponse;
-    Error.throwWithStackTrace(retryError!, retryStack!);
-  }
+    http.Response? retryResponse;
+    Object? retryError;
+    StackTrace? retryStack;
 
-  final retryAfter = retryResponse == null ? null : parseRetryAfter(retryResponse.headers, now: clock());
-  if (retryAfter != null && retryAfter > maxRetryAfter) {
-    return retryResponse!;
-  }
-  final delay = retryAfter ?? retryDelay;
-  if (delay >= leftBeforeWait) {
-    if (retryResponse != null) return retryResponse;
-    Error.throwWithStackTrace(retryError!, retryStack!);
-  }
+    try {
+      final res = await send(firstLeft, markTimeout: true);
+      if (!isRetryableStatus(res.statusCode)) return res;
+      retryResponse = res;
+    } catch (e, st) {
+      if (timedOutByUs || !isRetryableError(e)) rethrow;
+      retryError = e;
+      retryStack = st;
+    }
 
-  await pause(delay);
+    final leftBeforeWait = timeLeft();
+    if (leftBeforeWait <= Duration.zero) {
+      if (retryResponse != null) return retryResponse;
+      Error.throwWithStackTrace(retryError!, retryStack!);
+    }
 
-  final secondLeft = timeLeft();
-  if (secondLeft <= Duration.zero) {
-    if (retryResponse != null) return retryResponse;
-    Error.throwWithStackTrace(retryError!, retryStack!);
+    final retryAfter = retryResponse == null ? null : parseRetryAfter(retryResponse.headers, now: clock());
+    if (retryAfter != null && retryAfter > maxRetryAfter) {
+      return retryResponse!;
+    }
+    final delay = retryAfter ?? retryDelay;
+    if (delay >= leftBeforeWait) {
+      if (retryResponse != null) return retryResponse;
+      Error.throwWithStackTrace(retryError!, retryStack!);
+    }
+
+    await pause(delay);
+
+    final secondLeft = timeLeft();
+    if (secondLeft <= Duration.zero) {
+      if (retryResponse != null) return retryResponse;
+      Error.throwWithStackTrace(retryError!, retryStack!);
+    }
+
+    return await send(secondLeft);
+  } finally {
+    ownClient?.close();
   }
-
-  return send(secondLeft);
 }
 
 /// Runs [work] over [items] with at most [limit] calls in flight at once, preserving input order.

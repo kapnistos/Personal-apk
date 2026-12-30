@@ -149,13 +149,47 @@ void main() {
       expect(slept, isEmpty);
     });
 
-    test('keeps the overall timeout limit and does not retry after budget is spent', () async {
+    test('does not retry when a hanging request uses up the whole timeout', () async {
+      var calls = 0;
+      final slept = <Duration>[];
+      final client = MockClient((_) {
+        calls++;
+        return Completer<http.Response>().future;
+      });
+      await expectLater(
+        fetchGet(
+          Uri.parse('https://example.com/hang'),
+          client: client,
+          timeout: const Duration(milliseconds: 60),
+          retryDelay: const Duration(milliseconds: 10),
+          sleep: (d) async => slept.add(d),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(calls, 1);
+      expect(slept, isEmpty);
+    });
+
+    test('closes the client it creates, even when the request hangs and times out', () async {
+      var closed = false;
+      await http.runWithClient(
+        () async {
+          await expectLater(
+            fetchGet(Uri.parse('https://example.com/hang-close'), timeout: const Duration(milliseconds: 40)),
+            throwsA(isA<TimeoutException>()),
+          );
+        },
+        () => _ClosingSpyClient(onSend: (_) => Completer<http.StreamedResponse>().future, onClose: () => closed = true),
+      );
+      expect(closed, isTrue);
+    });
+
+    test('does not retry 503 when remaining time is less than the pause', () async {
       var fakeNow = DateTime.utc(2026, 12, 30, 12, 0, 0);
       var calls = 0;
       final slept = <Duration>[];
       final client = MockClient((_) async {
         calls++;
-        // Simulate attempt 1 consuming almost the whole 12s budget.
         fakeNow = fakeNow.add(const Duration(seconds: 11, milliseconds: 900));
         return http.Response('busy', 503);
       });
@@ -197,4 +231,17 @@ void main() {
       expect(HttpValidators.fromJson(merged.toJson())?.toHeaders(), merged.toHeaders());
     });
   });
+}
+
+class _ClosingSpyClient extends http.BaseClient {
+  _ClosingSpyClient({required this.onSend, required this.onClose});
+
+  final Future<http.StreamedResponse> Function(http.BaseRequest) onSend;
+  final void Function() onClose;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => onSend(request);
+
+  @override
+  void close() => onClose();
 }

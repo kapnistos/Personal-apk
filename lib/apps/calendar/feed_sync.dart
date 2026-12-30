@@ -10,8 +10,78 @@ import '../../core/load_banner.dart';
 import '../../core/plain_http.dart';
 import 'ics.dart';
 
-/// Saved ETag / Last-Modified per subscribed calendar URL on this device only (never synced or backed up).
+/// Saved ETag / Last-Modified and parse fingerprint per subscribed calendar URL on this device only
+/// (never synced or backed up).
 const calendarValidatorsKey = 'device.calendar.validators';
+
+/// Bump whenever `parseIcs` behaviour or its window changes, so older cached calendars do a full re-parse.
+const calendarIcsParserVersion = 1;
+
+/// Maximum age of a full parse before sending an unconditional GET, even if a validator is saved.
+const calendarMaxConditionalAge = Duration(days: 7);
+
+class _CalendarValidator {
+  const _CalendarValidator({
+    required this.http,
+    this.parsedAt,
+    this.utcOffsetSeconds,
+    this.parserVersion,
+    this.eventCount,
+  });
+
+  final HttpValidators http;
+  final DateTime? parsedAt;
+  final int? utcOffsetSeconds;
+  final int? parserVersion;
+  final int? eventCount;
+
+  bool canUseConditional({
+    required DateTime? syncedAt,
+    required int currentEventCount,
+    required int currentUtcOffsetSeconds,
+    required DateTime now,
+  }) {
+    if (syncedAt == null || http.isEmpty) return false;
+    if (currentEventCount <= 0 || eventCount != currentEventCount) return false;
+    if (parserVersion != calendarIcsParserVersion) return false;
+    if (utcOffsetSeconds != currentUtcOffsetSeconds) return false;
+    if (parsedAt == null) return false;
+    final age = now.difference(parsedAt!);
+    return !age.isNegative && age <= calendarMaxConditionalAge;
+  }
+
+  _CalendarValidator withRefreshedHeaders(Map<String, String> headers) => _CalendarValidator(
+    http: http.mergeFromHeaders(headers),
+    parsedAt: parsedAt,
+    utcOffsetSeconds: utcOffsetSeconds,
+    parserVersion: parserVersion,
+    eventCount: eventCount,
+  );
+
+  Map<String, Object?> toJson() => {
+    ...http.toJson(),
+    if (parsedAt != null) 'parsedAt': parsedAt!.millisecondsSinceEpoch,
+    if (utcOffsetSeconds != null) 'utcOffsetSeconds': utcOffsetSeconds,
+    if (parserVersion != null) 'parserVersion': parserVersion,
+    if (eventCount != null) 'eventCount': eventCount,
+  };
+
+  static _CalendarValidator? fromJson(Object? raw) {
+    final http = HttpValidators.fromJson(raw);
+    if (http == null || http.isEmpty || raw is! Map) return null;
+    final parsedMs = raw['parsedAt'];
+    final offset = raw['utcOffsetSeconds'];
+    final version = raw['parserVersion'];
+    final count = raw['eventCount'];
+    return _CalendarValidator(
+      http: http,
+      parsedAt: parsedMs is int ? DateTime.fromMillisecondsSinceEpoch(parsedMs) : null,
+      utcOffsetSeconds: offset is int ? offset : null,
+      parserVersion: version is int ? version : null,
+      eventCount: count is int ? count : null,
+    );
+  }
+}
 
 /// Why a subscribed calendar could not be updated. Reads as a whole sentence; [cause] holds the network error.
 class FeedSyncError implements Exception, CausedError {
@@ -62,16 +132,16 @@ class FeedSync {
   /// Active sync calls keyed by calendar id and normalized URL so concurrent refreshes share one request.
   final _syncing = <String, Future<int>>{};
 
-  static Future<Map<String, HttpValidators>> _loadValidators(AppDatabase db) async {
+  static Future<Map<String, _CalendarValidator>> _loadValidators(AppDatabase db) async {
     final row = await (db.select(db.settings)..where((s) => s.key.equals(calendarValidatorsKey))).getSingleOrNull();
     if (row == null) return {};
     try {
       final decoded = jsonDecode(row.value);
       if (decoded is! Map) return {};
-      final out = <String, HttpValidators>{};
+      final out = <String, _CalendarValidator>{};
       for (final e in decoded.entries) {
-        final v = HttpValidators.fromJson(e.value);
-        if (e.key is String && v != null && !v.isEmpty) out[e.key as String] = v;
+        final v = _CalendarValidator.fromJson(e.value);
+        if (e.key is String && v != null) out[e.key as String] = v;
       }
       return out;
     } catch (_) {
@@ -79,16 +149,43 @@ class FeedSync {
     }
   }
 
-  static Future<void> _saveValidators(AppDatabase db, Map<String, HttpValidators> map) =>
+  static Future<void> _saveValidators(AppDatabase db, Map<String, _CalendarValidator> map) =>
       db.writeSetting(calendarValidatorsKey, jsonEncode({for (final e in map.entries) e.key: e.value.toJson()}));
 
-  static void _pruneValidators(Map<String, HttpValidators> map, List<Calendar> feeds) {
-    final keep = {
-      for (final c in feeds)
-        if (c.icsUrl != null) normalize(c.icsUrl!).toString(),
-    };
+  static String? _tryNormalize(String? url) {
+    if (url == null) return null;
+    try {
+      return normalize(url).toString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static void _pruneValidators(Map<String, _CalendarValidator> map, List<Calendar> feeds) {
+    final keep = {for (final c in feeds) ?_tryNormalize(c.icsUrl)};
     map.removeWhere((url, _) => !keep.contains(url));
   }
+
+  /// Reloads validators from [db] inside a transaction before saving so concurrent calendar syncs never overwrite each other.
+  static Future<void> _updateValidator(
+    AppDatabase db, {
+    required int calendarId,
+    required String urlKey,
+    required _CalendarValidator? value,
+  }) => db.transaction(() async {
+    final feeds = await db.feedCalendars();
+    final map = await _loadValidators(db);
+    _pruneValidators(map, feeds);
+    final stillThere = feeds.any((c) => c.id == calendarId && _tryNormalize(c.icsUrl) == urlKey);
+    if (stillThere) {
+      if (value != null) {
+        map[urlKey] = value;
+      } else {
+        map.remove(urlKey);
+      }
+    }
+    await _saveValidators(db, map);
+  });
 
   void _setProblem(int id, FeedProblem? p) {
     if (p == null) {
@@ -110,7 +207,7 @@ class FeedSync {
   /// and URL share one request.
   Future<int> sync(AppDatabase db, Calendar cal) {
     final url = cal.icsUrl;
-    final key = '${cal.id}:${url == null ? '' : normalize(url)}';
+    final key = '${cal.id}:${_tryNormalize(url) ?? url ?? ''}';
     final running = _syncing[key];
     if (running != null) return running;
     late final Future<int> task;
@@ -136,17 +233,30 @@ class FeedSync {
   Future<int> _sync(AppDatabase db, Calendar cal) async {
     final url = cal.icsUrl;
     if (url == null) return 0;
-    final uri = normalize(url);
-    final urlKey = uri.toString();
-    final validators = await _loadValidators(db);
-    final feedsBefore = await db.feedCalendars();
-    _pruneValidators(validators, feedsBefore);
-    final existingEvents = await db.eventsOf(cal.id);
-    final hasContent = cal.syncedAt != null && existingEvents.isNotEmpty;
-    final savedValidator = hasContent ? validators[urlKey] : null;
-    final headers = savedValidator?.toHeaders();
+    final Uri uri;
+    final String urlKey;
+    final _CalendarValidator? savedValidator;
+    final bool canUseConditional;
+    final List<Event> existingEvents;
     final http.Response res;
     try {
+      uri = normalize(url);
+      urlKey = uri.toString();
+      final validators = await _loadValidators(db);
+      final feedsBefore = await db.feedCalendars();
+      _pruneValidators(validators, feedsBefore);
+      existingEvents = await db.eventsOf(cal.id);
+      final now = DateTime.now();
+      savedValidator = validators[urlKey];
+      canUseConditional =
+          savedValidator?.canUseConditional(
+            syncedAt: cal.syncedAt,
+            currentEventCount: existingEvents.length,
+            currentUtcOffsetSeconds: now.timeZoneOffset.inSeconds,
+            now: now,
+          ) ??
+          false;
+      final headers = canUseConditional ? savedValidator!.http.toHeaders() : null;
       res = await fetchGet(
         uri,
         client: _client,
@@ -157,18 +267,26 @@ class FeedSync {
       if (PlainHttpRefused.isIt(e)) throw FeedSyncError('${cal.name}: ${PlainHttpRefused.text}', cause: e);
       throw FeedSyncError('Could not download ${cal.name}. Check your connection.', cause: e);
     }
-    if (res.statusCode == 304 && hasContent) {
-      await _touchSyncedAt(db, cal.id);
-      final feedsAfter = await db.feedCalendars();
-      final stillThere = feedsAfter.any(
-        (c) => c.id == cal.id && c.icsUrl != null && normalize(c.icsUrl!).toString() == urlKey,
-      );
-      if (stillThere) {
-        validators[urlKey] = savedValidator!.mergeFromHeaders(res.headers);
-      } else {
-        _pruneValidators(validators, feedsAfter);
+    if (res.statusCode == 304) {
+      if (!canUseConditional || savedValidator == null) {
+        throw FeedSyncError(
+          '${cal.name}: the link did not return a calendar (status 304).',
+          cause: const HttpStatusError(304),
+        );
       }
-      await _saveValidators(db, validators);
+      final feedsNow = await db.feedCalendars();
+      final stillThere = feedsNow.any((c) => c.id == cal.id && _tryNormalize(c.icsUrl) == urlKey);
+      if (!stillThere) {
+        await _updateValidator(db, calendarId: cal.id, urlKey: urlKey, value: null);
+        return 0;
+      }
+      await _touchSyncedAt(db, cal.id);
+      await _updateValidator(
+        db,
+        calendarId: cal.id,
+        urlKey: urlKey,
+        value: savedValidator.withRefreshedHeaders(res.headers),
+      );
       return existingEvents.length;
     }
     if (res.statusCode != 200) {
@@ -187,20 +305,21 @@ class FeedSync {
     final now = DateTime.now();
     final events = parseIcs(body, from: now.subtract(const Duration(days: 92)), to: now.add(const Duration(days: 400)));
     await _store(db, cal.id, events);
-    final feedsAfter = await db.feedCalendars();
-    _pruneValidators(validators, feedsAfter);
-    final stillThere = feedsAfter.any(
-      (c) => c.id == cal.id && c.icsUrl != null && normalize(c.icsUrl!).toString() == urlKey,
+    final freshHttp = HttpValidators.fromHeaders(res.headers);
+    await _updateValidator(
+      db,
+      calendarId: cal.id,
+      urlKey: urlKey,
+      value: freshHttp == null
+          ? null
+          : _CalendarValidator(
+              http: freshHttp,
+              parsedAt: now,
+              utcOffsetSeconds: now.timeZoneOffset.inSeconds,
+              parserVersion: calendarIcsParserVersion,
+              eventCount: events.length,
+            ),
     );
-    if (stillThere) {
-      final fresh = HttpValidators.fromHeaders(res.headers);
-      if (fresh != null) {
-        validators[urlKey] = fresh;
-      } else {
-        validators.remove(urlKey);
-      }
-    }
-    await _saveValidators(db, validators);
     return events.length;
   }
 
@@ -283,12 +402,13 @@ class FeedSync {
     for (final id in _problems.keys.toList()) {
       if (!feeds.any((c) => c.id == id)) _setProblem(id, null);
     }
-    final validators = await _loadValidators(db);
-    if (validators.isNotEmpty) {
+    await db.transaction(() async {
+      final validators = await _loadValidators(db);
+      if (validators.isEmpty) return;
       final before = validators.length;
       _pruneValidators(validators, feeds);
       if (validators.length != before) await _saveValidators(db, validators);
-    }
+    });
     return feeds;
   }
 }
