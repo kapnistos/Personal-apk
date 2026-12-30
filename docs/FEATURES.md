@@ -474,6 +474,8 @@ automations can no longer replace each other.
 
 ## Sync and backup
 
+- **Live sync**: while Ember is open, a change on the computer shows on the phone within about a second, and after a lost
+  connection Ember tries again within seconds. A sync every two minutes stays underneath.
 - **Sync details** (Settings → Sync → Sync details) says in plain words whether this device is the computer or the
   phone, when it last synced, which address worked, how many changes went each way, and the last 20 tries with why
   one failed ("Laptop not reachable", "Wrong key", "Timed out"). Sync now is there too. The list stays on this

@@ -4,7 +4,17 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
-### A short tour of Ember (1.2.2)
+### Live sync, and easier to read (1.3.0)
+**Update your computer and your phone.** In between, sync works as before.
+
+- **Live sync**: while Ember is open, a change on your computer shows on your phone within about a second. Before, it could take two minutes.
+- **Back sooner**: after a lost connection Ember tries again within seconds.
+- **Less data**: what your phone and computer send each other is compressed, before it is encrypted.
+- **Large text**: the clock, planner, analysis, settings and sync pages fit small phones at the largest text size, and small buttons are easier to hit.
+- **Search** finds every settings page: type "backup", "dark mode" or "temperature".
+- **Plainer words** in settings, sync, AI and privacy, and the voice settings say where a recording goes.
+
+### A short tour of Ember
 - **The tour**: a few short pages say what Ember can do, with how to hold both volume buttons for a quick note or a question from any app, and a button to the setting that turns it on. It opens once on every device and can be skipped. See it again under Settings, Help.
 
 ### Five more home screen widgets
