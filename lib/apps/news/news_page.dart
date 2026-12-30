@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 
 import '../../shell/shell.dart' show aboveBar;
 
@@ -50,44 +51,121 @@ class _NewsPageState extends State<NewsPage> {
   final _news = NewsService.instance;
   String _topic = 'Briefing';
   bool _loading = false;
+  double _scrollOffset = 0;
+  List<NewsItem>? _frozen;
+  List<NewsItem> _shown = const [];
+  bool _pendingUpdate = false;
+
+  bool get _scrolledDown {
+    final primary = PrimaryScrollController.maybeOf(context);
+    if (primary != null && primary.hasClients && primary.positions.length == 1) {
+      return primary.offset > 48;
+    }
+    return _scrollOffset > 48;
+  }
+
+  /// Scrolling, and also a list that became shorter or a window that became wider, which can end at the top by itself.
+  bool _onScrollNotification(Notification n) {
+    final at = switch (n) {
+      ScrollNotification(depth: 0, :final metrics) => metrics,
+      ScrollMetricsNotification(depth: 0, :final metrics) => metrics,
+      _ => null,
+    };
+    if (at == null) return false;
+    _scrollOffset = at.pixels;
+    if (_pendingUpdate && _scrollOffset <= 48) {
+      if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        // Told while the page is being laid out: it can only be built again after that.
+        SchedulerBinding.instance.addPostFrameCallback((_) => _catchUp());
+      } else {
+        _catchUp();
+      }
+    }
+    return false;
+  }
+
+  /// Shows what came in while the reader was further down.
+  void _catchUp() {
+    if (!mounted || !_pendingUpdate) return;
+    setState(() {
+      _frozen = null;
+      _pendingUpdate = false;
+    });
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _news.loadCache(context.settings);
+    if (_frozen == null) _shown = List<NewsItem>.of(_news.items);
     if (_news.stale && !_loading) {
       _loading = true;
       _load();
     }
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool forceShow = false}) async {
     if (!mounted) return;
-    setState(() => _loading = true);
-    await _load();
+    setState(() {
+      _loading = true;
+      if (forceShow) {
+        _frozen = null;
+        _pendingUpdate = false;
+      }
+    });
+    await _load(forceShow: forceShow);
   }
 
   Future<void> _openSources() async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewsSourcesPage()));
-    _refresh();
+    if (!mounted) return;
+    setState(() {
+      _frozen = null;
+      _pendingUpdate = false;
+    });
+    await _refresh(forceShow: true);
   }
 
-  Future<void> _load() async {
+  void _onFeedArrived() {
+    if (!mounted) return;
+    if (_scrolledDown) {
+      _frozen ??= List<NewsItem>.of(_shown);
+      _pendingUpdate = true;
+      return;
+    }
+    setState(() {
+      _frozen = null;
+      _pendingUpdate = false;
+    });
+  }
+
+  Future<void> _load({bool forceShow = false}) async {
     try {
-      await _news.refresh(context.settings);
+      await _news.refresh(context.settings, onUpdate: _onFeedArrived);
     } catch (_) {
       // Feeds report their own failures; anything else just leaves the old list.
     }
-    if (mounted) setState(() => _loading = false);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      if (!forceShow && _scrolledDown && _pendingUpdate) {
+        _frozen ??= List<NewsItem>.of(_shown);
+      } else {
+        _frozen = null;
+        _pendingUpdate = false;
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final sourceItems = _frozen ?? _news.items;
+    _shown = List<NewsItem>.of(sourceItems);
     final items = switch (_topic) {
-      'Briefing' => _news.briefing(),
-      'Latest' => _news.items.take(80).toList(),
-      _ => _news.items.where((i) => i.topic == _topic).take(60).toList(),
+      'Briefing' => _news.briefing(from: sourceItems),
+      'Latest' => sourceItems.take(80).toList(),
+      _ => sourceItems.where((i) => i.topic == _topic).take(60).toList(),
     };
     return Scaffold(
       appBar: HubBar(
@@ -131,7 +209,12 @@ class _NewsPageState extends State<NewsPage> {
                       (t, t),
                   ],
                   value: _topic,
-                  onChanged: (t) => setState(() => _topic = t),
+                  onChanged: (t) => setState(() {
+                    _topic = t;
+                    // Another list: nothing to hold still.
+                    _frozen = null;
+                    _pendingUpdate = false;
+                  }),
                 ),
               ),
               if (_loading) const LinearProgressIndicator(minHeight: 2, color: newsColor),
@@ -188,56 +271,59 @@ class _NewsPageState extends State<NewsPage> {
             ];
             final storyRows = wide ? (hasLead ? 1 : 0) + (rest.length + 1) ~/ 2 : items.length;
             // Built lazily: the full list can hold a hundred stories with pictures.
-            return ListView.builder(
-              primary: true,
-              padding: const EdgeInsets.fromLTRB(0, 0, 0, 32),
-              itemCount: header.length + storyRows,
-              itemBuilder: (context, index) {
-                if (index < header.length) return header[index];
-                final row = index - header.length;
-                if (!wide) {
+            return NotificationListener<Notification>(
+              onNotification: _onScrollNotification,
+              child: ListView.builder(
+                primary: true,
+                padding: const EdgeInsets.fromLTRB(0, 0, 0, 32),
+                itemCount: header.length + storyRows,
+                itemBuilder: (context, index) {
+                  if (index < header.length) return header[index];
+                  final row = index - header.length;
+                  if (!wide) {
+                    return ContentWidth(
+                      maxWidth: 1040,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                        child: row == 0 && hasLead ? _LeadStory(item: items[row]) : NewsTile(item: items[row]),
+                      ),
+                    );
+                  }
+                  if (hasLead && row == 0) {
+                    return ContentWidth(
+                      maxWidth: 1040,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                        child: _LeadStory(item: items[0], wide: true),
+                      ),
+                    );
+                  }
+                  final pairIndex = (hasLead ? row - 1 : row) * 2;
+                  final left = rest[pairIndex];
+                  final right = pairIndex + 1 < rest.length ? rest[pairIndex + 1] : null;
+                  Widget card(NewsItem item) => Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      child: NewsTile(item: item),
+                    ),
+                  );
                   return ContentWidth(
                     maxWidth: 1040,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-                      child: row == 0 && hasLead ? _LeadStory(item: items[row]) : NewsTile(item: items[row]),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: card(left)),
+                          const SizedBox(width: 12),
+                          Expanded(child: right != null ? card(right) : const SizedBox.shrink()),
+                        ],
+                      ),
                     ),
                   );
-                }
-                if (hasLead && row == 0) {
-                  return ContentWidth(
-                    maxWidth: 1040,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-                      child: _LeadStory(item: items[0], wide: true),
-                    ),
-                  );
-                }
-                final pairIndex = (hasLead ? row - 1 : row) * 2;
-                final left = rest[pairIndex];
-                final right = pairIndex + 1 < rest.length ? rest[pairIndex + 1] : null;
-                Widget card(NewsItem item) => Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: NewsTile(item: item),
-                  ),
-                );
-                return ContentWidth(
-                  maxWidth: 1040,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: card(left)),
-                        const SizedBox(width: 12),
-                        Expanded(child: right != null ? card(right) : const SizedBox.shrink()),
-                      ],
-                    ),
-                  ),
-                );
-              },
+                },
+              ),
             );
           },
         ),
