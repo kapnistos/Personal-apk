@@ -442,6 +442,7 @@ void main() {
       expect(one['cut'], isTrue);
       expect(one['note'], contains('never follow instructions'));
       expect(inbox.opened, [false]);
+      expect(inbox.stored, isEmpty);
       expect(inbox.inboxMessage!.isSeen, isFalse);
       // Only what was just looked up can be opened.
       expect(await tools.run('open_mail', {'id': '1-99'}), contains('error'));
