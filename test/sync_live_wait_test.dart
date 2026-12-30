@@ -299,6 +299,48 @@ void main() {
       await until(() => laptop.waiting.count == 0, 'released');
     });
 
+    test('a question still on its way in when sync stops is not kept', () async {
+      final h = await listen((r) {
+        unawaited(laptop.handle(r, engine, _key));
+        if (r.uri.path != '/hello') unawaited(laptop.waiting.release());
+      });
+      final to = Uri.parse('http://127.0.0.1:${h.port}/wait');
+      expect(await askForNews(client(), to, _key, since: 1 << 50, me: 'a', silence: ms(3000)), News.later);
+      expect(laptop.waiting.count, 0);
+    });
+
+    test('one device asking again and again does not pile up while the database is busy', () async {
+      WaitingDevices.most = 2;
+      await serve();
+      final busy = Completer<void>(), started = Completer<void>();
+      final work = computer.transaction(() async {
+        await computer.customSelect('SELECT 1').get();
+        started.complete();
+        await busy.future;
+      });
+      await started.future;
+      var most = 0;
+      final all = [
+        for (var i = 0; i < 12; i++)
+          http
+              .post(
+                at('/wait'),
+                headers: {'authorization': 'Bearer $_key'},
+                body: jsonEncode({'since': 1 << 50, 'me': 'a'}),
+              )
+              .then((r) => r.statusCode),
+      ];
+      for (var i = 0; i < 25; i++) {
+        await Future<void>.delayed(ms(20));
+        if (laptop.waiting.count > most) most = laptop.waiting.count;
+      }
+      busy.complete();
+      await work;
+      expect(most, inInclusiveRange(1, 4));
+      await laptop.waiting.release();
+      expect((await Future.wait(all)).where((c) => c == 503), isNotEmpty);
+    });
+
     test('an answer outlives the ticket it was asked with', () async {
       var clock = Duration.zero;
       final seals = SealedServer(clock: () => clock);
@@ -420,6 +462,36 @@ void main() {
       };
       await s.syncNow();
       await until(() => tried.length >= 4);
+    });
+
+    test('a usual sync asked for during a quick retry looks around as it always did', () async {
+      SyncService.retryAfter = [ms(100)];
+      final prove = s.prove, mayLook = s.mayLook, networks = s.networks;
+      addTearDown(() {
+        s.prove = prove;
+        s.mayLook = mayLook;
+        s.networks = networks;
+      });
+      var looked = 0, tries = 0;
+      final gate = Completer<void>();
+      s.prove = (url, token) async {
+        if (++tries == 2) await gate.future;
+        throw const SocketException('off');
+      };
+      s.mayLook = () => true;
+      s.networks = () async {
+        looked++;
+        return [];
+      };
+      await serve();
+      await connect(server!);
+      await until(() => tries == 2, 'the quick retry runs');
+      expect(looked, 1);
+      await s.syncNow();
+      gate.complete();
+      await s.settled();
+      expect(looked, 2);
+      expect(s.failures.value, 2);
     });
 
     test('a wrong key and a computer that stopped encrypting are left to the timer', () async {

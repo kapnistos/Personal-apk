@@ -242,19 +242,27 @@ class SyncService {
   /// Answers one request to the server, encrypted when it came that way. Every path needs the sync key.
   @visibleForTesting
   Future<void> handle(HttpRequest req, SyncEngine engine, String token) async {
-    if (!SealedServer.isSealed(req)) return _answer(req, engine, token, sealed: false);
+    // Read before anything is waited for: a question for news that is still coming in when sync stops is not kept.
+    final round = waiting.round;
+    if (!SealedServer.isSealed(req)) return _answer(req, engine, token, sealed: false, round: round);
     HttpRequest? inner;
     try {
       inner = await _seals.open(req, token);
     } catch (_) {}
-    if (inner != null) return _answer(inner, engine, token, sealed: true);
+    if (inner != null) return _answer(inner, engine, token, sealed: true, round: round);
     try {
       req.response.statusCode = HttpStatus.unauthorized;
       await req.response.close();
     } catch (_) {}
   }
 
-  Future<void> _answer(HttpRequest req, SyncEngine engine, String token, {required bool sealed}) async {
+  Future<void> _answer(
+    HttpRequest req,
+    SyncEngine engine,
+    String token, {
+    required bool sealed,
+    required int round,
+  }) async {
     final res = req.response..headers.contentType = ContentType.json;
     try {
       // Lets a phone check this is its computer before it sends the key here (see sync_addresses.dart).
@@ -345,7 +353,6 @@ class SyncService {
       }
       // Whether something changed here, answered once it did (see sync_live.dart).
       if (req.method == 'POST' && req.uri.path == '/wait') {
-        final round = waiting.round;
         final raw = await _readCapped(req, 4096);
         await waiting.serve(req, engine, raw == null ? null : _tryJson(raw), round: round);
         return;
@@ -542,7 +549,7 @@ class SyncService {
   /// Asked before every sync and not only after one failed, as the phone can have moved to a network where a stranger
   /// has that address.
   /// Null when sync was set up again meanwhile.
-  Future<String?> _address((SyncEngine, String, String) c, {bool quick = false}) async {
+  Future<String?> _address((SyncEngine, String, String) c) async {
     final (engine, saved, token) = c;
     final asked = _askedToLook;
     _askedToLook = false;
@@ -568,7 +575,7 @@ class SyncService {
       found = await firstReachable(candidates, right);
     }
     // Not at a quick retry: looking around is for the rounds there always were.
-    if (found == null && _client == c && (asked || !quick)) {
+    if (found == null && _client == c && (asked || !_quick)) {
       found = await _lookAround(c, settings, asked: asked);
       looked = sure = found != null;
     }
@@ -915,11 +922,19 @@ class SyncService {
   /// soon, so its failures are left out of [failures] and the log: those still mean what they did.
   bool _counts = true;
 
+  /// Whether the round that runs is only a quick retry. No longer once a usual sync was asked for meanwhile, or sync was
+  /// set up again.
+  bool _quick = false;
+
   Future<void> _sync({bool quick = false}) async {
-    if (_running && !quick) _counts = true;
+    if (_running && !quick) {
+      _counts = true;
+      _quick = false;
+    }
     if (_client == null || _running) return;
     _running = true;
     _counts = !quick;
+    _quick = quick;
     _soon?.cancel();
     // What this device sends now is news at the computer, and not to this device.
     _hangUp();
@@ -932,7 +947,7 @@ class SyncService {
         final c = _client;
         if (c == null) break;
         _again = false;
-        ok = await _roundTrip(c, quick: quick);
+        ok = await _roundTrip(c);
         // Set up again meanwhile: the new setup still has to sync.
         if (_client == c && !(ok && _again)) break;
       }
@@ -953,10 +968,10 @@ class SyncService {
   bool _passed = false;
 
   /// One round trip; true when it worked.
-  Future<bool> _roundTrip((SyncEngine, String, String) c, {bool quick = false}) async {
+  Future<bool> _roundTrip((SyncEngine, String, String) c) async {
     final (engine, saved, token) = c;
     try {
-      final url = await _address(c, quick: quick);
+      final url = await _address(c);
       if (url == null) return false;
       final state = await engine.state();
       // Written down before anything is read: what changes here while this sync runs gets a later time, also when the
@@ -1102,5 +1117,8 @@ class _Sight with WidgetsBindingObserver {
   _Sight(this.changed);
   final void Function() changed;
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => changed();
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // In between: on the way in or out, or only behind the notifications.
+    if (state != AppLifecycleState.inactive) changed();
+  }
 }

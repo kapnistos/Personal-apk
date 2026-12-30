@@ -73,7 +73,9 @@ class WaitingDevices {
     final device = body['me'], res = req.response;
     // The same device again: it has given up on the one before.
     if (device is String) _open.where((w) => w.device == device).toList().forEach((w) => w.end());
-    if (round != this.round || _open.where((w) => !w.over).length >= most) {
+    // Those that gave up count too until they are done, only not as fast: one device asking again and again would
+    // otherwise pile up questions to the database.
+    if (round != this.round || _open.where((w) => !w.over).length >= most || _open.length >= most * 2) {
       res.statusCode = HttpStatus.serviceUnavailable;
       return;
     }
