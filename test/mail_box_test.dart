@@ -119,6 +119,17 @@ void main() {
       });
     }
 
+    test('trying out an account is one sign-in, also when the server hangs up on it', () async {
+      await serve(
+        plain()
+          ..hangUpOn = 'LOGIN'
+          ..always = true,
+      );
+      await expectLater(mail.test(server.account(), 'made-up'), throwsA(isA<MailProblem>()));
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect((server.connections, server.open), (1, 0));
+    });
+
     test('a server that starts to hang up every time gets one new sign-in, not a row', () async {
       await serve(plain());
       await inbox();

@@ -76,6 +76,7 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     MailService.instance.signIns.addListener(_signedIn);
+    MailBox.instance.undoneLate.addListener(reload);
     _hold();
   }
 
@@ -122,6 +123,7 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
     WidgetsBinding.instance.removeObserver(this);
     _seen.removeListener(_looked);
     MailService.instance.signIns.removeListener(_signedIn);
+    MailBox.instance.undoneLate.removeListener(reload);
     _away = true;
     _hold();
     super.dispose();
