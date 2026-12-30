@@ -94,6 +94,9 @@ class FakeMailServer {
   String? hangUpOn;
   bool doItFirst = false;
 
+  /// Hangs up every time, not once.
+  bool always = false;
+
   /// Answers this command with a refusal.
   String? sayNoTo;
 
@@ -204,7 +207,7 @@ class FakeMailServer {
             if (slow > Duration.zero) await Future<void>.delayed(slow);
             final hang = hangUpOn != null && told.startsWith(hangUpOn!);
             if (hang) {
-              hangUpOn = null;
+              if (!always) hangUpOn = null;
               if (doItFirst) _answer(tag, told, open, (_) {});
               _lines.remove(s);
               s.destroy();

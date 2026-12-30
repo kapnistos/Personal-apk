@@ -205,6 +205,43 @@ void main() {
     await done(t);
   });
 
+  testWidgets('a second tap before the first is done changes nothing, and Undo stays', (t) async {
+    await start(t);
+    server.at('Trash').add(Letter(letter('t', 'Thrown away')));
+    await tap(t, find.byTooltip('Folders'));
+    await tap(t, find.text('Bin'));
+    server.slow = const Duration(milliseconds: 1500);
+    await choose(t, 'Thrown away', 'Move to inbox');
+    expect(find.text('Moved to the inbox'), findsNothing);
+    await choose(t, 'Thrown away', 'Move to inbox');
+    server.slow = Duration.zero;
+    await flows.settle(t, 60);
+    expect(find.textContaining('Not done'), findsNothing);
+    expect(find.text('Moved to the inbox'), findsOneWidget);
+    expect(server.said.where((s) => s.startsWith('UID MOVE')), hasLength(1));
+    await tap(t, find.text('Undo'));
+    expect(server.at('Trash').subjects, ['Thrown away']);
+    await done(t);
+  });
+
+  testWidgets('mail of a removed account is not shown for the next one', (t) async {
+    await start(t);
+    expect(find.text('Boat trip'), findsOneWidget);
+    final old = (await t.runAsync(() => db.select(db.mailboxAccounts).get()))!.single;
+    await t.runAsync(() => db.deleteMailAccount(old.id));
+    await flows.settle(t);
+    expect(find.text('No mail accounts'), findsOneWidget);
+    server.slow = const Duration(seconds: 3);
+    final next = server.account(email: 'other@example.org').toCompanion(false);
+    await t.runAsync(() => db.saveMailAccount(next.copyWith(id: Value(old.id + 1))));
+    for (var i = 0; i < 6; i++) {
+      await flows.settle(t, 1);
+      expect(find.text('No mail accounts'), i < 2 ? anything : findsNothing);
+      expect(find.text('Boat trip'), findsNothing);
+    }
+    await done(t);
+  });
+
   testWidgets('nothing in Mail deletes for good', (t) async {
     await start(t);
     server.at('Trash').add(Letter(letter('t', 'Thrown away')));
