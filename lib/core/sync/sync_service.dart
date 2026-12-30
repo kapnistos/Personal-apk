@@ -2,12 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data' show BytesBuilder;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart' show IOClient;
 
@@ -19,9 +18,10 @@ import '../plain_http.dart';
 import '../recently_deleted.dart';
 import 'sync_addresses.dart';
 import 'sync_engine.dart';
+import 'sync_live.dart';
 import 'sync_log.dart';
-import 'sync_schema.dart';
 import 'sync_seal.dart';
+import 'sync_zip.dart';
 
 const syncPort = 8787;
 
@@ -57,6 +57,10 @@ class SyncService {
   SyncService._();
   static final instance = SyncService._();
 
+  /// A second device in the same test.
+  @visibleForTesting
+  factory SyncService.another() => SyncService._();
+
   final status = ValueNotifier<String>('Off');
 
   /// Sync attempts in a row that failed, as a client. Home shows a quiet dot on the profile picture once
@@ -91,6 +95,9 @@ class SyncService {
     encrypted.value = null;
     plainDevice.value = false;
     failures.value = 0;
+    _tries = _breaks = _wakes = 0;
+    _waits = _zips = false;
+    _mayAsk = true;
     await log.load(db);
     bigDeletion.value = readBigDeletion((await db.readSettings())[bigDeletionKey]);
     final engine = SyncEngine(db);
@@ -145,8 +152,14 @@ class SyncService {
     _changes = null;
     // Coming back to the app syncs too: without this it kept doing so after sync was switched off.
     _client = null;
+    _soon?.cancel();
+    _hangUp();
+    if (_sight case final sight?) WidgetsBinding.instance.removeObserver(sight);
+    _sight = null;
+    final let = waiting.release();
     await _server?.close(force: true);
     _server = null;
+    await let;
   }
 
   // Encryption (see sync_seal.dart)
@@ -159,6 +172,10 @@ class SyncService {
 
   AppDatabase? _db;
   final _seals = SealedServer();
+
+  /// The devices that wait for news, on the computer.
+  @visibleForTesting
+  final waiting = WaitingDevices();
 
   /// Marks of the sync keys that were used encrypted. With those nothing goes out readable any more.
   static const sealedKey = 'device.sync.sealed';
@@ -214,9 +231,10 @@ class SyncService {
   static int maxSyncBytes = 256 * 1024 * 1024;
 
   /// What a device sent to /sync. A [FormatException] when it is not that, before anything is touched.
-  static ({int since, Map<String, dynamic> changes}) _syncRequest(String raw) {
-    if (jsonDecode(raw) case {'changes': final Map<String, dynamic> changes, 'since': final num? since}) {
-      return (since: since?.toInt() ?? 0, changes: changes);
+  static ({int since, Map<String, dynamic> changes, bool gzip}) _syncRequest(String raw) {
+    final body = jsonDecode(raw);
+    if (body case {'changes': final Map<String, dynamic> changes, 'since': final num? since}) {
+      return (since: since?.toInt() ?? 0, changes: changes, gzip: body['gzip'] == true);
     }
     throw const FormatException('Not a sync request');
   }
@@ -281,19 +299,20 @@ class SyncService {
         return;
       }
       if (req.method == 'POST' && req.uri.path == '/sync') {
-        final raw = await _readCapped(req, maxSyncBytes, strict: true);
-        if (raw == null) {
+        final sent = await _readBytes(req, maxSyncBytes);
+        final unpacked = sent == null ? null : await unzip(sent, most: maxSyncBytes);
+        if (unpacked == null) {
           res.statusCode = HttpStatus.requestEntityTooLarge;
           res.write(jsonEncode({'error': 'That is too much for one sync.'}));
           return;
         }
-        final (:since, changes: theirs) = _syncRequest(raw);
+        final (:since, changes: theirs, gzip: zips) = _syncRequest(utf8.decode(unpacked));
         // A device syncing for the first time: keep a copy of the server's data before it merges in.
         if (since == 0) await safetyBackup(engine.db, 'first-sync');
         final received = await _apply(engine, theirs);
         final now = await engine.serve();
         final changes = await engine.collect(since == 0 ? -1 : since);
-        res.write(
+        final answer = utf8.encode(
           jsonEncode({
             'now': now,
             'changes': changes,
@@ -301,8 +320,12 @@ class SyncService {
             'joins': true,
             'id': await engine.serverId(),
             'name': computerName,
+            // What this computer can do beyond 1.2: read compressed changes, and say when there is news.
+            'gzip': true,
+            'wait': true,
           }),
         );
+        res.add(zips ? await zip(answer, most: maxSyncBytes) : answer);
         if (!sealed) plainDevice.value = true;
         status.value = 'Last device synced at ${_hm(DateTime.now())}';
         unawaited(
@@ -318,6 +341,13 @@ class SyncService {
             ),
           ),
         );
+        return;
+      }
+      // Whether something changed here, answered once it did (see sync_live.dart).
+      if (req.method == 'POST' && req.uri.path == '/wait') {
+        final round = waiting.round;
+        final raw = await _readCapped(req, 4096);
+        await waiting.serve(req, engine, raw == null ? null : _tryJson(raw), round: round);
         return;
       }
       // The Ember agent (Mastra) on this laptop, for phones.
@@ -392,7 +422,12 @@ class SyncService {
   /// The request body as text, or null when it is longer than [maxBytes]. The rest of a long one is still read (and
   /// dropped), up to a point: hanging up on a device that is still sending looks like a lost connection there, and it
   /// never sees why.
-  static Future<String?> _readCapped(HttpRequest req, int maxBytes, {bool strict = false}) async {
+  static Future<String?> _readCapped(HttpRequest req, int maxBytes) async {
+    final bytes = await _readBytes(req, maxBytes);
+    return bytes == null ? null : utf8.decode(bytes, allowMalformed: true);
+  }
+
+  static Future<Uint8List?> _readBytes(HttpRequest req, int maxBytes) async {
     final bytes = BytesBuilder(copy: false);
     var length = 0;
     await for (final chunk in req) {
@@ -404,8 +439,7 @@ class SyncService {
         if (length > maxBytes + 16 * 1024 * 1024) return null;
       }
     }
-    if (length > maxBytes) return null;
-    return utf8.decode(bytes.takeBytes(), allowMalformed: !strict);
+    return length > maxBytes ? null : bytes.takeBytes();
   }
 
   static Object? _tryJson(String s) {
@@ -508,7 +542,7 @@ class SyncService {
   /// Asked before every sync and not only after one failed, as the phone can have moved to a network where a stranger
   /// has that address.
   /// Null when sync was set up again meanwhile.
-  Future<String?> _address((SyncEngine, String, String) c) async {
+  Future<String?> _address((SyncEngine, String, String) c, {bool quick = false}) async {
     final (engine, saved, token) = c;
     final asked = _askedToLook;
     _askedToLook = false;
@@ -533,7 +567,8 @@ class SyncService {
       candidates.remove(last);
       found = await firstReachable(candidates, right);
     }
-    if (found == null && _client == c) {
+    // Not at a quick retry: looking around is for the rounds there always were.
+    if (found == null && _client == c && (asked || !quick)) {
       found = await _lookAround(c, settings, asked: asked);
       looked = sure = found != null;
     }
@@ -647,17 +682,156 @@ class SyncService {
     _timer = Timer.periodic(const Duration(minutes: 2), (_) {
       if (!_outOfSight) syncNow();
     });
-    _changes = engine.db
-        .tableUpdates(
-          TableUpdateQuery.onAllTables(engine.db.allTables.where((t) => syncedTables.contains(t.actualTableName))),
-        )
-        .listen((_) {
-          _debounce?.cancel();
-          _debounce = Timer(const Duration(seconds: 4), syncSoon);
-        });
-    _client = (engine, url, token);
+    final c = _client = (engine, url, token);
+    _changes = syncedChanges(engine.db).listen((_) {
+      _debounce?.cancel();
+      _debounce = Timer(settle, () => _changed(c));
+    });
+    if (Platform.isAndroid || Platform.isIOS) {
+      WidgetsBinding.instance.addObserver(_sight = _Sight(sightChanged));
+    }
     unawaited(syncNow());
   }
+
+  /// How long a change here waits for the next one before it goes out.
+  @visibleForTesting
+  static Duration settle = const Duration(seconds: 4);
+
+  /// Something changed here. That can also be what just came from the computer: while this device hears of news there
+  /// by itself, a sync with nothing to send is left out.
+  Future<void> _changed((SyncEngine, String, String) c) async {
+    if (_wait != null && !_running) {
+      try {
+        final state = await c.$1.state();
+        // At 0 everything is still to be compared once.
+        if (state['lastPull'] != 0 && !await c.$1.hasNews(state['lastPush']!)) return;
+      } catch (_) {
+        // Then it syncs, as it always did.
+      }
+    }
+    if (_client == c) await syncSoon();
+  }
+
+  // News from the computer, and trying again soon
+
+  /// Whether the computer said it can tell when there is news, and whether it can read compressed changes.
+  bool _waits = false, _zips = false;
+
+  /// False once a computer that said it can turned out not to know the question.
+  bool _mayAsk = true;
+
+  /// The time of the computer at the last good sync.
+  int _heard = 0;
+
+  /// The connection of the question that is open now; closing it is hanging up.
+  http.Client? _wait;
+
+  /// The next sync that is not up to the timer: after news, or after a failure.
+  Timer? _soon;
+
+  /// Failed syncs, broken waits and quick news in a row.
+  int _tries = 0, _breaks = 0, _wakes = 0;
+
+  /// Tells the computer that a new question comes from the device that asked before.
+  final _me = newToken();
+
+  _Sight? _sight;
+
+  /// After how long a sync that failed is tried again. After the last one it is up to the timer.
+  @visibleForTesting
+  static List<Duration> retryAfter = const [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+  ];
+
+  /// How long nothing at all may come from the computer while waiting. It sends something every ten seconds.
+  @visibleForTesting
+  static Duration silence = const Duration(seconds: 25);
+
+  /// News that comes sooner than this after the last sync counts as quick. After a few of those in a row the next sync
+  /// waits longer and longer, so nothing that keeps changing (or a fault) makes two devices sync without end.
+  @visibleForTesting
+  static Duration calm = const Duration(seconds: 10);
+
+  /// Whether someone may be looking at Ember: always on a computer. Not known on a phone (a sync in the background, say)
+  /// counts as no.
+  @visibleForTesting
+  bool Function() inFront = () =>
+      !(Platform.isAndroid || Platform.isIOS) ||
+      switch (WidgetsBinding.instance.lifecycleState) {
+        AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+        _ => false,
+      };
+
+  /// Ember came into sight or left it.
+  @visibleForTesting
+  void sightChanged() {
+    if (!inFront()) {
+      _soon?.cancel();
+      _hangUp();
+      return;
+    }
+    _tries = _breaks = 0;
+    // Coming back syncs as well, and the wait starts after that: only when no sync did.
+    Timer.run(_listen);
+  }
+
+  void _hangUp() {
+    final wait = _wait;
+    _wait = null;
+    wait?.close();
+  }
+
+  void _syncIn(Duration after) {
+    _soon?.cancel();
+    _soon = Timer(after, () {
+      if (inFront()) unawaited(_sync(quick: true));
+    });
+  }
+
+  /// Keeps one question open at the computer, and syncs when it has news.
+  Future<void> _listen() async {
+    final c = _client, at = _active;
+    if (c == null || at == null || _running || _wait != null || !_waits || !_mayAsk || !inFront()) return;
+    final since = _heard;
+    final client = _wait = own(IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15)));
+    final open = Stopwatch()..start();
+    try {
+      while (true) {
+        final asked = Stopwatch()..start();
+        final news = await askForNews(client, endpoint(at, '/wait'), c.$3, since: since, me: _me, silence: silence);
+        if (_wait != client) return;
+        if (news == News.never) _mayAsk = false;
+        if (news == News.never || news == News.later) return;
+        _breaks = 0;
+        if (open.elapsed >= calm) _wakes = 0;
+        if (news == News.yes) {
+          final extra = ++_wakes - 4;
+          _syncIn(extra < 0 ? Duration.zero : Duration(seconds: min(60, 2 << min(extra, 5))));
+          return;
+        }
+        // "Nothing" is only an answer after a wait. Up to the timer then, rather than asking without end.
+        if (asked.elapsed < const Duration(seconds: 1)) return;
+      }
+    } catch (e) {
+      if (_wait != client) return;
+      // The computer went away or was started again, or the phone changed networks: a sync finds out.
+      if (_passing(e) && _breaks < retryAfter.length) _syncIn(retryAfter[_breaks++]);
+    } finally {
+      client.close();
+      if (_wait == client) _wait = null;
+    }
+  }
+
+  /// Whether [e] can be over in a moment. A wrong key is not, nor is a computer that stopped encrypting.
+  static bool _passing(Object e) =>
+      e is SocketException && e is! NotOurComputer ||
+      e is TimeoutException ||
+      e is http.ClientException ||
+      e is HttpException ||
+      e is SealBroken;
 
   /// Whether this is a phone with Ember in the background, kept running by the AirPods connection, say. Asking
   /// the server every two minutes then only costs battery: a change here still syncs, and so does coming back.
@@ -719,12 +893,12 @@ class SyncService {
 
   /// Sends the changes and waits for the answer. A first sync holds everything there is: the computer needs time for
   /// that, and a phone on a slow connection needs time to load it, so what counts there is that something still comes.
-  static Future<http.Response> _exchange(Uri to, String token, String body, {required bool everything}) async {
+  static Future<http.Response> _exchange(Uri to, String token, Uint8List body, {required bool everything}) async {
     final client = own(IOClient(HttpClient()..connectionTimeout = const Duration(seconds: 15)));
     try {
       final req = http.Request('POST', to)
         ..headers.addAll({'authorization': 'Bearer $token', 'content-type': 'application/json'})
-        ..body = body;
+        ..bodyBytes = body;
       final wait = everything ? patience * 10 : patience + Duration(seconds: body.length ~/ (50 * 1024));
       final res = await client.send(req).timeout(wait);
       final bytes = await http.ByteStream(res.stream.timeout(patience)).toBytes();
@@ -735,9 +909,22 @@ class SyncService {
   }
 
   /// Sends local changes and receives everyone else's. Does nothing when a sync runs.
-  Future<void> syncNow() async {
+  Future<void> syncNow() => _sync();
+
+  /// Whether a failure of the round that runs counts. A [_sync] that is quick was not there before Ember tried again
+  /// soon, so its failures are left out of [failures] and the log: those still mean what they did.
+  bool _counts = true;
+
+  Future<void> _sync({bool quick = false}) async {
+    if (_running && !quick) _counts = true;
     if (_client == null || _running) return;
     _running = true;
+    _counts = !quick;
+    _soon?.cancel();
+    // What this device sends now is news at the computer, and not to this device.
+    _hangUp();
+    var ok = false;
+    _again = _passed = false;
     final round = Completer<void>();
     _round = round.future;
     try {
@@ -745,7 +932,7 @@ class SyncService {
         final c = _client;
         if (c == null) break;
         _again = false;
-        final ok = await _roundTrip(c);
+        ok = await _roundTrip(c, quick: quick);
         // Set up again meanwhile: the new setup still has to sync.
         if (_client == c && !(ok && _again)) break;
       }
@@ -753,13 +940,23 @@ class SyncService {
       _running = false;
       round.complete();
     }
+    if (_client == null) return;
+    if (ok) {
+      _tries = 0;
+      unawaited(_listen());
+    } else if (_passed && _tries < retryAfter.length && inFront()) {
+      _syncIn(retryAfter[_tries++]);
+    }
   }
 
+  /// Whether the last failure was one that can be over in a moment.
+  bool _passed = false;
+
   /// One round trip; true when it worked.
-  Future<bool> _roundTrip((SyncEngine, String, String) c) async {
+  Future<bool> _roundTrip((SyncEngine, String, String) c, {bool quick = false}) async {
     final (engine, saved, token) = c;
     try {
-      final url = await _address(c);
+      final url = await _address(c, quick: quick);
       if (url == null) return false;
       final state = await engine.state();
       // Written down before anything is read: what changes here while this sync runs gets a later time, also when the
@@ -767,17 +964,26 @@ class SyncService {
       final pushStart = await engine.serve();
       final sent = SyncEngine.now();
       final changes = await engine.collect(state['lastPush']!);
-      final res = await _exchange(
-        endpoint(url, '/sync'),
-        token,
-        jsonEncode({'since': state['lastPull'], 'changes': changes}),
-        everything: state['lastPull'] == 0,
-      );
+      final plain = utf8.encode(jsonEncode({'since': state['lastPull'], 'changes': changes, 'gzip': true}));
+      final small = _zips ? await zip(plain, most: maxSyncBytes) : plain;
+      Future<http.Response> send(Uint8List body) =>
+          _exchange(endpoint(url, '/sync'), token, body, everything: state['lastPull'] == 0);
+      var res = await send(small);
+      if (_client == c && isZipped(small) && res.statusCode != 200 && res.statusCode != 401) {
+        // An older version may have been put back on the computer since it said it can read this.
+        _zips = false;
+        if (res.statusCode == 400) res = await send(plain);
+      }
       // Sync was switched off or set up again while this was on its way: the answer is not for this setup.
       if (_client != c) return false;
       if (res.statusCode == 401) throw 'The server refused the sync key.';
       if (res.statusCode != 200) throw 'Server answered ${res.statusCode}.';
-      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      final answer = await unzip(res.bodyBytes, most: maxSyncBytes);
+      if (answer == null) throw const FormatException('Too much for one sync');
+      final body = jsonDecode(utf8.decode(answer)) as Map<String, dynamic>;
+      if (_client != c) return false;
+      _zips = body['gzip'] == true;
+      _waits = body['wait'] == true;
       clockOff.value = clockDifference(res.headers['date'], sent, SyncEngine.now());
       final id = body['id'];
       if (await engine.meet(id: id is String ? id : null, mark: helloProof(token, 'server'))) {
@@ -794,7 +1000,7 @@ class SyncService {
       );
       final received = await _apply(engine, (body['changes'] as Map).cast<String, dynamic>());
       await _remember(engine.db, body['addresses']);
-      await engine.saveState(lastPull: (body['now'] as num).toInt(), lastPush: pushStart);
+      await engine.saveState(lastPull: _heard = (body['now'] as num).toInt(), lastPush: pushStart);
       // A server that can join rows both sides made: compare everything once, so the ones from before are joined too.
       if (body['joins'] == true && await engine.recheckOnce()) {
         _debounce?.cancel();
@@ -830,27 +1036,29 @@ class SyncService {
       );
       return true;
     } on SocketException catch (e) {
-      _failed('Server not reachable. Is the laptop on and Tailscale connected?');
-      await log.failed(engine.db, e);
+      await _failed(engine, e, 'Server not reachable. Is the laptop on and Tailscale connected?');
     } on TimeoutException catch (e) {
-      _failed('Server not reachable (timed out).');
-      await log.failed(engine.db, e);
+      await _failed(engine, e, 'Server not reachable (timed out).');
     } catch (e) {
-      _failed(
+      await _failed(
+        engine,
+        e,
         e == otherKeyThere
             ? '$e Copy the key from the computer again, or this is another computer with Ember.'
             : e is NotSealedAnyMore
             ? '$e'
             : 'Sync failed: $e',
       );
-      await log.failed(engine.db, e);
     }
     return false;
   }
 
-  void _failed(String message) {
+  Future<void> _failed(SyncEngine engine, Object e, String message) async {
+    _passed = _passing(e);
+    if (!_counts && _passed) return;
     status.value = message;
     failures.value++;
+    await log.failed(engine.db, e);
   }
 
   /// Whether what goes to [url] can be read on the way: plain http to an address on the internet.
@@ -887,4 +1095,12 @@ class SyncService {
   }
 
   static String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+/// Tells when Ember comes into sight or leaves it.
+class _Sight with WidgetsBindingObserver {
+  _Sight(this.changed);
+  final void Function() changed;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => changed();
 }
