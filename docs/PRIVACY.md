@@ -42,7 +42,7 @@ refuses to open an unencrypted one to a site on the internet (`lib/core/plain_ht
 
 ## What AI may read and change
 
-AI settings → What AI may read and change has a switch for each part of Ember: mail, wallet, calendar, tasks and habits,
+AI settings → What AI may use has a switch for each part of Ember: mail, wallet, calendar, tasks and habits,
 notes, shopping, spaces, weather and place, alarms and timers, AirPods, your apps and connected apps. Each is Off, Read,
 or Read and change. Three buttons set them all: Private (everything off), Read only, and Everything. Mail is only opened
 after a question of its own.

@@ -400,8 +400,7 @@ void main() {
           final rows = await tester.runAsync(db.readSettings);
           expect(rows![AiSettings.billing], AiSettings.claudeCode);
           expect(rows[AiSettings.claudeCodeModel], 'sonnet');
-          // On a phone width (< 480) the model chip shows only the model name.
-          expect(tester.widget<Text>(find.byKey(const ValueKey('ai-model-chip'))).data, 'Claude Sonnet');
+          expect(find.text('Claude Sonnet · Claude Code'), findsOneWidget);
         });
       });
     }
