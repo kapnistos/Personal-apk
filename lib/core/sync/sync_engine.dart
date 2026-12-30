@@ -94,6 +94,32 @@ class SyncEngine {
     return rows.map((r) => r.read<String>('name')).toList();
   }
 
+  /// Which rows of [t] go to other devices.
+  static String _travels(String t) => [
+    'gid IS NOT NULL',
+    if (syncLocalOnly[t] != null) 'NOT (${syncLocalOnly[t]})',
+    if (syncNotSent[t] != null) 'NOT (${syncNotSent[t]})',
+  ].join(' AND ');
+
+  /// Whether [collect] would find anything after [since]. With [sendable] only what an answer given now would cover:
+  /// after the clock was set back, a row from before can lie ahead of it, and would count as news again after every
+  /// sync until the clock gets there.
+  Future<bool> hasNews(int since, {bool sendable = false}) async {
+    final until = sendable
+        ? (await db.customSelect('SELECT $syncSrvNow AS n').getSingle()).read<int>('n')
+        : 0x7fffffffffffffff;
+    final found = await db
+        .customSelect(
+          [
+            'SELECT 1 WHERE EXISTS (SELECT 1 FROM sync_tombstones WHERE srv > ?1 AND srv <= ?2)',
+            for (final t in syncedTables) 'EXISTS (SELECT 1 FROM $t WHERE srv > ?1 AND srv <= ?2 AND ${_travels(t)})',
+          ].join(' OR '),
+          variables: [Variable.withInt(since), Variable.withInt(until)],
+        )
+        .get();
+    return found.isNotEmpty;
+  }
+
   /// Everything this database changed after [since] (its own clock).
   Future<Map<String, dynamic>> collect(int since) async {
     // Many rows share a few parents (a calendar, a space).
@@ -113,13 +139,9 @@ class SyncEngine {
     };
     for (final t in syncedTables) {
       if (!news.contains(t)) continue;
-      final where = [
-        'srv > ?',
-        'gid IS NOT NULL',
-        if (syncLocalOnly[t] != null) 'NOT (${syncLocalOnly[t]})',
-        if (syncNotSent[t] != null) 'NOT (${syncNotSent[t]})',
-      ].join(' AND ');
-      final rows = await db.customSelect('SELECT * FROM $t WHERE $where', variables: [Variable.withInt(since)]).get();
+      final rows = await db
+          .customSelect('SELECT * FROM $t WHERE srv > ? AND ${_travels(t)}', variables: [Variable.withInt(since)])
+          .get();
       if (rows.isEmpty) continue;
       final fks = syncForeignKeys[t] ?? const {};
       final out = <Map<String, Object?>>[];
