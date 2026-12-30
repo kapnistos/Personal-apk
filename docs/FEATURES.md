@@ -217,6 +217,10 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   pin), Discussions (decisions and action items) and Next steps (priority, status, due, area).
 - **Where**: a Home app, a link at the top of any Lab-style space, and a tab you can put on the bottom bar.
 - **Compare** shows the average and spread of repeated tests, ready to copy.
+- **Papers by DOI**: paste a DOI or a link with one in it and tap **Look up**; empty fields are filled in from Crossref. A
+  paper that is already there is opened instead of added again.
+- **BibTeX**: copy one paper, copy or save all as a .bib file, or import one, with a preview and Undo. Every paper keeps its
+  citation key, also after an edit and on every device, so a thesis never cites the wrong one.
 - **Next steps in To-do**: open steps show in a Research group under Lists → To-do and can be ticked off there.
 - **Import from Research Organizer**: reads its full backup (password-locked too) on the device, shows what it holds,
   saves a safety copy, then merges: same rows update instead of doubling, newest edit wins, deletions are kept.
@@ -232,6 +236,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - Feeds from BBC, The Guardian, NOS, NL Times, Politico Europe, The Verge, Ars Technica, MIT Technology Review, CNBC, MarketWatch and more. Turn any off or add your own RSS or Atom feed.
 - **Summarise with Claude** turns today's headlines into a short briefing in the Claude app.
 - Feeds in older Greek and Latin alphabets read as they should.
+- Only downloads feeds that changed, and shows each source as it arrives without moving what you are reading.
 - Works offline with the last loaded headlines, under a line saying how old they are, with **Try again**.
 
 <br clear="right">
@@ -240,6 +245,10 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 
 - Gmail and Outlook through IMAP/SMTP (Outlook signs in with a Microsoft device code), Proton Mail through Proton Mail Bridge running on your own computer.
 - **Reply, Reply to all, Cc and Bcc.** Reply to all leaves out your own addresses, and nobody sees who got a Bcc.
+- **Folders**: Inbox, Sent, Archive, Drafts, Spam and Bin, whatever the server calls them. **Search** looks through all mail
+  on the server, and an email shows its whole conversation.
+- **Archive, delete, move to inbox, star, read or unread**, with Undo. Deleting moves to the bin; Ember never removes an
+  email for good. When a connection drops halfway, Ember says so and loads the list again.
 - **Show older** at the end of the list. When a mailbox can't be reached, the emails you saw last stay on screen until
   Ember closes.
 - If the connection drops while an email is on its way, Ember says it can't tell whether it went out, instead of sending

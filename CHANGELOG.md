@@ -4,12 +4,15 @@ Builds are numbered by the CI run. Notable changes, newest first.
 
 ## December 2026
 
-### Live sync, and easier to read (1.3.0)
+### Live sync, a full Mail app, and references for your thesis (1.3.0)
 **Update your computer and your phone.** In between, sync works as before.
 
 - **Live sync**: while Ember is open, a change on your computer shows on your phone within about a second. Before, it could take two minutes.
 - **Back sooner**: after a lost connection Ember tries again within seconds.
 - **Less data**: what your phone and computer send each other is compressed, before it is encrypted.
+- **Mail** has folders: Sent, Archive, Drafts, Spam and Bin. Search looks through all your mail on the server, and an email shows the whole conversation with your own answers. Archive, delete, star and mark as unread, all with Undo. Deleting moves an email to the bin; Ember never removes one for good. Large attachments load when you open them.
+- **Research papers**: paste a DOI and tap Look up to fill in title, authors, year and journal. Copy one paper or all as BibTeX for LaTeX, and import a .bib file with a preview and Undo. A paper keeps its citation key for good. A paper you already have is not added twice.
+- **News and subscribed calendars** download only what changed, stories show as they arrive, and a dropped connection is tried once more.
 - **Large text**: the clock, planner, analysis, settings and sync pages fit small phones at the largest text size, and small buttons are easier to hit.
 - **Search** finds every settings page: type "backup", "dark mode" or "temperature".
 - **Plainer words** in settings, sync, AI and privacy, and the voice settings say where a recording goes.

@@ -14,6 +14,7 @@ Ember keeps your data on your devices. There is no Ember account, no analytics a
 | Searching for a place | Open-Meteo geocoding | The search text |
 | The first start, on its page about the weather | Open-Meteo geocoding | The town that names your time zone (such as Paris), to fill in a first city. No location is read |
 | Investing prices refresh | Yahoo Finance | Ticker symbols you entered |
+| Tapping Look up for a research paper | Crossref | The DOI you typed |
 | News refreshes | Each enabled feed's website | A normal web request |
 | Mail | Your mail provider (or Proton Mail Bridge) | Your login and the emails you send, over TLS |
 | Adding a mailbox Ember does not know | Thunderbird's address book of providers, the website of your mail domain, Cloudflare DNS | The part after the @; your mail domain's own website gets the whole address |

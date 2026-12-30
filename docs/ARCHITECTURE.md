@@ -149,6 +149,7 @@ All are free and need no account unless noted. See [PRIVACY.md](PRIVACY.md) for 
 | Open-Meteo | Forecast and place search |
 | Google Weather (optional, your key) | Forecast |
 | BigDataCloud | Place name for "use my location" |
+| Crossref | Details of a research paper by its DOI, when asked |
 | Yahoo Finance chart API | Investment prices and exchange rates |
 | Public RSS feeds | News |
 | Microsoft identity platform | Outlook sign-in |
