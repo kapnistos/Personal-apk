@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../../shell/shell.dart' show aboveBar;
 
@@ -17,6 +18,8 @@ import '../../core/settings.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import '../../core/widgets.dart';
+import 'paper_bibtex_ui.dart';
+import 'paper_doi.dart';
 import 'research_papers_tools.dart';
 import 'research_overview.dart';
 import 'research_schema.dart';
@@ -401,6 +404,26 @@ class ResearchSectionPage extends StatefulWidget {
 class _ResearchSectionPageState extends State<ResearchSectionPage> {
   bool _showPdfLibrary = false;
 
+  Future<void> _importBibtex() async {
+    final db = context.db;
+    final inserted = await Navigator.of(context)
+        .push<List<int>>(MaterialPageRoute(builder: (_) => const BibtexImportPage()));
+    if (inserted == null || inserted.isEmpty || !mounted) return;
+    final count = inserted.length;
+    showUndo(context, 'Imported $count ${count == 1 ? 'paper' : 'papers'}', () async {
+      for (final id in inserted) {
+        await db.deleteResearch(id);
+      }
+    });
+  }
+
+  Future<void> _exportBibtex() async {
+    final rows = await context.db.watchResearch('papers').first;
+    if (!mounted) return;
+    final sorted = [...rows]..sort((a, b) => widget.section.sort(researchFields(a), researchFields(b)));
+    await showExportBibtexSheet(context, sorted);
+  }
+
   @override
   Widget build(BuildContext context) {
     final section = widget.section;
@@ -409,7 +432,24 @@ class _ResearchSectionPageState extends State<ResearchSectionPage> {
     final isPapers = section.id == 'papers';
 
     return Scaffold(
-      appBar: HubBar(title: Text(section.title), actions: [if (isPapers) const AskAiPapersButton()]),
+      appBar: HubBar(
+        title: Text(section.title),
+        actions: [
+          if (isPapers && !_showPdfLibrary) ...[
+            IconButton(
+              tooltip: 'Import BibTeX',
+              icon: const Icon(Icons.file_download_outlined),
+              onPressed: _importBibtex,
+            ),
+            IconButton(
+              tooltip: 'Export BibTeX',
+              icon: const Icon(Icons.file_upload_outlined),
+              onPressed: _exportBibtex,
+            ),
+          ],
+          if (isPapers) const AskAiPapersButton(),
+        ],
+      ),
       floatingActionButton: isPapers && _showPdfLibrary
           ? null
           : aboveBar(
@@ -483,7 +523,10 @@ String _fmtDate(String iso) {
 /// The web address in a paper's "Link or DOI" field: a full link, or a DOI on its own ("10.1000/182", "doi:10.1000/182").
 Uri? paperLink(String raw) {
   final text = raw.trim();
-  final doi = RegExp(r'^(?:doi:\s*|(?:https?://)?(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)$', caseSensitive: false).firstMatch(text);
+  final doi = RegExp(
+    r'^(?:doi:\s*|(?:https?://)?(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)$',
+    caseSensitive: false,
+  ).firstMatch(text);
   if (doi != null) return Uri(scheme: 'https', host: 'doi.org', path: '/${doi.group(1)}');
   if (!RegExp(r'^https?://\S+$', caseSensitive: false).hasMatch(text)) return null;
   return Uri.tryParse(text);
@@ -567,9 +610,12 @@ void openResearchEditor(BuildContext context, ResearchSection section, {Research
 
 /// The form for one row, drawn from the section's fields like Research Organizer's own.
 class ResearchEditor extends StatefulWidget {
-  const ResearchEditor({super.key, required this.section, this.row});
+  const ResearchEditor({super.key, required this.section, this.row, this.crossrefClient});
   final ResearchSection section;
   final ResearchItem? row;
+
+  /// Optional HTTP client for Crossref DOI lookups (used in tests).
+  final http.Client? crossrefClient;
 
   @override
   State<ResearchEditor> createState() => _ResearchEditorState();
@@ -694,6 +740,23 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
     if (mounted) Navigator.pop(context);
   }
 
+  int _fillFromCrossref(PaperMetadata meta) {
+    var filled = 0;
+    void fill(String key, String value) {
+      final c = _text[key];
+      if (c == null || value.trim().isEmpty || c.text.trim().isNotEmpty) return;
+      c.text = value.trim();
+      filled++;
+    }
+
+    fill('title', meta.title);
+    fill('authors', meta.authors);
+    fill('year', meta.year);
+    fill('venue', meta.venue);
+    fill('link', meta.link);
+    return filled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -705,11 +768,40 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
       child: Scaffold(
         appBar: HubBar(
           title: Text(widget.row == null ? 'New ${s.one}' : s.title),
-          actions: [TextButton(onPressed: _save, child: const Text('Save'))],
+          actions: [
+            if (s.id == 'papers' && widget.row != null)
+              IconButton(
+                tooltip: 'Copy BibTeX',
+                icon: const Icon(Icons.copy_outlined),
+                onPressed: () => copyPaperBibtex(context, widget.row!),
+              ),
+            TextButton(onPressed: _save, child: const Text('Save')),
+          ],
         ),
         body: ListView(
           padding: EdgeInsets.fromLTRB(16, 8, 16, 40 + MediaQuery.paddingOf(context).bottom),
           children: [
+            if (s.id == 'papers')
+              ContentWidth(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: PaperDoiLookupCard(
+                    excludePaperId: widget.row?.id,
+                    initialDoi: normalizeDoi(_text['link']?.text ?? '') != null ? _text['link']!.text : '',
+                    client: widget.crossrefClient,
+                    onFill: _fillFromCrossref,
+                    onOpenExisting: (existing) {
+                      _saved = true;
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              ResearchEditor(section: s, row: existing, crossrefClient: widget.crossrefClient),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
             for (final f in s.fields)
               ContentWidth(
                 child: Padding(padding: const EdgeInsets.only(bottom: 14), child: _field(f, p)),
