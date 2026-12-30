@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../apps/registry.dart';
+import '../core/build_switches.dart';
 import '../core/diagnostics.dart';
 import '../core/lock/app_lock.dart';
 import '../core/lock/lock_screen.dart';
@@ -157,7 +158,10 @@ const goToPages = <String, (String, String)>{
   'home': ('Home', 'greeting hello today'),
   'ai': ('AI', 'chat model key claude openrouter gemini voice cost usage assistant agent'),
   'aiAccess': ('What AI may use', 'read change allow permission private mail access'),
-  'connections': ('Connections', 'connect link apps bank broker mail account'),
+  'connections': (
+    'Connections',
+    hasBankLinks ? 'connect link apps bank broker mail account' : 'connect link apps mail account',
+  ),
   'units': ('Units and weather', 'currency euro dollar temperature celsius fahrenheit google weather key'),
   'help': ('Help', 'support contact question how guide start'),
   'about': ('About Ember', 'version build licences privacy policy'),

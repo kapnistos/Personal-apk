@@ -595,7 +595,7 @@ class _CalendarStrip extends StatelessWidget {
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: scaler),
       child: SizedBox(
-        height: 44 + scaler.scale(34),
+        height: 36 + scaler.scale(32),
         child: ListView.builder(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),

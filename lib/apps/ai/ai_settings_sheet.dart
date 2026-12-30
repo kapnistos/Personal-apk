@@ -657,15 +657,15 @@ class _VoiceSettingsBoxState extends State<_VoiceSettingsBox> {
       children: [
         AiCheckRow(
           title: 'Your phone listens',
-          subtitle: 'Turns speech into text with the phone itself. Free.',
+          subtitle: 'The speech recognition of your phone, which may use its maker\'s servers. Free.',
           selected: mode == 'device',
           onTap: () => s.setRaw(voiceModeKey, 'device'),
         ),
         AiCheckRow(
           title: 'Gemini listens',
           subtitle:
-              'Better with several languages and technical words. The recording goes to Google, on your Gemini or '
-              'OpenRouter key: about \$0.001 a minute.',
+              'Better with several languages and technical words. The recording goes to Google with your Gemini key, or '
+              'through OpenRouter with that key: about \$0.001 a minute.',
           selected: mode == 'gemini',
           onTap: () => s.setRaw(voiceModeKey, 'gemini'),
         ),

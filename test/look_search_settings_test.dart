@@ -2,9 +2,13 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hub/apps/ai/ai_access_page.dart';
+import 'package:hub/apps/ai/ai_settings_sheet.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/settings.dart';
 import 'package:hub/core/theme.dart';
+import 'package:hub/shell/connectors_page.dart';
+import 'package:hub/shell/help_page.dart';
 import 'package:hub/shell/search_page.dart';
 import 'package:hub/shell/settings_page.dart';
 
@@ -66,6 +70,28 @@ void main() {
     await tester.tap(find.text('Appearance').first);
     await settle(tester);
     expect(find.byType(AppearancePage), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+
+    // The ones that are new in Search open their own page, not the list of settings.
+    for (final (query, title, page) in const [
+      ('allow permission', 'What AI may use', AiAccessPage),
+      ('temperature', 'Units and weather', UnitsPage),
+      ('licences', 'About Ember', AboutPage),
+      ('greeting', 'Home', HomeSettingsPage),
+      ('support', 'Help', HelpPage),
+      ('connect link', 'Connections', ConnectorsPage),
+      ('openrouter', 'AI', AiSettingsSheet),
+    ]) {
+      await tester.enterText(find.byType(TextField).first, query);
+      await tester.pump(const Duration(milliseconds: 250));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(ListTile, title).first);
+      await settle(tester);
+      expect(find.byType(page), findsOneWidget, reason: '"$query" should open $title');
+      Navigator.of(tester.element(find.byType(page))).pop();
+      await settle(tester);
+    }
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 15));

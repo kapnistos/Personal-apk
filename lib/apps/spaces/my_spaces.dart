@@ -122,7 +122,9 @@ Future<void> editSpace(BuildContext context, {Space? space}) async {
             ),
             const SizedBox(height: 16),
             const SectionLabel('Colour'),
-            const SizedBox(height: 8),
+            // The circles take taps around them too; the room for that comes off the gaps, so Save stays in sight on a
+            // small phone.
+            const SizedBox(height: 3),
             Wrap(
               children: [
                 for (final c in mySpaceColors)
@@ -132,7 +134,7 @@ Future<void> editSpace(BuildContext context, {Space? space}) async {
                     child: Container(
                       width: 34,
                       height: 34,
-                      margin: const EdgeInsets.fromLTRB(0, 7, 10, 7),
+                      margin: const EdgeInsets.fromLTRB(0, 5, 10, 5),
                       decoration: BoxDecoration(
                         color: Color(c),
                         shape: BoxShape.circle,
@@ -142,7 +144,7 @@ Future<void> editSpace(BuildContext context, {Space? space}) async {
                   ),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 15),
             Row(
               children: [
                 if (space != null)

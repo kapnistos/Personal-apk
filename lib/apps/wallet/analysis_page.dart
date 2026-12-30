@@ -445,23 +445,27 @@ class _NetCashFlowCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const SectionLabel('Left over this month'),
-                InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () => onToggleLeaveOut(!leaveOutOwnTransfers),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 15),
-                    child: Text(
-                      leaveOutOwnTransfers ? 'Own transfers left out' : 'Own transfers counted',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.accent),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  const SectionLabel('Left over this month'),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => onToggleLeaveOut(!leaveOutOwnTransfers),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      child: Text(
+                        leaveOutOwnTransfers ? 'Own transfers left out' : 'Own transfers counted',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.accent),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 6),
             BigAmount(money(cur.net, currency, signed: true), size: 36, color: cur.net >= 0 ? p.positive : p.danger),

@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/clock/alarms.dart';
 import 'package:hub/apps/clock/clock_page.dart';
+import 'package:hub/apps/clock/wake_card.dart' show editWake;
 import 'package:hub/apps/wallet/planner_page.dart';
 import 'package:hub/core/db/database.dart';
 import 'package:hub/core/edition.dart';
@@ -69,6 +70,37 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.takeException(), isNull);
 
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 15));
+    await tester.runAsync(db.close);
+  });
+
+  testWidgets('the days of "wake me before my first event" stay on one row on a usual phone', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase(NativeDatabase.memory());
+    final settings = AppSettings(db);
+    await tester.runAsync(settings.load);
+    await tester.pumpWidget(
+      wrap(
+        db,
+        settings,
+        Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(onPressed: () => editWake(context), child: const Text('Open')),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final rows = {for (final day in weekdayShort) tester.getCenter(find.byTooltip(day)).dy.round()};
+    expect(rows, hasLength(1));
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 15));
     await tester.runAsync(db.close);
