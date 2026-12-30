@@ -13,6 +13,9 @@ enum MailProblemKind {
   certificate,
   securityMismatch,
   signInExpired,
+
+  /// The server wants fewer connections or less traffic for now.
+  busy,
   unknown,
 }
 
@@ -34,16 +37,29 @@ class MailProblem implements Exception {
     MailProblemKind.serverNotFound,
     MailProblemKind.unreachable,
     MailProblemKind.bridgeNotRunning,
+    MailProblemKind.busy,
   }.contains(kind);
 
   @override
   String toString() => text;
 }
 
+/// The connection ended while emails were being moved, so nobody can tell whether it happened. They are never lost: a
+/// server moves an email whole, or it is copied before the old one is marked.
+class MailMaybeMoved extends MailProblem {
+  const MailMaybeMoved(String place)
+    : super(
+        MailProblemKind.unreachable,
+        'The connection dropped halfway',
+        'The email is where it was, in $place, or in both. The list shows it once it is loaded again.',
+      );
+}
+
 bool _any(String s, List<String> needles) => needles.any(s.contains);
 
 /// Explains [error] for an account with [provider] (gmail, outlook, proton, icloud, yahoo or imap) on
-/// [host]:[port]. [outgoing] says the error came from the sending server.
+/// [host]:[port]. [outgoing] says the error came from the sending server, and [saved] that the password is one that
+/// was accepted before.
 MailProblem describeMailError(
   Object error, {
   required String provider,
@@ -51,6 +67,7 @@ MailProblem describeMailError(
   required int port,
   bool outgoing = false,
   bool oauth = false,
+  bool saved = false,
 }) {
   if (error is MailProblem) return error;
   // Mail errors carry their stack trace, and its lines name functions such as "authenticate", which would turn a
@@ -115,6 +132,32 @@ MailProblem describeMailError(
     );
   }
 
+  // Before the password: Gmail answers a sign-in with these too, and a new password would not help.
+  if (_any(r, [
+        'too many simultaneous',
+        'too many connections',
+        'too many open',
+        'too many login',
+        'maximum number of connections',
+        'connection limit',
+        'bandwidth limit',
+        'rate limit',
+        'throttl',
+        'try again later',
+        'temporar',
+        '[limit]',
+        '[inuse]',
+        '[unavailable]',
+      ]) &&
+      !_any(r, ['invalid credentials', 'authenticationfailed'])) {
+    return p(
+      MailProblemKind.busy,
+      'The mail server is busy',
+      '$host doesn\'t take more questions right now. This often happens when several mail apps are open at once. '
+          'Wait a few minutes and try again.',
+    );
+  }
+
   final appPasswordText = _any(r, [
     'application-specific password',
     'application specific password',
@@ -144,6 +187,19 @@ MailProblem describeMailError(
         MailProblemKind.signInExpired,
         'Microsoft didn\'t accept the sign-in',
         'Sign in with Microsoft again. If it keeps failing, check that IMAP is turned on for this mailbox.',
+      );
+    }
+    if (saved && const {'gmail', 'yahoo', 'icloud'}.contains(provider)) {
+      final (who, account) = switch (provider) {
+        'gmail' => ('Google', 'Google'),
+        'yahoo' => ('Yahoo', 'Yahoo'),
+        _ => ('Apple', 'Apple Account'),
+      };
+      return p(
+        MailProblemKind.appPasswordNeeded,
+        '$who no longer accepts the app password',
+        'It was removed, or it ended because your $account password changed. Make a new one and fill it in for this '
+            'account in Ember.',
       );
     }
     switch (provider) {
@@ -187,6 +243,13 @@ MailProblem describeMailError(
         'Your provider wants an app password for other apps. Create one in its security settings and paste it here.',
       );
     }
+    if (saved) {
+      return p(
+        MailProblemKind.wrongPassword,
+        'The password is no longer accepted',
+        '$host said no to the saved password. It may have changed. Fill in the new one for this account in Ember.',
+      );
+    }
     return p(
       MailProblemKind.wrongPassword,
       'Wrong email or password',
@@ -220,6 +283,7 @@ MailProblem describeMailError(
         'errno = 10060',
         'connection closed',
         'connection lost',
+        'client disconnected',
         'socketexception',
         'before server greeting',
       ]);
@@ -262,5 +326,7 @@ MailProblem describeMailError(
   if (outgoing && RegExp(r'^[45]\d\d[ -]').hasMatch(said)) {
     return p(MailProblemKind.unknown, 'The mail server refused it', raw);
   }
-  return p(MailProblemKind.unknown, 'Couldn\'t connect', raw.isEmpty ? 'Something went wrong. Try again.' : raw);
+  // An account that worked before was connected when the server said this.
+  final title = saved ? 'The mail server had a problem' : 'Couldn\'t connect';
+  return p(MailProblemKind.unknown, title, raw.isEmpty ? 'Something went wrong. Try again.' : raw);
 }

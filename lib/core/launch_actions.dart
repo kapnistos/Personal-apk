@@ -61,6 +61,13 @@ class AndroidLaunchActionSource implements LaunchActionSource {
     } catch (_) {}
   }
 
+  /// Android's Accessibility settings, where the volume buttons are linked to the talk panel.
+  static Future<void> shortcutSettings() async {
+    try {
+      await _channel.invokeMethod<void>('shortcutSettings');
+    } catch (_) {}
+  }
+
   final _incoming = StreamController<LaunchAction>.broadcast();
 
   @override

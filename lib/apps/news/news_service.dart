@@ -4,14 +4,17 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:enough_mail/enough_mail.dart' show MailCodec;
-import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import '../../core/fetch.dart';
 import '../../core/first_start.dart' show startCountryKey;
 import '../../core/html_entities.dart';
 import '../../core/load_banner.dart' show HttpStatusError;
 import '../../core/plain_http.dart';
 import '../../core/settings.dart';
+
+/// Saved ETag / Last-Modified per feed URL on this device only (never synced or backed up).
+const newsValidatorsKey = 'device.news.validators';
 
 /// A news feed (RSS or Atom) and the topic it belongs to.
 class NewsSource {
@@ -276,19 +279,14 @@ List<NewsItem> parseFeed(String body, NewsSource source) {
   return out;
 }
 
-/// Parses fetched feeds on a background isolate. Null marks a feed that could not be read.
-Future<List<List<NewsItem>?>> _parseInBackground(List<(NewsSource, Uint8List, String?)> feeds) => Isolate.run(
-  () => [
-    for (final (src, bytes, type) in feeds)
-      () {
-        try {
-          return parseFeed(decodeFeed(bytes, type), src).take(25).toList();
-        } catch (_) {
-          return null;
-        }
-      }(),
-  ],
-);
+/// Parses one fetched feed on a background isolate. Null when the feed could not be read.
+Future<List<NewsItem>?> _parseFeedInBackground(NewsSource src, Uint8List bytes, String? type) => Isolate.run(() {
+  try {
+    return parseFeed(decodeFeed(bytes, type), src).take(25).toList();
+  } catch (_) {
+    return null;
+  }
+});
 
 /// Loads every enabled feed, newest first, and keeps a copy for offline reading.
 class NewsService {
@@ -323,8 +321,69 @@ class NewsService {
     }
   }
 
-  Future<void> saveSources(AppSettings s, List<NewsSource> list) =>
-      s.setRaw('news.sources', jsonEncode([for (final x in list) x.toJson()]));
+  /// Maximum number of feeds downloaded at the same time.
+  static const maxConcurrent = 6;
+
+  /// Maximum number of stories persisted in `news.cache`.
+  static const _cacheLimit = 250;
+
+  static _NewsValidatorStore _loadValidatorStore(AppSettings s) {
+    final raw = s.raw(newsValidatorsKey);
+    if (raw == null) return _NewsValidatorStore.empty();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return _NewsValidatorStore.empty();
+      final sig = decoded['sig'] is String ? decoded['sig'] as String : null;
+      final rawValidators = decoded['validators'] is Map ? decoded['validators'] as Map : decoded;
+      final validators = <String, HttpValidators>{};
+      for (final e in rawValidators.entries) {
+        if (e.key == 'sig' || e.key == 'validators' || e.key == 'counts') continue;
+        final v = HttpValidators.fromJson(e.value);
+        if (e.key is String && v != null && !v.isEmpty) validators[e.key as String] = v;
+      }
+      final counts = <String, int>{};
+      final rawCounts = decoded['counts'];
+      if (rawCounts is Map) {
+        for (final e in rawCounts.entries) {
+          if (e.key is String && e.value is int) counts[e.key as String] = e.value as int;
+        }
+      }
+      return _NewsValidatorStore(sig: sig, validators: validators, counts: counts);
+    } catch (_) {
+      return _NewsValidatorStore.empty();
+    }
+  }
+
+  static Future<void> _saveValidatorStore(AppSettings s, _NewsValidatorStore store) => s.setRaw(
+    newsValidatorsKey,
+    jsonEncode({
+      if (store.sig != null) 'sig': store.sig,
+      'validators': {for (final e in store.validators.entries) e.key: e.value.toJson()},
+      'counts': store.counts,
+    }),
+    quiet: true,
+  );
+
+  static void _pruneValidators(Map<String, HttpValidators> map, List<NewsSource> sources) {
+    final keep = {for (final x in sources) preferHttps(x.url)};
+    map.removeWhere((url, _) => !keep.contains(url));
+  }
+
+  Future<void> saveSources(AppSettings s, List<NewsSource> list) async {
+    await s.setRaw('news.sources', jsonEncode([for (final x in list) x.toJson()]));
+    final store = _loadValidatorStore(s);
+    final sig = _about(list);
+    if (store.validators.isNotEmpty || store.counts.isNotEmpty) {
+      final before = store.validators.length;
+      _pruneValidators(store.validators, list);
+      if (store.validators.length != before || store.sig != sig) {
+        await _saveValidatorStore(
+          s,
+          _NewsValidatorStore(sig: store.sig == sig ? sig : null, validators: store.validators, counts: store.counts),
+        );
+      }
+    }
+  }
 
   void loadCache(AppSettings s) {
     if (items.isNotEmpty) return;
@@ -342,6 +401,13 @@ class NewsService {
       fetchedAt == null || DateTime.now().difference(fetchedAt!) > Duration(minutes: failed.isEmpty ? 30 : 5);
 
   Future<void>? _refreshing;
+  final _updateListeners = <Object, void Function()>{};
+
+  void _notifyListeners() {
+    for (final cb in _updateListeners.values.toList()) {
+      cb();
+    }
+  }
 
   /// The feeds the running refresh is about.
   String? _asked;
@@ -352,68 +418,142 @@ class NewsService {
 
   /// Fetches every enabled feed. Calls made while one is running share it, unless the feeds changed since it began:
   /// then a new one follows, or a feed just added would stay out for half an hour.
-  Future<void> refresh(AppSettings s) async {
-    while (_refreshing != null) {
-      final running = _refreshing!, same = _asked == _about(sources(s));
-      await running;
-      if (same) return;
+  ///
+  /// When [onUpdate] is provided, it is called as each source finishes with new stories — including for callers
+  /// that join a refresh already in progress.
+  Future<void> refresh(AppSettings s, {void Function()? onUpdate}) async {
+    // One for each call: the same page can wait twice, for this refresh and for the one after its sources changed.
+    final call = Object();
+    if (onUpdate != null) _updateListeners[call] = onUpdate;
+    try {
+      while (_refreshing != null) {
+        final running = _refreshing!, same = _asked == _about(sources(s));
+        await running;
+        if (same) return;
+      }
+      _asked = _about(sources(s));
+      await (_refreshing = _refresh(s).whenComplete(() => _refreshing = null));
+    } finally {
+      _updateListeners.remove(call);
     }
-    _asked = _about(sources(s));
-    await (_refreshing = _refresh(s).whenComplete(() => _refreshing = null));
   }
 
   Future<void> _refresh(AppSettings s) async {
-    final enabled = sources(s).where((x) => x.on).toList();
+    final allSources = sources(s);
+    final enabled = allSources.where((x) => x.on).toList();
+    final currentSig = _about(allSources);
+    final previous = List<NewsItem>.of(items);
+    final store = _loadValidatorStore(s);
+    final validators = store.validators;
+    final counts = store.counts;
+    final sigMatches = store.sig == currentSig;
+    _pruneValidators(validators, allSources);
+
+    final parsedBySource = <String, List<NewsItem>>{};
+    final unchangedSources = <String>{};
     final failedNow = <String>[];
+    final finishedSources = <String>{};
     Object? firstError;
-    final bodies = await Future.wait(
-      enabled.map((src) async {
-        try {
-          final res = await http
-              .get(Uri.parse(preferHttps(src.url)), headers: {'User-Agent': 'Mozilla/5.0 (Ember news reader)'})
-              .timeout(const Duration(seconds: 12));
-          if (res.statusCode != 200) throw HttpStatusError(res.statusCode);
-          return (src, res.bodyBytes, res.headers['content-type']);
-        } catch (e) {
-          firstError ??= e;
-          failedNow.add(src.name);
-          return null;
+
+    List<NewsItem> buildList({required bool finalPass}) {
+      final all = <NewsItem>[for (final src in enabled) ...?parsedBySource[src.name]];
+      // A feed that returned 304 is still up to date: keep all of its stories.
+      all.addAll(previous.where((i) => unchangedSources.contains(i.source)));
+      // A feed that failed this time keeps the stories it had, for up to a week.
+      final weekAgo = DateTime.now().subtract(const Duration(days: 7));
+      all.addAll(previous.where((i) => failedNow.contains(i.source) && (i.published?.isAfter(weekAgo) ?? true)));
+      if (!finalPass) {
+        final pending = {
+          for (final src in enabled)
+            if (!finishedSources.contains(src.name)) src.name,
+        };
+        all.addAll(previous.where((i) => pending.contains(i.source)));
+      }
+      // A clock or time zone that is off would keep a story on top, "in the future", for hours.
+      final now = DateTime.now();
+      for (final (i, x) in all.indexed) {
+        if (x.published?.isAfter(now) ?? false) {
+          all[i] = NewsItem.fromJson({...x.toJson(), 'published': now.millisecondsSinceEpoch});
         }
-      }),
-    );
-    final fetched = bodies.nonNulls.toList();
-    // XML parsing of a dozen feeds takes long enough to stutter scrolling, so it runs on its own isolate.
-    final parsed = fetched.isEmpty ? <List<NewsItem>?>[] : await _parseInBackground(fetched);
-    for (var i = 0; i < fetched.length; i++) {
-      if (parsed[i] == null) failedNow.add(fetched[i].$1.name);
+      }
+      // The same story from two feeds shows once. Letters of every alphabet count, so Greek titles stay apart.
+      final seen = <String>{};
+      all.removeWhere((i) {
+        final key = i.title.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+        return key.isNotEmpty && !seen.add(key);
+      });
+      all.sort((a, b) => (b.published ?? DateTime(2000)).compareTo(a.published ?? DateTime(2000)));
+      return all;
     }
+
+    // The sources changed and this one could not be read: what is kept of it may be under its old topic or name. So the
+    // next time it has to come in full.
+    void forgetWhenChanged(String url) {
+      if (!sigMatches) validators.remove(url);
+    }
+
+    await runLimited(enabled, maxConcurrent, (src) async {
+      final urlKey = preferHttps(src.url);
+      final prevCount = previous.where((i) => i.source == src.name).length;
+      final savedCount = counts[src.name];
+      // If news.cache truncated this source (fewer stories on device than last full load), do a full fetch.
+      final hasFullContent = prevCount > 0 && (savedCount == null || prevCount >= savedCount);
+      final savedValidator = (sigMatches && hasFullContent) ? validators[urlKey] : null;
+      final headers = <String, String>{
+        'User-Agent': 'Mozilla/5.0 (Ember news reader)',
+        if (savedValidator != null) ...savedValidator.toHeaders(),
+      };
+      try {
+        final res = await fetchGet(Uri.parse(urlKey), headers: headers, timeout: const Duration(seconds: 12));
+        if (res.statusCode == 304) {
+          if (savedValidator == null) throw const HttpStatusError(304);
+          validators[urlKey] = savedValidator.mergeFromHeaders(res.headers);
+          unchangedSources.add(src.name);
+          finishedSources.add(src.name);
+          return;
+        }
+        if (res.statusCode != 200) throw HttpStatusError(res.statusCode);
+        // XML parsing of feeds can stutter scrolling, so it runs on its own isolate.
+        final parsed = await _parseFeedInBackground(src, res.bodyBytes, res.headers['content-type']);
+        if (parsed == null) {
+          forgetWhenChanged(urlKey);
+          failedNow.add(src.name);
+          finishedSources.add(src.name);
+          return;
+        }
+        final fresh = HttpValidators.fromHeaders(res.headers);
+        if (fresh != null) {
+          validators[urlKey] = fresh;
+        } else {
+          validators.remove(urlKey);
+        }
+        parsedBySource[src.name] = parsed;
+        finishedSources.add(src.name);
+        if (_updateListeners.isNotEmpty) {
+          items = buildList(finalPass: false);
+          _notifyListeners();
+        }
+      } catch (e) {
+        firstError ??= e;
+        forgetWhenChanged(urlKey);
+        failedNow.add(src.name);
+        finishedSources.add(src.name);
+      }
+    });
+
     failed
       ..clear()
       ..addAll(failedNow);
-    final all = [for (final r in parsed) ...?r];
     // Nothing came in although feeds are switched on: offline, most likely. The screen says so above the old list.
     lastError = enabled.isNotEmpty && failedNow.length == enabled.length
         ? firstError ?? const FormatException('No feed could be read')
         : null;
     // Offline: keep what we had, and its time, so the next visit tries again.
-    if (all.isEmpty && (items.isNotEmpty || lastError != null)) return;
-    // A feed that failed this time keeps the stories it had, for up to a week.
-    final weekAgo = DateTime.now().subtract(const Duration(days: 7));
-    all.addAll(items.where((i) => failedNow.contains(i.source) && (i.published?.isAfter(weekAgo) ?? true)));
-    // A clock or time zone that is off would keep a story on top, "in the future", for hours.
-    final now = DateTime.now();
-    for (final (i, x) in all.indexed) {
-      if (x.published?.isAfter(now) ?? false) {
-        all[i] = NewsItem.fromJson({...x.toJson(), 'published': now.millisecondsSinceEpoch});
-      }
+    if (parsedBySource.isEmpty && unchangedSources.isEmpty && (previous.isNotEmpty || lastError != null)) {
+      items = previous;
+      return;
     }
-    // The same story from two feeds shows once. Letters of every alphabet count, so Greek titles stay apart.
-    final seen = <String>{};
-    all.removeWhere((i) {
-      final key = i.title.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
-      return key.isNotEmpty && !seen.add(key);
-    });
-    all.sort((a, b) => (b.published ?? DateTime(2000)).compareTo(a.published ?? DateTime(2000)));
+    final all = buildList(finalPass: true);
     items = all;
     fetchedAt = DateTime.now();
     // A cache, not a preference: saved quietly so screens reading settings don't redraw.
@@ -421,16 +561,24 @@ class NewsService {
       'news.cache',
       jsonEncode({
         'at': fetchedAt!.millisecondsSinceEpoch,
-        'items': [for (final i in all.take(250)) i.toJson()],
+        'items': [for (final i in all.take(_cacheLimit)) i.toJson()],
       }),
       quiet: true,
+    );
+    final updatedSources = sources(s);
+    _pruneValidators(validators, updatedSources);
+    final newCounts = <String, int>{for (final src in enabled) src.name: all.where((i) => i.source == src.name).length};
+    await _saveValidatorStore(
+      s,
+      // For the sources this was about: when they were changed meanwhile, the next one reads everything again.
+      _NewsValidatorStore(sig: currentSig, validators: validators, counts: newCounts),
     );
   }
 
   /// The few stories to know right now: the newest from each topic, then the rest by time.
-  List<NewsItem> briefing({int perTopic = 2, int max = 8}) {
+  List<NewsItem> briefing({int perTopic = 2, int max = 8, List<NewsItem>? from}) {
     final cutoff = DateTime.now().subtract(const Duration(hours: 36));
-    final fresh = items.where((i) => i.published == null || i.published!.isAfter(cutoff)).toList();
+    final fresh = (from ?? items).where((i) => i.published == null || i.published!.isAfter(cutoff)).toList();
     final out = <NewsItem>[];
     for (final t in newsTopics) {
       out.addAll(fresh.where((i) => i.topic == t).take(perTopic));
@@ -438,4 +586,14 @@ class NewsService {
     out.sort((a, b) => (b.published ?? DateTime(2000)).compareTo(a.published ?? DateTime(2000)));
     return out.take(max).toList();
   }
+}
+
+class _NewsValidatorStore {
+  const _NewsValidatorStore({this.sig, required this.validators, required this.counts});
+
+  factory _NewsValidatorStore.empty() => _NewsValidatorStore(validators: {}, counts: {});
+
+  final String? sig;
+  final Map<String, HttpValidators> validators;
+  final Map<String, int> counts;
 }

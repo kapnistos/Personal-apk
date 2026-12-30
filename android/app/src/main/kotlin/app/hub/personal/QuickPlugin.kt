@@ -1,11 +1,13 @@
 package app.hub.personal
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.provider.Settings
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -91,6 +93,14 @@ class QuickPlugin(engine: FlutterEngine) : MethodChannel.MethodCallHandler {
             // The panel over another app closed.
             "leave" -> {
                 (EmberEngine.activity as? TalkOverActivity)?.finish()
+                result.success(null)
+            }
+            "shortcutSettings" -> {
+                try {
+                    EmberEngine.activity?.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } catch (_: ActivityNotFoundException) {
+                    // A device without that page.
+                }
                 result.success(null)
             }
             else -> result.notImplemented()

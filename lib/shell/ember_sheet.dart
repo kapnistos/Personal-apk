@@ -116,7 +116,7 @@ class _EmberSheetState extends State<EmberSheet> {
                             const Spacer(),
                             _RoundIcon(
                               icon: Icons.ios_share_rounded,
-                              tooltip: 'Import and export',
+                              tooltip: 'Backup and export',
                               onTap: () => _push(const BackupPage()),
                             ),
                           ],
@@ -286,7 +286,7 @@ class _EmberSheetState extends State<EmberSheet> {
         _link(
           Icons.notifications_none_rounded,
           'Notifications',
-          'Morning briefing, end of day, bills, low balance',
+          'Summaries, bills, low balance and quiet hours',
           () => _push(const NotificationsPage()),
         ),
         _link(
@@ -347,7 +347,7 @@ class _EmberSheetState extends State<EmberSheet> {
     }
     final now = DateTime.now();
     String when(DateTime d) =>
-        dateOnly(d) == dateOnly(now) ? DateFormat.Hm().format(d) : DateFormat.MMMd().add_Hm().format(d);
+        dateOnly(d) == dateOnly(now) ? DateFormat.Hm().format(d) : DateFormat('d MMM, HH:mm').format(d);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:enough_mail/enough_mail.dart';
 import 'package:flutter/foundation.dart';
 
@@ -25,17 +27,13 @@ const _maxShown = 200000;
 
 /// [messageSpans] for the screen: a long email is read off the UI thread, and an endless one is cut.
 Future<List<MailSpan>> readMessage(MimeMessage m) async {
-  final plain = m.decodeTextPlainPart();
-  final text = plain != null && plain.trim().isNotEmpty ? plain : null;
-  final source = text ?? m.decodeTextHtmlPart() ?? '';
-  final html = text == null;
-  if (source.length < 30000) return _read((source, html));
-  return compute(_read, (source, html));
+  final pieces = _pieces(m);
+  if (pieces.fold(0, (n, p) => n + p.$1.length) < 30000) return _read(pieces);
+  return compute(_read, pieces);
 }
 
-List<MailSpan> _read((String, bool) from) {
-  final (source, html) = from;
-  final spans = html ? htmlToSpans(source) : findLinks(source.replaceAll('\r\n', '\n').trim());
+List<MailSpan> _read(List<(String, bool)> pieces) {
+  final spans = _spans(pieces);
   var left = _maxShown;
   for (var i = 0; i < spans.length; i++) {
     if (spans[i].text.length > left) {
@@ -56,13 +54,10 @@ String quotable(String text) => text.length <= 20000 ? text : '${text.substring(
 /// Who a reply goes to, and who gets a copy: the sender, and with [all] everyone else on the email. Never me: not
 /// [me], the account it came in on, nor another address of the owner in [own], also with a "+tag" in it. A reply to
 /// something I wrote goes to the people I wrote to.
-(List<String>, List<String>) replyRecipients(
-  MimeMessage m,
-  String me, {
-  bool all = false,
-  Set<String> own = const {},
-}) {
-  final mine = {for (final a in {me, ...own}) _withoutTag(a)};
+(List<String>, List<String>) replyRecipients(MimeMessage m, String me, {bool all = false, Set<String> own = const {}}) {
+  final mine = {
+    for (final a in {me, ...own}) _withoutTag(a),
+  };
   final taken = <String>{};
   List<String> fresh(List<MailAddress>? from) => [
     for (final a in from ?? const <MailAddress>[])
@@ -91,11 +86,88 @@ bool hasOthers(MimeMessage m, String me, {Set<String> own = const {}}) {
 String messageText(MimeMessage m) => messageSpans(m).map((s) => s.text).join();
 
 /// The same text as [messageText], with the links and addresses in it.
-List<MailSpan> messageSpans(MimeMessage m) {
-  final plain = m.decodeTextPlainPart();
-  if (plain != null && plain.trim().isNotEmpty) return findLinks(plain.replaceAll('\r\n', '\n').trim());
-  final html = m.decodeTextHtmlPart();
-  return html == null ? const [] : htmlToSpans(html);
+List<MailSpan> messageSpans(MimeMessage m) => _spans(_pieces(m));
+
+List<MailSpan> _spans(List<(String, bool)> pieces) => [
+  for (final (i, (source, html)) in pieces.indexed) ...[
+    if (i > 0) const MailSpan('\n\n'),
+    ...html ? htmlToSpans(source) : findLinks(source.replaceAll('\r\n', '\n').trim()),
+  ],
+];
+
+/// The words of [m] in reading order, each with whether it is HTML. An email can have several: some apps start a new
+/// one after every picture.
+List<(String, bool)> _pieces(MimeMessage m) {
+  final named = <(String, bool)>[];
+  List<(String, bool)> look(MimePart part, bool root) {
+    final type = part.mediaType;
+    if (type.isMessage && !root) return const [];
+    if (part.parts case final parts? when parts.isNotEmpty) {
+      final each = [for (final p in parts) look(p, false)];
+      if (type.sub != MediaSubtype.multipartAlternative) return [for (final e in each) ...e];
+      // The same words twice: plain when there is any, or else the last, which is the fullest.
+      return each.where((e) => e.any((x) => !x.$2)).firstOrNull ??
+          each.where((e) => e.isNotEmpty).lastOrNull ??
+          const [];
+    }
+    final html = type.sub == MediaSubtype.textHtml;
+    if (!html && type.sub != MediaSubtype.textPlain) return const [];
+    if (!root && part.getHeaderContentDisposition()?.disposition == ContentDisposition.attachment) return const [];
+    final text = _textOf(part);
+    if (text.trim().isEmpty) return const [];
+    if (!root && _hasName(part)) {
+      // Shown as a file, unless there is nothing else to read.
+      named.add((text, html));
+      return const [];
+    }
+    return [(text, html)];
+  }
+
+  final found = look(m, true);
+  return found.isEmpty ? named.take(1).toList() : found;
+}
+
+bool _hasName(MimePart part) {
+  try {
+    return part.decodeFileName()?.trim().isNotEmpty ?? false;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// The text of [part]. What is written in a way nobody knows still shows its plain letters.
+String _textOf(MimePart part) {
+  try {
+    return part.decodeContentText() ?? '';
+  } catch (_) {
+    try {
+      return latin1.decode(part.decodeContentBinary() ?? const [], allowInvalid: true);
+    } catch (_) {
+      return '';
+    }
+  }
+}
+
+final _id = RegExp(r'<[^<>\s]{1,900}>');
+
+/// The names of emails (Message-ID) in a header, in order. Only the last hundred count: more is an attempt to be slow.
+List<String> idsIn(String? header) {
+  if (header == null || header.isEmpty) return const [];
+  final all = [for (final m in _id.allMatches(header)) m[0]!];
+  return all.length > 100 ? all.sublist(all.length - 100) : all;
+}
+
+/// What makes an answer to [m] show up in the same conversation for whoever gets it: the email it answers, and the
+/// ones before that. Null when [m] has no name to refer to.
+({String inReplyTo, String references})? answerHeaders(MimeMessage m) {
+  final id = idsIn(m.getHeaderValue('message-id')).firstOrNull;
+  if (id == null) return null;
+  var before = idsIn(m.getHeaderValue('references'));
+  if (before.isEmpty) before = idsIn(m.getHeaderValue('in-reply-to')).take(1).toList();
+  before = [...before.where((x) => x != id)];
+  // A long history makes a line some servers refuse. The first one and the latest are what counts.
+  if (before.length > 12) before = [before.first, ...before.sublist(before.length - 11)];
+  return (inReplyTo: id, references: [...before, id].join(' '));
 }
 
 String htmlToText(String html) => htmlToSpans(html).map((s) => s.text).join();

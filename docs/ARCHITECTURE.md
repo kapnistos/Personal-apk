@@ -79,6 +79,11 @@ ChaCha20-Poly1305, new keys for every session, a request is taken once). Everyth
 before and the sync page says so. After one encrypted answer a device never goes back with that key. The top of the file
 says why it is safe and what it does not cover, `test/sync_seal_test.dart` attacks it.
 
+Hearing about changes at once (`sync_live.dart`): after a sync a client keeps one `POST /wait` open, which the computer
+answers as soon as it has something newer, with yes or no only. The rows still travel through /sync, and the two-minute
+timer stays, so nothing depends on it. Bodies of /sync are compressed (`sync_zip.dart`) once the other side has said it
+can read that. Versions up to 1.2 do neither and sync as before.
+
 Rows that every install creates (the starter calendars, spaces and bank cards) get fixed gids so two
 devices merge them instead of duplicating.
 
@@ -144,6 +149,7 @@ All are free and need no account unless noted. See [PRIVACY.md](PRIVACY.md) for 
 | Open-Meteo | Forecast and place search |
 | Google Weather (optional, your key) | Forecast |
 | BigDataCloud | Place name for "use my location" |
+| Crossref | Details of a research paper by its DOI, when asked |
 | Yahoo Finance chart API | Investment prices and exchange rates |
 | Public RSS feeds | News |
 | Microsoft identity platform | Outlook sign-in |

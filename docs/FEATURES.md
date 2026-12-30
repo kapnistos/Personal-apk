@@ -217,6 +217,10 @@ Ported from Research Organizer, with the same fields, options and sort orders.
   pin), Discussions (decisions and action items) and Next steps (priority, status, due, area).
 - **Where**: a Home app, a link at the top of any Lab-style space, and a tab you can put on the bottom bar.
 - **Compare** shows the average and spread of repeated tests, ready to copy.
+- **Papers by DOI**: paste a DOI or a link with one in it and tap **Look up**; empty fields are filled in from Crossref. A
+  paper that is already there is opened instead of added again.
+- **BibTeX**: copy one paper, copy or save all as a .bib file, or import one, with a preview and Undo. Every paper keeps its
+  citation key, also after an edit and on every device, so a thesis never cites the wrong one.
 - **Next steps in To-do**: open steps show in a Research group under Lists → To-do and can be ticked off there.
 - **Import from Research Organizer**: reads its full backup (password-locked too) on the device, shows what it holds,
   saves a safety copy, then merges: same rows update instead of doubling, newest edit wins, deletions are kept.
@@ -232,6 +236,7 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 - Feeds from BBC, The Guardian, NOS, NL Times, Politico Europe, The Verge, Ars Technica, MIT Technology Review, CNBC, MarketWatch and more. Turn any off or add your own RSS or Atom feed.
 - **Summarise with Claude** turns today's headlines into a short briefing in the Claude app.
 - Feeds in older Greek and Latin alphabets read as they should.
+- Only downloads feeds that changed, and shows each source as it arrives without moving what you are reading.
 - Works offline with the last loaded headlines, under a line saying how old they are, with **Try again**.
 
 <br clear="right">
@@ -240,6 +245,10 @@ Ported from Research Organizer, with the same fields, options and sort orders.
 
 - Gmail and Outlook through IMAP/SMTP (Outlook signs in with a Microsoft device code), Proton Mail through Proton Mail Bridge running on your own computer.
 - **Reply, Reply to all, Cc and Bcc.** Reply to all leaves out your own addresses, and nobody sees who got a Bcc.
+- **Folders**: Inbox, Sent, Archive, Drafts, Spam and Bin, whatever the server calls them. **Search** looks through all mail
+  on the server, and an email shows its whole conversation.
+- **Archive, delete, move to inbox, star, read or unread**, with Undo. Deleting moves to the bin; Ember never removes an
+  email for good. When a connection drops halfway, Ember says so and loads the list again.
 - **Show older** at the end of the list. When a mailbox can't be reached, the emails you saw last stay on screen until
   Ember closes.
 - If the connection drops while an email is on its way, Ember says it can't tell whether it went out, instead of sending
@@ -474,6 +483,8 @@ automations can no longer replace each other.
 
 ## Sync and backup
 
+- **Live sync**: while Ember is open, a change on the computer shows on the phone within about a second, and after a lost
+  connection Ember tries again within seconds. A sync every two minutes stays underneath.
 - **Sync details** (Settings → Sync → Sync details) says in plain words whether this device is the computer or the
   phone, when it last synced, which address worked, how many changes went each way, and the last 20 tries with why
   one failed ("Laptop not reachable", "Wrong key", "Timed out"). Sync now is there too. The list stays on this
@@ -488,6 +499,11 @@ automations can no longer replace each other.
   Drive backup counts. Each device keeps its own; importing a file never changes it.
 - **Backup reminder**: after two weeks without a backup (or two weeks of use with none at all), a quiet card at the
   top of Settings offers "Back up now". "Not now" hides it for a week.
+
+## The tour
+
+The first time, Ember shows in a few short pages what it can do: your day, holding both volume buttons to talk to it
+(Android), the chat, money, and the rest. Skip it at any page. Settings > Help > **Take the tour** shows it again.
 
 ## Start-up
 Home appears first. Housekeeping nobody waits for (the daily backup, news refresh, phone calendars, made apps) starts

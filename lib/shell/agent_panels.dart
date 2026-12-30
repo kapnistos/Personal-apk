@@ -81,6 +81,6 @@ class AgentPermissions extends StatelessWidget {
       ? const SizedBox.shrink()
       : const Padding(
           padding: EdgeInsets.only(bottom: 16),
-          child: GroupSection(title: 'AI', children: [AiAccessRow()]),
+          child: GroupSection(title: 'AI', children: [AiAccessRow(inset: 16)]),
         );
 }

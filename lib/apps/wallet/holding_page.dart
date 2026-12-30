@@ -76,7 +76,7 @@ class _HoldingPageState extends State<HoldingPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(shortTicker(widget.ticker))),
+    appBar: HubBar(title: Text(shortTicker(widget.ticker))),
     body: WatchBuilder<BrokerData>(
       watch: () => BrokerData.watch(context.db),
       builder: (context, snap) {

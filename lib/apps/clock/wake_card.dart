@@ -7,7 +7,7 @@ import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/watch_builder.dart';
 import 'alarms.dart';
-import 'clock_page.dart' show DayDot, rescheduleRings;
+import 'clock_page.dart' show DayDot, DayDots, rescheduleRings;
 import 'first_event.dart';
 
 Future<void> saveWake(AppSettings s, WakeSettings w) async {
@@ -196,9 +196,7 @@ Future<void> editWake(BuildContext context) async {
                     child: Text('The first time has to be the earlier one.', style: TextStyle(color: p.danger)),
                   ),
                 label('On these days'),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                DayDots(
                   children: [
                     for (var d = 1; d <= 7; d++)
                       DayDot(

@@ -351,7 +351,7 @@ void main() {
       final down = await remote(MockClient((_) => throw http.ClientException('refused')));
       expect(
         down,
-        isA<ClaudePlanUnavailable>().having((e) => e.note, 'note', 'Laptop not reachable, opened the Claude app'),
+        isA<ClaudePlanUnavailable>().having((e) => e.note, 'note', 'Computer not reachable, opened the Claude app'),
       );
       final signedOut = await remote(
         MockClient((_) async => http.Response(jsonEncode({'error': 'x', 'kind': 'notSignedIn'}), 502)),

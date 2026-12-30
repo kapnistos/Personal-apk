@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../core/widgets.dart';
 import 'automations_page.dart' show BackupPage;
 import 'settings_page.dart' show PrivacyPage, SyncPage;
+import 'tour_page.dart';
 
 /// Settings, Help: what Ember does, how to keep your data safe and how to get in touch. [contact] is [supportEmail];
 /// tests pass their own.
@@ -57,6 +58,17 @@ class HelpPage extends StatelessWidget {
         title: 'What $appName does',
         indent: 16,
         children: [
+          Press(
+            child: ListTile(
+              title: const Text('Take the tour'),
+              subtitle: Text(
+                'What $appName can do, in a few short pages.',
+                style: TextStyle(color: p.muted, height: 1.4),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => open(Builder(builder: (page) => TourPage(onDone: () => Navigator.of(page).pop()))),
+            ),
+          ),
           text(
             'Your day',
             'Home shows what is coming up. Calendar and Lists hold your events, tasks, notes and shopping.',
@@ -89,7 +101,7 @@ class HelpPage extends StatelessWidget {
           go(
             Icons.sync_rounded,
             'Use it on two devices',
-            'Your phone and computer can stay the same through your own computer.',
+            'Keep your phone and computer the same, through your own computer.',
             () => open(const SyncPage()),
           ),
           go(

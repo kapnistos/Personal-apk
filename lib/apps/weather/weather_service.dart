@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/fetch.dart';
 import '../../core/format.dart';
 import '../../core/load_banner.dart' show CausedError, HttpStatusError;
 import 'weather_store.dart';
@@ -698,7 +699,7 @@ class WeatherService {
 
 Future<String> fetchText(http.Client client, Uri uri) async {
   try {
-    final res = await client.get(uri).timeout(const Duration(seconds: 12));
+    final res = await fetchGet(uri, client: client, timeout: const Duration(seconds: 12));
     if (res.statusCode != 200) {
       throw WeatherException('Weather service answered ${res.statusCode}.', cause: HttpStatusError(res.statusCode));
     }

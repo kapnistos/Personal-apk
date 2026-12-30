@@ -181,6 +181,8 @@ void main() {
         200,
         scrollable: find.descendant(of: find.byType(AppearancePage), matching: find.byType(Scrollable)).first,
       );
+      await tester.ensureVisible(find.text('Largest'));
+      await settle(tester);
       await tester.tap(find.text('Largest'));
       await settle(tester);
       final scaler = MediaQuery.textScalerOf(tester.element(find.byType(AppearancePage)));

@@ -93,6 +93,16 @@ class ChoiceRow extends StatelessWidget {
   );
 }
 
+/// Keeps the words in a grid of days or hours small enough for their boxes: a day that shows as "2" instead of "25" is
+/// worse than one a little smaller than the text around it.
+class GridText extends StatelessWidget {
+  const GridText({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.25, child: child);
+}
+
 class Dot extends StatelessWidget {
   const Dot(this.color, {super.key, this.size = 12});
   final Color color;
@@ -301,11 +311,7 @@ class _RepeatSheetState extends State<_RepeatSheet> {
       final d = await showDatePicker(
         context: context,
         // The event may have been moved past the end it had.
-        initialDate: clampDay(
-          _until ?? addMonths(widget.start, 3),
-          widget.start,
-          DateTime(widget.start.year + 50),
-        ),
+        initialDate: clampDay(_until ?? addMonths(widget.start, 3), widget.start, DateTime(widget.start.year + 50)),
         firstDate: dateOnly(widget.start),
         lastDate: DateTime(widget.start.year + 50),
       );
@@ -626,6 +632,23 @@ class ValueRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final below = crampedText(context);
+    final name = Text(title, style: const TextStyle(fontSize: 16));
+    final now = Row(
+      mainAxisAlignment: below ? MainAxisAlignment.start : MainAxisAlignment.end,
+      children: [
+        if (leading != null) ...[leading!, const SizedBox(width: 8)],
+        Flexible(
+          child: Text(
+            value,
+            textAlign: below ? TextAlign.left : TextAlign.right,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 15.5, color: p.muted),
+          ),
+        ),
+      ],
+    );
     return InkWell(
       onTap: onTap,
       child: ConstrainedBox(
@@ -634,25 +657,15 @@ class ValueRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
           child: Row(
             children: [
-              Text(title, style: const TextStyle(fontSize: 16)),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (leading != null) ...[leading!, const SizedBox(width: 8)],
-                    Flexible(
-                      child: Text(
-                        value,
-                        textAlign: TextAlign.right,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 15.5, color: p.muted),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              if (below)
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [name, now]),
+                )
+              else ...[
+                name,
+                const SizedBox(width: 16),
+                Expanded(child: now),
+              ],
               const SizedBox(width: 2),
               Icon(Icons.chevron_right_rounded, size: 20, color: p.muted),
             ],
@@ -668,10 +681,7 @@ Future<Picked<int?>?> pickColor(BuildContext context, {required int? value, requ
   context,
   title: 'Colour',
   value: value,
-  options: [
-    (null, 'Same as the calendar'),
-    for (final (i, c) in calendarColors.indexed) (c, calendarColorNames[i]),
-  ],
+  options: [(null, 'Same as the calendar'), for (final (i, c) in calendarColors.indexed) (c, calendarColorNames[i])],
   leading: (c) => Dot(Color(c ?? ownColor), size: 18),
 );
 

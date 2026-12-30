@@ -363,7 +363,9 @@ class _TimeGridState extends State<TimeGrid> {
 
   // Built again when the minute (and so the day) turns, so "today" never stays on yesterday.
   @override
-  Widget build(BuildContext context) => ClockBuilder(builder: (context, _) => _buildNow(context));
+  Widget build(BuildContext context) => ClockBuilder(
+    builder: (context, _) => GridText(child: Builder(builder: _buildNow)),
+  );
 
   Widget _buildNow(BuildContext context) {
     final p = Palette.of(context);

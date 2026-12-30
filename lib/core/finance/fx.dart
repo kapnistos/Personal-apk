@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
 import '../db/database.dart';
+import '../fetch.dart';
 import 'wallet_currency.dart' show wholeCoins;
 
 /// Euro foreign exchange reference rates from the European Central Bank: free, no key,
@@ -17,6 +18,9 @@ class EcbRates {
 
   /// A connection that hangs would otherwise hold up every bank after it.
   static const _patience = Duration(seconds: 20);
+
+  /// Shares concurrent refreshes for the same database and mode (daily vs 90-day).
+  static final _refreshing = Expando<Map<bool, Future<int>>>('ecb_refreshing');
 
   static const dailyUrl = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
   static const last90Url = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml';
@@ -75,17 +79,29 @@ class EcbRates {
 
   /// Downloads the last 90 days (or only today's file when [daily]) and stores them. Returns days stored.
   /// Falls back to Frankfurter's ECB mirror if ecb.europa.eu fails TLS verification (e.g. BoringSSL on Windows).
-  Future<int> refresh({bool daily = false}) async {
+  /// Concurrent calls for the same database and mode share one request.
+  Future<int> refresh({bool daily = false}) {
+    final active = _refreshing[db] ??= {};
+    final running = active[daily];
+    if (running != null) return running;
+    late final Future<int> task;
+    task = _refresh(daily: daily).whenComplete(() {
+      if (identical(active[daily], task)) active.remove(daily);
+    });
+    return active[daily] = task;
+  }
+
+  Future<int> _refresh({bool daily = false}) async {
     Map<String, Map<String, double>> days;
     try {
-      final res = await _client.get(Uri.parse(daily ? dailyUrl : last90Url)).timeout(_patience);
+      final res = await fetchGet(Uri.parse(daily ? dailyUrl : last90Url), client: _client, timeout: _patience);
       if (res.statusCode != 200) throw Exception('ECB rates: HTTP ${res.statusCode}');
       days = parse(res.body);
     } catch (_) {
       final fallbackUri = daily
           ? Uri.parse(frankfurterLatestUrl)
           : Uri.parse(frankfurterRangeUrl(DateTime.now().subtract(const Duration(days: 90))));
-      final res = await _client.get(fallbackUri).timeout(_patience);
+      final res = await fetchGet(fallbackUri, client: _client, timeout: _patience);
       if (res.statusCode != 200) throw Exception('ECB rates fallback: HTTP ${res.statusCode}');
       days = parseFrankfurter(res.body);
     }
