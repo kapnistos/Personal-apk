@@ -48,8 +48,35 @@ class NewsPage extends StatefulWidget {
 
 class _NewsPageState extends State<NewsPage> {
   final _news = NewsService.instance;
+  final _scroll = ScrollController();
   String _topic = 'Briefing';
   bool _loading = false;
+  List<NewsItem>? _frozen;
+  bool _pendingUpdate = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  bool get _scrolledDown => _scroll.hasClients && _scroll.offset > 48;
+
+  void _onScroll() {
+    if (_pendingUpdate && !_scrolledDown) {
+      setState(() {
+        _frozen = null;
+        _pendingUpdate = false;
+      });
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -63,7 +90,11 @@ class _NewsPageState extends State<NewsPage> {
 
   Future<void> _refresh() async {
     if (!mounted) return;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _frozen = null;
+      _pendingUpdate = false;
+    });
     await _load();
   }
 
@@ -72,22 +103,57 @@ class _NewsPageState extends State<NewsPage> {
     _refresh();
   }
 
+  void _onFeedArrived() {
+    if (!mounted) return;
+    if (_scrolledDown) {
+      _frozen ??= List<NewsItem>.of(_news.items);
+      _pendingUpdate = true;
+      return;
+    }
+    setState(() {
+      _frozen = null;
+      _pendingUpdate = false;
+    });
+  }
+
   Future<void> _load() async {
+    final before = List<NewsItem>.of(_news.items);
     try {
-      await _news.refresh(context.settings);
+      await _news.refresh(
+        context.settings,
+        onUpdate: () {
+          if (!mounted) return;
+          if (_scrolledDown) {
+            _frozen ??= before;
+            _pendingUpdate = true;
+            return;
+          }
+          _onFeedArrived();
+        },
+      );
     } catch (_) {
       // Feeds report their own failures; anything else just leaves the old list.
     }
-    if (mounted) setState(() => _loading = false);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      if (_scrolledDown && _pendingUpdate) {
+        _frozen ??= before;
+      } else {
+        _frozen = null;
+        _pendingUpdate = false;
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final sourceItems = _frozen ?? _news.items;
     final items = switch (_topic) {
-      'Briefing' => _news.briefing(),
-      'Latest' => _news.items.take(80).toList(),
-      _ => _news.items.where((i) => i.topic == _topic).take(60).toList(),
+      'Briefing' => _news.briefing(from: sourceItems),
+      'Latest' => sourceItems.take(80).toList(),
+      _ => sourceItems.where((i) => i.topic == _topic).take(60).toList(),
     };
     return Scaffold(
       appBar: HubBar(
@@ -189,7 +255,7 @@ class _NewsPageState extends State<NewsPage> {
             final storyRows = wide ? (hasLead ? 1 : 0) + (rest.length + 1) ~/ 2 : items.length;
             // Built lazily: the full list can hold a hundred stories with pictures.
             return ListView.builder(
-              primary: true,
+              controller: _scroll,
               padding: const EdgeInsets.fromLTRB(0, 0, 0, 32),
               itemCount: header.length + storyRows,
               itemBuilder: (context, index) {

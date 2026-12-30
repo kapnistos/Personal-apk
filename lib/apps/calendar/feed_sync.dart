@@ -5,9 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/db/database.dart';
+import '../../core/fetch.dart';
 import '../../core/load_banner.dart';
 import '../../core/plain_http.dart';
 import 'ics.dart';
+
+/// Saved ETag / Last-Modified per subscribed calendar URL on this device only (never synced or backed up).
+const calendarValidatorsKey = 'device.calendar.validators';
 
 /// Why a subscribed calendar could not be updated. Reads as a whole sentence; [cause] holds the network error.
 class FeedSyncError implements Exception, CausedError {
@@ -55,6 +59,37 @@ class FeedSync {
   final problem = ValueNotifier<FeedProblem?>(null);
   final _problems = <int, FeedProblem>{};
 
+  /// Active sync calls keyed by calendar id and normalized URL so concurrent refreshes share one request.
+  final _syncing = <String, Future<int>>{};
+
+  static Future<Map<String, HttpValidators>> _loadValidators(AppDatabase db) async {
+    final row = await (db.select(db.settings)..where((s) => s.key.equals(calendarValidatorsKey))).getSingleOrNull();
+    if (row == null) return {};
+    try {
+      final decoded = jsonDecode(row.value);
+      if (decoded is! Map) return {};
+      final out = <String, HttpValidators>{};
+      for (final e in decoded.entries) {
+        final v = HttpValidators.fromJson(e.value);
+        if (e.key is String && v != null && !v.isEmpty) out[e.key as String] = v;
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> _saveValidators(AppDatabase db, Map<String, HttpValidators> map) =>
+      db.writeSetting(calendarValidatorsKey, jsonEncode({for (final e in map.entries) e.key: e.value.toJson()}));
+
+  static void _pruneValidators(Map<String, HttpValidators> map, List<Calendar> feeds) {
+    final keep = {
+      for (final c in feeds)
+        if (c.icsUrl != null) normalize(c.icsUrl!).toString(),
+    };
+    map.removeWhere((url, _) => !keep.contains(url));
+  }
+
   void _setProblem(int id, FeedProblem? p) {
     if (p == null) {
       _problems.remove(id);
@@ -71,8 +106,21 @@ class FeedSync {
   }
 
   /// Downloads the feed and replaces the calendar's events. Throws a [FeedSyncError] that reads as a sentence, and
-  /// remembers the failure in [problem] until the calendar updates again.
-  Future<int> sync(AppDatabase db, Calendar cal) async {
+  /// remembers the failure in [problem] until the calendar updates again. Concurrent calls for the same calendar
+  /// and URL share one request.
+  Future<int> sync(AppDatabase db, Calendar cal) {
+    final url = cal.icsUrl;
+    final key = '${cal.id}:${url == null ? '' : normalize(url)}';
+    final running = _syncing[key];
+    if (running != null) return running;
+    late final Future<int> task;
+    task = _runSync(db, cal).whenComplete(() {
+      if (identical(_syncing[key], task)) _syncing.remove(key);
+    });
+    return _syncing[key] = task;
+  }
+
+  Future<int> _runSync(AppDatabase db, Calendar cal) async {
     try {
       final n = await _sync(db, cal);
       _setProblem(cal.id, null);
@@ -88,12 +136,40 @@ class FeedSync {
   Future<int> _sync(AppDatabase db, Calendar cal) async {
     final url = cal.icsUrl;
     if (url == null) return 0;
+    final uri = normalize(url);
+    final urlKey = uri.toString();
+    final validators = await _loadValidators(db);
+    final feedsBefore = await db.feedCalendars();
+    _pruneValidators(validators, feedsBefore);
+    final existingEvents = await db.eventsOf(cal.id);
+    final hasContent = cal.syncedAt != null && existingEvents.isNotEmpty;
+    final savedValidator = hasContent ? validators[urlKey] : null;
+    final headers = savedValidator?.toHeaders();
     final http.Response res;
     try {
-      res = await _client.get(normalize(url)).timeout(const Duration(seconds: 20));
+      res = await fetchGet(
+        uri,
+        client: _client,
+        headers: headers != null && headers.isNotEmpty ? headers : null,
+        timeout: const Duration(seconds: 20),
+      );
     } catch (e) {
       if (PlainHttpRefused.isIt(e)) throw FeedSyncError('${cal.name}: ${PlainHttpRefused.text}', cause: e);
       throw FeedSyncError('Could not download ${cal.name}. Check your connection.', cause: e);
+    }
+    if (res.statusCode == 304 && hasContent) {
+      await _touchSyncedAt(db, cal.id);
+      final feedsAfter = await db.feedCalendars();
+      final stillThere = feedsAfter.any(
+        (c) => c.id == cal.id && c.icsUrl != null && normalize(c.icsUrl!).toString() == urlKey,
+      );
+      if (stillThere) {
+        validators[urlKey] = savedValidator!.mergeFromHeaders(res.headers);
+      } else {
+        _pruneValidators(validators, feedsAfter);
+      }
+      await _saveValidators(db, validators);
+      return existingEvents.length;
     }
     if (res.statusCode != 200) {
       throw FeedSyncError(
@@ -111,8 +187,28 @@ class FeedSync {
     final now = DateTime.now();
     final events = parseIcs(body, from: now.subtract(const Duration(days: 92)), to: now.add(const Duration(days: 400)));
     await _store(db, cal.id, events);
+    final feedsAfter = await db.feedCalendars();
+    _pruneValidators(validators, feedsAfter);
+    final stillThere = feedsAfter.any(
+      (c) => c.id == cal.id && c.icsUrl != null && normalize(c.icsUrl!).toString() == urlKey,
+    );
+    if (stillThere) {
+      final fresh = HttpValidators.fromHeaders(res.headers);
+      if (fresh != null) {
+        validators[urlKey] = fresh;
+      } else {
+        validators.remove(urlKey);
+      }
+    }
+    await _saveValidators(db, validators);
     return events.length;
   }
+
+  static Future<void> _touchSyncedAt(AppDatabase db, int calendarId) => db.transaction(() async {
+    final cal = (await db.feedCalendars()).where((c) => c.id == calendarId).firstOrNull;
+    if (cal == null) return;
+    await db.updateCalendar(cal.copyWith(syncedAt: Value(DateTime.now())));
+  });
 
   /// Writes only what differs from last time: most updates change nothing, and rewriting a full timetable every hour
   /// would redraw every page with events and plan every alert again.
@@ -181,11 +277,17 @@ class FeedSync {
     }
   }
 
-  /// The subscribed calendars, after forgetting the problems of ones that were removed or unsubscribed since.
+  /// The subscribed calendars, after forgetting the problems and validators of ones that were removed or unsubscribed since.
   Future<List<Calendar>> _feeds(AppDatabase db) async {
     final feeds = await db.feedCalendars();
     for (final id in _problems.keys.toList()) {
       if (!feeds.any((c) => c.id == id)) _setProblem(id, null);
+    }
+    final validators = await _loadValidators(db);
+    if (validators.isNotEmpty) {
+      final before = validators.length;
+      _pruneValidators(validators, feeds);
+      if (validators.length != before) await _saveValidators(db, validators);
     }
     return feeds;
   }
