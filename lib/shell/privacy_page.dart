@@ -147,9 +147,9 @@ const goToPages = <String, (String, String)>{
   'appearance': ('Appearance', 'theme dark light mode colour color accent text size font'),
   'automations': (
     'Notifications',
-    'notifications briefing morning evening bills low balance weekly review quiet hours',
+    'notifications day ahead briefing morning evening bills low balance weekly review quiet hours',
   ),
-  'privacy': ('Privacy and app lock', 'pin lock fingerprint face windows hello security hide amounts ai help off'),
+  'privacy': ('Privacy and app lock', 'pin lock fingerprint face windows hello security hide amounts use ai help off'),
   'tabs': ('Menu and bar', 'navigation bar tabs start tab'),
   'backup': ('Backup and export', 'backup restore export import data file move'),
   'deleted': ('Recently deleted', 'trash bin undo undelete restore recover lost gone bring back removed'),

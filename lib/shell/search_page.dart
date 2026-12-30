@@ -109,40 +109,40 @@ List<GoTo> goToPlaces({Diagnostics? usage, List<MiniApp> made = const []}) {
   final pages = [
     for (final e in goToPages.entries)
       if (aiFeaturesOn || !const {'ai', 'aiAccess'}.contains(e.key))
-      GoTo(
-        'page:${e.key}',
-        e.value.$1,
-        e.key == 'settings' ? 'Everything you can set' : 'Settings',
-        switch (e.key) {
-          'appearance' => Icons.palette_outlined,
-          'automations' => Icons.notifications_none_rounded,
-          'settings' => Icons.settings_outlined,
-          'home' => Icons.home_outlined,
-          'ai' => Icons.forum_outlined,
-          'aiAccess' => Icons.shield_outlined,
-          'connections' => Icons.power_outlined,
-          'units' => Icons.straighten_rounded,
-          'help' => Icons.help_outline_rounded,
-          'about' => Icons.info_outline_rounded,
-          'privacy' => Icons.lock_outline_rounded,
-          'tabs' => Icons.space_dashboard_outlined,
-          'backup' => Icons.import_export_rounded,
-          'deleted' => Icons.restore_from_trash_outlined,
-          'sync' => Icons.sync_rounded,
-          _ => Icons.insights_outlined,
-        },
-        '${e.value.$2} settings preferences',
-        (context) {
-          d.opened('page:${e.key}');
-          if (e.key == 'tabs') {
-            showTabsSheet(context);
-          } else if (e.key == 'ai') {
-            showAiSettings(context);
-          } else {
-            _pushPage(context, pageFor(e.key));
-          }
-        },
-      ),
+        GoTo(
+          'page:${e.key}',
+          e.value.$1,
+          e.key == 'settings' ? 'Everything you can set' : 'Settings',
+          switch (e.key) {
+            'appearance' => Icons.palette_outlined,
+            'automations' => Icons.notifications_none_rounded,
+            'settings' => Icons.settings_outlined,
+            'home' => Icons.home_outlined,
+            'ai' => Icons.forum_outlined,
+            'aiAccess' => Icons.shield_outlined,
+            'connections' => Icons.power_outlined,
+            'units' => Icons.straighten_rounded,
+            'help' => Icons.help_outline_rounded,
+            'about' => Icons.info_outline_rounded,
+            'privacy' => Icons.lock_outline_rounded,
+            'tabs' => Icons.space_dashboard_outlined,
+            'backup' => Icons.import_export_rounded,
+            'deleted' => Icons.restore_from_trash_outlined,
+            'sync' => Icons.sync_rounded,
+            _ => Icons.insights_outlined,
+          },
+          '${e.value.$2} settings preferences',
+          (context) {
+            d.opened('page:${e.key}');
+            if (e.key == 'tabs') {
+              showTabsSheet(context);
+            } else if (e.key == 'ai') {
+              showAiSettings(context);
+            } else {
+              _pushPage(context, pageFor(e.key));
+            }
+          },
+        ),
   ];
   final all = [...apps, ...pages];
   // Stable: places used equally keep their usual order.

@@ -124,6 +124,7 @@ class _PlannerPageState extends State<PlannerPage> {
     final currency = context.settings.currency;
     final plan = _plan;
     final unread = _log.where((a) => !a.read).length;
+    final cramped = crampedText(context);
     return Scaffold(
       appBar: HubBar(
         title: const Text('Plan ahead'),
@@ -148,27 +149,58 @@ class _PlannerPageState extends State<PlannerPage> {
                 const SizedBox(height: 20),
                 WalletSection(
                   title: 'Upcoming',
-                  trailing: Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: Text(
-                      '${money(_outTotal(plan.upcoming), currency)} out in 30 days',
-                      style: TextStyle(fontSize: 13, color: p.muted),
-                    ),
-                  ),
-                  child: _Upcoming(
-                    plan: plan,
-                    currency: currency,
-                    selected: _selectedDay,
-                    onSelect: (d) => setState(() => _selectedDay = d == _selectedDay ? null : d),
+                  trailing: cramped
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Text(
+                            '${money(_outTotal(plan.upcoming), currency)} out in 30 days',
+                            style: TextStyle(fontSize: 13, color: p.muted),
+                          ),
+                        ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (cramped)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                          child: Text(
+                            '${money(_outTotal(plan.upcoming), currency)} out in 30 days',
+                            style: TextStyle(fontSize: 13, color: p.muted),
+                          ),
+                        ),
+                      _Upcoming(
+                        plan: plan,
+                        currency: currency,
+                        selected: _selectedDay,
+                        onSelect: (d) => setState(() => _selectedDay = d == _selectedDay ? null : d),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 20),
                 WalletSection(
                   title: unread == 0 ? 'Alerts' : 'Alerts ($unread new)',
-                  trailing: unread == 0
+                  trailing: unread == 0 || cramped
                       ? null
                       : TextButton(onPressed: () => markAlertsRead(context.db), child: const Text('Mark all read')),
-                  child: _Alerts(log: _log, checking: _checking, onCheck: _checkNow),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (unread > 0 && cramped)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                            child: TextButton(
+                              onPressed: () => markAlertsRead(context.db),
+                              child: const Text('Mark all read'),
+                            ),
+                          ),
+                        ),
+                      _Alerts(log: _log, checking: _checking, onCheck: _checkNow),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -264,19 +296,26 @@ class _UntilPayday extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Row(
-            children: [
-              Text('Today', style: muted),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'About ${money(plan.projectedOnPaydayCents, currency)} on ${DateFormat('d MMM').format(plan.until)}',
-                  style: muted,
-                  textAlign: TextAlign.right,
+          if (crampedText(context)) ...[
+            Text('Today', style: muted),
+            Text(
+              'About ${money(plan.projectedOnPaydayCents, currency)} on ${DateFormat('d MMM').format(plan.until)}',
+              style: muted,
+            ),
+          ] else
+            Row(
+              children: [
+                Text('Today', style: muted),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'About ${money(plan.projectedOnPaydayCents, currency)} on ${DateFormat('d MMM').format(plan.until)}',
+                    style: muted,
+                    textAlign: TextAlign.right,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 12),
           Divider(height: 1, color: p.line),
           const SizedBox(height: 8),
@@ -306,28 +345,43 @@ class _Line extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final cramped = crampedText(context);
+    final valueText = Text(
+      value,
+      style: TextStyle(fontSize: 14, color: dim ? p.muted : p.ink, fontFeatures: const [FontFeature.tabularFigures()]),
+    );
     final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 14, color: dim ? p.muted : p.ink),
-              overflow: TextOverflow.ellipsis,
+      child: cramped
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(fontSize: 14, color: dim ? p.muted : p.ink)),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Flexible(child: valueText),
+                    if (onTap != null) ...[
+                      const SizedBox(width: 6),
+                      Icon(Icons.edit_rounded, size: 14, color: p.muted),
+                    ],
+                  ],
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(fontSize: 14, color: dim ? p.muted : p.ink),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (onTap != null) ...[Icon(Icons.edit_rounded, size: 14, color: p.muted), const SizedBox(width: 6)],
+                valueText,
+              ],
             ),
-          ),
-          if (onTap != null) ...[Icon(Icons.edit_rounded, size: 14, color: p.muted), const SizedBox(width: 6)],
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 14,
-              color: dim ? p.muted : p.ink,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
     );
     if (onTap == null) return row;
     return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(8), child: row);
@@ -431,13 +485,15 @@ class _Upcoming extends StatelessWidget {
         for (final MapEntry(key: week, value: list) in groups.entries) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
-            child: Row(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 2,
               children: [
-                Expanded(
-                  child: Text(
-                    weekLabel(week),
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.muted),
-                  ),
+                Text(
+                  weekLabel(week),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.muted),
                 ),
                 Text(money(-_outTotal(list), currency), style: TextStyle(fontSize: 13, color: p.muted)),
               ],
@@ -464,6 +520,15 @@ class _UpcomingTile extends StatelessWidget {
     final sub = u.sub;
     final when = friendlyDay(u.date, now: today);
     final detail = [when, if (u.account.isNotEmpty) u.account, if (u.detected) 'Expected'].join(' · ');
+    final cramped = crampedText(context);
+    final amountText = Text(
+      money(u.signedCents, currency, signed: u.isIncome),
+      style: TextStyle(
+        fontSize: 15,
+        color: u.isIncome ? p.positive : p.ink,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
     return InkWell(
       onTap: sub == null ? null : () => editRecurring(context, sub),
       child: Padding(
@@ -477,6 +542,7 @@ class _UpcomingTile extends StatelessWidget {
               decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10)),
               child: Text(
                 '${u.date.day}',
+                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.25),
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.ink),
               ),
             ),
@@ -488,27 +554,20 @@ class _UpcomingTile extends StatelessWidget {
                   Text(
                     u.name,
                     style: TextStyle(fontSize: 15, color: p.ink),
-                    maxLines: 1,
+                    maxLines: cramped ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
                     detail,
                     style: TextStyle(fontSize: 12.5, color: p.muted),
-                    maxLines: 1,
+                    maxLines: cramped ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  if (cramped) ...[const SizedBox(height: 2), amountText],
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Text(
-              money(u.signedCents, currency, signed: u.isIncome),
-              style: TextStyle(
-                fontSize: 15,
-                color: u.isIncome ? p.positive : p.ink,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
+            if (!cramped) ...[const SizedBox(width: 8), amountText],
           ],
         ),
       ),
@@ -532,62 +591,66 @@ class _CalendarStrip extends StatelessWidget {
       (u.isIncome ? inc : out).add(dateOnly(u.date));
     }
     final payday = plan.payday?.next;
-    return SizedBox(
-      height: 36 + MediaQuery.textScalerOf(context).scale(34),
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        itemCount: 31,
-        itemBuilder: (context, i) {
-          final d = addDays(today, i);
-          final isSel = selected == d;
-          final hasOut = out.contains(d), hasIn = inc.contains(d);
-          final isPayday = payday != null && d == payday;
-          return Semantics(
-            button: true,
-            label: DateFormat('EEEE d MMMM').format(d),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: hasOut || hasIn ? () => onSelect(d) : null,
-              child: Container(
-                width: 40,
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                decoration: BoxDecoration(
-                  color: isSel ? p.accent : null,
-                  borderRadius: BorderRadius.circular(10),
-                  border: isPayday && !isSel ? Border.all(color: p.positive, width: 1.5) : null,
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      DateFormat('EEEEE').format(d),
-                      style: TextStyle(fontSize: 11, color: isSel ? p.onAccent : p.muted),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${d.day}',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w500,
-                        color: isSel ? p.onAccent : p.ink,
+    final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.25);
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: scaler),
+      child: SizedBox(
+        height: 44 + scaler.scale(34),
+        child: ListView.builder(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          itemCount: 31,
+          itemBuilder: (context, i) {
+            final d = addDays(today, i);
+            final isSel = selected == d;
+            final hasOut = out.contains(d), hasIn = inc.contains(d);
+            final isPayday = payday != null && d == payday;
+            return Semantics(
+              button: true,
+              label: DateFormat('EEEE d MMMM').format(d),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: hasOut || hasIn ? () => onSelect(d) : null,
+                child: Container(
+                  width: 40,
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    color: isSel ? p.accent : null,
+                    borderRadius: BorderRadius.circular(10),
+                    border: isPayday && !isSel ? Border.all(color: p.positive, width: 1.5) : null,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        DateFormat('EEEEE').format(d),
+                        style: TextStyle(fontSize: 11, color: isSel ? p.onAccent : p.muted),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _Dot(visible: hasOut, color: isSel ? p.onAccent : p.ink),
-                        if (hasOut && hasIn) const SizedBox(width: 3),
-                        if (hasIn) _Dot(visible: true, color: isSel ? p.onAccent : p.positive),
-                      ],
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        '${d.day}',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w500,
+                          color: isSel ? p.onAccent : p.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _Dot(visible: hasOut, color: isSel ? p.onAccent : p.ink),
+                          if (hasOut && hasIn) const SizedBox(width: 3),
+                          if (hasIn) _Dot(visible: true, color: isSel ? p.onAccent : p.positive),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -644,48 +707,59 @@ class _Alerts extends StatelessWidget {
             onTap: a.read ? null : () => markAlertsRead(context.db, id: a.id),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Icon(_icon(a.kind), size: 20, color: a.read ? p.muted : p.accent),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          shownText(a.title),
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: a.read ? FontWeight.w400 : FontWeight.w600,
-                            color: p.ink,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+              child: Builder(
+                builder: (context) {
+                  final cramped = crampedText(context);
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Icon(_icon(a.kind), size: 20, color: a.read ? p.muted : p.accent),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              shownText(a.title),
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: a.read ? FontWeight.w400 : FontWeight.w600,
+                                color: p.ink,
+                              ),
+                              maxLines: cramped ? 3 : 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              // Written when the alert came in, with the amounts in it.
+                              shownText(a.text),
+                              style: TextStyle(fontSize: 13, color: p.muted, height: 1.3),
+                              maxLines: cramped ? 4 : 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (cramped) ...[
+                              const SizedBox(height: 2),
+                              Text(relativeTime(a.time), style: TextStyle(fontSize: 12, color: p.muted)),
+                            ],
+                          ],
                         ),
-                        Text(
-                          // Written when the alert came in, with the amounts in it.
-                          shownText(a.text),
-                          style: TextStyle(fontSize: 13, color: p.muted, height: 1.3),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
+                      ),
+                      if (!cramped) ...[
+                        const SizedBox(width: 8),
+                        Text(relativeTime(a.time), style: TextStyle(fontSize: 12, color: p.muted)),
+                      ],
+                      if (!a.read) ...[
+                        const SizedBox(width: 6),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: _Dot(visible: true, color: p.accent),
                         ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(relativeTime(a.time), style: TextStyle(fontSize: 12, color: p.muted)),
-                  if (!a.read) ...[
-                    const SizedBox(width: 6),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: _Dot(visible: true, color: p.accent),
-                    ),
-                  ],
-                ],
+                    ],
+                  );
+                },
               ),
             ),
           ),

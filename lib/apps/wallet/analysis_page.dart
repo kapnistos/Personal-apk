@@ -844,6 +844,25 @@ class _ForecastSection extends StatelessWidget {
             if (i > 0) const Divider(indent: 16),
             () {
               final m = forecast[i];
+              final below = crampedText(context);
+              final end = Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: below ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    money(m.netCashFlowCents, currency, signed: true),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: m.netCashFlowCents >= 0 ? p.positive : p.danger,
+                    ),
+                  ),
+                  Text(
+                    'End ${money(m.projectedEndingBalanceCents, currency)}',
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                ],
+              );
               return ListTile(
                 title: Text(DateFormat('MMMM y').format(m.month), style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Column(
@@ -854,7 +873,7 @@ class _ForecastSection extends StatelessWidget {
                       'Spend ${money(m.discretionarySpendCents, currency)}',
                       style: TextStyle(color: p.muted, fontSize: 13),
                     ),
-                    if (below) end,
+                    if (below) ...[const SizedBox(height: 4), end],
                   ],
                 ),
                 trailing: below ? null : end,
@@ -1042,7 +1061,6 @@ class _RuleEditorSheetState extends State<_RuleEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
     final cats = categoriesByKind[_kind] ?? categoriesByKind[EntryKind.expense]!;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),

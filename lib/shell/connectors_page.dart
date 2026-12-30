@@ -52,12 +52,7 @@ class ConnectorsPage extends StatelessWidget {
                     'Which AI answers, with your plan or key',
                     () => showAiSettings(context),
                   ),
-                row(
-                  Icons.sync_rounded,
-                  'Sync',
-                  'Keep your phone and computer the same',
-                  () => push(const SyncPage()),
-                ),
+                row(Icons.sync_rounded, 'Sync', 'Keep your phone and computer the same', () => push(const SyncPage())),
               ],
             ),
           ),

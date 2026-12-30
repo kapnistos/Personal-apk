@@ -194,39 +194,46 @@ class _SyncDetailsPageState extends State<SyncDetailsPage> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
             children: [
               ContentWidth(
-                child: SizedBox(width: double.infinity, child: Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _SyncStatusPill(health: health),
-                    Tooltip(
-                      message: 'Copy sync report',
-                      child: OutlinedButton.icon(
-                        onPressed: () => _copyReport(
-                          buildSyncReport(
-                            mode: mode,
-                            configured: configured,
-                            clockOff: clockOff,
-                            failures: failures,
-                            attempts: attempts,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _SyncStatusPill(health: health),
+                      Tooltip(
+                        message: 'Copy sync report',
+                        child: OutlinedButton.icon(
+                          onPressed: () => _copyReport(
+                            buildSyncReport(
+                              mode: mode,
+                              configured: configured,
+                              clockOff: clockOff,
+                              failures: failures,
+                              attempts: attempts,
+                            ),
+                          ),
+                          icon: const Icon(Icons.copy_rounded, size: 17),
+                          label: const Text('Copy sync report'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            backgroundColor: p.surface,
+                            foregroundColor: p.ink,
+                            side: BorderSide(color: p.line),
+                            textStyle: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        icon: const Icon(Icons.copy_rounded, size: 17),
-                        label: const Text('Copy sync report'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(0, 44),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          backgroundColor: p.surface,
-                          foregroundColor: p.ink,
-                          side: BorderSide(color: p.line),
-                          textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 13.5, fontWeight: FontWeight.w600),
-                        ),
                       ),
-                    ),
-                  ],
-                )),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
               ContentWidth(

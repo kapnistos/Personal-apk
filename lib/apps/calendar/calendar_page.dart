@@ -321,10 +321,10 @@ class _CalendarPageState extends State<CalendarPage> with SingleTickerProviderSt
               else ...[
                 if (!wide)
                   IconButton(
-                  tooltip: 'Calendars',
-                  icon: const Icon(Icons.layers_outlined),
-                  onPressed: () => showCalendarsSheet(context),
-                ),
+                    tooltip: 'Calendars',
+                    icon: const Icon(Icons.layers_outlined),
+                    onPressed: () => showCalendarsSheet(context),
+                  ),
                 PopupMenuButton<CalView>(
                   tooltip: 'View',
                   icon: const Icon(Icons.view_agenda_outlined),

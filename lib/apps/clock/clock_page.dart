@@ -381,14 +381,14 @@ Future<void> editAlarm(BuildContext context, {Alarm? alarm}) async {
                   Center(
                     child: DayDots(
                       children: [
-                      for (var d = 1; d <= 7; d++)
-                        DayDot(
-                          letter: weekdayLetters[d - 1],
-                          tooltip: weekdayShort[d - 1],
-                          on: days & (1 << (d - 1)) != 0,
-                          onTap: () => setSheet(() => days ^= 1 << (d - 1)),
-                        ),
-                    ],
+                        for (var d = 1; d <= 7; d++)
+                          DayDot(
+                            letter: weekdayLetters[d - 1],
+                            tooltip: weekdayShort[d - 1],
+                            on: days & (1 << (d - 1)) != 0,
+                            onTap: () => setSheet(() => days ^= 1 << (d - 1)),
+                          ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -476,24 +476,36 @@ class DayDot extends StatelessWidget {
               HapticFeedback.selectionClick();
               onTap();
             },
-            child: AnimatedContainer(
-              duration: Motion.press,
-              curve: Motion.out,
-              margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: on ? p.accent : Colors.transparent,
-                border: Border.all(color: on ? p.accent : p.line),
-              ),
-              child: Text(
-                letter,
-                // As large as the circle takes.
-                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
-                style: TextStyle(fontWeight: FontWeight.w600, color: on ? p.onAccent : p.ink),
-              ),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final side = box.maxWidth.isFinite ? math.min(40.0, math.max(0.0, box.maxWidth - 4)) : 40.0;
+                return Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 2, vertical: math.max(4.0, (48 - side) / 2)),
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: Motion.press,
+                      curve: Motion.out,
+                      width: side,
+                      height: side,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: on ? p.accent : Colors.transparent,
+                        border: Border.all(color: on ? p.accent : p.line),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          letter,
+                          // As large as the circle takes.
+                          textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
+                          style: TextStyle(fontWeight: FontWeight.w600, color: on ? p.onAccent : p.ink),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -680,19 +692,28 @@ class _TimerViewState extends State<_TimerView> {
                     strokeCap: StrokeCap.round,
                   ),
                 ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(done ? 'Done' : clockText(left), style: numeralStyle(52)),
-                    ),
-                    if (t.label.isNotEmpty || t.paused)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(t.paused ? 'Paused' : t.label, style: TextStyle(color: p.muted)),
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(done ? 'Done' : clockText(left), style: numeralStyle(52)),
                       ),
-                  ],
+                      if (t.label.isNotEmpty || t.paused)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            t.paused ? 'Paused' : t.label,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.muted),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -754,6 +775,7 @@ Future<Duration?> _pickDuration(BuildContext context, Duration start) async {
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheet) {
+        final itemExtent = math.max(40.0, MediaQuery.textScalerOf(ctx).scale(26) * 1.45);
         Widget wheel(int count, int value, String unit, ValueChanged<int> on) => Expanded(
           child: Column(
             children: [
@@ -761,7 +783,7 @@ Future<Duration?> _pickDuration(BuildContext context, Duration start) async {
                 height: 150,
                 child: ListWheelScrollView.useDelegate(
                   controller: FixedExtentScrollController(initialItem: value),
-                  itemExtent: 40,
+                  itemExtent: itemExtent,
                   physics: const FixedExtentScrollPhysics(),
                   onSelectedItemChanged: (v) {
                     HapticFeedback.selectionClick();
@@ -879,8 +901,10 @@ class _StopwatchViewState extends State<_StopwatchView> {
           ),
         ),
         const SizedBox(height: 28),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 12,
+          runSpacing: 10,
           children: [
             OutlinedButton(
               // While running, Lap always works (the first frame after Start can still read 0 ms).
@@ -900,7 +924,6 @@ class _StopwatchViewState extends State<_StopwatchView> {
                     },
               child: Text(running ? 'Lap' : 'Reset'),
             ),
-            const SizedBox(width: 12),
             FilledButton(
               onPressed: () {
                 HapticFeedback.selectionClick();
@@ -925,21 +948,43 @@ class _StopwatchViewState extends State<_StopwatchView> {
         for (final (i, lap) in _laps.indexed)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('Lap ${_laps.length - i}', maxLines: 1, style: TextStyle(color: p.muted)),
-                ),
-                Text(
-                  '+${clockText(Duration(milliseconds: lap - (i + 1 < _laps.length ? _laps[i + 1] : 0)), tenths: true)}',
-                  style: TextStyle(color: p.muted, fontFeatures: const [FontFeature.tabularFigures()]),
-                ),
-                const SizedBox(width: 16),
-                Text(
-                  clockText(Duration(milliseconds: lap), tenths: true),
-                  style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
-                ),
-              ],
+            child: Builder(
+              builder: (context) {
+                final split =
+                    '+${clockText(Duration(milliseconds: lap - (i + 1 < _laps.length ? _laps[i + 1] : 0)), tenths: true)}';
+                final total = clockText(Duration(milliseconds: lap), tenths: true);
+                if (crampedText(context)) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('Lap ${_laps.length - i}', style: TextStyle(color: p.muted)),
+                      Row(
+                        children: [
+                          Text(
+                            split,
+                            style: TextStyle(color: p.muted, fontFeatures: const [FontFeature.tabularFigures()]),
+                          ),
+                          const Spacer(),
+                          Text(total, style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
+                        ],
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Text('Lap ${_laps.length - i}', maxLines: 1, style: TextStyle(color: p.muted)),
+                    ),
+                    Text(
+                      split,
+                      style: TextStyle(color: p.muted, fontFeatures: const [FontFeature.tabularFigures()]),
+                    ),
+                    const SizedBox(width: 16),
+                    Text(total, style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
+                  ],
+                );
+              },
             ),
           ),
       ],

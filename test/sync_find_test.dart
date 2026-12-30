@@ -333,7 +333,7 @@ void main() {
       final site = await _Machine.start('127.0.0.8', port, (r) async => r.response.close());
       expect(await SyncService.test('127.0.0.8:$port', _key), contains('it is not Ember'));
       site.expectNoKey();
-      expect(await SyncService.test('127.0.0.250:$port', _key), startsWith('Could not reach'));
+      expect(await SyncService.test('127.0.0.250:$port', _key), startsWith('No answer from that address'));
     });
   });
 

@@ -166,34 +166,34 @@ class AstryxNavItem extends StatelessWidget {
               height: 48,
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Ink(
-              decoration: BoxDecoration(
-                color: selected ? p.fill : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Icon(activeIcon, size: 20, color: resolvedIconColor),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                        color: selected ? p.ink : p.muted,
+                decoration: BoxDecoration(
+                  color: selected ? p.fill : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Icon(activeIcon, size: 20, color: resolvedIconColor),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                          color: selected ? p.ink : p.muted,
+                        ),
                       ),
                     ),
-                  ),
-                  if (trailing != null)
-                    Text(
-                      trailing!,
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: p.muted),
-                    ),
-                ],
-              ),
+                    if (trailing != null)
+                      Text(
+                        trailing!,
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: p.muted),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

@@ -351,7 +351,7 @@ void main() {
       final down = await remote(MockClient((_) => throw http.ClientException('refused')));
       expect(
         down,
-        isA<ClaudePlanUnavailable>().having((e) => e.note, 'note', 'Laptop not reachable, opened the Claude app'),
+        isA<ClaudePlanUnavailable>().having((e) => e.note, 'note', 'Computer not reachable, opened the Claude app'),
       );
       final signedOut = await remote(
         MockClient((_) async => http.Response(jsonEncode({'error': 'x', 'kind': 'notSignedIn'}), 502)),
@@ -400,7 +400,8 @@ void main() {
           final rows = await tester.runAsync(db.readSettings);
           expect(rows![AiSettings.billing], AiSettings.claudeCode);
           expect(rows[AiSettings.claudeCodeModel], 'sonnet');
-          expect(find.text('Claude Sonnet · Claude Code'), findsOneWidget);
+          // On a phone width (< 480) the model chip shows only the model name.
+          expect(tester.widget<Text>(find.byKey(const ValueKey('ai-model-chip'))).data, 'Claude Sonnet');
         });
       });
     }

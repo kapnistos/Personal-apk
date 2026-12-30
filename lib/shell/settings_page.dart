@@ -175,9 +175,7 @@ class _Go extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final below = crampedText(context);
-    final now = value == null
-        ? null
-        : Text(value!, style: TextStyle(fontSize: 15, color: Palette.of(context).muted));
+    final now = value == null ? null : Text(value!, style: TextStyle(fontSize: 15, color: Palette.of(context).muted));
     return Press(
       child: ListTile(
         leading: icon == null ? null : RowIcon(icon!),
@@ -534,16 +532,14 @@ class PrivacyPage extends StatelessWidget {
   const PrivacyPage({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      _SettingsList(
-        title: 'Privacy and app lock',
-        children: (context) => [
-          const PrivacySection(),
-          // Where people look for it first; it is also in the AI settings.
-          if (context.settings.aiEnabled)
-            const GroupSection(title: 'AI', children: [AiAccessRow(inset: 16)]),
-        ],
-      );
+  Widget build(BuildContext context) => _SettingsList(
+    title: 'Privacy and app lock',
+    children: (context) => [
+      const PrivacySection(),
+      // Where people look for it first; it is also in the AI settings.
+      if (context.settings.aiEnabled) const GroupSection(title: 'AI', children: [AiAccessRow(inset: 16)]),
+    ],
+  );
 }
 
 class UnitsPage extends StatelessWidget {
@@ -642,7 +638,8 @@ class AboutPage extends StatelessWidget {
       GroupSection(
         title: '',
         indent: 16,
-        note: 'Ember keeps your data on this device. The AI you pick gets your questions and only what you let it read.',
+        note:
+            'Ember keeps your data on this device. The AI you pick gets your questions and only what you let it read.',
         children: [
           ListTile(
             title: const Text('Version'),

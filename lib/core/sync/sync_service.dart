@@ -868,7 +868,7 @@ class SyncService {
 
   /// Checks a server address and key before saving them. Null when they are right.
   static Future<String?> test(String url, String token) async {
-    const away = 
+    const away =
         'No answer from that address. Check it, and that Ember is open on your computer. Away from home, both need '
         'Tailscale.';
     // The key stays here until the computer proved it has it too.
@@ -876,7 +876,9 @@ class SyncService {
       final hello = endpoint(url, '/hello');
       final proven = await instance.prove(url, token.trim());
       if (proven == Proven.key || proven == Proven.here) return null;
-      if (proven == Proven.otherKey) return 'Your computer has another sync key. Copy it again from Settings → Sync there.';
+      if (proven == Proven.otherKey) {
+        return 'Your computer has another sync key. Copy it again from Settings → Sync there.';
+      }
       await (await Socket.connect(hello.host, hello.port, timeout: const Duration(seconds: 4))).close();
       return 'Something answers at that address, but it is not Ember.';
     } catch (_) {
