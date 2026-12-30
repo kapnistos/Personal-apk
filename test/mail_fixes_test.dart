@@ -5,6 +5,9 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:enough_mail/enough_mail.dart';
+// Only to make a stand-in; the library doesn't show it.
+// ignore: implementation_imports
+import 'package:enough_mail/src/private/util/client_base.dart' show ConnectionInfo;
 // Comes with flutter_test.
 // ignore: depend_on_referenced_packages
 import 'package:fake_async/fake_async.dart';
@@ -50,11 +53,75 @@ class FakeLine extends Fake implements SmtpClient {
   Future<void> disconnect() async {}
 }
 
+/// The reading side of a [FakeClient].
+class FakeImap extends Fake implements ImapClient {
+  FakeImap(this.of);
+  final FakeClient of;
+  @override
+  late final serverInfo = ImapServerInfo(const ConnectionInfo('imap.example.org', 993, isSecure: true));
+  @override
+  bool get isConnected => of.up;
+  @override
+  Future<void> disconnect() async {}
+  @override
+  Future<Mailbox?> noop() async => null;
+
+  @override
+  Future<List<Mailbox>> listMailboxes({
+    String path = '""',
+    bool recursive = false,
+    List<String>? mailboxPatterns,
+    List<String>? selectionOptions,
+    List<ReturnOption>? returnOptions,
+  }) async => of.folders;
+
+  @override
+  Future<Mailbox> selectMailbox(Mailbox box, {bool enableCondStore = false, QResyncParameters? qresync}) async =>
+      box..messagesExists = of.many ?? 1;
+
+  @override
+  Future<FetchImapResult> fetchMessages(
+    MessageSequence sequence,
+    String? fetchContentDefinition, {
+    int? changedSinceModSequence,
+    Duration? responseTimeout,
+  }) async {
+    final got = await of.fetchMessages(count: sequence.length);
+    for (final (i, m) in got.indexed) {
+      m.uid ??= i + 1;
+    }
+    return FetchImapResult(got, null);
+  }
+
+  @override
+  Future<FetchImapResult> uidFetchMessages(
+    MessageSequence sequence,
+    String? fetchContentDefinition, {
+    int? changedSinceModSequence,
+    Duration? responseTimeout,
+  }) async => FetchImapResult([await of.fetchMessageContents(MimeMessage())], null);
+
+  @override
+  Future<StoreImapResult> uidStore(
+    MessageSequence sequence,
+    List<String> flags, {
+    StoreAction? action,
+    bool? silent,
+    int? unchangedSinceModSequence,
+  }) async {
+    of.stored.addAll(flags);
+    return StoreImapResult();
+  }
+}
+
 /// Records what would be sent and answers from memory.
 class FakeClient extends Fake implements MailClient {
   final sent = <MimeMessage>[];
   final copies = <MimeMessage>[];
   final tried = <MimeMessage>[];
+
+  /// What was marked.
+  final stored = <String>[];
   bool? askedForCopy;
   Object? sendError;
   Object? copyError;
@@ -84,7 +151,7 @@ class FakeClient extends Fake implements MailClient {
   bool get isConnected => up;
 
   @override
-  late final SmtpClient lowLevelIncomingMailClient = FakeLine(() => up);
+  late final ImapClient lowLevelIncomingMailClient = FakeImap(this);
   @override
   late final SmtpClient lowLevelOutgoingMailClient = FakeLine(() => up);
 
@@ -387,7 +454,7 @@ void main() {
     test('a refused sign-in closes the line, or the library would try again forever', () async {
       client.connectError = MailException(client, 'NO LOGIN failed');
       final (_, errors) = await mail.inbox([account]);
-      expect(errors.single.message, contains('Wrong email or password'));
+      expect(errors.single.message, contains('no longer accepted'));
       expect(errors.single.passing, isFalse);
       expect(client.closed, greaterThan(0));
     });
@@ -709,10 +776,7 @@ void main() {
       final smtp = SmtpClient('hub.local');
       await smtp.connectToServer('127.0.0.1', server.port, isSecure: false);
       await smtp.ehlo();
-      for (final send in [
-        smtp.sendMessage,
-        (MimeMessage m) => smtp.sendChunkedMessage(m, supportUnicode: false),
-      ]) {
+      for (final send in [smtp.sendMessage, (MimeMessage m) => smtp.sendChunkedMessage(m, supportUnicode: false)]) {
         heard.clear();
         await send(m);
         final lines = '$heard'.split('\r\n');
@@ -733,7 +797,8 @@ void main() {
         (const Size(320, 640), false, 2.0),
         () => Builder(
           builder: (context) => TextButton(
-            onPressed: () => openCompose(context, [account.copyWith(email: long), account.copyWith(id: 2, email: long)]),
+            onPressed: () =>
+                openCompose(context, [account.copyWith(email: long), account.copyWith(id: 2, email: long)]),
             child: const Text('open'),
           ),
         ),
@@ -963,7 +1028,8 @@ void main() {
       await t.scrollUntilVisible(older, 600, scrollable: find.byType(Scrollable).first);
       await t.tap(older);
       await flows.settle(t);
-      expect(client.asked, greaterThan(45));
+      expect(client.asked, 45);
+      expect(older, findsNothing);
       await flows.done(t, db);
     });
 
@@ -974,7 +1040,7 @@ void main() {
       await t.scrollUntilVisible(find.text('Show older'), 600, scrollable: find.byType(Scrollable).first);
       await t.tap(find.text('Show older'));
       await flows.settle(t);
-      expect(client.asked, 60);
+      expect(client.asked, 45);
       expect(find.text('Show older'), findsNothing);
       await flows.done(t, db);
     });

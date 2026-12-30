@@ -13,6 +13,9 @@ enum MailProblemKind {
   certificate,
   securityMismatch,
   signInExpired,
+
+  /// The server wants fewer connections or less traffic for now.
+  busy,
   unknown,
 }
 
@@ -34,6 +37,7 @@ class MailProblem implements Exception {
     MailProblemKind.serverNotFound,
     MailProblemKind.unreachable,
     MailProblemKind.bridgeNotRunning,
+    MailProblemKind.busy,
   }.contains(kind);
 
   @override
@@ -43,7 +47,8 @@ class MailProblem implements Exception {
 bool _any(String s, List<String> needles) => needles.any(s.contains);
 
 /// Explains [error] for an account with [provider] (gmail, outlook, proton, icloud, yahoo or imap) on
-/// [host]:[port]. [outgoing] says the error came from the sending server.
+/// [host]:[port]. [outgoing] says the error came from the sending server, and [saved] that the password is one that
+/// was accepted before.
 MailProblem describeMailError(
   Object error, {
   required String provider,
@@ -51,6 +56,7 @@ MailProblem describeMailError(
   required int port,
   bool outgoing = false,
   bool oauth = false,
+  bool saved = false,
 }) {
   if (error is MailProblem) return error;
   // Mail errors carry their stack trace, and its lines name functions such as "authenticate", which would turn a
@@ -115,6 +121,32 @@ MailProblem describeMailError(
     );
   }
 
+  // Before the password: Gmail answers a sign-in with these too, and a new password would not help.
+  if (_any(r, [
+        'too many simultaneous',
+        'too many connections',
+        'too many open',
+        'too many login',
+        'maximum number of connections',
+        'connection limit',
+        'bandwidth limit',
+        'rate limit',
+        'throttl',
+        'try again later',
+        'temporar',
+        '[limit]',
+        '[inuse]',
+        '[unavailable]',
+      ]) &&
+      !_any(r, ['invalid credentials', 'authenticationfailed'])) {
+    return p(
+      MailProblemKind.busy,
+      'The mail server is busy',
+      '$host doesn\'t take more questions right now. This often happens when several mail apps are open at once. '
+          'Wait a few minutes and try again.',
+    );
+  }
+
   final appPasswordText = _any(r, [
     'application-specific password',
     'application specific password',
@@ -144,6 +176,19 @@ MailProblem describeMailError(
         MailProblemKind.signInExpired,
         'Microsoft didn\'t accept the sign-in',
         'Sign in with Microsoft again. If it keeps failing, check that IMAP is turned on for this mailbox.',
+      );
+    }
+    if (saved && const {'gmail', 'yahoo', 'icloud'}.contains(provider)) {
+      final (who, account) = switch (provider) {
+        'gmail' => ('Google', 'Google'),
+        'yahoo' => ('Yahoo', 'Yahoo'),
+        _ => ('Apple', 'Apple Account'),
+      };
+      return p(
+        MailProblemKind.appPasswordNeeded,
+        '$who no longer accepts the app password',
+        'It was removed, or it ended because your $account password changed. Make a new one and fill it in for this '
+            'account in Ember.',
       );
     }
     switch (provider) {
@@ -185,6 +230,13 @@ MailProblem describeMailError(
         MailProblemKind.appPasswordNeeded,
         'An app password is needed',
         'Your provider wants an app password for other apps. Create one in its security settings and paste it here.',
+      );
+    }
+    if (saved) {
+      return p(
+        MailProblemKind.wrongPassword,
+        'The password is no longer accepted',
+        '$host said no to the saved password. It may have changed. Fill in the new one for this account in Ember.',
       );
     }
     return p(

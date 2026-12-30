@@ -12,17 +12,21 @@ import '../../core/drafts.dart';
 import '../../core/format.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
+import '../../core/sheet.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../ai/ai_access_page.dart';
 import 'account_setup.dart';
 import 'mail_attachments.dart';
 import 'mail_body.dart';
-import 'mail_service.dart';
+import 'mail_core.dart';
+import 'mail_threads.dart';
 
 import 'package:hub/core/snack.dart';
 
 export 'account_setup.dart' show MailAccountsPage, openAccountSetup;
+
+part 'mail_views.dart';
 
 class MailPage extends StatefulWidget {
   const MailPage({super.key});
@@ -31,7 +35,7 @@ class MailPage extends StatefulWidget {
   State<MailPage> createState() => _MailPageState();
 }
 
-class _MailPageState extends State<MailPage> {
+class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts {
   List<MailItem>? _items;
   List<MailError> _errors = [];
   List<MailboxAccount> _accounts = [];
@@ -42,8 +46,16 @@ class _MailPageState extends State<MailPage> {
   static const _page = 30;
   int _count = _page;
 
-  /// How many were asked for when the list on screen was loaded.
-  int _shown = _page;
+  /// The accounts that have more behind what is on screen.
+  Set<int> _older = const {};
+
+  MailFolder _folder = MailFolder.inbox;
+
+  /// No account has the folder that was chosen.
+  bool _missing = false;
+
+  /// When the list was last loaded.
+  DateTime _loaded = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Counts the loads, so an answer that comes in after a newer question is not shown.
   int _load = 0;
@@ -54,6 +66,7 @@ class _MailPageState extends State<MailPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     MailService.instance
       ..pageOpened()
       ..signIns.addListener(_signedIn);
@@ -61,6 +74,7 @@ class _MailPageState extends State<MailPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     MailService.instance
       ..signIns.removeListener(_signedIn)
       ..pageClosed();
@@ -69,37 +83,61 @@ class _MailPageState extends State<MailPage> {
 
   void _signedIn() => _refresh(_accounts);
 
+  /// Back after a while: what is on screen is old by now.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && DateTime.now().difference(_loaded) > const Duration(minutes: 2)) {
+      _refresh(_accounts);
+    }
+  }
+
+  @override
+  void reload() => _refresh(_accounts);
+
+  void _go(MailFolder folder) {
+    if (folder == _folder) return;
+    setState(() {
+      _folder = folder;
+      _items = null;
+      _errors = [];
+      _older = const {};
+      _missing = false;
+      _count = _page;
+    });
+    _refresh(_accounts);
+  }
+
   Future<void> _refresh(List<MailboxAccount> accounts) async {
     if (!mounted) return;
     final load = ++_load;
     if (accounts.isEmpty) return;
     setState(() {
       // What was there last time shows at once, while the new list loads.
-      _items ??= MailService.instance.remembered(accounts);
+      if (_folder == MailFolder.inbox) _items ??= MailService.instance.remembered(accounts);
       _loading = true;
     });
-    final (items, errors) = await MailService.instance.inbox(accounts, perAccount: _count);
+    final got = await MailBox.instance.load(accounts, _folder, count: _count);
     if (!mounted || load != _load) return;
     setState(() {
-      _items = items;
-      _errors = errors;
-      _shown = _count;
+      // What could not be loaded again stays on screen; the line above says why it may be old.
+      final failed = {for (final e in got.errors) e.account.id};
+      _items = _folder == MailFolder.inbox
+          ? got.items
+          : ([
+              ...got.items,
+              for (final i in _items ?? const <MailItem>[])
+                if (failed.contains(i.account.id) && accounts.any((a) => a.id == i.account.id)) i,
+            ]..sort((a, b) => b.date.compareTo(a.date)));
+      _older = {...got.older, ..._older.intersection(failed)};
+      _errors = got.errors;
+      _missing = got.missing;
       _loading = false;
+      if (got.errors.isEmpty) _loaded = DateTime.now();
     });
-  }
-
-  String _time(DateTime d) {
-    final now = DateTime.now();
-    if (dateOnly(d) == dateOnly(now)) return DateFormat.Hm().format(d);
-    // Calendar days, so last week's same weekday never shows as just "Sat" next to today's mail.
-    final ago = daysBetween(d, now);
-    if (ago > 0 && ago < 7) return DateFormat.E().format(d);
-    return DateFormat(d.year == now.year ? 'd MMM' : 'd MMM y').format(d);
   }
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
     return StreamBuilder<List<MailboxAccount>>(
       stream: _accountsStream,
       builder: (context, snap) {
@@ -110,16 +148,41 @@ class _MailPageState extends State<MailPage> {
         }
         final items = (_items ?? const <MailItem>[])
             .where((i) => _accountFilter == null || i.account.id == _accountFilter)
+            .where((i) => !isGone(i))
             .toList();
-        // An inbox that filled its page has more behind it. One that could not be reached still shows fewer.
-        final failed = {for (final e in _errors) e.account.id};
-        final older = (accounts ?? const <MailboxAccount>[])
-            .where((a) => _accountFilter == null || a.id == _accountFilter)
-            .any((a) => items.where((i) => i.account.id == a.id).length >= (failed.contains(a.id) ? _page : _shown));
+        // Unfinished emails are each on their own, whatever they answer.
+        final threads = _folder == MailFolder.drafts
+            ? [
+                for (final i in items) MailThread([i]),
+              ]
+            : threadsOf(items);
+        final older = _accountFilter == null ? _older.isNotEmpty : _older.contains(_accountFilter);
         return Scaffold(
           appBar: HubBar(
-            title: const Text('Mail'),
+            title: Text(_folder == MailFolder.inbox ? 'Mail' : _label(_folder, accounts ?? const [])),
             actions: [
+              if (accounts?.isNotEmpty ?? false) ...[
+                IconButton(
+                  tooltip: 'Search mail',
+                  icon: const Icon(Icons.search_rounded),
+                  onPressed: () async {
+                    final before = MailBox.instance.changes;
+                    await Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => _SearchPage(accounts: accounts!)));
+                    if (!mounted) return;
+                    MailBox.instance.changes == before ? setState(() {}) : reload();
+                  },
+                ),
+                PopupMenuButton<MailFolder>(
+                  tooltip: 'Folders',
+                  icon: const Icon(Icons.folder_outlined),
+                  onSelected: _go,
+                  itemBuilder: (_) => [
+                    for (final f in MailFolder.values)
+                      CheckedPopupMenuItem(value: f, checked: f == _folder, child: Text(_label(f, accounts!))),
+                  ],
+                ),
+              ],
               IconButton(
                 tooltip: 'Accounts',
                 icon: const Icon(Icons.manage_accounts_outlined),
@@ -177,43 +240,23 @@ class _MailPageState extends State<MailPage> {
                               ],
                             ),
                           ),
-                        for (final e in _errors)
-                          ContentWidth(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                              child: Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: p.surface,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: p.line),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.error_outline_rounded, color: p.danger, size: 20),
-                                    const SizedBox(width: 10),
-                                    Expanded(child: Text('${e.account.email}: ${e.message}')),
-                                    TextButton(
-                                      onPressed: () => e.passing
-                                          ? _refresh(accounts)
-                                          : openAccountSetup(context, existing: e.account),
-                                      child: Text(e.passing ? 'Try again' : 'Fix'),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
+                        for (final e in _errors) _Trouble(error: e, again: () => _refresh(accounts)),
                         if (_loading && _items != null) const LinearProgressIndicator(minHeight: 2),
                         if (_loading && _items == null)
                           const Skeleton(lines: 6, padding: EdgeInsets.fromLTRB(16, 8, 16, 8)),
-                        if (_items != null && items.isEmpty && _errors.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 80),
+                        if (_items != null && threads.isEmpty && _errors.isEmpty && !_loading)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 80),
                             child: EmptyState(
-                              icon: Icons.inbox_outlined,
-                              title: 'Inbox zero',
-                              message: 'Nothing here right now',
+                              icon: _folder == MailFolder.inbox ? Icons.inbox_outlined : Icons.folder_outlined,
+                              title: _folder == MailFolder.inbox
+                                  ? 'Inbox zero'
+                                  : _missing
+                                  ? 'No folder for this'
+                                  : 'Empty',
+                              message: _missing
+                                  ? 'This mailbox has no folder Ember knows as ${_folder.label}'
+                                  : 'Nothing here right now',
                             ),
                           ),
                       ];
@@ -221,11 +264,11 @@ class _MailPageState extends State<MailPage> {
                       return ListView.builder(
                         primary: true,
                         padding: const EdgeInsets.only(bottom: 96),
-                        itemCount: header.length + items.length + 1,
+                        itemCount: header.length + threads.length + 1,
                         itemBuilder: (context, index) {
                           if (index < header.length) return header[index];
                           final at = index - header.length;
-                          if (at == items.length) {
+                          if (at == threads.length) {
                             if (!older) return const SizedBox.shrink();
                             return Center(
                               child: Padding(
@@ -242,17 +285,16 @@ class _MailPageState extends State<MailPage> {
                               ),
                             );
                           }
-                          final item = items[at];
+                          final thread = threads[at];
                           return ContentWidth(
                             child: _MailRow(
-                              item: item,
-                              time: _time(item.date),
+                              // A row that goes away must not hand its place to the next one.
+                              key: ValueKey(keyOf(thread.latest)),
+                              thread: thread,
+                              folder: _folder,
                               showAccount: accounts.length > 1,
-                              own: {for (final a in accounts) a.email},
-                              // An opened email is read now, so its row stops being bold.
-                              onClosed: () {
-                                if (mounted) setState(() {});
-                              },
+                              onTap: () => openThread(thread, {for (final a in accounts) a.email}),
+                              onMore: () => askFor(thread.items),
                             ),
                           );
                         },
@@ -269,241 +311,13 @@ class _MailPageState extends State<MailPage> {
       next.length == _accounts.length && next.every((a) => _accounts.any((b) => b == a));
 }
 
-class _MailRow extends StatelessWidget {
-  const _MailRow({
-    required this.item,
-    required this.time,
-    required this.showAccount,
-    required this.own,
-    required this.onClosed,
-  });
-
-  /// The addresses of all accounts here.
-  final Set<String> own;
-  final MailItem item;
-  final String time;
-  final bool showAccount;
-  final VoidCallback onClosed;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final unread = item.unread;
-    return Press(
-      child: InkWell(
-        onTap: () async {
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => _MessagePage(item: item, own: own),
-            ),
-          );
-          onClosed();
-        },
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: Color(item.account.color),
-                child: Text(
-                  item.sender.characters.first.toUpperCase(),
-                  style: TextStyle(color: textOn(Color(item.account.color)), fontWeight: FontWeight.w700),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            item.sender,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontWeight: unread ? FontWeight.w700 : FontWeight.w500),
-                          ),
-                        ),
-                        Text(
-                          time,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: unread ? p.accent : p.muted,
-                            fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            item.subject,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: unread ? p.ink : p.muted,
-                              fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
-                            ),
-                          ),
-                        ),
-                        if (showAccount)
-                          Container(
-                            width: 8,
-                            height: 8,
-                            margin: const EdgeInsets.only(left: 8),
-                            decoration: BoxDecoration(color: Color(item.account.color), shape: BoxShape.circle),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MessagePage extends StatefulWidget {
-  const _MessagePage({required this.item, required this.own});
-  final Set<String> own;
-  final MailItem item;
-
-  @override
-  State<_MessagePage> createState() => _MessagePageState();
-}
-
-class _MessagePageState extends State<_MessagePage> {
-  MimeMessage? _full;
-  List<MailSpan> _spans = const [];
-  List<MailAttachment> _files = const [];
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _open();
-  }
-
-  Future<void> _open() async {
-    try {
-      final m = await MailService.instance.open(widget.item);
-      final spans = await readMessage(m);
-      if (!mounted) return;
-      setState(() {
-        _full = m;
-        _spans = spans;
-        _files = attachmentsOf(m);
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = '$e');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final item = widget.item;
-    final text = _full == null ? null : _spans.map((s) => s.text).join();
-    final from = item.message.from?.firstOrNull;
-    return Scaffold(
-      appBar: HubBar(
-        actions: [
-          if (text != null)
-            IconButton(
-              tooltip: 'Ask Claude about this email',
-              icon: const Icon(Icons.chat_bubble_outline_rounded),
-              onPressed: () => handOver(
-                context,
-                'mail',
-                'this email',
-                'Summarise this email and suggest a short reply.\n\nFrom: ${item.sender}\nSubject: ${item.subject}\n\n'
-                    '${text.length > 3000 ? '${text.substring(0, 3000)}…' : text}',
-              ),
-            ),
-          if (_full != null)
-            IconButton(
-              tooltip: 'Reply',
-              icon: const Icon(Icons.reply_rounded),
-              onPressed: () => openCompose(context, [item.account], replyTo: _full, own: widget.own),
-            ),
-          if (_full != null && hasOthers(_full!, item.account.email, own: widget.own))
-            IconButton(
-              tooltip: 'Reply to all',
-              icon: const Icon(Icons.reply_all_rounded),
-              onPressed: () => openCompose(context, [item.account], replyTo: _full, all: true, own: widget.own),
-            ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: ContentWidth(
-        child: ListView(
-          primary: true,
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
-          children: [
-            SelectableText(item.subject, style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: Color(item.account.color),
-                  child: Text(
-                    item.sender.characters.first.toUpperCase(),
-                    style: TextStyle(color: textOn(Color(item.account.color)), fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item.sender, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      Text(
-                        '${from?.email ?? ''} · to ${item.account.email}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.muted, fontSize: 13.5),
-                      ),
-                    ],
-                  ),
-                ),
-                Text(DateFormat('d MMM, HH:mm').format(item.date), style: TextStyle(color: p.muted, fontSize: 13.5)),
-              ],
-            ),
-            const SizedBox(height: 20),
-            if (_error != null) ...[
-              Text(_error!, style: TextStyle(color: p.danger)),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () {
-                    setState(() => _error = null);
-                    _open();
-                  },
-                  child: const Text('Try again'),
-                ),
-              ),
-            ],
-            if (text == null && _error == null) const Skeleton(lines: 4, leading: false, padding: EdgeInsets.zero),
-            if (_files.isNotEmpty) MailAttachments(files: _files, subject: item.subject),
-            if (text != null)
-              MailBody(
-                spans: text.isEmpty ? const [MailSpan('(no text)')] : _spans,
-                onWriteTo: (address) => openCompose(context, [item.account], to: address),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+String _time(DateTime d) {
+  final now = DateTime.now();
+  if (dateOnly(d) == dateOnly(now)) return DateFormat.Hm().format(d);
+  // Calendar days, so last week's same weekday never shows as just "Sat" next to today's mail.
+  final ago = daysBetween(d, now);
+  if (ago > 0 && ago < 7) return DateFormat.E().format(d);
+  return DateFormat(d.year == now.year ? 'd MMM' : 'd MMM y').format(d);
 }
 
 /// A new email, to [to] when given and starting with [subject] and [body], or a reply to [replyTo]: to its sender, or to [all] who got it. [own] are the
@@ -718,10 +532,9 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
       ..subject = _subject.text.trim();
     final r = widget.replyTo;
     if (r != null) {
-      final id = r.decodeHeaderValue('message-id');
-      if (id != null) {
-        builder.setHeader('In-Reply-To', id);
-        builder.setHeader('References', [r.decodeHeaderValue('references'), id].whereType<String>().join(' '));
+      if (answerHeaders(r) case final h?) {
+        builder.setHeader('In-Reply-To', h.inReplyTo);
+        builder.setHeader('References', h.references);
       }
     }
     final messenger = ScaffoldMessenger.of(context);
