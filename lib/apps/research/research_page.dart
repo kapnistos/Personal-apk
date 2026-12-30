@@ -403,6 +403,15 @@ class ResearchSectionPage extends StatefulWidget {
 
 enum _PaperMenu { importBibtex, exportBibtex }
 
+String _dataWithoutCiteKey(String rawJson) {
+  try {
+    final map = (jsonDecode(rawJson) as Map).cast<String, dynamic>()..remove('citeKey');
+    return jsonEncode(map);
+  } catch (_) {
+    return rawJson;
+  }
+}
+
 class _ResearchSectionPageState extends State<ResearchSectionPage> {
   bool _showPdfLibrary = false;
 
@@ -420,7 +429,9 @@ class _ResearchSectionPageState extends State<ResearchSectionPage> {
         for (final snap in snapshots) {
           final current = await (db.select(db.researchItems)..where((r) => r.id.equals(snap.id))).getSingleOrNull();
           if (current == null) continue;
-          if (current.title == snap.title && current.data == snap.data && current.updatedAt == snap.updatedAt) {
+          if (current.title == snap.title &&
+              _dataWithoutCiteKey(current.data) == _dataWithoutCiteKey(snap.data) &&
+              current.updatedAt == snap.updatedAt) {
             await db.deleteResearch(snap.id);
             removed++;
           } else {
@@ -823,10 +834,34 @@ class _ResearchEditorState extends State<ResearchEditor> with WidgetsBindingObse
                     initialDoi: normalizeDoi(_text['link']?.text ?? '') != null ? _text['link']!.text : '',
                     client: widget.crossrefClient,
                     onFill: _fillFromCrossref,
-                    onOpenExisting: (existing) {
-                      _keep();
+                    onOpenExisting: (existing) async {
+                      final nav = Navigator.of(context);
+                      final dirty = jsonEncode(_collect()) != _opened || _keeper.id != null;
+                      if (widget.row != null) {
+                        _keep();
+                      } else if (dirty) {
+                        final discard = await showDialog<bool>(
+                          context: context,
+                          builder: (dialog) => AlertDialog(
+                            title: const Text('Leave this new paper?'),
+                            content: const Text('Opening the existing paper will discard what you typed here.'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialog, false),
+                                child: const Text('Keep editing'),
+                              ),
+                              FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Discard')),
+                            ],
+                          ),
+                        );
+                        if (discard != true || !mounted) return;
+                        if (_keeper.id != null) {
+                          await _db.deleteResearch(_keeper.id!);
+                        }
+                      }
+                      if (!mounted) return;
                       _saved = true;
-                      Navigator.of(context).pushReplacement(
+                      nav.pushReplacement(
                         MaterialPageRoute(
                           builder: (_) =>
                               ResearchEditor(section: s, row: existing, crossrefClient: widget.crossrefClient),

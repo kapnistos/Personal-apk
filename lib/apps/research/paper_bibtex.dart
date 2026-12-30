@@ -95,6 +95,7 @@ const _nameParticles = {
 };
 final _andSplit = RegExp(r'\s+and\s+', caseSensitive: false);
 final _entryTypeChar = RegExp(r'[a-zA-Z0-9_:-]');
+final _usableCiteKey = RegExp(r'^[a-zA-Z0-9:._\-/+]+$');
 final _latexAccentBraceOrBare = RegExp(
   r"\\(['`"
   r'"^~=])(?:\{([a-zA-Z])\}|([a-zA-Z])(?![a-zA-Z]))',
@@ -329,58 +330,92 @@ String makeBibtexKey(Map<String, dynamic> fields) {
   return '$authorPart$yearPart$titlePart';
 }
 
-/// Computes stable, unique citation keys for every paper in [allPapers].
+/// Returns `true` if [key] is a safe BibTeX citation key worth storing.
+bool isUsableCiteKey(String key) => key.isNotEmpty && _usableCiteKey.hasMatch(key);
+
+/// Resolves permanent, unique citation keys for every paper in [allPapers].
 ///
-/// The oldest paper for a given base key (by `createdAt`, then `gid`) gets the
-/// plain base key; any other paper sharing that base gets a short suffix derived
-/// from a stable hash of its `gid`. Independent of list order, status, and importance.
-Map<int, String> stableBibtexKeys(Iterable<ResearchItem> allPapers, {Map<int, String>? gids}) {
-  final papers = [
-    for (final p in allPapers)
-      if (p.section == 'papers') p,
-  ];
-  final groups = <String, List<ResearchItem>>{};
-  for (final p in papers) {
-    final base = makeBibtexKey(researchFields(p));
-    (groups[base] ??= []).add(p);
-  }
+/// Rules:
+/// - Papers that already have a usable stored `citeKey` keep it.
+/// - If two papers share the same stored `citeKey` (e.g. from two devices),
+///   the oldest (`createdAt`, then `gid`, then `id`) keeps it and the other gets a new one.
+/// - Papers without a stored key get one from [makeBibtexKey], unique among all keys.
+///
+/// Returns `(keysById, changedIds)` where `changedIds` lists rows that need their
+/// `citeKey` written back to `data`.
+(Map<int, String>, Set<int>) resolveBibtexKeys(Iterable<ResearchItem> allPapers, {Map<int, String>? gids}) {
+  final papers =
+      [
+        for (final p in allPapers)
+          if (p.section == 'papers') p,
+      ]..sort((a, b) {
+        final cmpTime = a.createdAt.compareTo(b.createdAt);
+        if (cmpTime != 0) return cmpTime;
+        final gidA = gids?[a.id] ?? '';
+        final gidB = gids?[b.id] ?? '';
+        final cmpGid = gidA.compareTo(gidB);
+        if (cmpGid != 0) return cmpGid;
+        return a.id.compareTo(b.id);
+      });
 
   final result = <int, String>{};
-  for (final MapEntry(key: base, value: group) in groups.entries) {
-    if (group.length == 1) {
-      result[group.first.id] = base;
-      continue;
-    }
-    group.sort((a, b) {
-      final cmpTime = a.createdAt.compareTo(b.createdAt);
-      if (cmpTime != 0) return cmpTime;
-      final gidA = gids?[a.id] ?? '';
-      final gidB = gids?[b.id] ?? '';
-      final cmpGid = gidA.compareTo(gidB);
-      if (cmpGid != 0) return cmpGid;
-      return a.id.compareTo(b.id);
-    });
+  final used = <String>{};
+  final changed = <int>{};
+  final unassigned = <ResearchItem>[];
+  final storedById = <int, String>{};
 
-    final used = <String>{};
-    for (var i = 0; i < group.length; i++) {
-      final p = group[i];
-      if (i == 0) {
-        result[p.id] = base;
-        used.add(base);
-        continue;
-      }
+  // Pass 1: oldest owner of each usable stored citeKey keeps it.
+  for (final p in papers) {
+    final stored = '${researchFields(p)['citeKey'] ?? ''}'.trim();
+    storedById[p.id] = stored;
+    if (isUsableCiteKey(stored) && used.add(stored)) {
+      result[p.id] = stored;
+    } else {
+      unassigned.add(p);
+    }
+  }
+
+  // Pass 2: assign fresh unique keys to papers without one (or in conflict).
+  for (final p in unassigned) {
+    final base = makeBibtexKey(researchFields(p));
+    String candidate;
+    if (used.add(base)) {
+      candidate = base;
+    } else {
       final gid = gids?[p.id];
       final seed = (gid != null && gid.isNotEmpty) ? gid : 'id:${p.id}';
-      var candidate = '${base}_${_shortStableHash(seed)}';
+      candidate = '${base}_${_shortStableHash(seed)}';
       var bump = 2;
       while (!used.add(candidate)) {
         candidate = '${base}_${_shortStableHash('$seed:$bump')}';
         bump++;
       }
-      result[p.id] = candidate;
     }
+    result[p.id] = candidate;
+    if (candidate != storedById[p.id]) changed.add(p.id);
   }
-  return result;
+
+  return (result, changed);
+}
+
+/// Computes stable, unique citation keys for every paper in [allPapers].
+Map<int, String> stableBibtexKeys(Iterable<ResearchItem> allPapers, {Map<int, String>? gids}) =>
+    resolveBibtexKeys(allPapers, gids: gids).$1;
+
+/// Computes a unique key for an unsaved paper without modifying any stored keys.
+String computeUnsavedCiteKey(
+  Map<String, dynamic> fields,
+  Iterable<ResearchItem> existingPapers, {
+  Map<int, String>? gids,
+}) {
+  final used = stableBibtexKeys(existingPapers, gids: gids).values.toSet();
+  final base = makeBibtexKey(fields);
+  if (!used.contains(base)) return base;
+  var n = 2;
+  while (used.contains('${base}_$n')) {
+    n++;
+  }
+  return '${base}_$n';
 }
 
 /// The people in Ember's `authors` text, as people write them: "A. Smith, B. Jones and C. Lee", "Smith, J., Jones, B.",
@@ -389,6 +424,10 @@ Map<int, String> stableBibtexKeys(Iterable<ResearchItem> allPapers, {Map<int, St
 List<String> splitPaperAuthors(String raw) {
   final bySemicolon = _splitTopLevel(raw, ';');
   final pieces = bySemicolon.length > 1 ? bySemicolon : _splitTopLevel(raw, ',');
+  // "Example, Inc." or "Smith, Jr." alone is one organisation or person, not two.
+  if (bySemicolon.length == 1 && pieces.length == 2 && _afterCompanyOrJunior.hasMatch(pieces[1].trim())) {
+    return [raw.trim()];
+  }
   final people = <String>[];
   for (final piece in pieces) {
     var text = piece.trim().replaceFirst(_leadingAnd, '');
@@ -399,8 +438,9 @@ List<String> splitPaperAuthors(String raw) {
     }
     final others = _etAl.firstMatch(text);
     if (others != null) text = others[1]!.trim();
-    if (text.isNotEmpty)
+    if (text.isNotEmpty) {
       people.addAll(_isOrganisation(text) ? [text] : text.split(_andOrAmpersand).map((p) => p.trim()));
+    }
     if (others != null) people.add('others');
   }
   // Surname, initials, surname, initials.
@@ -557,7 +597,7 @@ BibtexParseResult parseBibtex(String input) {
     }
     final open = text[i];
     final close = open == '{' ? '}' : ')';
-    final bodyEnd = _findMatchingClose(text, i, open, close);
+    final bodyEnd = _findEntryClose(text, i, open, close);
     if (bodyEnd < 0) {
       // Unclosed entry: skip it and recover at the next line starting with '@'.
       skipped++;
@@ -599,20 +639,54 @@ void _parseStringDef(String body, Map<String, String> strings) {
   }
 }
 
+/// Matches `{...}` or `(...)` purely by nesting depth. Quotes are ordinary
+/// characters inside braces so `title = {A 5" wafer}` parses intact.
 int _findMatchingClose(String s, int start, String open, String close) {
   var depth = 0;
-  var inQuotes = false;
   for (var i = start; i < s.length; i++) {
     final ch = s[i];
     if (ch == r'\' && i + 1 < s.length) {
       i++;
       continue;
     }
-    if (ch == '"' && depth == 1 && open != '"') {
-      inQuotes = !inQuotes;
+    if (ch == open) {
+      depth++;
+    } else if (ch == close) {
+      depth--;
+      if (depth == 0) return i;
+    }
+  }
+  return -1;
+}
+
+/// Finds the end of a BibTeX `@type{...}` or `@type(...)` entry body.
+/// Inside `{...}` field values, quotes are ordinary characters.
+/// Inside `"..."` field values, braces nest and quotes inside braces are ordinary.
+int _findEntryClose(String s, int start, String open, String close) {
+  var depth = 1;
+  var inQuotes = false;
+  var quoteBraceDepth = 0;
+  for (var i = start + 1; i < s.length; i++) {
+    final ch = s[i];
+    if (ch == r'\' && i + 1 < s.length) {
+      i++;
       continue;
     }
-    if (inQuotes) continue;
+    if (inQuotes) {
+      if (ch == '{') {
+        quoteBraceDepth++;
+      } else if (ch == '}' && quoteBraceDepth > 0) {
+        quoteBraceDepth--;
+      } else if (ch == '"' && quoteBraceDepth == 0) {
+        inQuotes = false;
+      }
+      continue;
+    }
+    if (depth == 1 && ch == '"') {
+      inQuotes = true;
+      quoteBraceDepth = 0;
+      continue;
+    }
     if (ch == open) {
       depth++;
     } else if (ch == close) {
@@ -700,6 +774,7 @@ BibtexEntry? _parseEntryBody(String entryType, String body, Map<String, String> 
     if (tags.isNotEmpty) 'tags': tags,
     if (notes.isNotEmpty) 'notes': notes,
     if (abstractText.isNotEmpty) 'abstract': abstractText,
+    if (isUsableCiteKey(citeKey)) 'citeKey': citeKey,
   };
 
   return BibtexEntry(entryType: entryType, citeKey: citeKey, fields: fields);

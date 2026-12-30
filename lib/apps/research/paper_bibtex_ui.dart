@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:isolate';
 
+import 'package:drift/drift.dart' show TableUpdate;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -216,15 +217,63 @@ class _PaperDoiLookupCardState extends State<PaperDoiLookupCard> {
   }
 }
 
-/// Copies a single paper formatted as BibTeX using the current [fields] in the form
-/// and a stable key computed among ALL papers in the database.
+/// Top-level helper so `Isolate.run` never captures a widget `State` instance.
+Future<BibtexImportPreview> previewBibtexInBackground(String text, List<Map<String, dynamic>> existingMaps) =>
+    text.length > _isolateThresholdBytes
+    ? Isolate.run(() => previewBibtexImportFromMaps(text, existingMaps))
+    : Future.value(previewBibtexImportFromMaps(text, existingMaps));
+
+/// Resolves permanent `citeKey`s across ALL papers and writes any missing or
+/// conflicted keys into `data` JSON in one transaction without touching `updated_at`.
+Future<Map<int, String>> ensureCiteKeys(AppDatabase db, {List<ResearchItem>? papers, Map<int, String>? gids}) async {
+  final allPapers = papers ?? await db.watchResearch('papers').first;
+  final resolvedGids = gids ?? await loadPaperGidsForBibtex(db);
+  final (keys, changed) = resolveBibtexKeys(allPapers, gids: resolvedGids);
+  if (changed.isNotEmpty) {
+    final byId = {for (final p in allPapers) p.id: p};
+    await db.transaction(() async {
+      for (final id in changed) {
+        final row = byId[id];
+        if (row == null) continue;
+        Map<String, dynamic> data;
+        try {
+          data = (jsonDecode(row.data) as Map).cast<String, dynamic>();
+        } catch (_) {
+          data = {};
+        }
+        data['citeKey'] = keys[id]!;
+        await db.customStatement('UPDATE research_items SET data = ? WHERE id = ?', [jsonEncode(data), id]);
+      }
+    });
+    db.notifyUpdates({TableUpdate.onTable(db.researchItems)});
+  }
+  return keys;
+}
+
+/// Copies a single paper formatted as BibTeX using the current [fields] in the form.
+///
+/// - Empty form: copies nothing and shows "Nothing to copy yet".
+/// - Saved paper: ensures and uses its permanent stored `citeKey`.
+/// - New unsaved paper: computes a unique key without storing anything.
 Future<void> copyPaperBibtex(BuildContext context, {required Map<String, dynamic> fields, int? paperId}) async {
   final messenger = ScaffoldMessenger.of(context);
+  const contentKeys = ['title', 'authors', 'year', 'venue', 'link', 'tags', 'notes', 'abstract'];
+  final hasContent = contentKeys.any((k) => '${fields[k] ?? ''}'.trim().isNotEmpty);
+  if (!hasContent) {
+    messenger.showOnly(const SnackBar(persist: false, content: Text('Nothing to copy yet')));
+    return;
+  }
+
   final db = context.db;
   final allPapers = await db.watchResearch('papers').first;
   final gids = await loadPaperGidsForBibtex(db);
-  final keys = stableBibtexKeys(allPapers, gids: gids);
-  final citeKey = paperId != null ? keys[paperId] : null;
+  final String citeKey;
+  if (paperId != null) {
+    final keys = await ensureCiteKeys(db, papers: allPapers, gids: gids);
+    citeKey = keys[paperId] ?? computeUnsavedCiteKey(fields, allPapers, gids: gids);
+  } else {
+    citeKey = computeUnsavedCiteKey(fields, allPapers, gids: gids);
+  }
   final bib = paperFieldsToBibtex(fields, citeKey: citeKey);
   await Clipboard.setData(ClipboardData(text: bib));
   messenger.showOnly(const SnackBar(persist: false, content: Text('Copied BibTeX')));
@@ -247,8 +296,13 @@ Future<void> showExportBibtexSheet(
   final db = context.db;
   final resolvedAll = allPapers ?? papers;
   final resolvedGids = gids ?? await loadPaperGidsForBibtex(db);
+  final keys = await ensureCiteKeys(db, papers: resolvedAll, gids: resolvedGids);
   if (!context.mounted) return;
-  final bib = exportPapersToBibtex(papers, allPapers: resolvedAll, gids: resolvedGids);
+  final bib = [
+    for (final p in papers)
+      if (p.section == 'papers') paperFieldsToBibtex(researchFields(p), citeKey: keys[p.id]),
+  ].join('\n\n');
+  final exportText = bib.isEmpty ? '' : '$bib\n';
   final count = papers.length;
   final label = filterLabel == null || filterLabel.isEmpty
       ? '$count ${count == 1 ? 'paper' : 'papers'}'
@@ -283,7 +337,7 @@ Future<void> showExportBibtexSheet(
                 subtitle: const Text('Copy all entries to the clipboard'),
                 onTap: () async {
                   Navigator.pop(sheet);
-                  await Clipboard.setData(ClipboardData(text: bib));
+                  await Clipboard.setData(ClipboardData(text: exportText));
                   messenger.showOnly(
                     SnackBar(
                       persist: false,
@@ -305,7 +359,7 @@ Future<void> showExportBibtexSheet(
                     final where = await FilePicker.saveFile(
                       dialogTitle: 'Save BibTeX file',
                       fileName: 'papers-$day.bib',
-                      bytes: utf8.encode(bib),
+                      bytes: utf8.encode(exportText),
                     );
                     messenger.showOnly(
                       SnackBar(
@@ -384,9 +438,7 @@ class _BibtexImportPageState extends State<BibtexImportPage> {
     try {
       final existing = await context.db.watchResearch('papers').first;
       final maps = [for (final p in existing) researchFields(p)];
-      final preview = text.length > _isolateThresholdBytes
-          ? await Isolate.run(() => previewBibtexImportFromMaps(text, maps))
-          : previewBibtexImportFromMaps(text, maps);
+      final preview = await previewBibtexInBackground(text, maps);
       if (!mounted) return;
       if (preview.totalRead == 0) {
         setState(() {
@@ -418,9 +470,22 @@ class _BibtexImportPageState extends State<BibtexImportPage> {
     final db = context.db;
     try {
       final snapshots = await db.transaction(() async {
+        final existing = await (db.select(db.researchItems)..where((r) => r.section.equals('papers'))).get();
+        final usedKeys = <String>{
+          for (final p in existing)
+            if (isUsableCiteKey('${researchFields(p)['citeKey'] ?? ''}'.trim()))
+              '${researchFields(p)['citeKey']}'.trim(),
+        };
         final out = <ResearchItem>[];
         for (final entry in pv.newEntries) {
-          final id = await db.saveResearch('papers', entry.fields);
+          final fields = Map<String, dynamic>.of(entry.fields);
+          final incomingKey = '${fields['citeKey'] ?? ''}'.trim();
+          if (isUsableCiteKey(incomingKey) && usedKeys.add(incomingKey)) {
+            fields['citeKey'] = incomingKey;
+          } else {
+            fields.remove('citeKey');
+          }
+          final id = await db.saveResearch('papers', fields);
           final row = await (db.select(db.researchItems)..where((r) => r.id.equals(id))).getSingle();
           out.add(row);
         }

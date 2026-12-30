@@ -464,7 +464,7 @@ void main() {
       await done(t, db);
     });
 
-    testWidgets('duplicate DOI warns, keeps typed draft on Open existing, and skips background-saved self', (t) async {
+    testWidgets('duplicate DOI warns, asks before discarding typed new paper, and deletes background draft', (t) async {
       final db = await pumpPage(t, _phone, () => ResearchEditor(section: papersSection), demo: false);
       await t.runAsync(
         () => db.saveResearch('papers', {
@@ -475,7 +475,10 @@ void main() {
       );
       await settle(t);
 
+      // Typing in a new paper + background save + Open existing -> Discard removes the draft.
       await t.enterText(field('Title'), 'My draft title');
+      background(t);
+      await settle(t);
       await t.enterText(field('DOI or doi.org link'), 'doi:10.1234/dup.1.');
       await t.tap(find.text('Look up'));
       await settle(t);
@@ -483,9 +486,232 @@ void main() {
 
       await t.tap(find.text('Open existing'));
       await settle(t);
+      expect(find.text('Leave this new paper?'), findsOneWidget);
+      await t.tap(find.text('Keep editing'));
+      await settle(t);
+      expect(t.widget<TextField>(field('Title')).controller!.text, 'My draft title');
+
+      await t.tap(find.text('Open existing'));
+      await settle(t);
+      await t.tap(find.text('Discard'));
+      await settle(t);
       expect(t.widget<TextField>(field('Title')).controller!.text, 'Already saved paper');
       final all = (await t.runAsync(() => db.watchResearch('papers').first))!;
-      expect(all.map((r) => r.title), contains('My draft title'));
+      expect(all.map((r) => r.title), ['Already saved paper']);
+      await done(t, db);
+    });
+
+    testWidgets('Open existing on clean new paper leaves without dialog', (t) async {
+      final db = await pumpPage(t, _phone, () => ResearchEditor(section: papersSection), demo: false);
+      await t.runAsync(
+        () => db.saveResearch('papers', {'title': 'Existing target', 'link': 'https://doi.org/10.1234/clean'}),
+      );
+      await settle(t);
+
+      await t.enterText(field('DOI or doi.org link'), '10.1234/clean');
+      await t.tap(find.text('Look up'));
+      await settle(t);
+      await t.tap(find.text('Open existing'));
+      await settle(t);
+      expect(find.text('Leave this new paper?'), findsNothing);
+      expect(t.widget<TextField>(field('Title')).controller!.text, 'Existing target');
+      await done(t, db);
+    });
+
+    testWidgets('background-saved self is skipped by duplicate DOI check', (t) async {
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'message': {
+              'DOI': '10.1234/self-check',
+              'title': ['Self Saved Paper'],
+              'author': [
+                {'given': 'Alex', 'family': 'Smith'},
+              ],
+            },
+          }),
+          200,
+        ),
+      );
+      final db = await pumpPage(
+        t,
+        _phone,
+        () => ResearchEditor(section: papersSection, crossrefClient: client),
+        demo: false,
+      );
+      await t.enterText(field('Title'), 'Self Saved Paper');
+      await t.enterText(field('Link or DOI (https://…)'), 'https://doi.org/10.1234/self-check');
+      background(t);
+      await settle(t);
+
+      // The row is now in the DB, saved by the editor itself in the background.
+      expect((await t.runAsync(() => db.watchResearch('papers').first))!, hasLength(1));
+
+      await t.enterText(field('DOI or doi.org link'), '10.1234/self-check');
+      await t.tap(find.text('Look up'));
+      await settle(t);
+      expect(find.text('This paper is already in your list.'), findsNothing);
+      expect(t.widget<TextField>(field('Authors')).controller!.text, 'Alex Smith');
+      await done(t, db);
+    });
+
+    testWidgets('BibTeX import preview works for files over 200 KB via Isolate.run', (t) async {
+      final db = await pumpPage(t, _phone, () => const BibtexImportPage(), demo: false);
+      final buf = StringBuffer();
+      for (var i = 0; i < 1600; i++) {
+        buf.writeln(
+          '@article{big$i,\n'
+          '  title = {Large sample paper number $i with extra description words to cross two hundred kilobytes},\n'
+          '  author = {Alex Smith},\n'
+          '  year = {2025}\n'
+          '}\n',
+        );
+      }
+      final bigBib = buf.toString();
+      expect(bigBib.length, greaterThan(200 * 1024));
+
+      await t.enterText(field('Paste BibTeX'), bigBib);
+      await t.tap(find.text('Preview'));
+      // Real Isolate.run executes outside fake async timer ticks.
+      for (var i = 0; i < 20; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await t.pump();
+        if (find.text('New papers').evaluate().isNotEmpty) break;
+      }
+      expect(find.text('New papers'), findsOneWidget);
+      expect(find.text('1600'), findsOneWidget);
+      await done(t, db);
+    });
+
+    test('parses quotes inside braces and braces inside quotes without losing following entries', () {
+      const bib = '''
+@article{wafer2025,
+  title = {A 5" wafer study},
+  year = 2025
+}
+@article{nestedq2025,
+  title = "a {"b"} value",
+  year = 2025
+}
+@article{after2025,
+  title = {Still read after both},
+  year = 2025
+}
+''';
+      final parsed = parseBibtex(bib);
+      expect(parsed.skipped, 0);
+      expect(parsed.entries.map((e) => e.citeKey), ['wafer2025', 'nestedq2025', 'after2025']);
+      expect(parsed.entries[0].title, 'A 5" wafer study');
+      expect(parsed.entries[1].title, 'a "b" value');
+    });
+
+    test('Example, Inc. and Smith, Jr. alone stay one organisation or person', () {
+      expect(splitPaperAuthors('Example, Inc.'), ['Example, Inc.']);
+      expect(splitPaperAuthors('Smith, Jr.'), ['Smith, Jr.']);
+      expect(authorsToBibtex('Example, Inc.'), '{Example, Inc.}');
+    });
+
+    testWidgets('persists citeKey without changing updatedAt, resolves two-device conflicts, survives edits and Undo', (
+      t,
+    ) async {
+      final db = await pumpPage(t, _phone, () => ResearchSectionPage(section: papersSection), demo: false);
+      final id1 = (await t.runAsync(
+        () => db.saveResearch('papers', {
+          'title': 'First Paper',
+          'authors': 'Alex Smith',
+          'year': 2024,
+          'citeKey': 'shared2024key',
+        }),
+      ))!;
+      final id2 = (await t.runAsync(
+        () => db.saveResearch('papers', {
+          'title': 'Second Paper',
+          'authors': 'Alex Smith',
+          'year': 2024,
+          'citeKey': 'shared2024key',
+        }),
+      ))!;
+      await t.runAsync(() async {
+        await db.customStatement(
+          'UPDATE research_items SET created_at = 1000, updated_at = 5000, gid = ? WHERE id = ?',
+          ['g1', id1],
+        );
+        await db.customStatement(
+          'UPDATE research_items SET created_at = 2000, updated_at = 6000, gid = ? WHERE id = ?',
+          ['g2', id2],
+        );
+      });
+
+      final keys = (await t.runAsync(() => ensureCiteKeys(db)))!;
+      expect(keys[id1], 'shared2024key');
+      expect(keys[id2], isNot('shared2024key'));
+
+      final rowsAfter = (await t.runAsync(() => db.select(db.researchItems).get()))!;
+      final r1 = rowsAfter.firstWhere((r) => r.id == id1);
+      final r2 = rowsAfter.firstWhere((r) => r.id == id2);
+      expect(r1.updatedAt.millisecondsSinceEpoch, 5000 * 1000);
+      expect(r2.updatedAt.millisecondsSinceEpoch, 6000 * 1000);
+      expect(researchFields(r2)['citeKey'], keys[id2]);
+
+      // Undo still removes an imported row even after citeKey is stored on it.
+      await settle(t);
+      await t.tap(find.byTooltip('More'));
+      await settle(t);
+      await t.tap(find.text('Import BibTeX'));
+      await settle(t);
+      await t.enterText(field('Paste BibTeX'), '@article{keepme2026, title={Imported Key Paper}, year={2026}}');
+      await t.tap(find.text('Preview'));
+      await settle(t);
+      await t.ensureVisible(find.text('Import 1 paper'));
+      await t.tap(find.text('Import 1 paper'));
+      await settle(t);
+
+      // Store citeKey on the newly imported row without editing its title/content.
+      await t.runAsync(() async {
+        final imported = (await db.watchResearch('papers').first).firstWhere((r) => r.title == 'Imported Key Paper');
+        final data = (jsonDecode(imported.data) as Map).cast<String, dynamic>()..['citeKey'] = 'keepme2026_new';
+        await db.customStatement('UPDATE research_items SET data = ? WHERE id = ?', [jsonEncode(data), imported.id]);
+      });
+      await t.tap(find.text('Undo'));
+      await settle(t);
+      final titles = (await t.runAsync(() => db.watchResearch('papers').first))!.map((r) => r.title).toList();
+      expect(titles, isNot(contains('Imported Key Paper')));
+      await done(t, db);
+    });
+
+    test('import transaction rolls back cleanly when an insert fails halfway', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await expectLater(
+        db.transaction(() async {
+          await db.saveResearch('papers', {'title': 'Should Roll Back'});
+          throw StateError('boom halfway');
+        }),
+        throwsStateError,
+      );
+      expect(await db.watchResearch('papers').first, isEmpty);
+    });
+
+    testWidgets('copy BibTeX on empty form says Nothing to copy yet and writes nothing', (t) async {
+      var called = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') called = true;
+          return null;
+        },
+      );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final db = await pumpPage(t, _phone, () => ResearchEditor(section: papersSection), demo: false);
+      await t.tap(find.byTooltip('Copy BibTeX'));
+      await settle(t);
+      expect(called, isFalse);
+      expect(find.text('Nothing to copy yet'), findsOneWidget);
       await done(t, db);
     });
 
