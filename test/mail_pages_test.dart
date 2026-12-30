@@ -103,6 +103,27 @@ void main() {
     await done(t);
   });
 
+  testWidgets('Undo after Search was closed shows the email in the list again', (t) async {
+    await start(t);
+    await tap(t, find.byTooltip('Search mail'));
+    await t.enterText(find.byType(TextField), 'bridges');
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await flows.settle(t, 12);
+    final notes = find.textContaining('Lecture notes');
+    await t.longPress(notes.last);
+    await flows.settle(t);
+    await tap(t, find.text('Delete'));
+    expect(server.at('Trash').letters, hasLength(1));
+    Navigator.of(t.element(find.byType(TextField))).pop();
+    await flows.settle(t, 12);
+    expect(notes, findsNothing);
+    await tap(t, find.text('Undo'));
+    await flows.settle(t, 12);
+    expect(server.at('Trash').letters, isEmpty);
+    expect(notes, findsOneWidget);
+    await done(t);
+  });
+
   testWidgets('what the server refuses is said, and the email is back in the list', (t) async {
     await start(t);
     server.sayNoTo = 'UID MOVE';

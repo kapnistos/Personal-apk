@@ -325,10 +325,13 @@ class MailService {
   Future<String> test(MailboxAccount a, String secret, {void Function(String step)? onStep}) async {
     final oauth = _parseOauth(secret) != null;
     onStep?.call('incoming');
-    final client = _newClient(a, secret);
+    final client = _debugClient?.call(a) ?? _newClient(a, secret);
+    // As in [_connect]: one try is one sign-in, also when the server hangs up after a wrong password.
+    final coming = _withoutReturning(client, () => client.connect(timeout: const Duration(seconds: 15)));
     try {
-      await client.connect(timeout: const Duration(seconds: 15)).timeout(const Duration(seconds: 40));
+      await coming.timeout(const Duration(seconds: 40));
     } catch (e) {
+      unawaited(coming.then((_) => _close(client), onError: (_) => _close(client)));
       throw describeMailError(e, provider: a.provider, host: a.imapHost, port: a.imapPort, oauth: oauth);
     } finally {
       _close(client);

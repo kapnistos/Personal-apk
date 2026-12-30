@@ -115,7 +115,7 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
             } catch (e) {
               messenger.showOnly(SnackBar(persist: false, content: Text('Not undone: $e')));
             }
-            again();
+            mounted ? again() : box.undoneLate.value++;
           },
         ),
       ),

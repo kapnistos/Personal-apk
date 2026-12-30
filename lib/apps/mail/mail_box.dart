@@ -61,6 +61,9 @@ class MailBox {
   /// Goes up with every change, so a list that shows the same email elsewhere knows to look again.
   int changes = 0;
 
+  /// Goes up when something was undone after the page it was done on had closed: the page that is open now loads again.
+  final undoneLate = ValueNotifier<int>(0);
+
   /// The newest [count] emails of [folder] in each of [accounts]. Only the inbox is remembered after this.
   Future<MailList> load(List<MailboxAccount> accounts, MailFolder folder, {int count = 30}) async {
     if (folder == MailFolder.inbox) {
