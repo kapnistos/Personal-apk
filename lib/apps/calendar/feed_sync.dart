@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -21,30 +22,24 @@ const calendarIcsParserVersion = 1;
 const calendarMaxConditionalAge = Duration(days: 7);
 
 class _CalendarValidator {
-  const _CalendarValidator({
-    required this.http,
-    this.parsedAt,
-    this.utcOffsetSeconds,
-    this.parserVersion,
-    this.eventCount,
-  });
+  const _CalendarValidator({required this.http, this.parsedAt, this.zone, this.parserVersion, this.events});
 
   final HttpValidators http;
   final DateTime? parsedAt;
-  final int? utcOffsetSeconds;
+  final String? zone;
   final int? parserVersion;
-  final int? eventCount;
+  final String? events;
 
   bool canUseConditional({
     required DateTime? syncedAt,
-    required int currentEventCount,
-    required int currentUtcOffsetSeconds,
+    required String? currentEvents,
+    required String currentZone,
     required DateTime now,
   }) {
     if (syncedAt == null || http.isEmpty) return false;
-    if (currentEventCount <= 0 || eventCount != currentEventCount) return false;
+    if (currentEvents == null || events != currentEvents) return false;
     if (parserVersion != calendarIcsParserVersion) return false;
-    if (utcOffsetSeconds != currentUtcOffsetSeconds) return false;
+    if (zone != currentZone) return false;
     if (parsedAt == null) return false;
     final age = now.difference(parsedAt!);
     return !age.isNegative && age <= calendarMaxConditionalAge;
@@ -53,35 +48,59 @@ class _CalendarValidator {
   _CalendarValidator withRefreshedHeaders(Map<String, String> headers) => _CalendarValidator(
     http: http.mergeFromHeaders(headers),
     parsedAt: parsedAt,
-    utcOffsetSeconds: utcOffsetSeconds,
+    zone: zone,
     parserVersion: parserVersion,
-    eventCount: eventCount,
+    events: events,
   );
 
   Map<String, Object?> toJson() => {
     ...http.toJson(),
     if (parsedAt != null) 'parsedAt': parsedAt!.millisecondsSinceEpoch,
-    if (utcOffsetSeconds != null) 'utcOffsetSeconds': utcOffsetSeconds,
+    if (zone != null) 'zone': zone,
     if (parserVersion != null) 'parserVersion': parserVersion,
-    if (eventCount != null) 'eventCount': eventCount,
+    if (events != null) 'events': events,
   };
 
   static _CalendarValidator? fromJson(Object? raw) {
     final http = HttpValidators.fromJson(raw);
     if (http == null || http.isEmpty || raw is! Map) return null;
     final parsedMs = raw['parsedAt'];
-    final offset = raw['utcOffsetSeconds'];
+    final zone = raw['zone'];
     final version = raw['parserVersion'];
-    final count = raw['eventCount'];
+    final events = raw['events'];
     return _CalendarValidator(
       http: http,
       parsedAt: parsedMs is int ? DateTime.fromMillisecondsSinceEpoch(parsedMs) : null,
-      utcOffsetSeconds: offset is int ? offset : null,
+      zone: zone is String ? zone : null,
       parserVersion: version is int ? version : null,
-      eventCount: count is int ? count : null,
+      events: events is String ? events : null,
     );
   }
 }
+
+/// What the events of a calendar hold, in short; null for none. A backup that was put back, or an event removed by hand,
+/// gives another one, and then the calendar is read in full again.
+String? _mark(List<Event> events) {
+  if (events.isEmpty) return null;
+  final all = [
+    for (final e in events)
+      jsonEncode([
+        e.uid,
+        e.title,
+        e.start.millisecondsSinceEpoch,
+        e.end.millisecondsSinceEpoch,
+        e.allDay,
+        e.location,
+        e.notes,
+      ]),
+  ]..sort();
+  return sha256.convert(utf8.encode(all.join('\n'))).toString();
+}
+
+/// The time zone, by how far it is from UTC in winter and in summer: times without a zone of their own were read in it.
+String _zone(DateTime now) => [
+  for (final month in const [1, 7]) DateTime(now.year, month).timeZoneOffset.inMinutes,
+].join(' ');
 
 /// Why a subscribed calendar could not be updated. Reads as a whole sentence; [cause] holds the network error.
 class FeedSyncError implements Exception, CausedError {
@@ -150,7 +169,10 @@ class FeedSync {
   }
 
   static Future<void> _saveValidators(AppDatabase db, Map<String, _CalendarValidator> map) =>
-      db.writeSetting(calendarValidatorsKey, jsonEncode({for (final e in map.entries) e.key: e.value.toJson()}));
+      db.writeSetting(calendarValidatorsKey, _encoded(map));
+
+  static String _encoded(Map<String, _CalendarValidator> map) =>
+      jsonEncode({for (final e in map.entries) e.key: e.value.toJson()});
 
   static String? _tryNormalize(String? url) {
     if (url == null) return null;
@@ -175,6 +197,7 @@ class FeedSync {
   }) => db.transaction(() async {
     final feeds = await db.feedCalendars();
     final map = await _loadValidators(db);
+    final before = _encoded(map);
     _pruneValidators(map, feeds);
     final stillThere = feeds.any((c) => c.id == calendarId && _tryNormalize(c.icsUrl) == urlKey);
     if (stillThere) {
@@ -184,7 +207,8 @@ class FeedSync {
         map.remove(urlKey);
       }
     }
-    await _saveValidators(db, map);
+    // Most updates change nothing here, and a write would wake whoever listens to the settings.
+    if (_encoded(map) != before) await _saveValidators(db, map);
   });
 
   void _setProblem(int id, FeedProblem? p) {
@@ -251,8 +275,8 @@ class FeedSync {
       canUseConditional =
           savedValidator?.canUseConditional(
             syncedAt: cal.syncedAt,
-            currentEventCount: existingEvents.length,
-            currentUtcOffsetSeconds: now.timeZoneOffset.inSeconds,
+            currentEvents: _mark(existingEvents),
+            currentZone: _zone(now),
             now: now,
           ) ??
           false;
@@ -315,9 +339,9 @@ class FeedSync {
           : _CalendarValidator(
               http: freshHttp,
               parsedAt: now,
-              utcOffsetSeconds: now.timeZoneOffset.inSeconds,
+              zone: _zone(now),
               parserVersion: calendarIcsParserVersion,
-              eventCount: events.length,
+              events: _mark(await db.eventsOf(cal.id)),
             ),
     );
     return events.length;

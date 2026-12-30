@@ -154,6 +154,55 @@ void main() {
     );
   });
 
+  testWidgets('held still while reading, the new stories come when a wider window shows the top again', (t) async {
+    final now = DateTime.now();
+    final cached = [
+      for (var i = 0; i < 9; i++)
+        NewsItem(
+          title: 'Cached $i',
+          link: 'https://c.example/$i',
+          source: 'One',
+          topic: 'General',
+          published: now.subtract(Duration(minutes: i + 10)),
+        ),
+    ];
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 600);
+    addTearDown(t.view.reset);
+    final gate = Completer<void>();
+    await http.runWithClient(
+      () async {
+        final (_, _, scroll) = await pumpNews(
+          t,
+          initialItems: cached,
+          fetchedAt: now.subtract(const Duration(hours: 2)),
+        );
+        await t.pump();
+        await t.tap(find.text('Latest'));
+        await t.pump();
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        expect(scroll.offset, greaterThan(48));
+        await t.pump();
+        gate.complete();
+        await _waitUntil(t, () => news.items.any((i) => i.title == 'Fresh two') && !news.stale);
+        await t.pump();
+        expect(find.text('Fresh two', skipOffstage: false), findsNothing);
+        t.view.physicalSize = const Size(1200, 2400);
+        for (var i = 0; i < 4; i++) {
+          await t.pump(const Duration(milliseconds: 50));
+        }
+        expect(t.takeException(), isNull);
+        expect(find.text('Fresh two', skipOffstage: false), findsOneWidget);
+        t.view.reset();
+        await t.pumpWidget(const SizedBox());
+      },
+      () => MockClient((req) async {
+        await gate.future;
+        return http.Response.bytes(utf8.encode(_rss([req.url.host == 'one.example' ? 'Fresh one' : 'Fresh two'])), 200);
+      }),
+    );
+  });
+
   testWidgets('tab tap scrolls NewsPage to top via PrimaryScrollController', (t) async {
     final now = DateTime.now();
     final cached = [

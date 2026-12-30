@@ -215,6 +215,62 @@ void main() {
       expect(sentHeaders.last.containsKey('If-None-Match'), isFalse);
     });
 
+    test('sources changed during a refresh: the next one reads all in full, and is heard', () async {
+      final off = [for (final d in defaultNewsSources) d.copyWith(on: false)];
+      const url = 'https://alpha.example/feed';
+      await news.saveSources(settings, [const NewsSource('Alpha', url, 'General'), ...off]);
+      final sent = <Map<String, String>>[];
+      final gate = Completer<void>();
+      var heard = 0;
+      void onUpdate() => heard++;
+      await http.runWithClient(
+        () async {
+          final first = news.refresh(settings, onUpdate: onUpdate);
+          await news.saveSources(settings, [const NewsSource('Alpha', url, 'Tech'), ...off]);
+          final second = news.refresh(settings, onUpdate: onUpdate);
+          gate.complete();
+          await first;
+          final before = heard;
+          await second;
+          expect(heard, greaterThan(before));
+        },
+        () => MockClient((req) async {
+          await gate.future;
+          sent.add(Map.of(req.headers));
+          return http.Response.bytes(utf8.encode(_rss('Story')), 200, headers: {'etag': '"v1"'});
+        }),
+      );
+      expect(sent, hasLength(2));
+      expect(sent.last.containsKey('If-None-Match'), isFalse);
+      expect(news.items.single.topic, 'Tech');
+    });
+
+    test('a source that fails after its topic changed is read in full the next time', () async {
+      final off = [for (final d in defaultNewsSources) d.copyWith(on: false)];
+      const url = 'https://alpha.example/feed', other = NewsSource('Beta', 'https://beta.example/feed', 'General');
+      final sent = <Map<String, String>>[];
+      var broken = false;
+      Future<void> run() => http.runWithClient(
+        () => news.refresh(settings),
+        () => MockClient((req) async {
+          if (req.url.host == 'beta.example') return http.Response.bytes(utf8.encode(_rss('Other')), 200);
+          if (broken) return http.Response('', 500);
+          sent.add(Map.of(req.headers));
+          if (req.headers.containsKey('If-None-Match')) return http.Response('', 304);
+          return http.Response.bytes(utf8.encode(_rss('Story')), 200, headers: {'etag': '"v1"'});
+        }),
+      );
+      await news.saveSources(settings, [const NewsSource('Alpha', url, 'General'), other, ...off]);
+      await run();
+      await news.saveSources(settings, [const NewsSource('Alpha', url, 'Tech'), other, ...off]);
+      broken = true;
+      await run();
+      broken = false;
+      await run();
+      expect(sent.last.containsKey('If-None-Match'), isFalse);
+      expect(news.items.firstWhere((i) => i.source == 'Alpha').topic, 'Tech');
+    });
+
     test('caller joining an in-progress refresh also receives onUpdate callbacks', () async {
       const s1 = NewsSource('S1', 'https://s1.example/feed', 'General');
       const s2 = NewsSource('S2', 'https://s2.example/feed', 'General');
@@ -390,8 +446,8 @@ void main() {
       await FeedSync.instance.sync(db, loaded);
       expect(sent.last.containsKey('If-None-Match'), isFalse);
 
-      // Different UTC offset.
-      await rewriteEntry({'utcOffsetSeconds': DateTime.now().timeZoneOffset.inSeconds + 3600});
+      // Another time zone.
+      await rewriteEntry({'zone': '720 780'});
       await FeedSync.instance.sync(db, loaded);
       expect(sent.last.containsKey('If-None-Match'), isFalse);
 
@@ -400,10 +456,13 @@ void main() {
       await FeedSync.instance.sync(db, loaded);
       expect(sent.last.containsKey('If-None-Match'), isFalse);
 
-      // Different stored event count.
-      await rewriteEntry({'eventCount': 999});
+      // As many events, but another one: a backup was put back.
+      await FeedSync.instance.sync(db, loaded);
+      expect(sent.last['If-None-Match'], '"c1"');
+      await (db.update(db.events)).write(const EventsCompanion(title: Value('From an older backup')));
       await FeedSync.instance.sync(db, loaded);
       expect(sent.last.containsKey('If-None-Match'), isFalse);
+      expect((await db.eventsOf(cal.id)).single.title, isNot('From an older backup'));
     });
 
     test('concurrent syncs of two different calendars keep both validators', () async {

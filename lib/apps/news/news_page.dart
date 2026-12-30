@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 
 import '../../shell/shell.dart' show aboveBar;
 
@@ -63,15 +64,33 @@ class _NewsPageState extends State<NewsPage> {
     return _scrollOffset > 48;
   }
 
-  void _onScrollNotification(ScrollNotification notification) {
-    if (notification.depth != 0) return;
-    _scrollOffset = notification.metrics.pixels;
+  /// Scrolling, and also a list that became shorter or a window that became wider, which can end at the top by itself.
+  bool _onScrollNotification(Notification n) {
+    final at = switch (n) {
+      ScrollNotification(depth: 0, :final metrics) => metrics,
+      ScrollMetricsNotification(depth: 0, :final metrics) => metrics,
+      _ => null,
+    };
+    if (at == null) return false;
+    _scrollOffset = at.pixels;
     if (_pendingUpdate && _scrollOffset <= 48) {
-      setState(() {
-        _frozen = null;
-        _pendingUpdate = false;
-      });
+      if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        // Told while the page is being laid out: it can only be built again after that.
+        SchedulerBinding.instance.addPostFrameCallback((_) => _catchUp());
+      } else {
+        _catchUp();
+      }
     }
+    return false;
+  }
+
+  /// Shows what came in while the reader was further down.
+  void _catchUp() {
+    if (!mounted || !_pendingUpdate) return;
+    setState(() {
+      _frozen = null;
+      _pendingUpdate = false;
+    });
   }
 
   @override
@@ -190,7 +209,12 @@ class _NewsPageState extends State<NewsPage> {
                       (t, t),
                   ],
                   value: _topic,
-                  onChanged: (t) => setState(() => _topic = t),
+                  onChanged: (t) => setState(() {
+                    _topic = t;
+                    // Another list: nothing to hold still.
+                    _frozen = null;
+                    _pendingUpdate = false;
+                  }),
                 ),
               ),
               if (_loading) const LinearProgressIndicator(minHeight: 2, color: newsColor),
@@ -247,11 +271,8 @@ class _NewsPageState extends State<NewsPage> {
             ];
             final storyRows = wide ? (hasLead ? 1 : 0) + (rest.length + 1) ~/ 2 : items.length;
             // Built lazily: the full list can hold a hundred stories with pictures.
-            return NotificationListener<ScrollNotification>(
-              onNotification: (n) {
-                _onScrollNotification(n);
-                return false;
-              },
+            return NotificationListener<Notification>(
+              onNotification: _onScrollNotification,
               child: ListView.builder(
                 primary: true,
                 padding: const EdgeInsets.fromLTRB(0, 0, 0, 32),

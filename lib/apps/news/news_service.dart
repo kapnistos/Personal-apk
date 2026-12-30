@@ -401,10 +401,10 @@ class NewsService {
       fetchedAt == null || DateTime.now().difference(fetchedAt!) > Duration(minutes: failed.isEmpty ? 30 : 5);
 
   Future<void>? _refreshing;
-  final _updateListeners = <void Function()>{};
+  final _updateListeners = <Object, void Function()>{};
 
   void _notifyListeners() {
-    for (final cb in List<void Function()>.of(_updateListeners)) {
+    for (final cb in _updateListeners.values.toList()) {
       cb();
     }
   }
@@ -422,7 +422,9 @@ class NewsService {
   /// When [onUpdate] is provided, it is called as each source finishes with new stories — including for callers
   /// that join a refresh already in progress.
   Future<void> refresh(AppSettings s, {void Function()? onUpdate}) async {
-    if (onUpdate != null) _updateListeners.add(onUpdate);
+    // One for each call: the same page can wait twice, for this refresh and for the one after its sources changed.
+    final call = Object();
+    if (onUpdate != null) _updateListeners[call] = onUpdate;
     try {
       while (_refreshing != null) {
         final running = _refreshing!, same = _asked == _about(sources(s));
@@ -432,7 +434,7 @@ class NewsService {
       _asked = _about(sources(s));
       await (_refreshing = _refresh(s).whenComplete(() => _refreshing = null));
     } finally {
-      if (onUpdate != null) _updateListeners.remove(onUpdate);
+      _updateListeners.remove(call);
     }
   }
 
@@ -484,6 +486,12 @@ class NewsService {
       return all;
     }
 
+    // The sources changed and this one could not be read: what is kept of it may be under its old topic or name. So the
+    // next time it has to come in full.
+    void forgetWhenChanged(String url) {
+      if (!sigMatches) validators.remove(url);
+    }
+
     await runLimited(enabled, maxConcurrent, (src) async {
       final urlKey = preferHttps(src.url);
       final prevCount = previous.where((i) => i.source == src.name).length;
@@ -508,6 +516,7 @@ class NewsService {
         // XML parsing of feeds can stutter scrolling, so it runs on its own isolate.
         final parsed = await _parseFeedInBackground(src, res.bodyBytes, res.headers['content-type']);
         if (parsed == null) {
+          forgetWhenChanged(urlKey);
           failedNow.add(src.name);
           finishedSources.add(src.name);
           return;
@@ -526,6 +535,7 @@ class NewsService {
         }
       } catch (e) {
         firstError ??= e;
+        forgetWhenChanged(urlKey);
         failedNow.add(src.name);
         finishedSources.add(src.name);
       }
@@ -560,7 +570,8 @@ class NewsService {
     final newCounts = <String, int>{for (final src in enabled) src.name: all.where((i) => i.source == src.name).length};
     await _saveValidatorStore(
       s,
-      _NewsValidatorStore(sig: _about(updatedSources), validators: validators, counts: newCounts),
+      // For the sources this was about: when they were changed meanwhile, the next one reads everything again.
+      _NewsValidatorStore(sig: currentSig, validators: validators, counts: newCounts),
     );
   }
 
