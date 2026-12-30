@@ -81,12 +81,11 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
   Future<void> apply(_Act act, List<MailItem> items) async {
     final messenger = ScaffoldMessenger.of(context);
     final box = MailBox.instance;
-    final many = items.length == 1 ? '' : ' ${items.length} emails';
     void again() {
       if (mounted) reload();
     }
 
-    void say(String text, Future<void> Function() back) => messenger.showOnly(
+    void say(String text, Future<void> Function() back, {Set<String>? keys}) => messenger.showOnly(
       SnackBar(
         persist: false,
         duration: const Duration(seconds: 7),
@@ -96,6 +95,8 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
           onPressed: () async {
             try {
               await back();
+              // A server may give them the same numbers again.
+              if (keys != null && mounted) setState(() => _gone.removeAll(keys));
             } catch (e) {
               messenger.showOnly(SnackBar(persist: false, content: Text('Not undone: $e')));
             }
@@ -126,11 +127,16 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
         }
         if (!undo.stays) _gone.addAll(keys);
         if (mounted) setState(() {});
-        say(switch (to) {
-          MailFolder.archive => 'Archived$many',
-          MailFolder.bin => many.isEmpty ? 'Moved to the bin' : 'Moved$many to the bin',
-          _ => many.isEmpty ? 'Moved to the inbox' : 'Moved$many to the inbox',
-        }, () => box.undo(undo));
+        final many = undo.count == 1 ? '' : ' ${undo.count} emails';
+        say(
+          switch (to) {
+            MailFolder.archive => 'Archived$many',
+            MailFolder.bin => many.isEmpty ? 'Moved to the bin' : 'Moved$many to the bin',
+            _ => many.isEmpty ? 'Moved to the inbox' : 'Moved$many to the inbox',
+          },
+          () => box.undo(undo),
+          keys: keys,
+        );
         return;
       }
       final star = act == _Act.star || act == _Act.unstar;
@@ -149,7 +155,7 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
         _ => 'Marked as unread',
       }, () => set(!on));
     } catch (e) {
-      messenger.showOnly(SnackBar(persist: false, content: Text('Not done: $e')));
+      messenger.showOnly(SnackBar(persist: false, content: Text(e is MailMaybeMoved ? '$e' : 'Not done: $e')));
       again();
     }
   }
@@ -157,12 +163,25 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
 
 /// Why a mailbox could not be read, with what helps.
 class _Trouble extends StatelessWidget {
-  const _Trouble({required this.error, required this.again});
+  const _Trouble({required this.error, required this.what, required this.again, this.loadedAt});
   final MailError error;
   final VoidCallback again;
 
+  /// What could not be updated, and when what is on screen of it was loaded, if it ever was.
+  final String what;
+  final DateTime? loadedAt;
+
   @override
   Widget build(BuildContext context) {
+    if (error.passing && loadedAt != null) {
+      return StaleBanner(
+        what: what,
+        error: error.title,
+        loadedAt: loadedAt,
+        onRetry: again,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      );
+    }
     final p = Palette.of(context);
     return ContentWidth(
       child: Padding(
@@ -363,7 +382,20 @@ class _SearchPageState extends State<_SearchPage> with _Acts {
     final got = await MailBox.instance.search(widget.accounts, asked, count: _count);
     if (!mounted || load != _load) return;
     setState(() {
-      _found = got;
+      // What was found before stays when a mailbox can't be reached now.
+      final failed = {for (final e in got.errors) e.account.id};
+      final kept = [
+        for (final i in _found?.items ?? const <MailItem>[])
+          if (failed.contains(i.account.id)) i,
+      ];
+      _found = kept.isEmpty
+          ? got
+          : MailList(
+              [...got.items, ...kept]..sort((a, b) => b.date.compareTo(a.date)),
+              errors: got.errors,
+              older: {...got.older, ..._found!.older.intersection(failed)},
+              cut: got.cut,
+            );
       _looking = false;
     });
   }
@@ -412,7 +444,7 @@ class _SearchPageState extends State<_SearchPage> with _Acts {
               ),
             ),
           if (found != null) ...[
-            for (final e in found.errors) _Trouble(error: e, again: reload),
+            for (final e in found.errors) _Trouble(error: e, what: 'the results', again: reload),
             if (items.isEmpty && found.errors.isEmpty && !_looking)
               Padding(
                 padding: const EdgeInsets.only(top: 80),
@@ -440,7 +472,7 @@ class _SearchPageState extends State<_SearchPage> with _Acts {
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Text(
-                    'This mailbox is slow or has very many folders, so not all of them were searched.',
+                    'Not every folder could be searched. The mailbox may be slow or have very many of them.',
                     style: TextStyle(color: p.muted),
                   ),
                 ),
@@ -555,8 +587,14 @@ class _ThreadPageState extends State<_ThreadPage> {
     if (l.open && l.error == null) _load(l);
   }
 
-  void _reply(_Letter l, {bool all = false}) =>
-      openCompose(context, [l.item.account], replyTo: l.full, all: all, own: widget.own);
+  void _reply(_Letter l, {bool all = false}) => openCompose(
+    context,
+    [l.item.account],
+    replyTo: l.full,
+    all: all,
+    own: widget.own,
+    onSent: () => MailBox.instance.answered(l.item),
+  );
 
   void _askClaude(_Letter l) {
     final text = l.spans.map((s) => s.text).join();

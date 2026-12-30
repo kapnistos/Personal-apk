@@ -44,6 +44,17 @@ class MailProblem implements Exception {
   String toString() => text;
 }
 
+/// The connection ended while emails were being moved, so nobody can tell whether it happened. They are never lost: a
+/// server moves an email whole, or it is copied before the old one is marked.
+class MailMaybeMoved extends MailProblem {
+  const MailMaybeMoved(String place)
+    : super(
+        MailProblemKind.unreachable,
+        'The connection dropped halfway',
+        'The email is where it was, in $place, or in both. The list shows it once it is loaded again.',
+      );
+}
+
 bool _any(String s, List<String> needles) => needles.any(s.contains);
 
 /// Explains [error] for an account with [provider] (gmail, outlook, proton, icloud, yahoo or imap) on
@@ -314,5 +325,7 @@ MailProblem describeMailError(
   if (outgoing && RegExp(r'^[45]\d\d[ -]').hasMatch(said)) {
     return p(MailProblemKind.unknown, 'The mail server refused it', raw);
   }
-  return p(MailProblemKind.unknown, 'Couldn\'t connect', raw.isEmpty ? 'Something went wrong. Try again.' : raw);
+  // An account that worked before was connected when the server said this.
+  final title = saved ? 'The mail server had a problem' : 'Couldn\'t connect';
+  return p(MailProblemKind.unknown, title, raw.isEmpty ? 'Something went wrong. Try again.' : raw);
 }

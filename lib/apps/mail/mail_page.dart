@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:enough_mail/enough_mail.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../shell/shell.dart' show aboveBar;
@@ -10,6 +11,7 @@ import 'package:intl/intl.dart';
 import '../../core/db/database.dart';
 import '../../core/drafts.dart';
 import '../../core/format.dart';
+import '../../core/load_banner.dart';
 import '../../core/press.dart';
 import '../../core/settings.dart';
 import '../../core/sheet.dart';
@@ -57,6 +59,12 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
   /// When the list was last loaded.
   DateTime _loaded = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// When each account last loaded in this folder.
+  final _at = <int, DateTime>{};
+
+  DateTime? _loadedAt(int account) =>
+      _folder == MailFolder.inbox ? MailService.instance.loadedAt(account) : _at[account];
+
   /// Counts the loads, so an answer that comes in after a newer question is not shown.
   int _load = 0;
 
@@ -67,28 +75,67 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    MailService.instance
-      ..pageOpened()
-      ..signIns.addListener(_signedIn);
+    MailService.instance.signIns.addListener(_signedIn);
+    _hold();
+  }
+
+  /// Whether Mail is a tab at the bottom that is not on screen, and whether Ember is not on screen at all. Connections
+  /// are only for who is looking.
+  bool _hidden = false, _away = false, _holding = false;
+  ValueListenable<TickerModeData> _seen = ValueNotifier(TickerModeData.fallback);
+  ModalRoute<Object?>? _route;
+
+  void _hold() {
+    final on = !_hidden && !_away;
+    if (on == _holding) return;
+    _holding = on;
+    on ? MailService.instance.pageOpened() : MailService.instance.pageClosed();
+  }
+
+  void _looked() {
+    // A page on top of this one, such as an opened email, is still Mail.
+    _hidden = !_seen.value.enabled && (_route?.isCurrent ?? true);
+    _hold();
+    if (!_hidden) WidgetsBinding.instance.addPostFrameCallback((_) => _refreshOld());
+  }
+
+  /// Back after a while: what is on screen is old by now.
+  void _refreshOld() {
+    if (!mounted || _hidden || _away || _loading) return;
+    if (DateTime.now().difference(_loaded) > const Duration(minutes: 2)) _refresh(_accounts);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    final seen = TickerMode.getValuesNotifier(context);
+    if (seen == _seen) return;
+    _seen.removeListener(_looked);
+    _seen = seen..addListener(_looked);
+    _hidden = !seen.value.enabled && (_route?.isCurrent ?? true);
+    _hold();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    MailService.instance
-      ..signIns.removeListener(_signedIn)
-      ..pageClosed();
+    _seen.removeListener(_looked);
+    MailService.instance.signIns.removeListener(_signedIn);
+    _away = true;
+    _hold();
     super.dispose();
   }
 
   void _signedIn() => _refresh(_accounts);
 
-  /// Back after a while: what is on screen is old by now.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && DateTime.now().difference(_loaded) > const Duration(minutes: 2)) {
-      _refresh(_accounts);
-    }
+    // Inactive is only a call or the notifications in front of it.
+    if (state == AppLifecycleState.inactive) return;
+    _away = state != AppLifecycleState.resumed;
+    _hold();
+    _refreshOld();
   }
 
   @override
@@ -103,6 +150,7 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
       _older = const {};
       _missing = false;
       _count = _page;
+      _at.clear();
     });
     _refresh(_accounts);
   }
@@ -128,6 +176,9 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
               for (final i in _items ?? const <MailItem>[])
                 if (failed.contains(i.account.id) && accounts.any((a) => a.id == i.account.id)) i,
             ]..sort((a, b) => b.date.compareTo(a.date)));
+      for (final a in accounts) {
+        if (!failed.contains(a.id)) _at[a.id] = DateTime.now();
+      }
       _older = {...got.older, ..._older.intersection(failed)};
       _errors = got.errors;
       _missing = got.missing;
@@ -144,6 +195,8 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
         final accounts = snap.data;
         if (accounts != null && !_sameAccounts(accounts)) {
           _accounts = accounts;
+          // The one that was chosen may be gone, and with it the way to choose another.
+          if (!accounts.any((a) => a.id == _accountFilter)) _accountFilter = null;
           WidgetsBinding.instance.addPostFrameCallback((_) => _refresh(accounts));
         }
         final items = (_items ?? const <MailItem>[])
@@ -232,7 +285,9 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
                                     padding: const EdgeInsets.only(right: 8),
                                     child: ChoiceChip(
                                       showCheckmark: false,
-                                      label: Text(a == null ? 'All inboxes' : a.email),
+                                      label: Text(
+                                        a?.email ?? (_folder == MailFolder.inbox ? 'All inboxes' : 'All accounts'),
+                                      ),
                                       selected: _accountFilter == a?.id,
                                       onSelected: (_) => setState(() => _accountFilter = a?.id),
                                     ),
@@ -240,7 +295,14 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
                               ],
                             ),
                           ),
-                        for (final e in _errors) _Trouble(error: e, again: () => _refresh(accounts)),
+                        for (final e in _errors)
+                          if (_accountFilter == null || e.account.id == _accountFilter)
+                            _Trouble(
+                              error: e,
+                              what: accounts.length > 1 ? e.account.email : 'your mail',
+                              loadedAt: _loadedAt(e.account.id),
+                              again: () => _refresh(accounts),
+                            ),
                         if (_loading && _items != null) const LinearProgressIndicator(minHeight: 2),
                         if (_loading && _items == null)
                           const Skeleton(lines: 6, padding: EdgeInsets.fromLTRB(16, 8, 16, 8)),
@@ -321,7 +383,7 @@ String _time(DateTime d) {
 }
 
 /// A new email, to [to] when given and starting with [subject] and [body], or a reply to [replyTo]: to its sender, or to [all] who got it. [own] are the
-/// owner's addresses, which a reply leaves out.
+/// owner's addresses, which a reply leaves out. [onSent] is called once it is out.
 Future<void> openCompose(
   BuildContext context,
   List<MailboxAccount> accounts, {
@@ -331,12 +393,21 @@ Future<void> openCompose(
   String body = '',
   bool all = false,
   Set<String> own = const {},
+  VoidCallback? onSent,
 }) {
   return Navigator.of(context).push(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) =>
-          _Compose(accounts: accounts, replyTo: replyTo, to: to, subject: subject, body: body, all: all, own: own),
+      builder: (_) => _Compose(
+        accounts: accounts,
+        replyTo: replyTo,
+        to: to,
+        subject: subject,
+        body: body,
+        all: all,
+        own: own,
+        onSent: onSent,
+      ),
     ),
   );
 }
@@ -350,7 +421,9 @@ class _Compose extends StatefulWidget {
     this.body = '',
     this.all = false,
     this.own = const {},
+    this.onSent,
   });
+  final VoidCallback? onSent;
 
   /// What a new email starts with, such as a draft the assistant prepared.
   final String subject;
@@ -548,6 +621,7 @@ class _ComposeState extends State<_Compose> with WidgetsBindingObserver {
     try {
       await MailService.instance.send(_from, message);
       _sent = true;
+      widget.onSent?.call();
       // Another email may have been started and kept since this page was closed.
       if (mounted || jsonEncode(_readDraft()) == leaving) _clearDraft();
       // Closed while it was sending: the page is gone, or on its way out, and a pop would close the one below.

@@ -26,6 +26,7 @@ class MailUndo {
     this._validity,
     this._names,
     this._labels, {
+    required this.count,
     required this.gmail,
     required this.stays,
   });
@@ -39,8 +40,11 @@ class MailUndo {
   final int? _validity;
   final List<String> _names;
 
-  /// The folders Gmail also showed each email in.
-  final Set<String> _labels;
+  /// The folders Gmail also showed emails in, by the name of the email.
+  final Map<String, Set<String>> _labels;
+
+  /// How many were moved. Those that somebody moved or deleted before are not among them.
+  final int count;
   final bool gmail;
 
   /// The emails are still where they were as well.
@@ -83,6 +87,8 @@ class MailBox {
               })
               .timeout(const Duration(seconds: 120));
           if (got == null) {
+            // It may be made in the meantime.
+            _mail._boxes.remove(a.id);
             missing++;
             return;
           }
@@ -166,6 +172,10 @@ class MailBox {
         if (gmail || !isAscii(asked)) break;
       }
     }
+    // Emails can be in more than one folder, such as the labels of Proton. The first place is the likeliest one.
+    final names = <String>{};
+    items.retainWhere((i) => names.add(messageIdOf(i) ?? '${i.path} ${i.message.uid}'));
+    if (refusal != null) cut = true;
     if (items.isEmpty && refusal != null) {
       throw isAscii(asked)
           ? refusal
@@ -218,7 +228,9 @@ class MailBox {
             );
             return [
               for (final i in MailService._itemsOf(got, a, open, kindOf(boxes, box, gmail: gmail)))
-                if (messageIdOf(i) case final id when id == null || known.add(id)) i,
+                // Gmail counts an answer that is still being written.
+                if (!i.message.hasFlag(MessageFlags.draft))
+                  if (messageIdOf(i) case final id when id == null || known.add(id)) i,
             ];
           })
           .timeout(const Duration(seconds: 60));
@@ -272,19 +284,54 @@ class MailBox {
     ];
   }
 
+  /// Those of [items] that are still in the open folder. A server says "done" about a number that is gone, too.
+  static Future<List<MailItem>> _present(MailClient client, List<MailItem> items) async {
+    final r = await MailService._imap(client)
+        .uidFetchMessages(MailService._uids(items), '(UID FLAGS)', responseTimeout: const Duration(seconds: 20));
+    final there = {
+      for (final m in r.messages)
+        if (!m.isDeleted) ?m.uid,
+    };
+    final left = [
+      for (final i in items)
+        if (there.contains(i.message.uid)) i,
+    ];
+    if (left.isNotEmpty) return left;
+    throw const MailProblem(
+      MailProblemKind.unknown,
+      'This email isn\'t there any more',
+      'It was moved or deleted somewhere else.',
+    );
+  }
+
+  /// Notes on the server that [item] was answered, as every mail app does. The answer is out, so nobody has to hear
+  /// about it when this fails.
+  Future<void> answered(MailItem item) async {
+    try {
+      await mark([item], answered: true);
+    } catch (e) {
+      debugPrint('Mark as answered: $e');
+    }
+  }
+
   /// Marks [items], all of one folder, as read or not, or with a star or not. Doing it twice changes nothing more.
-  Future<void> mark(List<MailItem> items, {bool? read, bool? starred}) async {
+  Future<void> mark(List<MailItem> items, {bool? read, bool? starred, bool? answered}) async {
     if (items.isEmpty) return;
     _together(items);
     final a = items.first.account;
     try {
       await _mail._with(a, const Duration(seconds: 60), (client) async {
         await MailService._openFor(client, items.first);
-        for (final (flag, on) in [(MessageFlags.seen, read), (MessageFlags.flagged, starred)]) {
+        final there = await _present(client, items);
+        for (final (flag, on) in [
+          (MessageFlags.seen, read),
+          (MessageFlags.flagged, starred),
+          (MessageFlags.answered, answered),
+        ]) {
           if (on == null) continue;
           await MailService._imap(
             client,
-          ).uidStore(MailService._uids(items), [flag], action: on ? StoreAction.add : StoreAction.remove, silent: true);
+          ).uidStore(MailService._uids(there), [flag], action: on ? StoreAction.add : StoreAction.remove, silent: true);
         }
       });
     } catch (e) {
@@ -295,16 +342,20 @@ class MailBox {
     for (final i in {...items, ..._remembered(items)}) {
       if (read != null) i.message.isSeen = read;
       if (starred != null) i.message.isFlagged = starred;
+      if (answered != null) i.message.isAnswered = answered;
     }
   }
 
-  /// Moves [items], all of one folder, to the archive, the bin or back to the inbox. Nothing is ever removed for good. It is asked of the
-  /// server once: when the connection drops halfway, the list has to be loaded again to know.
+  /// Moves [items], all of one folder, to the archive, the bin or back to the inbox. Nothing is ever removed for good.
+  /// It is asked of the server once: when the connection drops halfway, the list has to be loaded again to know, and
+  /// this throws [MailMaybeMoved].
   Future<MailUndo> move(List<MailItem> items, MailFolder to) async {
     _together(items);
     assert(const {MailFolder.archive, MailFolder.bin, MailFolder.inbox}.contains(to));
     final a = items.first.account;
     final MailUndo undo;
+    // The name of the new folder, from when the server was asked.
+    String? asked;
     try {
       undo = await _mail._with(a, const Duration(seconds: 60), again: false, (client) async {
         final gmail = MailService._isGmail(client);
@@ -329,28 +380,34 @@ class MailBox {
         if (target.encodedPath == items.first.path) {
           throw MailProblem(MailProblemKind.unknown, 'It is already there', 'This email is in ${target.name}.');
         }
-        final uids = MailService._uids(items);
+        final there = await _present(client, items);
+        final uids = MailService._uids(there);
         // Deleting in Gmail takes an email out of every place at once, so remember which those were.
-        final labels = <String>{};
+        final labels = <String, Set<String>>{};
         if (gmail && to == MailFolder.bin) {
           final r = await MailService._imap(client)
               .uidFetchMessages(uids, '(UID X-GM-LABELS)', responseTimeout: const Duration(seconds: 20));
-          labels.addAll([for (final m in r.messages) ...?m.xGmLabels]);
+          for (final m in r.messages) {
+            final name = there.where((i) => i.message.uid == m.uid).map(messageIdOf).firstOrNull;
+            if (name != null) labels[name] = {...?m.xGmLabels};
+          }
         }
         // In Gmail everything stays in All Mail; to show in the inbox it only needs a copy there.
         final all = gmail ? findFolder(boxes, MailFolder.archive, gmail: true)?.encodedPath : null;
         final stays = to == MailFolder.inbox && all == items.first.path;
-        final there = stays
+        asked = target.name;
+        final code = stays
             ? (await MailService._imap(client).uidCopy(uids, targetMailbox: target)).responseCodeCopyUid
             : await _shift(client, uids, target);
         return MailUndo._(
           a,
           items.first.path,
           target,
-          there?.targetSequence.toList(),
-          there?.uidValidity,
-          [for (final i in items) ?messageIdOf(i)],
+          code?.targetSequence.toList(),
+          code?.uidValidity,
+          [for (final i in there) ?messageIdOf(i)],
           labels,
+          count: there.length,
           gmail: gmail,
           stays: stays,
         );
@@ -359,7 +416,8 @@ class MailBox {
       // Perhaps the folder was renamed or removed.
       _mail._boxes.remove(a.id);
       if (e is String) rethrow;
-      throw _mail._problem(e, a);
+      final p = _mail._problem(e, a);
+      throw asked != null && p.passing ? MailMaybeMoved(asked!) : p;
     }
     changes++;
     if (undo.stays) return undo;
@@ -373,13 +431,13 @@ class MailBox {
     try {
       await _mail._with(u._account, const Duration(seconds: 60), again: false, (client) async {
         final box = await MailService._open(client, u._to.encodedPath);
-        final uids = [
-          if (u._uids != null && u._uids.isNotEmpty && u._validity == box.uidValidity)
-            ...u._uids
+        final uids = {
+          if (u._uids?.length == u.count && u._validity == box.uidValidity)
+            ...?u._uids
           else
             // The newest of that name: an older copy may have been there already.
             for (final id in u._names) ?(await MailService._byId(client, id)).lastOrNull,
-        ];
+        }.toList();
         if (uids.isEmpty) {
           throw MailProblem(
             MailProblemKind.unknown,
@@ -388,30 +446,27 @@ class MailBox {
           );
         }
         final sequence = MessageSequence.fromIds(uids, isUid: true);
-        Mailbox at(String path) => Mailbox(encodedName: path, encodedPath: path, flags: [], pathSeparator: '/');
-        final imap = MailService._imap(client);
         if (u.gmail && u._to.hasFlag(MailboxFlag.all)) {
           // In Gmail everything stays in All Mail. A copy to the inbox only shows it there again.
-          await imap.uidCopy(sequence, targetMailbox: at(u._from));
-          return;
-        }
-        // Deleted from a list of search results, it may have been in the inbox as well.
-        final inbox = u._labels.any((l) => l.toLowerCase() == r'\inbox');
-        final back = inbox ? 'INBOX' : u._from;
-        final there = await _shift(client, sequence, at(back));
-        final others = [
-          for (final b in _mail._boxes[u._account.id] ?? const <Mailbox>[])
-            if (b.encodedPath != back && (u._labels.contains(b.encodedPath) || u._labels.contains(b.path))) b,
-        ];
-        if (others.isEmpty || there == null || uids.length != 1) return;
-        try {
-          await MailService._open(client, back);
-          for (final b in others) {
-            await imap.uidCopy(there.targetSequence, targetMailbox: b);
+          await MailService._imap(client).uidCopy(sequence, targetMailbox: _at(u._from));
+        } else {
+          // Deleted from a list of search results, it may have been in the inbox as well.
+          bool shown(Set<String>? l) => l?.any(_isInbox) ?? false;
+          final back = u._names.isNotEmpty && u._names.every((n) => shown(u._labels[n])) ? 'INBOX' : u._from;
+          await _shift(client, sequence, _at(back));
+          try {
+            await _label(client, u, back);
+          } catch (e) {
+            // It is back; only a label is missing.
+            debugPrint('Labels: $e');
           }
-        } catch (e) {
-          // It is back; only a label is missing.
-          debugPrint('Labels: $e');
+        }
+        if (uids.length < u.count) {
+          throw MailProblem(
+            MailProblemKind.unknown,
+            'Only ${uids.length} of ${u.count} emails could be put back',
+            'The others should be in ${u._to.name}.',
+          );
         }
       });
     } catch (e) {
@@ -419,6 +474,30 @@ class MailBox {
       throw _mail._problem(e, u._account);
     }
     changes++;
+  }
+
+  static bool _isInbox(String label) => label.toLowerCase() == r'\inbox';
+
+  static Mailbox _at(String path) => Mailbox(encodedName: path, encodedPath: path, flags: [], pathSeparator: '/');
+
+  /// Shows the emails that came [back] under the labels they had in Gmail.
+  Future<void> _label(MailClient client, MailUndo u, String back) async {
+    if (u._labels.values.every((l) => l.isEmpty)) return;
+    final boxes = await _mail._foldersOf(client, u._account);
+    await MailService._open(client, back);
+    for (final MapEntry(key: name, value: labels) in u._labels.entries) {
+      final places = {
+        for (final b in boxes)
+          if (labels.contains(b.encodedPath) || labels.contains(b.path)) b.encodedPath,
+        if (labels.any(_isInbox)) 'INBOX',
+      }..remove(back);
+      if (places.isEmpty) continue;
+      final uid = (await MailService._byId(client, name)).lastOrNull;
+      if (uid == null) continue;
+      for (final p in places) {
+        await MailService._imap(client).uidCopy(MessageSequence.fromId(uid, isUid: true), targetMailbox: _at(p));
+      }
+    }
   }
 
   /// Moves emails out of the open folder. A server that can't move gets a copy first, and only then is the old one

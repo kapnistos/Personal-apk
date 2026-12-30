@@ -24,13 +24,23 @@ part 'mail_box.dart';
 
 /// One message in the unified inbox.
 class MailItem {
-  MailItem(this.account, this.message, {this.path = 'INBOX', this.validity, this.folder = MailFolder.inbox});
+  MailItem(
+    this.account,
+    this.message, {
+    this.path = 'INBOX',
+    this.separator = '/',
+    this.validity,
+    this.folder = MailFolder.inbox,
+  });
   final MailboxAccount account;
   final MimeMessage message;
 
   /// The folder it is in, as the server writes it, and which of the ones I know that is. Null for any other.
   final String path;
   final MailFolder? folder;
+
+  /// What stands between the names in [path]. Empty where folders have no folders in them.
+  final String separator;
 
   /// The number of an email means something only as long as this one of the folder stays the same.
   final int? validity;
@@ -65,11 +75,11 @@ class MailItem {
 
   /// The name of its folder, as a person knows it.
   late final String place = Mailbox(
-    encodedName: path,
+    encodedName: separator.isEmpty ? path : path.split(separator).last,
     encodedPath: path,
     flags: [],
-    pathSeparator: '/',
-  ).path.split(RegExp(r'[/.]')).last;
+    pathSeparator: separator,
+  ).name;
 
   bool get unread => !message.isSeen;
   bool get starred => message.isFlagged;
@@ -82,9 +92,12 @@ class MailItem {
 }
 
 class MailError {
-  const MailError(this.account, this.message, {this.passing = false});
+  const MailError(this.account, this.message, {this.passing = false, String? title}) : title = title ?? message;
   final MailboxAccount account;
   final String message;
+
+  /// What happened in a few words, without what to do about it.
+  final String title;
 
   /// The connection or the server, so trying again may help and changing the account will not.
   final bool passing;
@@ -165,6 +178,10 @@ class MailService {
 
   /// The inbox of each account as it was last seen, for the next visit and for when it can't be reached.
   final _seen = <int, List<MailItem>>{};
+  final _seenAt = <int, DateTime>{};
+
+  /// When the inbox that is remembered of [accountId] was loaded.
+  DateTime? loadedAt(int accountId) => _seenAt[accountId];
 
   /// Goes up when a sign-in was saved, which the list of accounts doesn't show.
   final signIns = ValueNotifier(0);
@@ -175,7 +192,7 @@ class MailService {
   @visibleForTesting
   set debugClient(MailClient Function(MailboxAccount a)? make) {
     _debugClient = make;
-    for (final m in [_clients, _connecting, _busy, _sending, _seen, _turn, _answered, _boxes]) {
+    for (final m in [_clients, _connecting, _busy, _sending, _seen, _seenAt, _more, _turn, _answered, _boxes]) {
       m.clear();
     }
     _unwanted.clear();
@@ -198,6 +215,8 @@ class MailService {
   Future<void> forget(int accountId) async {
     _connecting.remove(accountId);
     _seen.remove(accountId);
+    _seenAt.remove(accountId);
+    _more.remove(accountId);
     _boxes.remove(accountId);
     final client = _clients[accountId];
     if (client != null) _drop(accountId, client);
@@ -409,7 +428,11 @@ class MailService {
   }
 
   void _drop(int accountId, MailClient client) {
-    if (identical(_clients[accountId], client)) _clients.remove(accountId);
+    if (identical(_clients[accountId], client)) {
+      _clients.remove(accountId);
+      // A folder made or renamed since then shows up with the next connection.
+      _boxes.remove(accountId);
+    }
     _answered.remove(client);
     _busy.containsKey(client) ? _unwanted.add(client) : _close(client);
   }
@@ -494,8 +517,14 @@ class MailService {
 
   /// Opens a folder. Not with the library's own way: that closes the one before, and on some servers closing a folder
   /// removes for good what another mail app had only marked as deleted.
-  static Future<Mailbox> _open(MailClient client, String path) =>
-      _imap(client).selectMailbox(Mailbox(encodedName: path, encodedPath: path, flags: [], pathSeparator: '/'));
+  static Future<Mailbox> _open(MailClient client, String path) => _imap(client).selectMailbox(
+    Mailbox(
+      encodedName: path,
+      encodedPath: path,
+      flags: [],
+      pathSeparator: _imap(client).serverInfo.pathSeparator ?? '/',
+    ),
+  );
 
   static bool _isGmail(MailClient client) => _imap(client).serverInfo.supports('X-GM-EXT-1');
 
@@ -510,7 +539,7 @@ class MailService {
   static List<MailItem> _itemsOf(FetchImapResult r, MailboxAccount a, Mailbox box, MailFolder? folder) => [
     for (final m in r.messages)
       if (m.uid != null && (m.headers?.isNotEmpty ?? false) && !m.isDeleted)
-        MailItem(a, m, path: box.encodedPath, validity: box.uidValidity, folder: folder),
+        MailItem(a, m, path: box.encodedPath, separator: box.pathSeparator, validity: box.uidValidity, folder: folder),
   ];
 
   /// The newest [count] emails of the folder [path], and whether there are more.
@@ -534,9 +563,16 @@ class MailService {
 
   /// What went wrong with [a], for the line above the list.
   MailError _error(Object e, MailboxAccount a) {
-    if (e is TimeoutException) return MailError(a, 'The server took too long to answer. Try again.', passing: true);
+    if (e is TimeoutException) {
+      return MailError(
+        a,
+        'The server took too long to answer. Try again.',
+        passing: true,
+        title: 'The server took too long to answer',
+      );
+    }
     final p = e is String ? null : _problem(e, a);
-    return MailError(a, p?.text ?? '$e', passing: p?.passing ?? false);
+    return MailError(a, p?.text ?? '$e', passing: p?.passing ?? false, title: p?.title);
   }
 
   /// A Mail page opened, or closed. Connections last as long as one is open.
@@ -571,6 +607,7 @@ class MailService {
             (client) => _newest(client, a, 'INBOX', MailFolder.inbox, perAccount),
           ).timeout(const Duration(seconds: 120));
           _seen[a.id] = items;
+          _seenAt[a.id] = DateTime.now();
           _more[a.id] = more;
         } catch (e) {
           errors.add(_error(e, a));
@@ -598,13 +635,13 @@ class MailService {
       accounts.map((a) async {
         try {
           final msgs = await _with(a, const Duration(seconds: 70), (client) async {
-            await _open(client, 'INBOX');
+            final box = await _open(client, 'INBOX');
             final r = await client.searchMessages(
               MailSearch(query, SearchQueryType.fromOrSubject, since: since, pageSize: perAccount),
             );
-            return r.messages;
+            return [for (final m in r.messages) MailItem(a, m, validity: box.uidValidity)];
           }).timeout(const Duration(seconds: 120));
-          found.addAll([for (final m in msgs) MailItem(a, m)]);
+          found.addAll(msgs);
         } catch (e) {
           errors.add(_error(e, a));
         }
@@ -635,7 +672,14 @@ class MailService {
       throw _problem(e, item.account);
     }
     // The server marks it read; the row in the list holds its own copy of the message.
-    if (markSeen) item.message.isSeen = true;
+    if (markSeen) {
+      item.message.isSeen = true;
+      // Found by searching, the same email can be in the remembered inbox under another number.
+      final id = messageIdOf(item);
+      for (final i in _seen[item.account.id] ?? const <MailItem>[]) {
+        if (id != null && messageIdOf(i) == id) i.message.isSeen = true;
+      }
+    }
     return full;
   }
 

@@ -69,7 +69,8 @@ MimeMessage assemble(MimeMessage got, BodyPart shape) {
 /// has, stops it from reading the rest.
 MimeMessage sound(MimeMessage m) {
   try {
-    if (!m.mediaType.isMultipart || (m.parts?.isNotEmpty ?? false)) return m;
+    // Without a single header the library gave up before it had read any.
+    if ((m.headers?.isNotEmpty ?? false) && (!m.mediaType.isMultipart || (m.parts?.isNotEmpty ?? false))) return m;
   } catch (_) {
     // Mended below.
   }
