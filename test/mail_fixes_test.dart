@@ -60,6 +60,8 @@ class FakeImap extends Fake implements ImapClient {
   @override
   late final serverInfo = ImapServerInfo(const ConnectionInfo('imap.example.org', 993, isSecure: true));
   @override
+  bool isSocketClosingExpected = false;
+  @override
   bool get isConnected => of.up;
   @override
   Future<void> disconnect() async {}

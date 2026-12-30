@@ -77,6 +77,12 @@ class FakeMailServer {
   final said = <String>[];
   int connections = 0;
 
+  /// The lines that are open now.
+  int get open => _lines.length;
+
+  /// What stands between the names of folders in folders.
+  String separator = '/';
+
   /// Refuses every sign-in with these words.
   String? refuse;
 
@@ -249,9 +255,12 @@ class FakeMailServer {
       case 'CAPABILITY':
         out('* CAPABILITY IMAP4rev1 $can\r\n');
         ok();
+      case 'ENABLE':
+        out('* ENABLED ${rest.join(' ')}\r\n');
+        ok();
       case 'LIST':
         for (final f in folders) {
-          out('* LIST (${f.flags}) "/" "${f.name}"\r\n');
+          out('* LIST (${f.flags}) "$separator" "${f.name}"\r\n');
         }
         ok();
       case 'SELECT':

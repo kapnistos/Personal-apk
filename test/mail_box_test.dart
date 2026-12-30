@@ -3,7 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:enough_mail/enough_mail.dart' show MimeMessage;
+import 'package:enough_mail/enough_mail.dart' show Mailbox, MimeMessage;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hub/apps/mail/mail_attachments.dart';
 import 'package:hub/apps/mail/mail_core.dart';
@@ -68,6 +68,16 @@ void main() {
       expect(server.connections, 2);
     });
 
+    test('a server that hangs up on a quiet line is not called back until there is a question', () async {
+      await serve(plain());
+      await inbox();
+      server.hangUp();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect((server.open, server.connections), (0, 1));
+      expect(await inbox(), hasLength(2));
+      expect(server.connections, 2);
+    });
+
     test('a server that hangs up gets one new line, not a crowd of them', () async {
       await serve(plain());
       await inbox();
@@ -106,6 +116,23 @@ void main() {
       expect(messageText(got[1].items.single.message), 'inbox words');
       expect(got[2].items.single.subject, 'In the archive');
       expect(server.connections, 1);
+    });
+
+    test('without a page open no line stays open, and none comes back by itself', () async {
+      await serve(plain());
+      await inbox();
+      expect(server.open, 1);
+      mail.pageClosed();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(server.open, 0);
+      final item = named(await inbox(), 'First');
+      await box.undo(await box.move([item], MailFolder.bin));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final made = server.connections;
+      server.hangUp();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect((server.open, server.connections), (0, made));
+      mail.pageOpened();
     });
 
     test('a revoked password says what happened and how to fix it', () async {
@@ -235,7 +262,7 @@ void main() {
       server
         ..hangUpOn = 'UID COPY'
         ..doItFirst = true;
-      await expectLater(box.move([item], MailFolder.archive), throwsA(isA<MailProblem>()));
+      await expectLater(box.move([item], MailFolder.archive), throwsA(isA<MailMaybeMoved>()));
       expect(server.at('Archive').subjects, ['First']);
       expect(server.at('INBOX').subjects, ['First', 'Second'], reason: 'twice is better than gone');
     });
@@ -251,6 +278,100 @@ void main() {
         throwsA(isA<MailProblem>().having((p) => p.text, 'text', contains('Nothing was deleted'))),
       );
       expect(server.at('INBOX').letters.single.flags, isEmpty);
+    });
+
+    test('an email that is gone already is not said to be moved, and the others still go', () async {
+      await serve(
+        plain(
+          inbox: [
+            for (final n in ['One', 'Two', 'Three']) Letter(letter(n, n)),
+          ],
+        ),
+      );
+      final items = await inbox();
+      server.at('INBOX').letters.removeWhere((l) => l.subject == 'One');
+      await expectLater(
+        box.move([named(items, 'One')], MailFolder.bin),
+        throwsA(isA<MailProblem>().having((p) => p.text, 'text', contains('isn\'t there any more'))),
+      );
+      await expectLater(box.mark([named(items, 'One')], starred: true), throwsA(isA<MailProblem>()));
+      final undo = await box.move([named(items, 'One'), named(items, 'Two')], MailFolder.bin);
+      expect(undo.count, 1);
+      expect(server.at('INBOX').subjects, ['Three']);
+      expect(server.at('Trash').subjects, ['Two']);
+    });
+
+    test('new mail in the meantime changes nothing about which email is meant', () async {
+      await serve(plain());
+      final first = named(await inbox(), 'First');
+      server.at('INBOX')
+        ..letters.insert(0, Letter(letter('n', 'New'))..uid = 50)
+        ..add(Letter(letter('m', 'Newer')));
+      await box.move([first], MailFolder.archive);
+      expect(server.at('Archive').subjects, ['First']);
+      expect(server.at('INBOX').subjects, ['New', 'Second', 'Newer']);
+    });
+
+    test('back to the inbox means the inbox, not a folder that is called the same', () async {
+      await serve(
+        FakeMailServer([
+          Folder('Old/Inbox'),
+          Folder('INBOX'),
+          Folder('Junk', r'\Junk', [Letter(letter('a', 'Not spam'))]),
+        ]),
+      );
+      final spam = await box.load([server.account()], MailFolder.spam);
+      await box.move(spam.items, MailFolder.inbox);
+      expect(server.at('INBOX').subjects, ['Not spam']);
+      expect(server.at('Old/Inbox').letters, isEmpty);
+    });
+
+    test('a folder made after Ember looked is found', () async {
+      await serve(
+        FakeMailServer([
+          Folder('INBOX', '', [Letter(letter('a', 'First'))]),
+        ]),
+      );
+      expect((await box.load([server.account()], MailFolder.bin)).missing, isTrue);
+      server.folders.add(Folder('Trash'));
+      expect((await box.load([server.account()], MailFolder.bin)).missing, isFalse);
+      await box.move(await inbox(), MailFolder.bin);
+      expect(server.at('Trash').subjects, ['First']);
+    });
+
+    test('Gmail: a deleted conversation comes back with each email under its own labels', () async {
+      await serve(
+        gmail([
+          Letter(letter('a', 'Rent'), thread: 5, labels: {'Work'}),
+          Letter(letter('b', 'Re: Rent'), thread: 5),
+        ], all: []),
+      );
+      final undo = await box.move(await inbox(), MailFolder.bin);
+      expect(server.at('[Gmail]/Bin').letters, hasLength(2));
+      await box.undo(undo);
+      expect(server.at('INBOX').subjects.toSet(), {'Rent', 'Re: Rent'});
+      expect(server.at('Work').subjects, ['Rent']);
+    });
+
+    test('when only some can be put back, that is said', () async {
+      await serve(plain(can: 'MOVE'));
+      final undo = await box.move(await inbox(), MailFolder.bin);
+      server.at('Trash').letters.removeAt(0);
+      await expectLater(
+        box.undo(undo),
+        throwsA(isA<MailProblem>().having((p) => p.title, 'title', contains('Only 1 of 2'))),
+      );
+      expect(server.at('INBOX').subjects, ['Second']);
+    });
+
+    test('an answered email is marked as such, for every mail app', () async {
+      await serve(plain());
+      final item = named(await inbox(), 'First');
+      await box.answered(item);
+      expect(server.at('INBOX').letters.first.flags, {r'\Answered'});
+      expect(item.message.isAnswered, isTrue);
+      server.sayNoTo = 'UID STORE';
+      await box.answered(item);
     });
 
     test('star and unread, there and back', () async {
@@ -337,6 +458,26 @@ void main() {
       expect((await box.search([server.account()], 'rent')).items, hasLength(1));
     });
 
+    test('an email that is in a folder and under a label shows once', () async {
+      final note = letter('p', 'Boat plan');
+      await serve(
+        plain(inbox: [Letter(note)])
+          ..folders.addAll([
+            Folder('Labels/Boat', '', [Letter(note)]),
+            Folder('All Mail', r'\All', [Letter(note)]),
+          ]),
+      );
+      final got = await box.search([server.account()], 'plan');
+      expect(got.items.single.folder, MailFolder.inbox);
+    });
+
+    test('reading what was found makes the same email in the inbox read as well', () async {
+      await serve(gmail([Letter(letter('a', 'Rent'))]));
+      final item = (await inbox()).single;
+      await mail.open((await box.search([server.account()], 'rent')).items.single);
+      expect(item.unread, isFalse);
+    });
+
     test('a server that only knows plain letters says so', () async {
       await serve(plain()..sayNoTo = 'UID SEARCH CHARSET');
       final got = await box.search([server.account()], 'Αθήνα');
@@ -389,6 +530,19 @@ void main() {
       expect(rest.single.subject, 'Re: Question');
       expect(rest.single.folder, MailFolder.sent);
       expect(await box.rest([...items, ...rest]), isEmpty);
+    });
+
+    test('an answer still being written is not part of it yet', () async {
+      await serve(
+        gmail(
+          [Letter(letter('a', 'Question'), thread: 5)],
+          all: [
+            Letter(letter('a', 'Question'), thread: 5),
+            Letter(letter('d', 'Re: Question', from: 'Alex <alex@example.org>'), thread: 5, flags: {r'\Draft'}),
+          ],
+        ),
+      );
+      expect(await box.rest(await inbox()), isEmpty);
     });
 
     test('Gmail says itself what belongs together', () async {
@@ -453,6 +607,50 @@ void main() {
       expect(sent.items.single.receivers, 'Alex');
       expect((await box.load([server.account()], MailFolder.archive)).missing, isFalse);
       expect((await box.load([server.account()], MailFolder.bin)).missing, isTrue);
+    });
+
+    test('in any alphabet: found, moved to and named', () async {
+      String wire(String name) => Mailbox.encode(name, '.');
+      await serve(
+        FakeMailServer([
+          Folder('INBOX', '', [Letter(letter('a', 'First'))]),
+          Folder(wire('Κάδος')),
+          Folder(wire('Отправленные'), '', [Letter(letter('s', 'Mine'))]),
+          Folder('${wire('Έργα')}.${wire('Βάρκα & πανί')}', '', [Letter(letter('b', 'Sails'))]),
+        ])..separator = '.',
+      );
+      expect((await box.load([server.account()], MailFolder.sent)).items.single.subject, 'Mine');
+      final sails = (await box.search([server.account()], 'sails')).items.single;
+      expect(sails.place, 'Βάρκα & πανί');
+      final undo = await box.move([sails], MailFolder.bin);
+      expect(server.at(wire('Κάδος')).subjects, ['Sails']);
+      await box.undo(undo);
+      expect(server.folders.last.subjects, ['Sails']);
+      expect(MailItem(server.account(), sails.message, path: 'Work/v1.2').place, 'v1.2');
+    });
+
+    test('also when the server writes them as they are', () async {
+      // What Gmail does. Then "&" is only a sign, not the start of letters.
+      String wire(String name) => latin1.decode(utf8.encode(name));
+      await serve(
+        FakeMailServer([
+          Folder('INBOX', '', [Letter(letter('a', 'First'))]),
+          Folder(wire('Κάδος')),
+          Folder(wire('Έργα/Βάρκα & πανί'), '', [Letter(letter('b', 'Sails'))]),
+        ], can: 'MOVE UIDPLUS ENABLE UTF8=ACCEPT'),
+      );
+      final sails = (await box.search([server.account()], 'sails')).items.single;
+      expect(sails.place, 'Βάρκα & πανί');
+      final undo = await box.move([sails], MailFolder.bin);
+      expect(server.at(wire('Κάδος')).subjects, ['Sails']);
+      await box.undo(undo);
+      expect(server.folders.last.subjects, ['Sails']);
+    });
+
+    test('of a very large folder only the newest are asked for', () async {
+      await serve(plain(inbox: [for (var i = 0; i < 5000; i++) Letter(letter('n$i', 'No $i'))]));
+      expect(await inbox(), hasLength(30));
+      expect(server.said.where((s) => s.contains('FETCH')).single, startsWith('FETCH 4971:5000 '));
     });
 
     test('older emails are offered as long as there are more', () async {
