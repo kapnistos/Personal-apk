@@ -14,6 +14,7 @@ import '../core/db/database.dart';
 import '../core/format.dart';
 import '../core/reminder_queue.dart';
 import '../core/settings.dart';
+import 'glance_widgets.dart';
 import 'list_widgets.dart';
 
 /// One line on the widget: a bold title and a quieter line under it.
@@ -45,7 +46,7 @@ class TodayWidgetData {
   final List<({String gid, int id, String title})> due;
   final DateTime builtAt;
 
-  /// What the Shopping and Habits widgets show (see [buildListWidgets]).
+  /// What the other widgets show (see [buildListWidgets] and [buildGlanceWidgets]).
   final Map<String, Object?> lists;
 
   Map<String, Object?> toJson() => {
@@ -157,12 +158,13 @@ Future<TodayWidgetData> buildTodayWidget(
       for (final t in due.take(30))
         if (gids[t.id] case final gid?) (gid: gid, id: t.id, title: t.title),
     ],
-    lists: await buildListWidgets(db, n),
+    lists: {...await buildListWidgets(db, n), ...await buildGlanceWidgets(db, settings, n)},
     builtAt: n,
   );
 }
 
-/// Keeps the Android widgets up to date: "Today", and with it "Shopping" and "Habits". It only sends something when what it shows has changed.
+/// Keeps the Android widgets up to date: "Today", and with it all others. It only sends something when what they show has
+/// changed.
 class TodayWidget {
   TodayWidget._();
 

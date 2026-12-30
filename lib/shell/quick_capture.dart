@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../apps/ai/talk_panel.dart';
+import '../apps/calendar/event_editor.dart' show openEventEditor;
 import '../apps/notes/notes_page.dart' show openNote;
 import '../apps/todo/todo_page.dart' show parseQuickTask, quickTaskChips;
 import '../apps/wallet/wallet_page.dart' show editEntry;
@@ -22,6 +23,8 @@ Future<void> openLaunchAction(BuildContext context, LaunchAction action) async {
       openNote(context);
     case LaunchAction.addExpense:
       await editEntry(context);
+    case LaunchAction.newEvent:
+      await openEventEditor(context);
     case LaunchAction.talk:
       await showTalkPanel(context);
   }

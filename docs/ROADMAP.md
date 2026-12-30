@@ -74,7 +74,8 @@ a day has to be right every time. Each item says why it matters and roughly how 
 ## Later: bigger pieces
 
 11. **Home screen widgets on Android (L).** The "Today" widget is done (next event, money, tasks), with
-    ticking a task off and more tasks when it is taller. Still open: more kinds of widget, iPhone.
+    ticking a task off and more tasks when it is taller, and so are shopping, habits, money, payments, a note, the
+    agenda and quick add. Still open: mail, weather and news, iPhone.
 12. **Share sheet (M).** Done for text and links into a note, a task, a space or the chat, and files into a space
     (Android). Still open: iPhone.
 13. **Accessibility pass (M).** Icon buttons, colour choices and habit ticks are labelled (a test keeps every

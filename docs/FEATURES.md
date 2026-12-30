@@ -382,6 +382,13 @@ read in lib/apps/airpods/aap.dart.
   started. Respects hidden amounts; with the app lock on it only says to open Ember.
 - Tap a task's circle on the widget to tick it off; Undo stays under it for half an hour. Taller widgets show up to four
   tasks. When Ember is closed, the tick goes into your list the next time it opens.
+- **Ember · Left to spend**: what is left of your monthly target with the bills still to come taken off, per day, and
+  whether you are on track. Without a target it shows what you spent this month.
+- **Ember · Upcoming payments**: bills and subscriptions of the next 30 days, and their sum. Opens the planner.
+- **Ember · Pinned note**: the note you pinned; with more than one, the one edited last. Opens that note.
+- **Ember · Agenda**: your events of the next 7 days, in the colours of their calendars. A tap opens that day.
+- **Ember · Quick add**: a new task, note, expense or event.
+- All of them follow hidden amounts, and with the app lock on they show nothing. They change size, and show what fits.
 
 ## Share to Ember (Android)
 

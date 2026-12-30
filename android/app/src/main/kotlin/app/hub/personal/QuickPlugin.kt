@@ -13,8 +13,8 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 /// Quick capture: the shortcuts on a long press of the Ember icon (QuickActivity) and the "Add task" tile in Quick
-/// Settings (QuickTileService) open MainActivity with one of [TASK], [NOTE] or [EXPENSE]; the volume buttons
-/// and the "Talk to Ember" tile (TalkActivity) with [TALK]. This passes it to
+/// Settings (QuickTileService) open MainActivity with one of [TASK], [NOTE] or [EXPENSE], and the buttons on the home screen
+/// widgets with those or [EVENT]; the volume buttons and the "Talk to Ember" tile (TalkActivity) with [TALK]. This passes it to
 /// lib/core/launch_actions.dart; one that comes before the app is ready waits here until Dart asks with "initial".
 class QuickPlugin(engine: FlutterEngine) : MethodChannel.MethodCallHandler {
     companion object {
@@ -23,6 +23,7 @@ class QuickPlugin(engine: FlutterEngine) : MethodChannel.MethodCallHandler {
         const val TASK = "task"
         const val NOTE = "note"
         const val EXPENSE = "expense"
+        const val EVENT = "event"
         const val TALK = "talk"
         private const val CHANNEL = "app.hub.personal/quick"
 
