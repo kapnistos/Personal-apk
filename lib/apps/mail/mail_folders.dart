@@ -75,6 +75,10 @@ Mailbox? findFolder(List<Mailbox> boxes, MailFolder f, {bool gmail = false}) {
   return named.firstOrNull;
 }
 
+/// Whether [b] is the folder [path] or somewhere in it. Without a separator there are no folders in folders.
+bool _within(Mailbox b, String path) =>
+    b.encodedPath == path || (b.pathSeparator.isNotEmpty && b.encodedPath.startsWith('$path${b.pathSeparator}'));
+
 /// Which of the known folders [b] is, or null.
 MailFolder? kindOf(List<Mailbox> boxes, Mailbox b, {bool gmail = false}) =>
     MailFolder.values.where((f) => findFolder(boxes, f, gmail: gmail)?.encodedPath == b.encodedPath).firstOrNull;
@@ -93,7 +97,7 @@ List<Mailbox> searchable(List<Mailbox> boxes) {
     for (final b in boxes)
       if (_opens(b) &&
           !first.any((x) => x.encodedPath == b.encodedPath) &&
-          !never.any((x) => b.encodedPath == x || b.encodedPath.startsWith('$x${b.pathSeparator}')) &&
+          !never.any((x) => _within(b, x)) &&
           !b.hasFlag(MailboxFlag.all) &&
           !b.hasFlag(MailboxFlag.flagged))
         b,

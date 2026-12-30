@@ -112,7 +112,8 @@ class MailBox {
   /// [count] of each folder. The server does the looking.
   Future<MailList> search(List<MailboxAccount> accounts, String query, {int count = 40}) async {
     final asked = query.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim();
-    if (asked.isEmpty) return const MailList([]);
+    // Without a single word the question would be about every email there is.
+    if (asked.replaceAll(RegExp(r'[\s"]'), '').isEmpty) return const MailList([]);
     final found = <MailItem>[], errors = <MailError>[];
     final older = <int>{};
     var cut = false;
@@ -284,14 +285,22 @@ class MailBox {
     ];
   }
 
+  /// Those of [uids] that are still in the open folder.
+  static Future<Set<int>> _left(MailClient client, List<int> uids) async {
+    final r = await MailService._imap(client).uidFetchMessages(
+      MessageSequence.fromIds(uids, isUid: true),
+      '(UID FLAGS)',
+      responseTimeout: const Duration(seconds: 20),
+    );
+    return {
+      for (final m in r.messages)
+        if (!m.isDeleted && uids.contains(m.uid)) m.uid!,
+    };
+  }
+
   /// Those of [items] that are still in the open folder. A server says "done" about a number that is gone, too.
   static Future<List<MailItem>> _present(MailClient client, List<MailItem> items) async {
-    final r = await MailService._imap(client)
-        .uidFetchMessages(MailService._uids(items), '(UID FLAGS)', responseTimeout: const Duration(seconds: 20));
-    final there = {
-      for (final m in r.messages)
-        if (!m.isDeleted) ?m.uid,
-    };
+    final there = await _left(client, [for (final i in items) i.message.uid!]);
     final left = [
       for (final i in items)
         if (there.contains(i.message.uid)) i,
@@ -433,7 +442,7 @@ class MailBox {
         final box = await MailService._open(client, u._to.encodedPath);
         final uids = {
           if (u._uids?.length == u.count && u._validity == box.uidValidity)
-            ...?u._uids
+            ...await _left(client, u._uids!)
           else
             // The newest of that name: an older copy may have been there already.
             for (final id in u._names) ?(await MailService._byId(client, id)).lastOrNull,
@@ -442,7 +451,7 @@ class MailBox {
           throw MailProblem(
             MailProblemKind.unknown,
             'Couldn\'t find it to put it back',
-            'It should be in ${u._to.name}.',
+            'It was not found in ${u._to.name}.',
           );
         }
         final sequence = MessageSequence.fromIds(uids, isUid: true);
@@ -465,7 +474,7 @@ class MailBox {
           throw MailProblem(
             MailProblemKind.unknown,
             'Only ${uids.length} of ${u.count} emails could be put back',
-            'The others should be in ${u._to.name}.',
+            'The others were not found in ${u._to.name}.',
           );
         }
       });
@@ -508,7 +517,14 @@ class MailBox {
     if (imap.serverInfo.supportsMove) return (await imap.uidMove(uids, targetMailbox: to)).responseCodeCopyUid;
     final copied = (await imap.uidCopy(uids, targetMailbox: to)).responseCodeCopyUid;
     await imap.uidStore(uids, [MessageFlags.deleted], action: StoreAction.add, silent: true);
-    if (imap.serverInfo.supportsUidPlus) await imap.uidExpunge(uids);
+    if (imap.serverInfo.supportsUidPlus) {
+      try {
+        await imap.uidExpunge(uids);
+      } catch (e) {
+        // Copied and marked, so it has moved; as on a server that can't remove by number.
+        debugPrint('Remove the old one: $e');
+      }
+    }
     return copied;
   }
 }

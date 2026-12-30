@@ -37,6 +37,9 @@ enum _Act {
 mixin _Acts<T extends StatefulWidget> on State<T> {
   final _gone = <String>{};
 
+  /// Emails something is being done with, on any page.
+  static final _busy = <String>{};
+
   /// Loads the list again.
   void reload();
 
@@ -79,13 +82,25 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
   }
 
   Future<void> apply(_Act act, List<MailItem> items) async {
+    final keys = items.map(keyOf).toSet();
+    // A second tap before the first is done would fail, and take away the Undo of the first.
+    if (keys.any(_busy.contains)) return;
+    _busy.addAll(keys);
+    try {
+      await _apply(act, items, keys);
+    } finally {
+      _busy.removeAll(keys);
+    }
+  }
+
+  Future<void> _apply(_Act act, List<MailItem> items, Set<String> keys) async {
     final messenger = ScaffoldMessenger.of(context);
     final box = MailBox.instance;
     void again() {
       if (mounted) reload();
     }
 
-    void say(String text, Future<void> Function() back, {Set<String>? keys}) => messenger.showOnly(
+    void say(String text, Future<void> Function() back, {bool moved = false}) => messenger.showOnly(
       SnackBar(
         persist: false,
         duration: const Duration(seconds: 7),
@@ -96,7 +111,7 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
             try {
               await back();
               // A server may give them the same numbers again.
-              if (keys != null && mounted) setState(() => _gone.removeAll(keys));
+              if (moved && mounted) setState(() => _gone.removeAll(keys));
             } catch (e) {
               messenger.showOnly(SnackBar(persist: false, content: Text('Not undone: $e')));
             }
@@ -114,7 +129,6 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
     };
     try {
       if (to != null) {
-        final keys = items.map(keyOf).toSet();
         // Off the list at once; it comes back when the server says no.
         if (to != MailFolder.inbox) setState(() => _gone.addAll(keys));
         final MailUndo undo;
@@ -135,7 +149,7 @@ mixin _Acts<T extends StatefulWidget> on State<T> {
             _ => many.isEmpty ? 'Moved to the inbox' : 'Moved$many to the inbox',
           },
           () => box.undo(undo),
-          keys: keys,
+          moved: true,
         );
         return;
       }

@@ -195,6 +195,19 @@ class _MailPageState extends State<MailPage> with WidgetsBindingObserver, _Acts 
         final accounts = snap.data;
         if (accounts != null && !_sameAccounts(accounts)) {
           _accounts = accounts;
+          // What came from an account that was removed, or now leads to another mailbox, goes with it.
+          bool known(MailboxAccount a) =>
+              accounts.any((b) => b.id == a.id && b.email == a.email && b.imapHost == a.imapHost);
+          final left = [
+            for (final i in _items ?? const <MailItem>[])
+              if (known(i.account)) i,
+          ];
+          _items = left.isEmpty ? null : left;
+          _errors = [
+            for (final e in _errors)
+              if (known(e.account)) e,
+          ];
+          _older = _older.intersection({for (final a in accounts) a.id});
           // The one that was chosen may be gone, and with it the way to choose another.
           if (!accounts.any((a) => a.id == _accountFilter)) _accountFilter = null;
           WidgetsBinding.instance.addPostFrameCallback((_) => _refresh(accounts));

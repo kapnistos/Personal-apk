@@ -411,23 +411,55 @@ class MailService {
     final password = _debugClient == null ? await _password(a.id) : '';
     if (password == null) throw 'Password missing. Open the account under Accounts and enter it again.';
     final client = _debugClient?.call(a) ?? _newClient(a, password);
-    final coming = client.connect();
-    try {
-      await coming.timeout(const Duration(seconds: 40));
-    } catch (e) {
-      // The library keeps trying to sign in again on a line that ends, for as long as nobody closes it.
-      _close(client);
-      unawaited(coming.then((_) => _close(client), onError: (_) {}));
-      throw _problem(e, a, oauth: _parseOauth(password) != null);
-    }
-    // When a server hangs up, the library reconnects for as long as Ember runs. The next question makes a new one.
     client.eventStream.listen((e) {
       if (e is! MailConnectionLostEvent && e is! MailConnectionReEstablishedEvent) return;
       _drop(a.id, client);
-      // It may be halfway through its first try, which closing now does not reach.
-      Timer(const Duration(seconds: 30), () => _close(client));
+      // At once, also when an email is still on its way out over the other line.
+      unawaited(_imap(client).disconnect().catchError((_) {}));
     });
+    final coming = _withoutReturning(client, client.connect);
+    try {
+      await coming.timeout(const Duration(seconds: 40));
+    } catch (e) {
+      _close(client);
+      // One that gets through after all is not wanted any more.
+      unawaited(coming.then((_) => _close(client), onError: (_) => _close(client)));
+      throw _problem(e, a, oauth: _parseOauth(password) != null);
+    }
     return client;
+  }
+
+  /// Runs [connect] so that the library never signs in again by itself. It does that at once and then for as long as
+  /// Ember runs, whenever a line ends that it does not expect to end. Closing it then is too late for the first time.
+  /// So the end is expected before anything that is heard on the line, its end included, is handled. An expected end
+  /// tells nobody, so whoever waits for an answer is told here. The next question makes a new connection.
+  static Future<void> _withoutReturning(MailClient client, Future<void> Function() connect) {
+    final imap = _imap(client);
+    var up = false, ended = false;
+    R heard<R>(R Function() handle) {
+      up = up || imap.isConnected;
+      imap.isSocketClosingExpected = true;
+      final R result;
+      try {
+        result = handle();
+      } finally {
+        up = up || imap.isConnected;
+        if (up && !ended && !imap.isConnected) {
+          ended = true;
+          unawaited(imap.disconnect().catchError((_) {}));
+        }
+      }
+      return result;
+    }
+
+    return runZoned(
+      connect,
+      zoneSpecification: ZoneSpecification(
+        run: <R>(_, parent, zone, f) => heard(() => parent.run(zone, f)),
+        runUnary: <R, T>(_, parent, zone, f, x) => heard(() => parent.runUnary(zone, f, x)),
+        runBinary: <R, T, S>(_, parent, zone, f, x, y) => heard(() => parent.runBinary(zone, f, x, y)),
+      ),
+    );
   }
 
   void _drop(int accountId, MailClient client) {
@@ -449,7 +481,6 @@ class MailService {
 
   Future<T> _using<T>(MailClient client, Future<T> Function() work) async {
     _busy.update(client, (n) => n + 1, ifAbsent: () => 1);
-    _imap(client).isSocketClosingExpected = false;
     try {
       return await work();
     } finally {
@@ -458,8 +489,6 @@ class MailService {
         _busy[client] = left;
       } else {
         _busy.remove(client);
-        // Servers hang up on who is quiet. Expected, so the library lets it be instead of signing in again.
-        _imap(client).isSocketClosingExpected = true;
         if (_unwanted.remove(client)) _close(client);
         if (_pages == 0) _rest();
       }
@@ -493,9 +522,10 @@ class MailService {
           return done;
         });
       } on _Dead {
-        // Nothing was asked yet, so a new connection may always try.
+        // Nothing was asked yet, so a new connection may try. Only one: a server that keeps hanging up may lock out who
+        // keeps signing in.
         _drop(a.id, client);
-        if (tries >= 4) throw TimeoutException('The connection keeps dropping');
+        if (tries >= 2) throw TimeoutException('The connection keeps dropping');
       } on MailProblem {
         // The server answered; there is nothing wrong with the connection.
         rethrow;
@@ -759,13 +789,13 @@ class MailService {
         await _using(client, () => _send(client, a, message));
       } on MailMaybeSent {
         // Where the server files what it sends, it can simply be asked.
-        if (!filesSentItself(a.smtpHost) || !await _wentOut(a, message)) rethrow;
+        if (!_filesSent(a) || !await _wentOut(a, message)) rethrow;
       }
     } finally {
       done.complete();
       if (identical(_sending[a.id], done.future)) unawaited(_sending.remove(a.id));
     }
-    if (!filesSentItself(a.smtpHost)) unawaited(_copyToSent(a, message));
+    if (!_filesSent(a)) unawaited(_copyToSent(a, message));
   }
 
   /// Whether [message] is in the Sent folder.
@@ -785,12 +815,14 @@ class MailService {
     }
   }
 
-  /// The numbers of the emails called [id] in the open folder.
+  /// The numbers of the emails called [id] in the open folder, the newest last.
   static Future<List<int>> _byId(MailClient client, String id) async {
     if (!RegExp(r'^<[\x21\x23-\x5b\x5d-\x7e]+>$').hasMatch(id)) return const [];
-    final r = await _imap(client)
-        .uidSearchMessages(searchCriteria: 'HEADER Message-ID "$id"', responseTimeout: const Duration(seconds: 30));
-    return r.matchingSequence?.toList() ?? const [];
+    final r = await _imap(client).uidSearchMessages(
+      searchCriteria: 'UNDELETED HEADER Message-ID "$id"',
+      responseTimeout: const Duration(seconds: 30),
+    );
+    return [...?r.matchingSequence?.toList()]..sort();
   }
 
   Future<List<Mailbox>> _foldersOf(MailClient client, MailboxAccount a) async =>
@@ -846,6 +878,9 @@ class MailService {
       debugPrint('Copy to Sent: $e');
     }
   }
+
+  /// Proton Bridge does it too, and that is always on this computer or the home network, whatever its address.
+  static bool _filesSent(MailboxAccount a) => a.provider == 'proton' || filesSentItself(a.smtpHost);
 
   /// Gmail and Outlook put every email sent through them in Sent, so a second copy would show twice.
   static bool filesSentItself(String smtpHost) => const [

@@ -283,6 +283,7 @@ MailProblem describeMailError(
         'errno = 10060',
         'connection closed',
         'connection lost',
+        'client disconnected',
         'socketexception',
         'before server greeting',
       ]);
